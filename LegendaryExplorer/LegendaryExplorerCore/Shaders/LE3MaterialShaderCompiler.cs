@@ -1580,7 +1580,9 @@ namespace LegendaryExplorerCore.Shaders
                         shouldCache = false;
                         return false;
                     }
-                    shouldCache = supportsDynamicLighting && !materialContext.IsUnlit && !materialContext.UsedWithDecals;
+                    //SirCxyrtyx 11/20/26: although the decomp LE3 indicates these should not be cached for decals,
+                    //the shipped shadercache has them, so I'm erring on the side of too many shaders rather than too few.
+                    shouldCache = supportsDynamicLighting && !materialContext.IsUnlit;// && !materialContext.UsedWithDecals;
                     return true;
                 case "FHitProxyVertexShader":
                 case "FHitProxyPixelShader":

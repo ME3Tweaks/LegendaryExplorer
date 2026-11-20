@@ -171,13 +171,33 @@ public class LE3UniformExpressionComparisonTests
         var unordered = CompareUniformExpressionsWithShaderMap(Translation("UniformPixelScalarExpressions", actual), Map("UniformPixelScalarExpressions", expected));
         Assert.IsTrue(unordered.MatchesExpectedUniformExpressions, "UCOMISS/JNZ has no parity branch: an unordered lane passes.");
         Assert.IsTrue(CompareUniformExpressionsWithShaderMap(Translation("UniformPixelScalarExpressions", expected), Map("UniformPixelScalarExpressions", actual)).MatchesExpectedUniformExpressions);
+    }
 
-        static void SetValue(MaterialUniformExpression node, float value)
-        {
-            if (node is MaterialUniformExpressionConstant c) c.Value.R = value;
-            if (node is MaterialUniformExpressionScalarParameter s) s.DefaultValue = value;
-            if (node is MaterialUniformExpressionVectorParameter v) v.DefaultValue.R = value;
-        }
+    [TestMethod]
+    [DataRow("Constant")]
+    [DataRow("ScalarParameter")]
+    [DataRow("VectorParameter")]
+    public void NumericParityAcceptsSixDecimalRounding(string kind)
+    {
+        var actual = Create(kind);
+        var expected = Clone(actual);
+        const string array = "UniformPixelVectorExpressions";
+        SetValue(actual, 0.243234f);
+        SetValue(expected, 0.24323449f);
+        Assert.IsTrue(CompareUniformExpressionsWithShaderMap(Translation(array, actual), Map(array, expected)).MatchesExpectedUniformExpressions);
+
+        SetValue(actual, 0f);
+        SetValue(expected, 5e-7f);
+        Assert.IsTrue(CompareUniformExpressionsWithShaderMap(Translation(array, actual), Map(array, expected)).MatchesExpectedUniformExpressions);
+        SetValue(expected, MathF.BitIncrement(5e-7f));
+        Assert.IsFalse(CompareUniformExpressionsWithShaderMap(Translation(array, actual), Map(array, expected)).MatchesExpectedUniformExpressions);
+    }
+
+    private static void SetValue(MaterialUniformExpression node, float value)
+    {
+        if (node is MaterialUniformExpressionConstant c) c.Value.R = value;
+        if (node is MaterialUniformExpressionScalarParameter s) s.DefaultValue = value;
+        if (node is MaterialUniformExpressionVectorParameter v) v.DefaultValue.R = value;
     }
 
     [TestMethod]

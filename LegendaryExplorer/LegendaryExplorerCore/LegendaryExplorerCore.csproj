@@ -21,7 +21,12 @@
     <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)Generated</CompilerGeneratedFilesOutputPath>
   </PropertyGroup>
 
-	<PropertyGroup Condition="'$(TF_BUILD)' == 'true'">
+	<ItemGroup>
+		<!-- Replace with the target assembly's exact name -->
+		<InternalsVisibleTo Include="LegendaryExplorerCore.Tests" />
+	</ItemGroup>
+
+  <PropertyGroup Condition="'$(TF_BUILD)' == 'true'">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
