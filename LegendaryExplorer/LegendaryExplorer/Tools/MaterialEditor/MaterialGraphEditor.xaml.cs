@@ -230,7 +230,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         ShowGraphStatus();
         initialPreviewPending = isOpen;
         ResetPackagePreview();
-        var shape = document?.ClassName == "DecalMaterial" ? PlaneShape : SphereShape;
+        var shape = document?.IsDecal == true ? PlaneShape : SphereShape;
         shape.IsChecked = true;
         if (isOpen)
         {

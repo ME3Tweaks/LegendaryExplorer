@@ -29,7 +29,7 @@ public partial class MaterialGraphEditor
         updatingPackagePreview = true;
         PackagePreviewTargets.ItemsSource = null;
         updatingPackagePreview = false;
-        PackageShape.Visibility = document?.ClassName == "DecalMaterial" ? Visibility.Collapsed : Visibility.Visible;
+        PackageShape.Visibility = document?.IsDecal == true ? Visibility.Collapsed : Visibility.Visible;
         PackagePreviewControls.Visibility = Visibility.Collapsed;
         packagePreviewStatus = "No meshes or actors in this package use this material.";
     }
@@ -62,7 +62,7 @@ public partial class MaterialGraphEditor
 
     private void ChoosePreviewMesh_Click(object sender, RoutedEventArgs e)
     {
-        if (destination == null || document == null || document.ClassName == "DecalMaterial") return;
+        if (destination == null || document == null || document.IsDecal) return;
         int request = openRequest;
         // Keep a file/path reference. The preview resolves it in its own cache after the picker closes.
         var mesh = AssetPickerWindow.Pick(Window.GetWindow(this), declinedAssetDatabasePrompts,
@@ -72,7 +72,7 @@ public partial class MaterialGraphEditor
 
     internal void SelectPreviewMesh(AssetReference mesh)
     {
-        if (mesh == null) return;
+        if (mesh == null || document?.IsDecal == true) return;
         FindPackagePreviewTargets();
         var targets = PackagePreviewTargets.Items.Cast<MaterialPreviewTarget>().Where(t => t.ChosenMesh == null).ToList();
         chosenPackagePreview = new MaterialPreviewTarget(null, mesh);

@@ -16,6 +16,18 @@ internal static class MaterialInstanceParameters
 {
     internal static readonly string[] Arrays = ["ScalarParameterValues", "VectorParameterValues", "TextureParameterValues"];
 
+    internal static bool IsDecalMaterial(ExportEntry source, PackageCache cache)
+    {
+        var visited = new HashSet<ExportEntry>();
+        for (var current = source; current != null && visited.Add(current);)
+        {
+            if (current.IsA("DecalMaterial")) return true;
+            if (!current.IsA("MaterialInstance")) return false;
+            current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
+        }
+        return false;
+    }
+
     internal sealed record Parameter(NameReference Name, string Kind, StructProperty Template, IMEPackage Package,
         bool IsOverride)
     {

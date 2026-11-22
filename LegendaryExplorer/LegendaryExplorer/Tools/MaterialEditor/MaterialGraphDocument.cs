@@ -77,6 +77,7 @@ internal sealed class MaterialGraphDocument : IDisposable
     internal int SourceIndex => originalIndex;
     public bool GraphAvailable { get; }
     public bool IsInstance => ClassName is "MaterialInstanceConstant" or "MaterialInstanceTimeVarying";
+    public bool IsDecal { get; }
     public string ClassName { get; }
     public State Draft { get; private set; }
 
@@ -89,6 +90,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         if (source == null)
         {
             ClassName = newClass;
+            IsDecal = newClass == "DecalMaterial";
             GraphAvailable = true;
             Draft = new(new(0, 0, newClass, []), [], nextId, []);
             return;
@@ -99,6 +101,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         originalName = source.ObjectName.Instanced;
         originalPath = source.MemoryFullPath;
         ClassName = source.ClassName;
+        IsDecal = MaterialInstanceParameters.IsDecalMaterial(source, assetPreviews);
 
         if (IsInstance)
         {

@@ -55,7 +55,7 @@ internal sealed record MaterialPreviewTarget(ExportEntry Source, AssetReference 
     public static IReadOnlyList<MaterialPreviewTarget> Find(ExportEntry material, PackageCache cache, out int unreadable)
     {
         unreadable = 0;
-        if (material == null || material.IsA("DecalMaterial")) return [];
+        if (material == null || MaterialInstanceParameters.IsDecalMaterial(material, cache)) return [];
         var result = new List<MaterialPreviewTarget>();
         var binaries = new Dictionary<ExportEntry, ObjectBinary>();
         var matches = Matcher(material, cache);

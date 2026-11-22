@@ -65,7 +65,9 @@ namespace LegendaryExplorerCore.Unreal.Classes
                     }
                 }
             }
-            else if (export.IsA("MaterialInstanceConstant"))
+            // Constant and time-varying instances are siblings. Both supply parameters and
+            // optional static permutation resources before the parent material is read.
+            else if (export.IsA("MaterialInstance"))
             {
                 var props = export.GetProperties(packageCache: assetCache);
 
