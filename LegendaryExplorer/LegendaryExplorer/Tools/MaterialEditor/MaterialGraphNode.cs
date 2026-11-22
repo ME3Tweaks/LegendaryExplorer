@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+
+namespace LegendaryExplorer.Tools.MaterialEditor;
+
+/// <summary>
+/// Presentation and pin behavior for one draft node. Serialized properties remain in the document,
+/// so undo, duplication and saving never copy UI objects or outstanding preview work.
+/// </summary>
+public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
+{
+    internal MaterialGraphDocument.Node Node { get; }
+    internal MaterialGraphNodeContext Context { get; }
+    internal bool IsDisposed { get; private set; }
+
+    internal MaterialGraphNode(MaterialGraphDocument.Node node, MaterialGraphNodeContext context)
+    {
+        Node = node;
+        Context = context;
+    }
+
+    public virtual string Title => ShortName(Node.ClassName);
+    public string Caption { get; private set; }
+    public virtual Brush Accent => MaterialGraphBrushes.Default;
+    public object Preview { get; protected set; }
+    public virtual string BodyTemplateKey => "ExpressionBody";
+    public List<MaterialGraphPin> Inputs { get; } = [];
+    public List<MaterialGraphPin> Outputs { get; } = [];
+    public System.Collections.IEnumerable Editors => editors;
+    private readonly List<MaterialGraphPropertyEditor> editors = [];
+    internal virtual bool HasChannelOutputs => false;
+
+    private string error;
+    /// <summary>Why the graph's last build failed here, if it did: the node is outlined, with this as its tooltip</summary>
+    public string Error
+    {
+        get => error;
+        internal set
+        {
+            if (value == error) return;
+            error = value;
+            Notify(nameof(Error));
+            Notify(nameof(HasError));
+        }
+    }
+    public bool HasError => error != null;
+
+    public Point Location
+    {
+        get => Node.Position;
+        set
+        {
+            if (value == Node.Position) return;
+            Node.Position = value;
+            Notify(nameof(Location));
+        }
+    }
+
+    internal void Initialize()
+    {
+        CreatePins();
+        CreateOutputs();
+        editors.AddRange(CreateEditors());
+        RefreshAppearance();
+    }
+
+    internal virtual IEnumerable<MaterialGraphPropertyEditor> CreateEditors() => [];
+
+    private protected T Editor<T>(string propertyName) where T : MaterialGraphPropertyEditor =>
+        editors.OfType<T>().Single(editor => editor.PropertyName == propertyName);
+
+    internal virtual string PropertyLabel(string name) => name;
+
+    internal void Edit(Action mutation)
+    {
+        if (IsDisposed) return;
+        if (Context.Edit != null) Context.Edit(this, mutation);
+        else
+        {
+            mutation();
+            RefreshAppearance();
+        }
+    }
+
+    protected virtual void CreatePins() { }
+
+    protected virtual void CreateOutputs() { }
+
+    // Preserve unusual authored outputs, including masks not offered by the normal pin set.
+    internal MaterialGraphPin GetOutput(int index, int mask)
+    {
+        var output = Outputs.FirstOrDefault(p => p.Index == index && p.Mask == mask);
+        if (output == null && index == 0 && mask is 1 or 2 or 4 or 8 && HasChannelOutputs)
+            output = Outputs.First(p => p.Mask == mask);
+        if (output == null)
+        {
+            string label = mask == 0 ? $"Output {index}" :
+                $"Output {index} · {string.Concat("RGBA".Where((_, i) => (mask & (1 << i)) != 0))}";
+            Outputs.Add(output = new(this, label, index: index, mask: mask));
+        }
+        return output;
+    }
+
+    protected virtual string GetCaption() => null;
+
+    internal virtual void RefreshAppearance()
+    {
+        Caption = GetCaption();
+        Notify(null); // Includes the concrete expression's editable CLR properties.
+        foreach (var editor in editors) editor.Refresh();
+    }
+
+    internal static string ShortName(string className) => className.StartsWith("MaterialExpression", StringComparison.Ordinal)
+        ? className["MaterialExpression".Length..] : className;
+
+    protected void Notify(string name) => PropertyChanged?.Invoke(this, new(name));
+    public event PropertyChangedEventHandler PropertyChanged;
+    public virtual void Dispose() => IsDisposed = true;
+}
+
+internal static class MaterialGraphBrushes
+{
+    internal static readonly Brush Output = FromHex("#A16F48");
+    internal static readonly Brush Texture = FromHex("#427F86");
+    internal static readonly Brush Parameter = FromHex("#71689B");
+    internal static readonly Brush Value = FromHex("#668251");
+    internal static readonly Brush Default = FromHex("#526075");
+
+    internal static Brush FromHex(string color) => Freeze((Color)ColorConverter.ConvertFromString(color));
+    internal static Brush Freeze(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}
+
+public sealed class MaterialGraphPin : INotifyPropertyChanged
+{
+    private static readonly Brush Neutral = MaterialGraphBrushes.FromHex("#D6D9DF");
+    private static readonly Brush Red = MaterialGraphBrushes.FromHex("#F08075");
+    private static readonly Brush Green = MaterialGraphBrushes.FromHex("#94CE8D");
+    private static readonly Brush Blue = MaterialGraphBrushes.FromHex("#81B4F3");
+    private static readonly Brush Alpha = MaterialGraphBrushes.FromHex("#C8ABD9");
+
+    internal MaterialGraphPin(MaterialGraphNode owner, string title, MaterialGraphDocument.Input input = null, int index = 0, int mask = 0)
+    {
+        Owner = owner;
+        Title = title;
+        Input = input;
+        Index = index;
+        Mask = mask;
+    }
+
+    internal MaterialGraphNode Owner { get; }
+    internal MaterialGraphDocument.Input Input { get; }
+    internal int Index { get; }
+    internal int Mask { get; }
+    public string Title { get; }
+    public bool IsConnected { get; internal set; }
+    public Brush Color => Mask switch { 1 => Red, 2 => Green, 4 => Blue, 8 => Alpha, _ => Neutral };
+
+    private Point anchor;
+    public Point Anchor
+    {
+        get => anchor;
+        set
+        {
+            if (anchor == value) return;
+            anchor = value;
+            PropertyChanged?.Invoke(this, new(nameof(Anchor)));
+        }
+    }
+    public event PropertyChangedEventHandler PropertyChanged;
+}
+
+public sealed record MaterialGraphWire(MaterialGraphPin From, MaterialGraphPin To);

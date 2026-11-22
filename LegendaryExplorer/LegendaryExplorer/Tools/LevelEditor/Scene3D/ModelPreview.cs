@@ -181,6 +181,13 @@ file class LEShaderPreviewMaterial : ModelPreviewMaterial<LEVertex>
                     material.MarkGameShadersFailed(e);
                 }
             }
+            if (context.RequireGameShaders)
+            {
+                if (!material.AwaitsGameShaderLoad)
+                    context.ErrorText = material.GameShaderError ?? "Game shaders cannot draw this material on the selected shape.";
+                return;
+            }
+
             //(not while it waits for its shaders to be loaded in the background, which this mustn't do in its place)
             if (!LoggedFallback && !material.AwaitsGameShaderLoad && !material.CanRenderWithGameShaders)
             {
@@ -189,7 +196,7 @@ file class LEShaderPreviewMaterial : ModelPreviewMaterial<LEVertex>
             }
         }
         // A diffuse-only rectangle is not a valid fallback for a decal's opacity/projection.
-        if (lod.Mesh.Decal is null)
+        if (!context.RequireGameShaders && lod.Mesh.Decal is null)
             context.RenderMeshWithDefaultEffect(lod.Mesh, s, FallbackDiffTexture?.GetView(context.TexturePixels(lod.Mesh.TransformedBounds)));
     }
 

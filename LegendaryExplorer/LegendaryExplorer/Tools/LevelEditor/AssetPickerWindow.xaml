@@ -134,6 +134,7 @@
                 </StackPanel>
                 <Grid>
                     <scene3D:SceneRenderControl x:Name="PreviewViewer"/>
+                    <Image Source="{Binding TextureImage}" Stretch="Uniform" Margin="12" IsHitTestVisible="False" />
                     <!-- Over the viewport rather than hiding it, which keeps its device and size -->
                     <Border Background="{StaticResource EditorPanel}" Visibility="{Binding HasPreview, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}">
                         <TextBlock Text="{Binding PreviewNote}" Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" TextAlignment="Center"

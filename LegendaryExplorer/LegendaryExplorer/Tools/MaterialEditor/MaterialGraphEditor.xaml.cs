@@ -1,0 +1,844 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using LegendaryExplorer.SharedUI;
+using LegendaryExplorer.Tools.LevelEditor;
+using LegendaryExplorer.Tools.AssetDatabase;
+using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Shaders;
+using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
+
+namespace LegendaryExplorer.Tools.MaterialEditor;
+
+/// <summary>
+/// Edits one material's expression graph at a time, with a preview of it, and saves it to its package. <see cref="MaterialEditorWindow"/> hosts it
+/// </summary>
+public partial class MaterialGraphEditor : UserControl, IDisposable
+{
+#if DEBUG
+    private const bool PackageWritesEnabled = true;
+#else
+    // Enable release writes after validating the saved packages in LE3.
+    private const bool PackageWritesEnabled = false;
+#endif
+
+    //null while nothing is open
+    private IMEPackage destination;
+    private MaterialGraphDocument document;
+    private ExportEntry material;
+    private readonly AssetPreviewScene preview = new(gameShadersOnly: true);
+    private MaterialGraphTexturePreviews texturePreviews;
+    private readonly ImportedTextureCache importedTextures = new();
+    private readonly Stack<GraphEdit> undo = [];
+    private readonly Stack<GraphEdit> redo = [];
+    private readonly Dictionary<string, PropertyCollection> classDefaults = new();
+    private readonly IReadOnlyList<PaletteItem> paletteItems;
+    private readonly HashSet<MEGame> declinedAssetDatabasePrompts = [];
+    private MaterialGraphDocument.State moveStart;
+    private MaterialGraphBuild displayedBuild;
+    private readonly List<MaterialGraphBuild> retiredBuilds = [];
+    private CancellationTokenSource cancellation;
+    private ExportEntry previewMaterial;
+    private PreviewShape previewShape;
+    private int revision;
+    private int shaderRevision;
+    private int previewRevision;
+    //the shader revision the preview last compiled or failed to: a graph that doesn't compile isn't retried until it's edited
+    private int previewAttempt = -1;
+    //why the last preview compile failed, shown on the preview until one succeeds
+    private string previewError;
+    //the last failed build's errors with nodes, by node id, shown on them until a build succeeds
+    private Dictionary<int, string> nodeErrors = [];
+    //a preview compile waits for the dispatcher to go idle, so that one compiles a burst of edits
+    private bool previewQueued;
+    //a save waits for the preview compile it cancelled to stop
+    private bool saveWaiting;
+    private Task runningBuild = Task.CompletedTask;
+    //waits for a build to stop (StopBuildAsync): meanwhile nothing compiles or saves
+    private int holds;
+    //the latest OpenAsync or CloseAsync: one that's overtaken while it waits for a build to stop gives way
+    private int openRequest;
+    //the opened graph is arranged and framed once its nodes have been measured: on load, or once it's laid out
+    private bool arrangePending;
+    //the preview's context holds what it read from another package's files, let go with the next preview
+    private bool previewCachesStale;
+    private bool saving;
+    private bool updatingGraph;
+    private bool disposed;
+    private bool dirty;
+
+    /// <summary>The material being edited: null while nothing is open, or for a new material until it's saved</summary>
+    public ExportEntry Material => material;
+    public bool IsDirty => dirty;
+    /// <summary>Whether it's compiling: <see cref="StopAsync"/> stops that</summary>
+    public bool IsBuilding => cancellation != null;
+    /// <summary>Raised when another material is opened, or when a save makes the edited material another export</summary>
+    public event EventHandler MaterialChanged;
+
+    public ObservableCollection<MaterialGraphNode> Nodes { get; } = [];
+    public ObservableCollection<MaterialGraphNode> SelectedNodes { get; } = [];
+    public ObservableCollection<MaterialGraphWire> Connections { get; } = [];
+    public ICommand UndoCommand { get; }
+    public ICommand RedoCommand { get; }
+    public ICommand AutoLayoutCommand { get; }
+    public ICommand ConnectCommand { get; }
+    public ICommand DisconnectCommand { get; }
+    public ICommand RemoveConnectionCommand { get; }
+    public ICommand MoveStartedCommand { get; }
+    public ICommand MoveCompletedCommand { get; }
+
+    public MaterialGraphEditor()
+    {
+        UndoCommand = new GenericCommand(() => Restore(undo, redo), () => undo.Count != 0);
+        RedoCommand = new GenericCommand(() => Restore(redo, undo), () => redo.Count != 0);
+        AutoLayoutCommand = new GenericCommand(AutoLayout, () => document is { GraphAvailable: true } && Nodes.Count > 1);
+        ConnectCommand = new RelayCommand(Connect);
+        DisconnectCommand = new RelayCommand(Disconnect);
+        RemoveConnectionCommand = new RelayCommand(wire => Disconnect((wire as MaterialGraphWire)?.To));
+        MoveStartedCommand = new GenericCommand(() => moveStart = document.Snapshot());
+        MoveCompletedCommand = new GenericCommand(CompleteMove);
+
+        paletteItems = GlobalUnrealObjectInfo.GetNonAbstractDerivedClassesOf("MaterialExpression", MEGame.LE3)
+            .Where(c => LE3MaterialShaderCompiler.HasExpressionTranslator(c.ClassName) && MaterialGraphNodeFactory.HasExpressionType(c.ClassName))
+            .Select(c => new PaletteItem(c.ClassName, MaterialGraphNode.ShortName(c.ClassName))).OrderBy(c => c.Title).ToArray();
+        InitializeComponent();
+        Root.DataContext = this;
+        // Nodify raises SelectionChanged before synchronizing the bound SelectedItems list.
+        SelectedNodes.CollectionChanged += (_, _) =>
+        {
+            if (!updatingGraph) RefreshInspector();
+        };
+        PreviewViewer.Context = preview.Context;
+        RefreshPalette();
+        Loaded += (_, _) =>
+        {
+            PreviewViewer.SetShouldRender(true);
+            ArrangeOpenedGraph();
+        };
+    }
+
+    private sealed record GraphEdit(MaterialGraphDocument.State State, bool AffectsShaders);
+    private sealed record PaletteItem(string ClassName, string Title);
+
+    /// <summary>
+    /// Opens <paramref name="source"/>, a material in <paramref name="package"/>, or a new material of <paramref name="newClass"/> when it's null, in
+    /// place of what's open, whose edits are dropped: the host asks first. Waits for a build to stop. False when another open overtook it meanwhile.
+    /// Throws if the material can't be opened, which leaves what's open as it was
+    /// </summary>
+    internal Task<bool> OpenAsync(IMEPackage package, ExportEntry source, string newClass = null)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return SwitchAsync(package, source, () => new MaterialGraphDocument(source, newClass ?? source?.ClassName));
+    }
+
+    /// <summary>Closes what's open, dropping its edits, as <see cref="OpenAsync"/> replaces it</summary>
+    internal Task<bool> CloseAsync() => SwitchAsync(null, null, null);
+
+    /// <summary>Stops the running build, if any, and waits for it to stop</summary>
+    internal Task StopAsync() => StopBuildAsync();
+
+    private async Task<bool> SwitchAsync(IMEPackage package, ExportEntry source, Func<MaterialGraphDocument> open)
+    {
+        if (disposed) return false;
+        int request = ++openRequest;
+        await StopBuildAsync();
+        if (request != openRequest || disposed) return false;
+        var opened = open?.Invoke();
+
+        if (displayedBuild != null) retiredBuilds.Add(displayedBuild);
+        displayedBuild = null;
+        document?.Dispose();
+        document = opened;
+        material = source;
+        if (package != destination)
+        {
+            //(the nodes using its thumbnails go with RefreshNodes, below)
+            texturePreviews?.Dispose();
+            texturePreviews = package == null ? null : new(package);
+            destination = package;
+            previewCachesStale = true;
+        }
+        previewMaterial = source;
+        undo.Clear();
+        redo.Clear();
+        moveStart = null;
+        revision++;
+        shaderRevision++;
+        //a new material has nothing to show until it's compiled
+        previewRevision = shaderRevision;
+        previewAttempt = -1;
+        previewError = null;
+        nodeErrors = [];
+        dirty = false;
+        arrangePending = document != null;
+
+        bool isOpen = document != null;
+        Root.Visibility = isOpen ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Visibility = isOpen ? Visibility.Collapsed : Visibility.Visible;
+        if (isOpen)
+        {
+            ShowSaveTarget();
+            PalettePanel.IsEnabled = Canvas.IsEnabled = Inspector.IsEnabled = document.GraphAvailable;
+            Inspector.IsReadOnly = !document.GraphAvailable;
+        }
+        RefreshNodes();
+        RefreshActions();
+        ShowGraphStatus();
+        var shape = document?.ClassName == "DecalMaterial" ? PlaneShape : SphereShape;
+        if (shape.IsChecked == true) ShowPreview();
+        else shape.IsChecked = true;
+        QueuePreviewCompile();
+        RefreshPreviewStatus();
+        // Once the canvas has made the nodes' containers.
+        if (arrangePending && IsLoaded) Dispatcher.InvokeAsync(ArrangeOpenedGraph, DispatcherPriority.Loaded);
+        MaterialChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Stops the running build, if any, and waits for it to stop, which is soon: it's cancelled. Meanwhile the graph can't be edited, and nothing else
+    /// compiles or saves
+    /// </summary>
+    private async Task StopBuildAsync()
+    {
+        if (cancellation == null) return;
+        holds++;
+        IsEnabled = false;
+        try
+        {
+            cancellation.Cancel();
+            await runningBuild;
+        }
+        finally
+        {
+            if (--holds == 0) IsEnabled = true;
+        }
+        //when it stays open, a preview compile it stopped (a switch compiles the new graph's)
+        QueuePreviewCompile();
+        RefreshPreviewStatus();
+    }
+
+    private void ShowSaveTarget()
+    {
+        MaterialName.Text = material == null ? "NewMaterial" : material.ObjectName.Name + "_Edited";
+        SaveCopyButton.Content = material == null ? "Create Material" : "Save as New Material";
+        ApplyButton.Visibility = document.HasSource && !document.IsStock ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ArrangeOpenedGraph()
+    {
+        if (!arrangePending || document == null) return;
+        arrangePending = false;
+        if (document.IsStock) ArrangeGraph();
+        else if (document.HasSource) PositionAuthoredOutput();
+        FrameGraph();
+    }
+
+    private void RefreshNodes(int? selectedId = null)
+    {
+        selectedId ??= SelectedNodes.FirstOrDefault()?.Node.Id;
+        updatingGraph = true;
+        Connections.Clear();
+        foreach (var old in Nodes) old.Dispose();
+        Nodes.Clear();
+        SelectedNodes.Clear();
+        if (document == null)
+        {
+            updatingGraph = false;
+            RefreshInspector();
+            return;
+        }
+        var context = new MaterialGraphNodeContext((node, reference) => document.GetReference(node, reference, destination),
+            texturePreviews.GetAsync, Dispatcher)
+        {
+            Edit = EditNode,
+            PickAsset = PickTexture,
+            RegisterAsset = asset => document.RegisterAsset(asset, destination)
+        };
+        var views = document.Draft.AllNodes.ToDictionary(node => node.Id, node => MaterialGraphNodeFactory.Create(node, context));
+
+        foreach (var view in views.Values)
+        {
+            foreach (var pin in view.Inputs)
+            {
+                var input = pin.Input;
+                if (input.Source == 0 || !views.TryGetValue(input.Source, out var from)) continue;
+                var output = from.GetOutput(input.OutputIndex, input.Mask);
+                output.IsConnected = pin.IsConnected = true;
+                Connections.Add(new(output, pin));
+            }
+        }
+
+        foreach (var view in views.Values) Nodes.Add(view);
+        ShowNodeErrors();
+        if (selectedId.HasValue && views.TryGetValue(selectedId.Value, out var selected))
+            SelectedNodes.Add(selected);
+        updatingGraph = false;
+        RefreshInspector();
+    }
+
+    private void ShowNodeErrors()
+    {
+        foreach (var view in Nodes) view.Error = nodeErrors.GetValueOrDefault(view.Node.Id);
+    }
+
+    private void Search_TextChanged(object sender, TextChangedEventArgs e) => RefreshPalette();
+
+    private void RefreshPalette()
+    {
+        if (Palette == null) return;
+        string query = Search.Text.Trim();
+        Palette.ItemsSource = paletteItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void Add_Click(object sender, RoutedEventArgs e)
+    {
+        if (Palette.SelectedItem is not PaletteItem item) return;
+        var old = document.Snapshot();
+        var node = document.Add(item.ClassName, Canvas.ViewportLocation + new Vector(65, 55) / Canvas.ViewportZoom);
+        RecordEdit(old, node.Id);
+    }
+
+    private void Connect(object value)
+    {
+        if (value is not Tuple<object, object> { Item1: MaterialGraphPin a, Item2: MaterialGraphPin b }) return;
+        var input = a.Input != null ? a : b;
+        var output = input == a ? b : a;
+        if (input.Input == null || output.Input != null || output.Owner == input.Owner || WouldCycle(input.Owner, output.Owner))
+        {
+            Status.Text = "Connect an output to an input without creating a cycle.";
+            return;
+        }
+
+        var before = document.Snapshot();
+        MaterialGraphDocument.Connect(input.Input, output.Owner.Node.Id, output.Index, output.Mask);
+        RecordEdit(before, input.Owner.Node.Id);
+    }
+
+    private bool WouldCycle(MaterialGraphNode target, MaterialGraphNode source)
+    {
+        // Connections are directed into a node. Follow its upstream inputs to find the prospective target.
+        var upstream = new Stack<int>();
+        var visited = new HashSet<int>();
+        var nodes = Nodes.ToDictionary(view => view.Node.Id);
+        upstream.Push(source.Node.Id);
+        while (upstream.TryPop(out int id))
+        {
+            if (id == target.Node.Id) return true;
+            if (visited.Add(id) && nodes.TryGetValue(id, out var node))
+                foreach (var pin in node.Inputs)
+                    if (pin.Input.Source != 0) upstream.Push(pin.Input.Source);
+        }
+        return false;
+    }
+
+    private void Disconnect(object value)
+    {
+        if (value is not MaterialGraphPin pin) return;
+        var links = Connections.Where(w => w.To == pin || w.From == pin).ToArray();
+        if (links.Length == 0 && pin.Input?.Source is not > 0) return;
+        var before = document.Snapshot();
+        if (pin.Input != null) MaterialGraphDocument.Connect(pin.Input, 0, 0, 0);
+        else foreach (var wire in links) MaterialGraphDocument.Connect(wire.To.Input, 0, 0, 0);
+        RecordEdit(before, pin.Owner.Node.Id);
+    }
+
+    private void CompleteMove()
+    {
+        if (moveStart == null) return;
+        if (!document.Draft.AllNodes.Select(n => n.Position).SequenceEqual(moveStart.AllNodes.Select(n => n.Position)))
+            RecordEdit(moveStart, refresh: false, affectsShaders: false);
+        moveStart = null;
+    }
+
+    private void Canvas_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (MaterialGraphInlineEditing.IsEditing(e.OriginalSource as DependencyObject)) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None)
+            FrameGraph();
+        else if (e.Key == Key.Delete && SelectedNodes.Any(n => n.Node.Id != 0))
+        {
+            var before = document.Snapshot();
+            document.Remove(SelectedNodes.Select(n => n.Node));
+            RecordEdit(before);
+        }
+        else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control && SelectedNodes.Any(n => n.Node.Id != 0))
+        {
+            var before = document.Snapshot();
+            var selected = SelectedNodes.Where(n => n.Node.Id != 0).ToArray();
+            var copies = selected.ToDictionary(n => n.Node.Id,
+                n => document.Add(n.Node.ClassName, n.Location + new Vector(30, 30), n.Node));
+            foreach (var copy in copies.Values)
+                foreach (var input in MaterialGraphDocument.Inputs(copy))
+                    if (copies.TryGetValue(input.Source, out var source))
+                        MaterialGraphDocument.Connect(input, source.Id, input.OutputIndex, input.Mask);
+            RecordEdit(before, copies.Values.First().Id);
+        }
+        else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control && UndoCommand.CanExecute(null))
+            UndoCommand.Execute(null);
+        else if (e.Key == Key.Y && Keyboard.Modifiers == ModifierKeys.Control && RedoCommand.CanExecute(null))
+            RedoCommand.Execute(null);
+        else return;
+        e.Handled = true;
+    }
+
+    private void RecordEdit(MaterialGraphDocument.State before, int? selectedId = null, bool refresh = true,
+        bool affectsShaders = true)
+    {
+        undo.Push(new(before, affectsShaders));
+        redo.Clear();
+        Changed(affectsShaders);
+        if (refresh) RefreshNodes(selectedId);
+    }
+
+    private void Restore(Stack<GraphEdit> from, Stack<GraphEdit> to)
+    {
+        var edit = from.Pop();
+        to.Push(new(document.Snapshot(), edit.AffectsShaders));
+        document.Restore(edit.State);
+        Changed(edit.AffectsShaders);
+        RefreshNodes();
+    }
+
+    private void Changed(bool affectsShaders)
+    {
+        revision++;
+        if (affectsShaders) shaderRevision++;
+        dirty = true;
+        //a running preview compile is of a graph that's gone; its build queues the next when it stops
+        if (affectsShaders || saving) cancellation?.Cancel();
+        if (!saving) ShowGraphStatus();
+        QueuePreviewCompile();
+        RefreshPreviewStatus();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private bool PreviewNeedsCompile => !disposed && holds == 0 && !saveWaiting && document is { GraphAvailable: true } &&
+        (previewMaterial == null || previewRevision != shaderRevision) && previewAttempt != shaderRevision &&
+        !MaterialGraphDocument.Validate(document.Draft).Any();
+
+    private void QueuePreviewCompile()
+    {
+        if (previewQueued || !PreviewNeedsCompile) return;
+        previewQueued = true;
+        Dispatcher.InvokeAsync(StartPreviewCompile, DispatcherPriority.Background);
+    }
+
+    private void StartPreviewCompile()
+    {
+        previewQueued = false;
+        //one that's running queues the next when it stops
+        if (cancellation == null && PreviewNeedsCompile) _ = BuildAsync(save: false, copy: false);
+        RefreshPreviewStatus();
+    }
+
+    private void EditNode(MaterialGraphNode view, Action mutation)
+    {
+        var before = document.Snapshot();
+        mutation();
+        view.RefreshAppearance();
+        RecordEdit(before, refresh: false);
+        if (SelectedNodes.FirstOrDefault() == view) RefreshInspector();
+    }
+
+    private AssetReference PickTexture(string label, string requiredClass) =>
+        AssetPickerWindow.Pick(Window.GetWindow(this), declinedAssetDatabasePrompts, new($"Choose {label}", destination, AssetKind.Texture)
+        {
+            Problem = (entry, _) => entry.IsA(requiredClass) ? null : $"Choose a {requiredClass} for this property."
+        }, asset => asset);
+
+    private void RefreshInspector()
+    {
+        if (document == null)
+        {
+            Inspector.ItemsSource = null;
+            return;
+        }
+        var node = SelectedNodes.FirstOrDefault()?.Node ?? document.Draft.Root;
+        var editable = MaterialGraphEditableProperties.For(node);
+        InspectorTitle.Text = node.Id == 0 ? "Material properties" : MaterialGraphNode.ShortName(node.ClassName) + " properties";
+        if (!classDefaults.TryGetValue(node.ClassName, out var defaults))
+        {
+            defaults = GlobalUnrealObjectInfo.getClassDefaults(MEGame.LE3, node.ClassName, MaterialGraphEditableProperties.BaseClass(node)) ?? [];
+            classDefaults.Add(node.ClassName, defaults);
+        }
+
+        var fields = Scalars([.. node.Properties.Where(p => editable.ContainsKey(p.Name))], "", () => node.Properties)
+            .DistinctBy(field => field.Label).ToDictionary(field => field.Label, StringComparer.Ordinal);
+        foreach (var property in defaults.Where(p => p is not ObjectProperty && editable.ContainsKey(p.Name)))
+            if (IsEditableScalar(property) && !Hidden(property))
+                fields.TryAdd(property.Name.Instanced, new(property.Name.Instanced, property, () => node.Properties));
+        foreach (var (name, info) in editable)
+        {
+            bool scalar = info.Type is PropertyType.FloatProperty or PropertyType.IntProperty or PropertyType.BoolProperty or
+                PropertyType.NameProperty or PropertyType.StrProperty or PropertyType.ObjectProperty or PropertyType.ByteProperty;
+            bool structure = info.Type == PropertyType.StructProperty &&
+                (info.Reference is "Color" or "LinearColor" or "Vector" or "Vector2D" ||
+                    info.Reference?.EndsWith("MaterialInput", StringComparison.Ordinal) == true);
+            if ((!scalar && !structure) || node.Properties.ContainsNamedProp(name) || fields.ContainsKey(name.Instanced)) continue;
+            var property = GlobalUnrealObjectInfo.GetDefaultProperty(MEGame.LE3, name, info, null, null);
+            if (property == null || Hidden(property)) continue;
+            var template = defaults.GetProp<Property>(name) ?? property;
+            foreach (var field in Scalars([template], "", () => node.Properties))
+                fields.TryAdd(field.Label, field);
+        }
+
+        Inspector.ItemsSource = fields.Values.OrderBy(field => field.Label)
+            .Select(field => new InspectorRow(this, node, field)).ToArray();
+    }
+
+    private sealed record ScalarField(string Label, Property Property, Func<PropertyCollection> GetOwner);
+
+    private static IEnumerable<ScalarField> Scalars(PropertyCollection props, string prefix, Func<PropertyCollection> getOwner)
+    {
+        foreach (var p in props)
+        {
+            if (Hidden(p)) continue;
+            string label = prefix + p.Name.Instanced;
+            if (IsEditableScalar(p))
+                yield return new(label, p, getOwner);
+            else if (p is StructProperty s)
+            {
+                foreach (var nested in Scalars(s.Properties, label + ".", GetStructProperties)) yield return nested;
+
+                PropertyCollection GetStructProperties()
+                {
+                    var owner = getOwner();
+                    if (owner.GetProp<StructProperty>(s.Name, s.StaticArrayIndex) is { } existing)
+                        return existing.Properties;
+                    var created = (StructProperty)s.DeepClone();
+                    created.Properties.RemoveAll(p => p is NoneProperty);
+                    owner.AddOrReplaceProp(created);
+                    return created.Properties;
+                }
+            }
+        }
+    }
+
+    private static bool Hidden(Property p) => p.Name.Name is "Expression" or "OutputIndex" or "Mask" or "MaskR" or "MaskG"
+        or "MaskB" or "MaskA" or "Material" or "MaterialExpressionEditorX" or "MaterialExpressionEditorY" ||
+        p is StructProperty s && s.StructType == "Guid";
+
+    private static bool IsEditableScalar(Property property) => property is FloatProperty or IntProperty or BoolProperty or
+        LegendaryExplorerCore.Unreal.NameProperty or StrProperty or EnumProperty or ByteProperty or ObjectProperty;
+
+    private sealed class InspectorRow(MaterialGraphEditor editor, MaterialGraphDocument.Node node, ScalarField descriptor)
+    {
+        private Property property = descriptor.Property;
+        public string Label => descriptor.Label;
+        public string Value
+        {
+            get => property switch
+            {
+                FloatProperty f => f.Value.ToString("R", CultureInfo.InvariantCulture),
+                IntProperty i => i.Value.ToString(CultureInfo.InvariantCulture),
+                BoolProperty b => b.Value.ToString(),
+                ByteProperty b => b.Value.ToString(CultureInfo.InvariantCulture),
+                NameProperty n => n.Value.Instanced,
+                StrProperty s => s.Value,
+                EnumProperty e => e.Value.Instanced,
+                ObjectProperty o => editor.document.GetReference(node, o.Value, editor.destination)?.InstancedFullPath ?? "",
+                _ => ""
+            };
+            set
+            {
+                if (value == Value) return;
+                var updated = property.DeepClone();
+                switch (updated)
+                {
+                    case FloatProperty f:
+                        f.Value = float.Parse(value, CultureInfo.InvariantCulture);
+                        if (!float.IsFinite(f.Value)) throw new FormatException("Enter a finite number.");
+                        break;
+                    case IntProperty i: i.Value = int.Parse(value, CultureInfo.InvariantCulture); break;
+                    case BoolProperty b: b.Value = bool.Parse(value); break;
+                    case ByteProperty b: b.Value = byte.Parse(value, CultureInfo.InvariantCulture); break;
+                    case NameProperty n: n.Value = NameReference.FromInstancedString(value); break;
+                    case StrProperty s: s.Value = value; break;
+                    case EnumProperty e:
+                        var values = GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, e.EnumType);
+                        var name = values?.FirstOrDefault(n => n.Instanced.Equals(value, StringComparison.OrdinalIgnoreCase));
+                        if (name is not { Name: not null })
+                            throw new FormatException($"Choose one of: {string.Join(", ", values ?? [])}");
+                        e.Value = name.Value;
+                        break;
+                    case ObjectProperty o:
+                        if (string.IsNullOrWhiteSpace(value)) o.Value = 0;
+                        else
+                        {
+                            var entry = editor.destination.FindEntry(value.Trim()) ??
+                                throw new FormatException("Enter an import or export path in this PCC.");
+                            o.Value = MaterialGraphDocument.PackageReference(entry.UIndex);
+                        }
+                        break;
+                }
+                var before = editor.document.Snapshot();
+                descriptor.GetOwner().AddOrReplaceProp(updated);
+                property = updated;
+                if (editor.Nodes.FirstOrDefault(view => view.Node == node) is { } view)
+                    view.RefreshAppearance();
+                bool isDescription = node.Id != 0 && updated is StrProperty && descriptor.Label == "Desc";
+                editor.RecordEdit(before, refresh: false, affectsShaders: !isDescription);
+            }
+        }
+    }
+
+    //what's wrong with the graph is on the preview (RefreshPreviewStatus)
+    private void ShowGraphStatus()
+    {
+        Status.Text = document == null ? "" :
+            !document.GraphAvailable ? "The source graph is unavailable." :
+            !PackageWritesEnabled ? "Package writes are disabled in this build pending LE3 runtime validation." :
+            document.IsStock ? "Stock material. Save graph edits as a new material with a different name." :
+            dirty ? "Graph edited." : "Ready.";
+    }
+
+    private void RefreshActions()
+    {
+        //a preview compile gives way to a save (BuildAsync), so it doesn't disable saving
+        bool canSave = PackageWritesEnabled && document is { GraphAvailable: true } && !saving && !saveWaiting;
+        ApplyButton.IsEnabled = canSave && document.HasSource && !document.IsStock;
+        SaveCopyButton.IsEnabled = canSave;
+        CancelButton.IsEnabled = saving;
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>
+    /// Says whether the preview is up to date, and shows what's wrong with the graph on it: its problems, or why its last preview compile failed.
+    /// Until another compiles, an edited graph's last error stays, rather than flickering off and on with each edit. While a save compiles, it shows the save's progress instead
+    /// </summary>
+    private void RefreshPreviewStatus()
+    {
+        //when it isn't updating, an out-of-date preview is of a graph that doesn't compile
+        PreviewState.Text = previewQueued || cancellation != null ? "Updating preview…" :
+            previewMaterial == null ? "No preview: the graph doesn't compile" :
+            previewRevision != shaderRevision ? "Preview shows the last graph that compiled" :
+            displayedBuild != null ? "Compiled preview" : "Cooked preview";
+        if (saving) return;
+        var problems = document == null ? [] : MaterialGraphDocument.Validate(document.Draft).ToArray();
+        string error = problems.Length > 0 ? string.Join(Environment.NewLine, problems) : previewError;
+        PreviewCompileStatus.Text = error;
+        PreviewCompileStatus.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private Dictionary<MaterialGraphNode, Size> MeasureNodes()
+    {
+        Canvas.UpdateLayout();
+        return Nodes.Select((node, index) => (node, index)).ToDictionary(item => item.node, item =>
+            ((Nodify.ItemContainer)Canvas.ItemContainerGenerator.ContainerFromIndex(item.index)).ActualSize);
+    }
+
+    private void ArrangeGraph()
+    {
+        var measured = MeasureNodes();
+        var sizes = Nodes.Select(node => measured[node]).ToArray();
+        var indices = Nodes.Select((node, index) => (node, index)).ToDictionary(item => item.node, item => item.index);
+        var links = Connections.Select(wire => new MaterialGraphLayout.Link(indices[wire.From.Owner], indices[wire.To.Owner],
+            wire.From.Anchor.Y - wire.From.Owner.Location.Y, wire.To.Anchor.Y - wire.To.Owner.Location.Y)).ToArray();
+        var positions = MaterialGraphLayout.Arrange(sizes, links);
+        for (int i = 0; i < positions.Length; i++)
+            Nodes[i].Location = positions[i];
+    }
+
+    private void PositionAuthoredOutput()
+    {
+        if (Nodes.Count < 2) return;
+        var measured = MeasureNodes();
+        var output = Nodes[0];
+        double x = Nodes.Skip(1).Max(node => node.Location.X + measured[node].Width) + MaterialGraphLayout.ColumnGap;
+        double y = Connections.Where(wire => wire.To.Owner == output)
+            .Select(wire => wire.From.Anchor.Y - (wire.To.Anchor.Y - output.Location.Y))
+            .DefaultIfEmpty(Nodes.Skip(1).Min(node => node.Location.Y)).Average();
+        output.Location = new Point(x, y);
+    }
+
+    private void AutoLayout()
+    {
+        var before = document.Snapshot();
+        ArrangeGraph();
+        if (!before.AllNodes.Select(node => node.Position).SequenceEqual(Nodes.Select(node => node.Location)))
+            RecordEdit(before, refresh: false, affectsShaders: false);
+        FrameGraph();
+    }
+
+    private void FrameGraph()
+    {
+        Canvas.UpdateLayout();
+        Canvas.FitToScreen();
+    }
+
+    private void Frame_Click(object sender, RoutedEventArgs e) => FrameGraph();
+    private void Cancel_Click(object sender, RoutedEventArgs e) => cancellation?.Cancel();
+    private async void Apply_Click(object sender, RoutedEventArgs e) => await BuildAsync(save: true, copy: false);
+    private async void SaveCopy_Click(object sender, RoutedEventArgs e) => await BuildAsync(save: true, copy: true);
+
+    private void PreviewShape_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: PreviewShape shape })
+        {
+            previewShape = shape;
+            ShowPreview();
+        }
+    }
+
+    private void ShowPreview(bool preserveCamera = false)
+    {
+        //once what's shown now is let go
+        Action release = retiredBuilds.Count == 0 && !previewCachesStale ? null : () =>
+        {
+            preview.Context.EmptyCaches();
+            previewCachesStale = false;
+            foreach (var old in retiredBuilds) old.Dispose();
+            retiredBuilds.Clear();
+        };
+        if (previewMaterial != null) preview.ShowMaterial(previewMaterial, previewShape, release, preserveCamera: preserveCamera);
+        else preview.ShowNothing(release);
+    }
+
+    /// <summary>
+    /// Compiles the preview (which edits do by themselves, <see cref="QueuePreviewCompile"/>), or saves the material. A save stops a preview compile
+    /// that's running, and shows its own build as the preview
+    /// </summary>
+    private async Task BuildAsync(bool save, bool copy)
+    {
+        var built = document;
+        if (built is not { GraphAvailable: true } || holds != 0 || (save && !PackageWritesEnabled)) return;
+        if (save && !copy && (!built.HasSource || built.IsStock)) return;
+        if (save && cancellation != null && !saving && !saveWaiting)
+        {
+            saveWaiting = true;
+            RefreshActions();
+            cancellation.Cancel();
+            try
+            {
+                await runningBuild;
+            }
+            finally
+            {
+                saveWaiting = false;
+            }
+        }
+        //another material may have been opened meanwhile
+        if (cancellation != null || holds != 0 || disposed || document != built) return;
+        var build = RunBuildAsync(save, copy);
+        runningBuild = build;
+        await build;
+    }
+
+    //handles its own failures, so that a save waiting for it (BuildAsync) can't be stopped by them
+    private async Task RunBuildAsync(bool save, bool copy)
+    {
+        var operation = new CancellationTokenSource();
+        cancellation = operation;
+        saving = save;
+        //a preview compile is quick, and reported by PreviewState
+        if (save)
+        {
+            PreviewCompileStatus.Text = "Compiling material…";
+            PreviewCompileStatus.Visibility = Visibility.Visible;
+        }
+        RefreshActions();
+        RefreshPreviewStatus();
+        int requestedRevision = CurrentRevision();
+        string name = copy ? MaterialName.Text :
+            !save && (document.IsStock || !document.HasSource) ? "LEXPreview_" + Guid.NewGuid().ToString("N") : null;
+        var progress = !save ? null : new Progress<string>(message =>
+        {
+            if (cancellation == operation && !operation.IsCancellationRequested)
+            {
+                Status.Text = message;
+                PreviewCompileStatus.Text = message;
+            }
+        });
+        MaterialGraphBuild result = null;
+        try
+        {
+            var scope = !save ? MaterialGraphBuildScope.Preview : copy ? MaterialGraphBuildScope.Material : MaterialGraphBuildScope.MaterialAndInstances;
+            result = await MaterialGraphBuild.CompileAsync(destination, document, document.Snapshot(), name, scope, progress, operation.Token,
+                importedTextures);
+            if (requestedRevision != CurrentRevision() || operation.IsCancellationRequested) return;
+            if (save)
+            {
+                var applied = result.Apply(destination);
+                // Reopen with the real expression UIndexes. Future edits can update those exports.
+                var savedDocument = new MaterialGraphDocument(applied);
+                savedDocument.Draft.Root.Position = document.Draft.Root.Position;
+                document.Dispose();
+                document = savedDocument;
+                material = applied;
+                ShowSaveTarget();
+                SelectedNodes.Clear();
+                undo.Clear();
+                redo.Clear();
+                dirty = false;
+                RefreshNodes();
+                Status.Text = $"Applied {applied.InstancedFullPath}. Save the package to keep it.";
+                MaterialChanged?.Invoke(this, EventArgs.Empty);
+            }
+            else previewAttempt = requestedRevision;
+            previewError = null;
+            nodeErrors = [];
+            ShowNodeErrors();
+            if (displayedBuild != null) retiredBuilds.Add(displayedBuild);
+            displayedBuild = result;
+            result = null;
+            previewMaterial = displayedBuild.Material;
+            previewRevision = shaderRevision;
+            ShowPreview(preserveCamera: true);
+        }
+        catch (OperationCanceledException)
+        {
+            //a preview compile is cancelled by an edit, which queues the next, or by a save
+            if (save) Status.Text = requestedRevision == CurrentRevision() ? "Compilation cancelled." : "Graph changed during compilation.";
+        }
+        catch (Exception error)
+        {
+            //a preview's error is the graph's, shown on the preview; a save's is the save's. Either's with nodes are shown on them
+            if (save) Status.Text = error.Message;
+            else
+            {
+                previewAttempt = requestedRevision;
+                previewError = error.Message;
+            }
+            nodeErrors = (error as MaterialGraphBuildException)?.Errors.Where(e => e.NodeId.HasValue).GroupBy(e => e.NodeId.Value)
+                .ToDictionary(g => g.Key, g => string.Join(Environment.NewLine, g.Select(e => e.Message))) ?? [];
+            ShowNodeErrors();
+        }
+        finally
+        {
+            result?.Dispose();
+            cancellation = null;
+            saving = false;
+            operation.Dispose();
+            RefreshActions();
+            //the graph may have changed while this compiled, or a save that replaced the preview failed
+            QueuePreviewCompile();
+            RefreshPreviewStatus();
+        }
+
+        int CurrentRevision() => save ? revision : shaderRevision;
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        cancellation?.Cancel();
+        foreach (var node in Nodes) node.Dispose();
+        texturePreviews?.Dispose();
+        PreviewViewer.Dispose();
+        preview.Dispose();
+        displayedBuild?.Dispose();
+        foreach (var old in retiredBuilds) old.Dispose();
+        document?.Dispose();
+    }
+}

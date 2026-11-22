@@ -1,0 +1,98 @@
+<bases:WPFBase x:Class="LegendaryExplorer.Tools.MaterialEditor.MaterialEditorWindow"
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
+               xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
+               xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
+               xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
+               xmlns:packages="clr-namespace:LegendaryExplorerCore.Packages;assembly=LegendaryExplorerCore"
+               xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
+               Icon="pack://application:,,,/Tools/Icons/placeholder_256x256.ico"
+               DataContext="{Binding RelativeSource={RelativeSource Self}}"
+               AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop" Loaded="Window_Loaded"
+               Title="Material Editor" Width="1600" Height="900" MinWidth="1200" MinHeight="580"
+               Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+               FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <converters:NullEnabledConverter x:Key="NullEnabledConverter" />
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter" />
+        </ResourceDictionary>
+    </Window.Resources>
+    <Window.InputBindings>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenFileCommand}" />
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveFileCommand}" />
+        <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveAsCommand}" />
+    </Window.InputBindings>
+    <DockPanel>
+        <Menu DockPanel.Dock="Top" Padding="4,0">
+            <MenuItem Header="_File">
+                <MenuItem Header="Open..." Command="{Binding OpenFileCommand}" InputGestureText="Ctrl+O" ToolTip="Open an LE3 package" />
+                <MenuItem Header="Save" Command="{Binding SaveFileCommand}" InputGestureText="Ctrl+S" ToolTip="Save the package in place"
+                          IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
+                <MenuItem Header="Save As..." Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S" ToolTip="Save the package to another location"
+                          IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
+                <Separator />
+                <MenuItem x:Name="Recents_MenuItem" Header="Recent" IsEnabled="False" />
+            </MenuItem>
+            <MenuItem Header="_Material" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                <MenuItem Header="New Material" Command="{Binding NewMaterialCommand}" />
+                <MenuItem Header="New Decal Material" Command="{Binding NewDecalMaterialCommand}" />
+                <Separator />
+                <MenuItem Header="Open in Package Editor" Command="{Binding OpenInPackageEditorCommand}"
+                          ToolTip="Opens the material being edited in Package Editor" />
+            </MenuItem>
+        </Menu>
+        <Grid Margin="4,4,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" MinWidth="160" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="*" MinWidth="900" />
+            </Grid.ColumnDefinitions>
+            <DockPanel Background="{StaticResource EditorPanel}">
+                <TextBlock DockPanel.Dock="Top" Text="Materials" FontWeight="SemiBold" Margin="9,7" />
+                <xctk:WatermarkTextBox x:Name="Search" DockPanel.Dock="Top" Watermark="Search materials" Margin="7,2,7,6"
+                                       TextChanged="Search_TextChanged" AutomationProperties.Name="Search materials" />
+                <ListBox x:Name="MaterialList" ItemsSource="{Binding Materials}" SelectionChanged="MaterialList_SelectionChanged"
+                         HorizontalContentAlignment="Stretch" AutomationProperties.Name="Materials"
+                         VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type packages:ExportEntry}">
+                            <StackPanel Margin="2,1" ToolTip="{Binding InstancedFullPath}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding UIndex}" FontWeight="Bold" Margin="0,0,5,0" />
+                                    <TextBlock x:Name="ObjectNameText" Text="{Binding ObjectName.Instanced}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock x:Name="DetailText" Text="{Binding ParentFullPath}" Foreground="{StaticResource EditorMuted}"
+                                           FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ClassName}" Value="DecalMaterial">
+                                    <Setter TargetName="DetailText" Property="Text" Value="{Binding ParentFullPath, StringFormat='Decal · {0}'}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EntryHasPendingChanges}" Value="True">
+                                    <Setter TargetName="ObjectNameText" Property="Foreground" Value="{StaticResource EditorDirty}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" />
+            <StackPanel Grid.Column="2" Margin="12" Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}">
+                <TextBlock Text="Material Editor" FontWeight="Bold" Margin="0,0,0,8" />
+                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,12">
+                    Material Editor lists the materials and decal materials in an LE3 package. Select one to edit its expression graph,
+                    with a preview of it on the right, or create a new one from the Material menu. Apply saves the graph into the material;
+                    save the package to keep it.
+                </TextBlock>
+                <sharedToolControls:RecentsControl x:Name="RecentsController" HorizontalAlignment="Left" />
+            </StackPanel>
+            <local:MaterialGraphEditor x:Name="Editor" Grid.Column="2"
+                                       Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, FallbackValue=Collapsed}" />
+        </Grid>
+    </DockPanel>
+</bases:WPFBase>

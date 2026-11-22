@@ -73,7 +73,11 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
                         objectNameInstanced = $"{e.Export.Parent.ObjectName}_{objectNameInstanced}";
                     }
 
-                    var NewTex = new TextureRecord(objectNameInstanced, parent, e.IsDlc, e.IsMod, pformat, texgrp, psizeX, psizeY, cRC);
+                    var NewTex = new TextureRecord(objectNameInstanced, parent, e.IsDlc, e.IsMod, pformat, texgrp, psizeX, psizeY, cRC)
+                    {
+                        InstancedFullPath = e.Export.InstancedFullPath,
+                        ClassName = e.ClassName
+                    };
                     NewTex.Usages.Add(textureUsage);
                     if (db.GeneratedText.TryAdd(e.AssetKey, NewTex))
                     {

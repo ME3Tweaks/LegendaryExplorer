@@ -87,6 +87,13 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     /// </summary>
     internal static readonly string[] ShaderTypeNames = GetShaderTypeNames(ELightMapType.LMT_None);
 
+    /// <summary>
+    /// Whether a material's asset preview (<see cref="AssetPreviewScene"/>, a light-map-less surface with no level lights) can draw with this shader:
+    /// one of the base pass and shadow depth shaders <see cref="LoadShaders"/> reads, for FLocalVertexFactory. Light pass shaders are only for level lights
+    /// </summary>
+    internal static bool IsAssetPreviewShader(string shaderTypeName, string vertexFactoryTypeName) => vertexFactoryTypeName == VERTEX_FACTORY_TYPE_NAME &&
+        (ShaderTypeNames.Contains(shaderTypeName) || shaderTypeName is ShadowDepthVertexShaderType or ShadowDepthPixelShaderType);
+
     private static string[] GetShaderTypeNames(ELightMapType lightMapType) => GetLightMapShaderTypes(lightMapType).Concat(LitShaderTypes).Concat(UnlitShaderTypes)
         .SelectMany(types => new[] { types.VertexShaderType, types.PixelShaderType })
         .Distinct().ToArray();

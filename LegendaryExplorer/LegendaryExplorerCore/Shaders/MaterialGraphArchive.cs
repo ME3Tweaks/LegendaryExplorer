@@ -40,6 +40,9 @@ public sealed class MaterialGraphArchive : IDisposable
     public IReadOnlyList<GraphBlock> Blocks { get; }
     public int MaterialCount => graphIndex.Count;
 
+    /// <summary>Checks the archive's runtime paths without allocating a graph package.</summary>
+    public bool ContainsMaterialPath(string memoryFullPath) => graphIndex.ContainsKey(memoryFullPath);
+
     public MEGame Game;
     public MaterialGraphArchive(MEGame game) : this(game, LegendaryExplorerCoreUtilities.LoadEmbeddedFile(game switch
     {

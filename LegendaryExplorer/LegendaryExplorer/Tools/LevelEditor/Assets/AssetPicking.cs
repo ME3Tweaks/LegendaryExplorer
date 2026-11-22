@@ -62,6 +62,7 @@ public static class AssetPicking
             AssetKind.StaticMesh => ("static mesh", "static meshes"),
             AssetKind.ParticleSystem => ("particle system", "particle systems"),
             AssetKind.DecalMaterial => ("decal material", "decal materials"),
+            AssetKind.Texture => ("texture", "textures"),
             _ => ("material", "materials")
         };
         return count == 1 ? one : many;
@@ -79,8 +80,13 @@ public static class AssetPicking
     {
         AssetKind.StaticMesh => "StaticMesh",
         AssetKind.ParticleSystem => "ParticleSystem",
+        AssetKind.Texture => "Texture",
         _ => "MaterialInterface"
     };
+
+    private static bool IsHiddenTexture(AssetKind kind, string className) => kind == AssetKind.Texture
+        && (string.Equals(className, "LightMapTexture2D", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(className, "ShadowMapTexture2D", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The destination's own entries of the kind (exports and imports), by name: of the kind's class, that the game can use as one (<see cref="ProblemOf"/>,
@@ -91,7 +97,7 @@ public static class AssetPicking
     {
         string className = ClassOf(kind);
         return destination.Exports.Where(e => !e.IsDefaultObject).Cast<IEntry>().Concat(destination.Imports)
-            .Where(e => e.IsA(className) && ProblemOf(kind, e, cache) is null)
+            .Where(e => !IsHiddenTexture(kind, e.ClassName) && e.IsA(className) && ProblemOf(kind, e, cache) is null)
             .Select(e => AssetChoice.InFile(e, null))
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.InstancedFullPath, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -106,7 +112,7 @@ public static class AssetPicking
     {
         var choices = inFile.Select(c => AssetChoice.InFile(c.Entry, catalog.Find(c.InstancedFullPath))).ToList();
         var paths = new HashSet<string>(destination.Exports.Cast<IEntry>().Concat(destination.Imports).Select(e => e.InstancedFullPath), StringComparer.OrdinalIgnoreCase);
-        choices.AddRange(catalog.Assets(kind).Where(a => !paths.Contains(a.InstancedFullPath)).Select(AssetChoice.FromIndex));
+        choices.AddRange(catalog.Assets(kind).Where(a => !IsHiddenTexture(kind, a.ClassName) && !paths.Contains(a.InstancedFullPath)).Select(AssetChoice.FromIndex));
         return choices;
     }
 

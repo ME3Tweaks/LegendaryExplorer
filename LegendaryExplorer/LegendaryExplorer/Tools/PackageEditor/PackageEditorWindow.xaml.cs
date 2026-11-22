@@ -1157,6 +1157,17 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     case "LevelEditor":
                         new LevelEditor.LevelEditor(exp).Show();
                         break;
+                    case "MaterialEditor":
+                        if (MaterialEditor.MaterialGraphDocument.Supports(exp))
+                        {
+                            if (exp.FileRef.Users.OfType<MaterialEditor.MaterialEditorWindow>().FirstOrDefault() is { } materialEditor)
+                            {
+                                materialEditor.RestoreAndBringToFront();
+                                materialEditor.OpenMaterial(exp);
+                            }
+                            else new MaterialEditor.MaterialEditorWindow(exp).Show();
+                        }
+                        break;
                 }
             }
         }
@@ -1185,6 +1196,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
                         return exp.ClassName == "WwiseBank";
                     case "LevelEditor":
                         return exp.ClassName is "Level" or "World" || exp.IsA("Actor") || (exp.ClassName is "StaticMeshComponent" && exp.Parent?.ClassName is "StaticMeshCollectionActor");
+                    case "MaterialEditor":
+                        return MaterialEditor.MaterialGraphDocument.Supports(exp);
                 }
             }
 

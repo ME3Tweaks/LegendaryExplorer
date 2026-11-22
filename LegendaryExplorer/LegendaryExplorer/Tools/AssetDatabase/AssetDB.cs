@@ -448,6 +448,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
     public class TextureRecord : IAssetRecord
     {
+        public string InstancedFullPath { get; set; }
+        public string ClassName { get; set; }
         public string TextureName { get; set; }
 
         public string ParentPackage { get; set; }

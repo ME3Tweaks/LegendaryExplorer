@@ -487,6 +487,19 @@ public static class ToolSet
         });
         set.Add(new Tool
         {
+            name = "Material Editor",
+            type = typeof(Tools.MaterialEditor.MaterialEditorWindow),
+            icon = Application.Current.FindResource("iconPlaceholder") as ImageSource,
+            open = () =>
+            {
+                (new Tools.MaterialEditor.MaterialEditorWindow()).Show();
+            },
+            tags = ["developer", "material", "shader", "graph", "expression", "decal", "le3"],
+            category = "Meshes + Textures",
+            description = "Material Editor lists the materials in an LE3 package and edits their expression graphs, with a live preview. It compiles the edited material's shaders into the package.",
+        });
+        set.Add(new Tool
+        {
             name = "Animation Importer/Exporter",
             type = typeof(AnimationImporterExporterWindow),
             icon = Application.Current.FindResource("iconAnimationImporter") as ImageSource,

@@ -125,6 +125,7 @@ public partial class MeshRenderContext : RenderContext
     private float lastFPSTime;
     private float lastFPSFrame;
     public string ErrorText;
+    public bool RequireGameShaders { get; set; }
 
     /// <summary>
     /// Screen-space labels to be rendered as a D2D text overlay after 3D rendering.
