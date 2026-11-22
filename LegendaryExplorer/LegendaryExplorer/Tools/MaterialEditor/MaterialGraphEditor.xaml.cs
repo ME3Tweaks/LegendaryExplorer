@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -102,8 +103,9 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         RedoCommand = new GenericCommand(() => Restore(redo, undo), () => redo.Count != 0);
         AutoLayoutCommand = new GenericCommand(AutoLayout, () => document is { GraphAvailable: true } && Nodes.Count > 1);
         ConnectCommand = new RelayCommand(Connect);
-        DisconnectCommand = new RelayCommand(Disconnect);
-        RemoveConnectionCommand = new RelayCommand(wire => Disconnect((wire as MaterialGraphWire)?.To));
+        DisconnectCommand = new RelayCommand(Disconnect, CanDisconnect);
+        RemoveConnectionCommand = new RelayCommand(wire => Disconnect((wire as MaterialGraphWire)?.To),
+            wire => wire is MaterialGraphWire connection && Connections.Contains(connection) && CanDisconnect(connection.To));
         MoveStartedCommand = new GenericCommand(() => moveStart = document.Snapshot());
         MoveCompletedCommand = new GenericCommand(CompleteMove);
 
@@ -310,7 +312,9 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
 
     private void Connect(object value)
     {
-        if (value is not Tuple<object, object> { Item1: MaterialGraphPin a, Item2: MaterialGraphPin b }) return;
+        // Nodify 7.3 sends a ValueTuple, despite its XML documentation describing Tuple.
+        if (value is not ITuple { Length: 2 } pair || pair[0] is not MaterialGraphPin a || pair[1] is not MaterialGraphPin b ||
+            !IsCurrentPin(a) || !IsCurrentPin(b)) return;
         var input = a.Input != null ? a : b;
         var output = input == a ? b : a;
         if (input.Input == null || output.Input != null || output.Owner == input.Owner || WouldCycle(input.Owner, output.Owner))
@@ -318,6 +322,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
             Status.Text = "Connect an output to an input without creating a cycle.";
             return;
         }
+
+        if (input.Input.Source == output.Owner.Node.Id && input.Input.OutputIndex == output.Index && input.Input.Mask == output.Mask &&
+            input.Input.Value?.GetProp<Property>("UseConstant") is not (BoolProperty { Value: true } or IntProperty { Value: not 0 }))
+            return;
 
         var before = document.Snapshot();
         MaterialGraphDocument.Connect(input.Input, output.Owner.Node.Id, output.Index, output.Mask);
@@ -341,11 +349,17 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         return false;
     }
 
+    private bool IsCurrentPin(MaterialGraphPin pin) => document is { GraphAvailable: true } && !disposed && holds == 0 &&
+        !pin.Owner.IsDisposed && Nodes.Contains(pin.Owner) && (pin.Owner.Inputs.Contains(pin) || pin.Owner.Outputs.Contains(pin));
+
+    private bool CanDisconnect(object value) => value is MaterialGraphPin pin && IsCurrentPin(pin) &&
+        (pin.Input?.Source is not null and not 0 || Connections.Any(wire => wire.From == pin || wire.To == pin));
+
     private void Disconnect(object value)
     {
-        if (value is not MaterialGraphPin pin) return;
+        if (!CanDisconnect(value)) return;
+        var pin = (MaterialGraphPin)value;
         var links = Connections.Where(w => w.To == pin || w.From == pin).ToArray();
-        if (links.Length == 0 && pin.Input?.Source is not > 0) return;
         var before = document.Snapshot();
         if (pin.Input != null) MaterialGraphDocument.Connect(pin.Input, 0, 0, 0);
         else foreach (var wire in links) MaterialGraphDocument.Connect(wire.To.Input, 0, 0, 0);

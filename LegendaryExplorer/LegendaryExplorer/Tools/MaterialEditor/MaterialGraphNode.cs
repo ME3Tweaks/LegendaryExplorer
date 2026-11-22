@@ -161,6 +161,7 @@ public sealed class MaterialGraphPin : INotifyPropertyChanged
     internal int Index { get; }
     internal int Mask { get; }
     public string Title { get; }
+    public bool IsInput => Input != null;
     public bool IsConnected { get; internal set; }
     public Brush Color => Mask switch { 1 => Red, 2 => Green, 4 => Blue, 8 => Alpha, _ => Neutral };
 

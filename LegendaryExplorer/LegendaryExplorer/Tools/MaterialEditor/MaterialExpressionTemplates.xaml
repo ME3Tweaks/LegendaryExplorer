@@ -11,10 +11,17 @@
         <Ellipse Width="9" Height="9" StrokeThickness="1.4"
                  Stroke="{TemplateBinding BorderBrush}" Fill="{TemplateBinding Background}" />
     </ControlTemplate>
+    <ContextMenu x:Key="PinContextMenu" x:Shared="False"
+                 DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+        <MenuItem Header="Break connections" Command="{Binding Tag}" CommandParameter="{Binding DataContext}" />
+    </ContextMenu>
     <DataTemplate x:Key="ExpressionInput">
         <nodify:NodeInput Header="{Binding Title}" BorderBrush="{Binding Color}" Background="Transparent"
                           MinHeight="21" Padding="6,2" FontSize="12" ConnectorTemplate="{StaticResource PinThumb}"
-                          IsConnected="{Binding IsConnected, Mode=OneWay}" Anchor="{Binding Anchor, Mode=OneWayToSource}">
+                          IsConnected="{Binding IsConnected, Mode=OneWay}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                          Tag="{Binding DisconnectConnectorCommand, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
+                          ContextMenu="{StaticResource PinContextMenu}"
+                          ToolTip="Drag to an output to connect. Alt+click or right-click to break the connection.">
             <nodify:NodeInput.Style>
                 <Style TargetType="nodify:NodeInput">
                     <Setter Property="Foreground" Value="#ACAFB6" />
@@ -31,7 +38,10 @@
         <nodify:NodeOutput Header="{Binding Title}" BorderBrush="{Binding Color}" Background="Transparent"
                            MinHeight="21" Padding="6,2" FontSize="12" Foreground="#E9E9ED"
                            ConnectorTemplate="{StaticResource PinThumb}"
-                           IsConnected="{Binding IsConnected, Mode=OneWay}" Anchor="{Binding Anchor, Mode=OneWayToSource}" />
+                           IsConnected="{Binding IsConnected, Mode=OneWay}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                           Tag="{Binding DisconnectConnectorCommand, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
+                           ContextMenu="{StaticResource PinContextMenu}"
+                           ToolTip="Drag to an input to connect. Alt+click or right-click to break all connections from this output." />
     </DataTemplate>
 
     <local:MaterialExpressionBodySelector x:Key="ExpressionBodySelector" />

@@ -97,9 +97,13 @@
             </Border>
             <Border DockPanel.Dock="Bottom" Background="{StaticResource EditorPanel}" Padding="10,6"
                     BorderThickness="0,1,0,0" BorderBrush="{StaticResource EditorBorder}">
-                <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="Status" Foreground="{StaticResource EditorMuted}" FontSize="12" TextWrapping="Wrap" />
-                </ScrollViewer>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Margin="16,0,0,0" Foreground="{StaticResource EditorMuted}" FontSize="12"
+                               Text="Drag pins to connect · Alt+click or right-click to disconnect" />
+                    <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="Status" Foreground="{StaticResource EditorMuted}" FontSize="12" TextWrapping="Wrap" />
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
             <Grid Margin="4">
                 <Grid.ColumnDefinitions>
@@ -171,10 +175,34 @@
                                 </Style>
                             </nodify:NodifyEditor.ItemContainerStyle>
 
+                            <nodify:NodifyEditor.PendingConnectionTemplate>
+                                <DataTemplate>
+                                    <nodify:PendingConnection AllowOnlyConnectors="True" EnableSnapping="True"
+                                                              Stroke="#85B9DD" StrokeThickness="1.8">
+                                        <nodify:PendingConnection.Style>
+                                            <Style TargetType="nodify:PendingConnection">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Source.IsInput, RelativeSource={RelativeSource Self}}" Value="True">
+                                                        <Setter Property="Direction" Value="Backward" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </nodify:PendingConnection.Style>
+                                    </nodify:PendingConnection>
+                                </DataTemplate>
+                            </nodify:NodifyEditor.PendingConnectionTemplate>
                             <nodify:NodifyEditor.ConnectionTemplate>
                                 <DataTemplate>
                                     <nodify:Connection Source="{Binding From.Anchor}" Target="{Binding To.Anchor}"
-                                                       Stroke="{Binding From.Color}" StrokeThickness="1.8" />
+                                                       Stroke="{Binding From.Color}" StrokeThickness="1.8"
+                                                       Tag="{Binding RemoveConnectionCommand, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
+                                                       ToolTip="Alt+click or right-click to break this connection.">
+                                        <nodify:Connection.ContextMenu>
+                                            <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                                <MenuItem Header="Break connection" Command="{Binding Tag}" CommandParameter="{Binding DataContext}" />
+                                            </ContextMenu>
+                                        </nodify:Connection.ContextMenu>
+                                    </nodify:Connection>
                                 </DataTemplate>
                             </nodify:NodifyEditor.ConnectionTemplate>
                         </nodify:NodifyEditor>
