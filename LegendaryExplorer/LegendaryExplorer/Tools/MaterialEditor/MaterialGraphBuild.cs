@@ -32,7 +32,7 @@ internal enum MaterialGraphBuildScope
     MaterialAndInstances
 }
 
-internal sealed class MaterialGraphBuild : IDisposable
+internal sealed partial class MaterialGraphBuild : IDisposable
 {
     private readonly MaterialGraphDocument document;
     private readonly MaterialGraphDocument.State graph;
@@ -40,9 +40,10 @@ internal sealed class MaterialGraphBuild : IDisposable
     //the destination's fingerprint when it was copied, to apply to; null for a preview, which isn't applied
     private readonly byte[] baseline;
     private readonly List<CompiledResource> resources = [];
+    private readonly List<IMEPackage> compilationPackages = [];
 
     private sealed record CompiledResource(int ExportIndex, Guid Id, StaticParameterSet Key,
-        MaterialShaderCompileResult Result, int[] InstanceTextures = null);
+        MaterialShaderCompileResult Result, int[] InstanceTextures = null, int[] UniformTextures = null);
 
     public IMEPackage Package { get; }
     public ExportEntry Material { get; private set; }
@@ -88,6 +89,12 @@ internal sealed class MaterialGraphBuild : IDisposable
         var shaderDirectory = gameRoot == null ? null : Path.Combine(gameRoot, "Engine", "Shaders");
         if (shaderDirectory == null || !Directory.Exists(shaderDirectory))
             throw new DirectoryNotFoundException("Set LEX's LE3 installation path to compile materials.");
+
+        if (document.IsInstance)
+        {
+            await CompileInstanceAsync(scope, shaderDirectory, importedTextures, progress, token);
+            return;
+        }
 
         Material = document.WriteGraph(Package, graph, newName, out var nodeIds);
         var context = Material.GetBinaryData<Material>()?.SM3MaterialResource ?? MaterialResource.Create();
@@ -186,7 +193,7 @@ internal sealed class MaterialGraphBuild : IDisposable
                 throw new InvalidOperationException("The PCC changed during compilation. Reopen the material editor and retry.");
 
         using var edit = PackageEditScope.Begin(destination);
-        var material = document.WriteGraph(destination, graph, newName);
+        var material = document.IsInstance ? WriteInstance(destination) : document.WriteGraph(destination, graph, newName);
         if (material.UIndex != Material.UIndex)
             throw new InvalidDataException("The compiled material no longer matches its destination export.");
         Install(destination);
@@ -246,7 +253,7 @@ internal sealed class MaterialGraphBuild : IDisposable
 
         foreach (var compiled in resources)
         {
-            var textures = compiled.Result.Fragment.UniformExpressionTextures;
+            var textures = compiled.UniformTextures ?? compiled.Result.Fragment.UniformExpressionTextures;
             foreach (int index in textures.Concat(compiled.InstanceTextures ?? []))
             {
                 var entry = package.GetEntry(index);
@@ -258,7 +265,7 @@ internal sealed class MaterialGraphBuild : IDisposable
 
             var resource = LE3MaterialResourceBuilder.Build(compiled.Result.Translation, compiled.Id, textures, compiled.InstanceTextures);
             var entryToWrite = package.GetUExport(compiled.ExportIndex);
-            if (entryToWrite == package.GetUExport(Material.UIndex))
+            if (!entryToWrite.IsA("MaterialInstance"))
             {
                 var binary = entryToWrite.GetBinaryData<Material>() ?? LegendaryExplorerCore.Unreal.BinaryConverters.Material.Create();
                 binary.SM3MaterialResource = resource;
@@ -269,6 +276,7 @@ internal sealed class MaterialGraphBuild : IDisposable
                 var binary = entryToWrite.GetBinaryData<MaterialInstance>();
                 binary.SM3StaticParameterSet = compiled.Key;
                 binary.SM3StaticPermutationResource = resource;
+                entryToWrite.WriteProperty(new BoolProperty(true, "bHasStaticPermutationResource"));
                 entryToWrite.WriteBinary(binary);
             }
         }
@@ -444,7 +452,11 @@ internal sealed class MaterialGraphBuild : IDisposable
         }
     }
 
-    public void Dispose() => Package.Dispose();
+    public void Dispose()
+    {
+        foreach (var package in compilationPackages) package.Dispose();
+        Package.Dispose();
+    }
 }
 
 /// <param name="NodeId">The graph node it's with, or null for one that isn't any one node's</param>

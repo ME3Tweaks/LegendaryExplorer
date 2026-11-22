@@ -54,7 +54,12 @@ internal sealed class MaterialGraphDocument : IDisposable
     internal sealed record State(Node Root, List<Node> Nodes, int NextId, IReadOnlyList<string> LoadErrors)
     {
         public Dictionary<int, AssetReference> Assets { get; init; } = [];
-        public State Copy() => new(Root.Copy(), Nodes.Select(node => node.Copy()).ToList(), NextId, LoadErrors) { Assets = new(Assets) };
+        public PropertyCollection InstanceStatics { get; init; } = [];
+        public bool InstanceStaticsChanged { get; set; }
+        public State Copy() => new(Root.Copy(), Nodes.Select(node => node.Copy()).ToList(), NextId, LoadErrors)
+        {
+            Assets = new(Assets), InstanceStatics = InstanceStatics.DeepClone(), InstanceStaticsChanged = InstanceStaticsChanged
+        };
         public IEnumerable<Node> AllNodes => Nodes.Prepend(Root);
     }
 
@@ -69,13 +74,15 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     public bool IsStock { get; }
     public bool HasSource => originalIndex != 0;
+    internal int SourceIndex => originalIndex;
     public bool GraphAvailable { get; }
+    public bool IsInstance => ClassName is "MaterialInstanceConstant" or "MaterialInstanceTimeVarying";
     public string ClassName { get; }
     public State Draft { get; private set; }
 
     public static bool Supports(ExportEntry entry) => entry is { Game: MEGame.LE3, IsDefaultObject: false } &&
         entry.FileRef.Platform == MEPackage.GamePlatform.PC &&
-        entry.ClassName is "Material" or "DecalMaterial";
+        entry.ClassName is "Material" or "DecalMaterial" or "MaterialInstanceConstant" or "MaterialInstanceTimeVarying";
 
     public MaterialGraphDocument(ExportEntry source, string newClass = "Material")
     {
@@ -87,11 +94,21 @@ internal sealed class MaterialGraphDocument : IDisposable
             return;
         }
 
-        if (!Supports(source)) throw new ArgumentException("Select an LE3 Material or DecalMaterial.");
+        if (!Supports(source)) throw new ArgumentException("Select an LE3 material or material instance.");
         originalIndex = source.UIndex;
         originalName = source.ObjectName.Instanced;
         originalPath = source.MemoryFullPath;
         ClassName = source.ClassName;
+
+        if (IsInstance)
+        {
+            graphSource = source;
+            Draft = new(new(0, 0, ClassName, source.GetProperties().DeepClone()), [], nextId, [])
+            {
+                InstanceStatics = MaterialInstanceParameters.ReadStaticOverrides(source)
+            };
+            return;
+        }
 
         if (Archive.Value.ContainsMaterialPath(originalPath))
             archivedPackage = Archive.Value.OpenGraphPackage(source, out graphSource);

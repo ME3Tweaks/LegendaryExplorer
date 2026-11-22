@@ -80,15 +80,17 @@
                             <fa:ImageAwesome Icon="Solid_Redo" Width="14" />
                         </Button>
                         <Border Style="{StaticResource EditorToolbarSeparator}" />
-                        <Button Click="Frame_Click" ToolTip="Frame graph (F)" AutomationProperties.Name="Frame graph">
-                            <fa:ImageAwesome Icon="Solid_Expand" Width="14" />
-                        </Button>
-                        <Button Command="{Binding AutoLayoutCommand}" ToolTip="Arrange expressions by their connections">
-                            <StackPanel Orientation="Horizontal">
-                                <fa:ImageAwesome Icon="Solid_ProjectDiagram" Width="14" Margin="0,0,7,0" />
-                                <TextBlock Text="Auto Layout" />
-                            </StackPanel>
-                        </Button>
+                        <StackPanel x:Name="GraphTools" Orientation="Horizontal">
+                            <Button Click="Frame_Click" ToolTip="Frame graph (F)" AutomationProperties.Name="Frame graph">
+                                <fa:ImageAwesome Icon="Solid_Expand" Width="14" />
+                            </Button>
+                            <Button Command="{Binding AutoLayoutCommand}" ToolTip="Arrange expressions by their connections">
+                                <StackPanel Orientation="Horizontal">
+                                    <fa:ImageAwesome Icon="Solid_ProjectDiagram" Width="14" Margin="0,0,7,0" />
+                                    <TextBlock Text="Auto Layout" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                         <Border Style="{StaticResource EditorToolbarSeparator}" />
                         <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsEnabled="False"
                                 ToolTip="Stop compiling the material" />
@@ -98,7 +100,7 @@
             <Border DockPanel.Dock="Bottom" Background="{StaticResource EditorPanel}" Padding="10,6"
                     BorderThickness="0,1,0,0" BorderBrush="{StaticResource EditorBorder}">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Margin="16,0,0,0" Foreground="{StaticResource EditorMuted}" FontSize="12"
+                    <TextBlock x:Name="GraphHint" DockPanel.Dock="Right" Margin="16,0,0,0" Foreground="{StaticResource EditorMuted}" FontSize="12"
                                Text="Drag pins to connect · Alt+click or right-click to disconnect" />
                     <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto">
                         <TextBlock x:Name="Status" Foreground="{StaticResource EditorMuted}" FontSize="12" TextWrapping="Wrap" />
@@ -107,8 +109,8 @@
             </Border>
             <Grid Margin="4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="205" MinWidth="145" />
-                    <ColumnDefinition Width="5" />
+                    <ColumnDefinition x:Name="PaletteColumn" Width="205" MinWidth="145" />
+                    <ColumnDefinition x:Name="PaletteSplitterColumn" Width="5" />
                     <ColumnDefinition Width="*" MinWidth="320" />
                     <ColumnDefinition Width="5" />
                     <ColumnDefinition Width="330" MinWidth="245" />
@@ -132,8 +134,39 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </DockPanel>
-                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" />
-                <Border Grid.Column="2" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1"
+                <GridSplitter x:Name="PaletteSplitter" Grid.Column="1" HorizontalAlignment="Stretch" />
+                <DockPanel x:Name="InstancePanel" Grid.Column="2" Visibility="Collapsed" Background="{StaticResource EditorPanel}">
+                    <TextBlock DockPanel.Dock="Top" Text="Instance parameters" Style="{StaticResource PaneLabel}" />
+                    <TextBlock x:Name="InstanceParent" DockPanel.Dock="Top" Margin="9,0,9,9" TextWrapping="Wrap"
+                               Foreground="{StaticResource EditorMuted}" />
+                    <StackPanel DockPanel.Dock="Bottom" Margin="9">
+                        <Button Content="Reset selected override" Click="ResetInstanceParameter_Click" HorizontalAlignment="Left" />
+                        <TextBlock Text="Editing an inherited value creates an override. Static switches and masks recompile the instance shaders."
+                                   TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,7,0,0" />
+                    </StackPanel>
+                    <DataGrid x:Name="InstanceParameters" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                              IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
+                              Background="{StaticResource EditorPanel}" RowBackground="{StaticResource EditorInput}"
+                              AlternatingRowBackground="{StaticResource EditorPanel}" CellStyle="{StaticResource InspectorCell}"
+                              AutomationProperties.Name="Material instance parameters">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Parameter" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Type" Binding="{Binding Kind}" IsReadOnly="True" Width="100" />
+                            <DataGridTextColumn Header="Source" Binding="{Binding Source}" IsReadOnly="True" Width="80" />
+                            <DataGridTemplateColumn Header="Value" Width="2*" MinWidth="260">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="3,4">
+                                            <ContentControl Content="{Binding Preview}" HorizontalAlignment="Left" />
+                                            <ItemsControl ItemsSource="{Binding Editors}" HorizontalAlignment="Left" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+                <Border x:Name="GraphPanel" Grid.Column="2" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1"
                         Background="#232529" ClipToBounds="True">
                     <Grid>
                         <local:MaterialGraphGrid IsHitTestVisible="False" Origin="{Binding ViewportLocation, ElementName=Canvas}"
@@ -223,7 +256,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="3*" MinHeight="130" />
                         <RowDefinition Height="6" />
-                        <RowDefinition Height="2*" MinHeight="140" />
+                        <RowDefinition x:Name="InspectorRowDefinition" Height="2*" MinHeight="140" />
                     </Grid.RowDefinitions>
                     <DockPanel>
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="0,2,5,2">
@@ -272,8 +305,8 @@
                             </Grid>
                         </Border>
                     </DockPanel>
-                    <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
-                    <DockPanel Grid.Row="3">
+                    <GridSplitter x:Name="InspectorSplitter" Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                    <DockPanel x:Name="InspectorPanel" Grid.Row="3">
                         <TextBlock x:Name="InspectorTitle" DockPanel.Dock="Top" Text="Properties" Style="{StaticResource PaneLabel}" />
                         <DataGrid x:Name="Inspector" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                                   CanUserSortColumns="False" CanUserReorderColumns="False" HeadersVisibility="None"

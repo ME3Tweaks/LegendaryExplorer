@@ -22,7 +22,7 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
 /// <summary>
-/// Edits one material's expression graph at a time, with a preview of it, and saves it to its package. <see cref="MaterialEditorWindow"/> hosts it
+/// Edits a material's expression graph or an instance's parameters, with a preview, and saves it to its package. <see cref="MaterialEditorWindow"/> hosts it
 /// </summary>
 public partial class MaterialGraphEditor : UserControl, IDisposable
 {
@@ -178,6 +178,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
 
         if (displayedBuild != null) retiredBuilds.Add(displayedBuild);
         displayedBuild = null;
+        if (instancePreview != null) retiredInstancePreviews.Add(instancePreview);
+        instancePreview = null;
         document?.Dispose();
         document = opened;
         material = source;
@@ -201,11 +203,22 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         previewError = null;
         nodeErrors = [];
         dirty = false;
-        arrangePending = document != null;
+        arrangePending = document != null && !document.IsInstance;
 
         bool isOpen = document != null;
         Root.Visibility = isOpen ? Visibility.Visible : Visibility.Collapsed;
         Empty.Visibility = isOpen ? Visibility.Collapsed : Visibility.Visible;
+        bool instance = document?.IsInstance == true;
+        InstancePanel.Visibility = instance ? Visibility.Visible : Visibility.Collapsed;
+        GraphPanel.Visibility = PalettePanel.Visibility = PaletteSplitter.Visibility = GraphTools.Visibility = GraphHint.Visibility =
+            instance ? Visibility.Collapsed : Visibility.Visible;
+        PaletteColumn.Width = instance ? new GridLength(0) : new GridLength(205);
+        PaletteColumn.MinWidth = instance ? 0 : 145;
+        PaletteSplitterColumn.Width = new GridLength(instance ? 0 : 5);
+        InspectorPanel.Visibility = instance ? Visibility.Collapsed : Visibility.Visible;
+        InspectorSplitter.Visibility = instance ? Visibility.Collapsed : Visibility.Visible;
+        InspectorRowDefinition.Height = instance ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        InspectorRowDefinition.MinHeight = instance ? 0 : 140;
         if (isOpen)
         {
             ShowSaveTarget();
@@ -255,7 +268,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
             // Paint the selection and loading feedback even when the archive is already warm.
             await Dispatcher.Yield(DispatcherPriority.Background);
             if (request != openRequest || disposed) return null;
-            if (source != null) await MaterialGraphDocument.PreloadArchiveAsync();
+            if (source != null && !source.IsA("MaterialInstance")) await MaterialGraphDocument.PreloadArchiveAsync();
             if (request != openRequest || disposed) return null;
             // The source package remains on its owning thread; only immutable archive data is preloaded off-thread.
             var result = open();
@@ -305,7 +318,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private void ShowSaveTarget()
     {
         MaterialName.Text = material == null ? "NewMaterial" : material.ObjectName.Name + "_Edited";
-        SaveCopyButton.Content = material == null ? "Create Material" : "Save as New Material";
+        SaveCopyButton.Content = document.IsInstance ? "Save as New Instance" : material == null ? "Create Material" : "Save as New Material";
         ApplyButton.Visibility = document.HasSource && !document.IsStock ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -326,7 +339,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         foreach (var old in Nodes) old.Dispose();
         Nodes.Clear();
         SelectedNodes.Clear();
-        if (document == null)
+        RefreshInstanceParameters();
+        if (document == null || document.IsInstance)
         {
             updatingGraph = false;
             RefreshInspector();
@@ -509,14 +523,16 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         if (affectsShaders) shaderRevision++;
         dirty = true;
         //a running preview compile is of a graph that's gone; its build queues the next when it stops
-        if (affectsShaders || saving) cancellation?.Cancel();
+        if (affectsShaders || saving || document.IsInstance) cancellation?.Cancel();
         if (!saving) ShowGraphStatus();
+        if (document.IsInstance) QueueInstancePreview();
         QueuePreviewCompile();
         RefreshPreviewStatus();
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private bool PreviewNeedsCompile => !disposed && !opening && !initialPreviewPending && holds == 0 && !saveWaiting && document is { GraphAvailable: true } &&
+    private bool PreviewNeedsCompile => !disposed && !opening && !initialPreviewPending && holds == 0 && !saveWaiting &&
+        (document is { GraphAvailable: true } || document is { IsInstance: true, Draft.InstanceStaticsChanged: true }) &&
         (previewMaterial == null || previewRevision != shaderRevision) && previewAttempt != shaderRevision &&
         !MaterialGraphDocument.Validate(document.Draft).Any();
 
@@ -554,7 +570,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
 
     private void RefreshInspector()
     {
-        if (document == null)
+        if (document == null || document.IsInstance)
         {
             Inspector.ItemsSource = null;
             return;
@@ -692,6 +708,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private void ShowGraphStatus()
     {
         Status.Text = document == null ? "" :
+            document.IsInstance ? !PackageWritesEnabled ? "Package writes are disabled in this build pending LE3 runtime validation." :
+                dirty ? "Instance parameters edited." : "Edit parameter values. Static switches and masks recompile the instance shaders." :
             !document.GraphAvailable ? "The source graph is unavailable." :
             !PackageWritesEnabled ? "Package writes are disabled in this build pending LE3 runtime validation." :
             document.IsStock ? "Stock material. Save graph edits as a new material with a different name." :
@@ -701,7 +719,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private void RefreshActions()
     {
         //a preview compile gives way to a save (BuildAsync), so it doesn't disable saving
-        bool canSave = PackageWritesEnabled && document is { GraphAvailable: true } && !saving && !saveWaiting;
+        bool canSave = PackageWritesEnabled && (document is { GraphAvailable: true } or { IsInstance: true }) && !saving && !saveWaiting;
         ApplyButton.IsEnabled = canSave && document.HasSource && !document.IsStock;
         SaveCopyButton.IsEnabled = canSave;
         CancelButton.IsEnabled = saving;
@@ -716,7 +734,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     {
         RefreshPreviewState();
         if (saving) return;
-        var problems = document == null ? [] : MaterialGraphDocument.Validate(document.Draft).ToArray();
+        var problems = document == null || document.IsInstance ? [] : MaterialGraphDocument.Validate(document.Draft).ToArray();
         string error = problems.Length > 0 ? string.Join(Environment.NewLine, problems) : previewError;
         PreviewCompileStatus.Text = error;
         PreviewCompileStatus.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
@@ -725,12 +743,12 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private void RefreshPreviewState()
     {
         //when it isn't updating, an out-of-date preview is of a graph that doesn't compile
-        PreviewState.Text = previewQueued || cancellation != null ? "Updating preview…" :
+        PreviewState.Text = previewQueued || cancellation != null || pendingInstancePreview?.Status == DispatcherOperationStatus.Pending ? "Updating preview…" :
             initialPreviewPending || (PreviewViewer.IsLoaded && preview.IsUpdatingPreview) ? "Loading preview…" :
             PackageShape.IsChecked == true && PackagePreviewTargets.SelectedItem == null ? packagePreviewStatus :
             previewMaterial == null ? "No preview: the graph doesn't compile" :
-            previewRevision != shaderRevision ? "Preview shows the last graph that compiled" :
-            displayedBuild != null ? "Compiled preview" : "Cooked preview";
+            previewRevision != shaderRevision ? document?.IsInstance == true ? "Preview shows the last instance that compiled" : "Preview shows the last graph that compiled" :
+            instancePreview != null ? "Instance preview" : displayedBuild != null ? "Compiled preview" : "Cooked preview";
     }
 
     private Dictionary<MaterialGraphNode, Size> MeasureNodes()
@@ -804,12 +822,14 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private void ShowPreview(bool preserveCamera = false)
     {
         //once what's shown now is let go
-        Action release = retiredBuilds.Count == 0 && !previewCachesStale ? null : () =>
+        Action release = retiredBuilds.Count == 0 && retiredInstancePreviews.Count == 0 && !previewCachesStale ? null : () =>
         {
             preview.Context.EmptyCaches();
             previewCachesStale = false;
             foreach (var old in retiredBuilds) old.Dispose();
             retiredBuilds.Clear();
+            foreach (var old in retiredInstancePreviews) old.Dispose();
+            retiredInstancePreviews.Clear();
         };
         if (previewMaterial != null && PackageShape.IsChecked == true) ShowPackagePreview(release, preserveCamera);
         else if (previewMaterial != null) preview.ShowMaterial(previewMaterial, previewShape, release, preserveCamera: preserveCamera);
@@ -823,7 +843,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private async Task BuildAsync(bool save, bool copy)
     {
         var built = document;
-        if (built is not { GraphAvailable: true } || opening || holds != 0 || (save && !PackageWritesEnabled)) return;
+        if (built is not ({ GraphAvailable: true } or { IsInstance: true }) || opening || holds != 0 || (save && !PackageWritesEnabled)) return;
+        if (!save && built.IsInstance && !built.Draft.InstanceStaticsChanged) return;
         if (save && !copy && (!built.HasSource || built.IsStock)) return;
         if (save && cancellation != null && !saving && !saveWaiting)
         {
@@ -841,6 +862,11 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         }
         //another material may have been opened meanwhile
         if (cancellation != null || holds != 0 || disposed || document != built) return;
+        if (built.IsInstance && !built.Draft.InstanceStaticsChanged)
+        {
+            SaveInstance(copy);
+            return;
+        }
         var build = RunBuildAsync(save, copy);
         runningBuild = build;
         await build;
@@ -883,7 +909,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
                 var applied = result.Apply(destination);
                 // Reopen with the real expression UIndexes. Future edits can update those exports.
                 var savedDocument = new MaterialGraphDocument(applied);
-                savedDocument.Draft.Root.Position = document.Draft.Root.Position;
+                if (!document.IsInstance) savedDocument.Draft.Root.Position = document.Draft.Root.Position;
                 document.Dispose();
                 document = savedDocument;
                 material = applied;
@@ -902,6 +928,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
             nodeErrors = [];
             ShowNodeErrors();
             if (displayedBuild != null) retiredBuilds.Add(displayedBuild);
+            if (instancePreview != null) retiredInstancePreviews.Add(instancePreview);
+            instancePreview = null;
             displayedBuild = result;
             result = null;
             previewMaterial = displayedBuild.Material;
@@ -954,5 +982,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         displayedBuild?.Dispose();
         foreach (var old in retiredBuilds) old.Dispose();
         document?.Dispose();
+        instanceParents.Dispose();
+        pendingInstancePreview?.Abort();
+        foreach (var row in instanceRows) row.Dispose();
+        instancePreview?.Dispose();
+        foreach (var old in retiredInstancePreviews) old.Dispose();
     }
 }

@@ -111,7 +111,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         if (open != null) await OpenMaterialAsync(open, open.ClassName);
     }
 
-    private bool ConfirmDiscard() => !Editor.IsDirty || MessageBox.Show(this, "Discard graph edits that have not been applied?", "Material Editor",
+    private bool ConfirmDiscard() => !Editor.IsDirty || MessageBox.Show(this, "Discard material edits that have not been applied?", "Material Editor",
         MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
     /// <param name="source">null for a new material, of <paramref name="className"/></param>
