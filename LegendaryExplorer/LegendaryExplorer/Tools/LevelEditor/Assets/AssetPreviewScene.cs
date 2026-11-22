@@ -30,6 +30,7 @@ public sealed class AssetPreviewScene : IDisposable
     private ModelPreview<LEVertex> model;
     //the radius the camera frames, or 0 for the model's bounds'
     private float framedRadius, pendingFramedRadius;
+    private Func<Matrix4x4> pendingTransform;
     //what to show next, made when the device exists (UpdateScene), since the control creates it once it's loaded
     private Func<ModelPreview<LEVertex>> pending;
     private Action beforeNextModel;
@@ -52,6 +53,11 @@ public sealed class AssetPreviewScene : IDisposable
         StaticMesh mesh = Context.GetStaticMesh(staticMesh);
         return mesh.LODModels.Length == 0 ? null : new ModelPreview<LEVertex>(Context, mesh, 0);
     }, 0);
+
+    /// <summary>Shows existing geometry with selected material substitutions, without changing its package.</summary>
+    internal void ShowMesh(Func<MeshRenderContext, ModelPreview<LEVertex>> create, Func<Matrix4x4> transform,
+        Action beforeReplace = null, bool preserveCamera = false) =>
+        Show(() => create(Context), 0, beforeReplace, preserveCamera, transform);
 
     /// <summary>Shows nothing, as of the next frame. <paramref name="beforeReplace"/> runs then, once what's shown now has been let go</summary>
     public void ShowNothing(Action beforeReplace = null) => Show(null, 0, beforeReplace);
@@ -76,6 +82,7 @@ public sealed class AssetPreviewScene : IDisposable
     public void Clear(int maxPackages)
     {
         pending = null;
+        pendingTransform = null;
         beforeNextModel = null;
         hasPending = false;
         model?.Dispose();
@@ -109,13 +116,14 @@ public sealed class AssetPreviewScene : IDisposable
     }
 
     //a bounding box's sphere is larger than a sphere or plane in it, so they're framed by their own size
-    private void Show(Func<ModelPreview<LEVertex>> make, float radius, Action beforeReplace = null, bool preserveCamera = false)
+    private void Show(Func<ModelPreview<LEVertex>> make, float radius, Action beforeReplace = null, bool preserveCamera = false, Func<Matrix4x4> transform = null)
     {
         // Keep a queued initial/shape framing request even if a material refresh replaces it before the next frame.
         preserveCameraOnReplace = preserveCamera && (hasPending ? preserveCameraOnReplace : model != null);
         pending = make;
         beforeNextModel = beforeReplace;
         pendingFramedRadius = radius;
+        pendingTransform = transform;
         hasPending = true;
     }
 
@@ -125,7 +133,9 @@ public sealed class AssetPreviewScene : IDisposable
         hasPending = false;
         var make = pending;
         var beforeReplace = beforeNextModel;
+        var transform = pendingTransform;
         pending = null;
+        pendingTransform = null;
         beforeNextModel = null;
         framedRadius = pendingFramedRadius;
         model?.Dispose();
@@ -134,14 +144,15 @@ public sealed class AssetPreviewScene : IDisposable
         try
         {
             beforeReplace?.Invoke();
+            var localToWorld = transform?.Invoke() ?? Matrix4x4.Identity;
             model = make?.Invoke();
+            model?.UpdateLocalToWorld(localToWorld);
         }
         catch (Exception e)
         {
             Context.ErrorText = $"Couldn't preview it: {e.Message}";
         }
         if (model is null) return;
-        model.UpdateLocalToWorld(Matrix4x4.Identity);
         if (!preserveCameraOnReplace) Frame(model.LODs[0].Mesh.TransformedBounds);
         LoadShaders();
     }

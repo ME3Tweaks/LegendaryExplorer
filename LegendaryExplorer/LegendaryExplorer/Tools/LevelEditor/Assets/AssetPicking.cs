@@ -16,6 +16,8 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// </summary>
 public sealed record AssetPickRequest(string Title, IMEPackage Destination, AssetKind Kind)
 {
+    /// <summary>Optional filter for listed choices, without opening their packages.</summary>
+    public Func<AssetChoice, bool> Filter { get; init; }
     public Func<IEntry, PackageCache, string> Problem { get; init; }
 }
 

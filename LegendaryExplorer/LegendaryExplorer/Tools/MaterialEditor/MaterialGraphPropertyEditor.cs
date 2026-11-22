@@ -213,6 +213,14 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
 
     internal MaterialTextureEditor(MaterialGraphNode owner, Property template, string requiredClass) : base(owner, template)
     {
+        // These expressions inherit a generic Texture property but require a specific texture type.
+        if (template.Name.Name == "Texture")
+        {
+            if (GlobalUnrealObjectInfo.IsA(owner.Node.ClassName, "MaterialExpressionTextureSampleParameterCube", MEGame.LE3))
+                requiredClass = "TextureCube";
+            else if (GlobalUnrealObjectInfo.IsA(owner.Node.ClassName, "MaterialExpressionTextureSampleParameterMovie", MEGame.LE3))
+                requiredClass = "TextureMovie";
+        }
         BrowseCommand = new GenericCommand(() =>
         {
             var asset = Owner.Context.PickAsset?.Invoke(Label, requiredClass);

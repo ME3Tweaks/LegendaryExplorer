@@ -216,6 +216,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         RefreshActions();
         ShowGraphStatus();
         initialPreviewPending = isOpen;
+        ResetPackagePreview();
         var shape = document?.ClassName == "DecalMaterial" ? PlaneShape : SphereShape;
         shape.IsChecked = true;
         if (isOpen)
@@ -546,6 +547,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
     private AssetReference PickTexture(string label, string requiredClass) =>
         AssetPickerWindow.Pick(Window.GetWindow(this), declinedAssetDatabasePrompts, new($"Choose {label}", destination, AssetKind.Texture)
         {
+            Filter = choice => choice.Entry is { } entry ? entry.IsA(requiredClass) :
+                choice.Indexed.ClassName is { } className && GlobalUnrealObjectInfo.IsA(className, requiredClass, destination.Game),
             Problem = (entry, _) => entry.IsA(requiredClass) ? null : $"Choose a {requiredClass} for this property."
         }, asset => asset);
 
@@ -724,6 +727,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         //when it isn't updating, an out-of-date preview is of a graph that doesn't compile
         PreviewState.Text = previewQueued || cancellation != null ? "Updating preview…" :
             initialPreviewPending || (PreviewViewer.IsLoaded && preview.IsUpdatingPreview) ? "Loading preview…" :
+            PackageShape.IsChecked == true && PackagePreviewTargets.SelectedItem == null ? packagePreviewStatus :
             previewMaterial == null ? "No preview: the graph doesn't compile" :
             previewRevision != shaderRevision ? "Preview shows the last graph that compiled" :
             displayedBuild != null ? "Compiled preview" : "Cooked preview";
@@ -785,8 +789,11 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
         if (sender is RadioButton { Tag: PreviewShape shape })
         {
             previewShape = shape;
-            if (!initialPreviewPending && !opening) ShowPreview();
         }
+        if (PackagePreviewTargets == null) return;
+        PackagePreviewControls.Visibility = PackageShape.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (PackageShape.IsChecked == true) FindPackagePreviewTargets();
+        if (!initialPreviewPending && !opening) ShowPreview();
     }
 
     private void Preview_UpdateScene(object sender, float deltaTime)
@@ -804,7 +811,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
             foreach (var old in retiredBuilds) old.Dispose();
             retiredBuilds.Clear();
         };
-        if (previewMaterial != null) preview.ShowMaterial(previewMaterial, previewShape, release, preserveCamera: preserveCamera);
+        if (previewMaterial != null && PackageShape.IsChecked == true) ShowPackagePreview(release, preserveCamera);
+        else if (previewMaterial != null) preview.ShowMaterial(previewMaterial, previewShape, release, preserveCamera: preserveCamera);
         else preview.ShowNothing(release);
     }
 
@@ -879,6 +887,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable
                 document.Dispose();
                 document = savedDocument;
                 material = applied;
+                ResetPackagePreview(keepSelection: true);
                 ShowSaveTarget();
                 SelectedNodes.Clear();
                 undo.Clear();

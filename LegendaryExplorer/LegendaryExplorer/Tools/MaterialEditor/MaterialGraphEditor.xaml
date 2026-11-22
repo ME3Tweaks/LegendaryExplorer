@@ -239,10 +239,24 @@
                                          Checked="PreviewShape_Changed" ToolTip="Plane" AutomationProperties.Name="Plane">
                                 <fa:ImageAwesome Icon="Regular_Square" Width="11" />
                             </RadioButton>
+                            <RadioButton x:Name="PackageShape" GroupName="PreviewShape" Padding="6,4" Content="Usages"
+                                         Checked="PreviewShape_Changed" AutomationProperties.Name="Package meshes and actors"
+                                         ToolTip="Preview on meshes and actor components in this package that use this material or an instance of it." />
                         </StackPanel>
                         <TextBlock Text="Material Preview" Style="{StaticResource PaneLabel}" />
                     </DockPanel>
                     <DockPanel Grid.Row="1">
+                        <DockPanel x:Name="PackagePreviewControls" DockPanel.Dock="Top" Margin="5" Visibility="Collapsed">
+                            <Button x:Name="ChoosePreviewMeshButton" DockPanel.Dock="Right" Margin="5,0,0,0" Padding="6,3"
+                                    Click="ChoosePreviewMesh_Click" AutomationProperties.Name="Choose preview mesh"
+                                    ToolTip="Choose a mesh from the asset picker and preview this material on all its sections.">
+                                <fa:ImageAwesome Icon="Solid_FolderOpen" Width="14" />
+                            </Button>
+                            <ComboBox x:Name="PackagePreviewTargets"
+                                  DisplayMemberPath="Label" SelectionChanged="PackagePreviewTarget_Changed"
+                                  AutomationProperties.Name="Mesh or actor using this material"
+                                  ToolTip="Shows the edited material on matching sections, with the mesh's other materials preserved. Material instance parameters are not applied to the edited material." />
+                        </DockPanel>
                         <TextBlock x:Name="PreviewState" DockPanel.Dock="Bottom" Margin="9,6" FontSize="11"
                                    Foreground="{StaticResource EditorMuted}" />
                         <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1">

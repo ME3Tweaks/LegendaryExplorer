@@ -245,7 +245,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     {
         searchTimer.Stop();
         var current = selected;
-        VisibleChoices = AssetPicking.Search(choices, query).ToList();
+        VisibleChoices = AssetPicking.Search(choices, query).Where(choice => request.Filter?.Invoke(choice) ?? true).ToList();
         //a search narrowed to a few is shown with its folders open
         FolderRoots = showFolders ? AssetFolder.Build(VisibleChoices, expanded: query.Trim().Length > 0 && VisibleChoices.Count <= 200) : [];
         //a choice remade when the catalog loaded is the same asset

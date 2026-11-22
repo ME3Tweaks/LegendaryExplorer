@@ -568,7 +568,7 @@ public class ModelPreview<TVertex> : IDisposable where TVertex : IVertexBase
     /// <param name="staticLighting">A component's precomputed lighting for this LOD. The preview takes ownership of it</param>
     /// <param name="deformation">For a spline mesh: its deformation, applied to the vertices (in component space)</param>
     public ModelPreview(MeshRenderContext renderContext, StaticMesh m, int selectedLOD, MeshStaticLighting staticLighting = null,
-        IReadOnlyList<IEntry> materialOverrides = null, SplineMeshDeformation deformation = null)
+        IReadOnlyList<IEntry> materialOverrides = null, SplineMeshDeformation deformation = null, Func<IEntry, IEntry> remapMaterial = null)
     {
         RenderContext = renderContext;
         if (selectedLOD < 0)  //PREVIEW BUG WORKAROUND
@@ -622,6 +622,7 @@ public class ModelPreview<TVertex> : IDisposable where TVertex : IVertexBase
                 ? materialOverrides[element.MaterialIndex]
                 : null;
             matEntry ??= m.Export.FileRef.GetEntry(element.Material);
+            if (remapMaterial is not null) matEntry = remapMaterial(matEntry);
             if (matEntry is null)
             {
                 sections.Add(new ModelPreviewSection(null, element.FirstIndex, element.NumTriangles, element.bEnableShadowCasting));
@@ -722,7 +723,8 @@ public class ModelPreview<TVertex> : IDisposable where TVertex : IVertexBase
     /// Creates a preview of the given <see cref="SkeletalMesh"/>.
     /// </summary>
     /// <param name="staticLighting">For level meshes lit by level lighting: the lighting of LOD <paramref name="lightingLOD"/>, the one that's rendered</param>
-    public ModelPreview(MeshRenderContext renderContext, SkeletalMesh m, MeshStaticLighting staticLighting = null, int lightingLOD = 0, IReadOnlyList<IEntry> materialOverrides = null)
+    public ModelPreview(MeshRenderContext renderContext, SkeletalMesh m, MeshStaticLighting staticLighting = null, int lightingLOD = 0, IReadOnlyList<IEntry> materialOverrides = null,
+        Func<IEntry, IEntry> remapMaterial = null)
     {
         RenderContext = renderContext;
         var mats = new string[m.Materials.Length];
@@ -732,6 +734,7 @@ public class ModelPreview<TVertex> : IDisposable where TVertex : IVertexBase
             IEntry matEntry = materialOverrides is not null && i < materialOverrides.Count
                 ? materialOverrides[i] : null;
             matEntry ??= m.Export.FileRef.GetEntry(m.Materials[i]);
+            if (remapMaterial is not null) matEntry = remapMaterial(matEntry);
             if (matEntry is not null)
             {
                 mats[i] = matEntry.InstancedFullPath;
