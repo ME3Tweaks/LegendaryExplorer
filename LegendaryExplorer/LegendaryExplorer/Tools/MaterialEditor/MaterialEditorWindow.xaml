@@ -7,7 +7,7 @@
                xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
                xmlns:packages="clr-namespace:LegendaryExplorerCore.Packages;assembly=LegendaryExplorerCore"
                xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
-               Icon="pack://application:,,,/Tools/Icons/placeholder_256x256.ico"
+               Icon="pack://application:,,,/Tools/Icons/16x16/MaterialEditor_Icon_16.ico"
                DataContext="{Binding RelativeSource={RelativeSource Self}}"
                AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop" Loaded="Window_Loaded"
                Title="Material Editor" Width="1600" Height="900" MinWidth="1200" MinHeight="580"

@@ -43,6 +43,9 @@ public sealed class MaterialGraphArchive : IDisposable
     /// <summary>Checks the archive's runtime paths without allocating a graph package.</summary>
     public bool ContainsMaterialPath(string memoryFullPath) => graphIndex.ContainsKey(memoryFullPath);
 
+    /// <summary>Decompresses the shared graph data ahead of the first material selection.</summary>
+    public void Preload() => _ = graphs.Value;
+
     public MEGame Game;
     public MaterialGraphArchive(MEGame game) : this(game, LegendaryExplorerCoreUtilities.LoadEmbeddedFile(game switch
     {

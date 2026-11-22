@@ -152,6 +152,15 @@
                                 <Style TargetType="nodify:ItemContainer">
                                     <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
                                     <Setter Property="BorderBrush" Value="Transparent" />
+                                    <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
+                                    <Setter Property="ContextMenu">
+                                        <Setter.Value>
+                                            <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                                <MenuItem Header="Duplicate" Command="{Binding Tag.DuplicateNodeCommand}" CommandParameter="{Binding DataContext}" />
+                                                <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}" />
+                                            </ContextMenu>
+                                        </Setter.Value>
+                                    </Setter>
                                     <Style.Triggers>
                                         <!-- Before the selection's, which shows over it -->
                                         <DataTrigger Binding="{Binding HasError}" Value="True">
@@ -269,6 +278,12 @@
                 </Grid>
             </Grid>
         </DockPanel>
+        <Border x:Name="Loading" Visibility="Collapsed" Background="#E6232529">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="LoadingText" Foreground="{StaticResource EditorText}" HorizontalAlignment="Center" />
+                <ProgressBar IsIndeterminate="True" Width="240" Height="4" Margin="0,12,0,0" />
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>
 

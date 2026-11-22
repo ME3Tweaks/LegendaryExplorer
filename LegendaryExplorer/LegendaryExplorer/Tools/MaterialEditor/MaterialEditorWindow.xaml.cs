@@ -121,7 +121,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         {
             try
             {
-                await Editor.OpenAsync(Pcc, source, className);
+                if (!await Editor.OpenAsync(Pcc, source, className)) return;
             }
             catch (Exception e)
             {
@@ -133,7 +133,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
 
     private async void MaterialList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (syncingSelection || MaterialList.SelectedItem is not ExportEntry selected || selected == Editor.Material) return;
+        if (syncingSelection || MaterialList.SelectedItem is not ExportEntry selected || (selected == Editor.Material && !Editor.IsOpening)) return;
         await OpenMaterialAsync(selected, selected.ClassName);
     }
 

@@ -489,7 +489,7 @@ public static class ToolSet
         {
             name = "Material Editor",
             type = typeof(Tools.MaterialEditor.MaterialEditorWindow),
-            icon = Application.Current.FindResource("iconPlaceholder") as ImageSource,
+            icon = Application.Current.FindResource("iconMaterialEditor") as ImageSource,
             open = () =>
             {
                 (new Tools.MaterialEditor.MaterialEditorWindow()).Show();

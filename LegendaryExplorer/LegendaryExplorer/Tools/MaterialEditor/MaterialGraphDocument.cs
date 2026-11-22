@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorerCore.Packages;
@@ -20,6 +21,9 @@ internal sealed class MaterialGraphDocument : IDisposable
     private const string PositionX = "MaterialExpressionEditorX";
     private const string PositionY = "MaterialExpressionEditorY";
     private static readonly Lazy<MaterialGraphArchive> Archive = new(() => new(MEGame.LE3));
+    private static readonly Lazy<Task> ArchivePreload = new(() => Task.Run(() => Archive.Value.Preload()));
+
+    internal static Task PreloadArchiveAsync() => ArchivePreload.Value;
 
     internal sealed record Node(int Id, int SourceIndex, string ClassName, PropertyCollection Properties)
     {
@@ -159,6 +163,9 @@ internal sealed class MaterialGraphDocument : IDisposable
     {
         var properties = duplicate?.Properties.DeepClone() ?? new PropertyCollection();
         var node = new Node(nextId++, duplicate?.SourceIndex ?? 0, className, properties) { Position = location };
+        if (duplicate != null)
+            foreach (var input in Inputs(node))
+                Connect(input, 0, 0, 0);
         if (GlobalUnrealObjectInfo.IsA(className, "MaterialExpressionParameter", MEGame.LE3))
             properties.AddOrReplaceProp(CommonStructs.GuidProp(Guid.NewGuid(), "ExpressionGUID"));
         Draft.Nodes.Add(node);
