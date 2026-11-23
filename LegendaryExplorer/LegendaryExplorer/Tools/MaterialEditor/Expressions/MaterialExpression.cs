@@ -11,13 +11,13 @@ internal abstract class MaterialExpression(MaterialGraphDocument.Node node, Mate
     // A scalar/vector value is the standard output. Channel-producing expressions override this.
     protected override void CreateOutputs() => Outputs.Add(new(this, "Value"));
 
-    protected void AddChannelOutputs()
+    protected void AddChannelOutputs(string primary = "RGB", int primaryMask = 7, bool alpha = true)
     {
-        Outputs.Add(new(this, "RGB", mask: 7));
+        Outputs.Add(new(this, primary, mask: primaryMask));
         Outputs.Add(new(this, "R", index: 1, mask: 1));
         Outputs.Add(new(this, "G", index: 2, mask: 2));
         Outputs.Add(new(this, "B", index: 3, mask: 4));
-        Outputs.Add(new(this, "A", index: 4, mask: 8));
+        if (alpha) Outputs.Add(new(this, "A", index: 4, mask: 8));
     }
 
     protected void AddInput(string name)
@@ -45,7 +45,7 @@ internal abstract class MaterialExpression(MaterialGraphDocument.Node node, Mate
         { PropertyName = property };
 }
 
-// Unknown/custom classes keep their serialized inputs and authored output masks editable.
+// Unknown/custom classes keep their serialized inputs; unknown outputs are reported by the graph.
 internal sealed class UnknownMaterialExpression(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
     protected override void CreatePins() => MaterialGraphPinDiscovery.AddInputs(this);

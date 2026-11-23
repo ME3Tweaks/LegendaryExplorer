@@ -144,6 +144,9 @@ internal class MaterialExpressionTextureSampleParameter(MaterialGraphDocument.No
 internal class MaterialExpressionTextureSampleParameter2D(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpressionTextureSampleParameter(node, context);
 internal sealed class MaterialExpressionAntialiasedTextureMask(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpressionTextureSampleParameter2D(node, context)
 {
+    internal override bool HasChannelOutputs => false;
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value"));
+
     public override Brush Accent => MaterialGraphBrushes.Texture;
     public float Threshold
     {
@@ -168,6 +171,8 @@ internal sealed class MaterialExpressionTextureSampleParameterNormal(MaterialGra
 internal sealed class MaterialExpressionTextureSampleParameterSubUV(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpressionTextureSampleParameter2D(node, context);
 internal sealed class MaterialExpressionDepthBiasBlend(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpressionTextureSample(node, context)
 {
+    protected override void CreateOutputs() => AddChannelOutputs(alpha: false);
+
     public override Brush Accent => MaterialGraphBrushes.Default;
     public float BiasScale
     {

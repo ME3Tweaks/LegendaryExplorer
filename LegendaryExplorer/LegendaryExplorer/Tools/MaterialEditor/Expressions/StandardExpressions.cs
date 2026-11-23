@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Windows.Media;
+using LegendaryExplorerCore.Unreal;
 
 namespace LegendaryExplorer.Tools.MaterialEditor.Expressions;
 
@@ -105,6 +106,9 @@ internal sealed class BioMaterialExpressionHalfAngle(MaterialGraphDocument.Node 
 
 internal sealed class BioMaterialExpressionKeyedFlipbook(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs();
+
     public int FlipTex
     {
         get => Editor<MaterialTextureEditor>(nameof(FlipTex)).Reference;
@@ -166,6 +170,9 @@ internal sealed class BioMaterialExpressionSpecPower(MaterialGraphDocument.Node 
 
 internal sealed class BioMaterialExpressionWound(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs("RG", 3);
+
     public int m_nWoundNumber
     {
         get => Editor<MaterialIntegerEditor>(nameof(m_nWoundNumber)).Value ?? 0;
@@ -425,6 +432,9 @@ internal sealed class MaterialExpressionDepthBiasedAlpha(MaterialGraphDocument.N
 
 internal sealed class MaterialExpressionDepthBiasedBlend(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs();
+
     public float BiasScale
     {
         get => Editor<MaterialFloatEditor>(nameof(BiasScale)).Value ?? 0;
@@ -477,10 +487,16 @@ internal sealed class MaterialExpressionDesaturation(MaterialGraphDocument.Node 
     }
 }
 
-internal sealed class MaterialExpressionDestColor(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionDestColor(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs();
+}
 
 internal sealed class MaterialExpressionDestDepth(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+
     public bool bNormalize
     {
         get => Editor<MaterialBoolEditor>(nameof(bNormalize)).Value;
@@ -523,6 +539,17 @@ internal sealed class MaterialExpressionDotProduct(MaterialGraphDocument.Node no
 
 internal class MaterialExpressionDynamicParameter(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs()
+    {
+        var names = Node.Properties.GetProp<ArrayProperty<StrProperty>>("ParamNames");
+        for (int i = 0; i < 4; i++)
+        {
+            string name = names != null && i < names.Count ? names[i].Value : null;
+            Outputs.Add(new(this, string.IsNullOrEmpty(name) ? $"Param{i + 1}" : name, index: i, mask: 1 << i));
+        }
+    }
+
     public override Brush Accent => MaterialGraphBrushes.Parameter;
 }
 
@@ -553,6 +580,9 @@ internal sealed class MaterialExpressionFoliageNormalizedRotationAxisAndAngle(Ma
 
 internal class MaterialExpressionFontSample(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs();
+
     public int FontTexturePage
     {
         get => Editor<MaterialIntegerEditor>(nameof(FontTexturePage)).Value ?? 0;
@@ -619,19 +649,37 @@ internal sealed class MaterialExpressionIf(MaterialGraphDocument.Node node, Mate
     }
 }
 
-internal sealed class MaterialExpressionLensFlareIntensity(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionLensFlareIntensity(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+}
 
-internal sealed class MaterialExpressionLensFlareOcclusion(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionLensFlareOcclusion(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+}
 
-internal sealed class MaterialExpressionLensFlareRadialDistance(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionLensFlareRadialDistance(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+}
 
-internal sealed class MaterialExpressionLensFlareRayDistance(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionLensFlareRayDistance(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+}
 
-internal sealed class MaterialExpressionLensFlareSourceDistance(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionLensFlareSourceDistance(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+}
 
 internal sealed class MaterialExpressionLightVector(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
 
-internal sealed class MaterialExpressionLightmapUVs(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionLightmapUVs(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "UV", mask: 3));
+}
 
 internal sealed class MaterialExpressionLightmassReplace(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
@@ -656,7 +704,11 @@ internal sealed class MaterialExpressionLinearInterpolate(MaterialGraphDocument.
 
 internal sealed class MaterialExpressionMeshEmitterDynamicParameter(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpressionDynamicParameter(node, context);
 
-internal sealed class MaterialExpressionMeshEmitterVertexColor(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionMeshEmitterVertexColor(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs();
+}
 
 internal sealed class MaterialExpressionMultiply(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
@@ -683,7 +735,10 @@ internal sealed class MaterialExpressionObjectRadius(MaterialGraphDocument.Node 
 
 internal sealed class MaterialExpressionObjectWorldPosition(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
 
-internal sealed class MaterialExpressionOcclusionPercentage(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context);
+internal sealed class MaterialExpressionOcclusionPercentage(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+{
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+}
 
 internal sealed class MaterialExpressionOneMinus(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
@@ -735,6 +790,8 @@ internal sealed class MaterialExpressionPerInstanceRandom(MaterialGraphDocument.
 
 internal sealed class MaterialExpressionPixelDepth(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+
     public bool bNormalize
     {
         get => Editor<MaterialBoolEditor>(nameof(bNormalize)).Value;
@@ -801,6 +858,8 @@ internal sealed class MaterialExpressionRotator(MaterialGraphDocument.Node node,
 
 internal sealed class MaterialExpressionSceneDepth(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    protected override void CreateOutputs() => Outputs.Add(new(this, "Value", mask: 1));
+
     public bool bNormalize
     {
         get => Editor<MaterialBoolEditor>(nameof(bNormalize)).Value;
@@ -819,6 +878,9 @@ internal sealed class MaterialExpressionSceneDepth(MaterialGraphDocument.Node no
 
 internal sealed class MaterialExpressionSceneTexture(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    internal override bool HasChannelOutputs => true;
+    protected override void CreateOutputs() => AddChannelOutputs();
+
     public override Brush Accent => MaterialGraphBrushes.Texture;
     public bool ScreenAlign
     {

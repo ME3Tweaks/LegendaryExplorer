@@ -381,6 +381,12 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
                 var input = pin.Input;
                 if (input.Source == 0 || !views.TryGetValue(input.Source, out var from)) continue;
                 var output = from.GetOutput(input.OutputIndex, input.Mask);
+                if (output == null)
+                {
+                    from.OutputError = $"{from.Title} has no declared output for index {input.OutputIndex}, mask {input.Mask} " +
+                        $"(connected to {view.Title}.{input.Label}).";
+                    continue;
+                }
                 output.IsConnected = pin.IsConnected = true;
                 Connections.Add(new(output, pin));
             }
@@ -416,7 +422,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
     private void ShowNodeErrors()
     {
-        foreach (var view in Nodes) view.Error = nodeErrors.GetValueOrDefault(view.Node.Id);
+        foreach (var view in Nodes) view.Error = nodeErrors.GetValueOrDefault(view.Node.Id) ?? view.OutputError;
     }
 
     private void Search_TextChanged(object sender, TextChangedEventArgs e) => RefreshPalette();

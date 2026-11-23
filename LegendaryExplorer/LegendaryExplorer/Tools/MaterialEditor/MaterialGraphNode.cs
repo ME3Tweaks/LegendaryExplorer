@@ -33,6 +33,7 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
     public System.Collections.IEnumerable Editors => editors;
     private readonly List<MaterialGraphPropertyEditor> editors = [];
     internal virtual bool HasChannelOutputs => false;
+    internal string OutputError { get; set; }
 
     private string error;
     /// <summary>Why the graph's last build failed here, if it did: the node is outlined, with this as its tooltip</summary>
@@ -92,18 +93,17 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
 
     protected virtual void CreateOutputs() { }
 
-    // Preserve unusual authored outputs, including masks not offered by the normal pin set.
+    // Legacy graphs identify a channel by mask with OutputIndex left at zero.
+    // Resolving a wire must never change an expression's declared output set.
     internal MaterialGraphPin GetOutput(int index, int mask)
     {
         var output = Outputs.FirstOrDefault(p => p.Index == index && p.Mask == mask);
-        if (output == null && index == 0 && mask is 1 or 2 or 4 or 8 && HasChannelOutputs)
-            output = Outputs.First(p => p.Mask == mask);
-        if (output == null)
-        {
-            string label = mask == 0 ? $"Output {index}" :
-                $"Output {index} · {string.Concat("RGBA".Where((_, i) => (mask & (1 << i)) != 0))}";
-            Outputs.Add(output = new(this, label, index: index, mask: mask));
-        }
+        if (output == null && index == 0 && mask != 0)
+            output = Outputs.FirstOrDefault(p => p.Mask == mask);
+        // Unmasked authored connections still originate at the indexed pin. Their serialized
+        // mask is kept on the input; merely displaying a graph does not rewrite its wiring.
+        if (output == null && mask == 0)
+            output = Outputs.FirstOrDefault(p => p.Index == index);
         return output;
     }
 

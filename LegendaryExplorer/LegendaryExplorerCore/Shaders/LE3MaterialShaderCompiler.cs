@@ -67,8 +67,20 @@ namespace LegendaryExplorerCore.Shaders
         };
 
         /// <summary>These outputs select components of the same translated vector through ExpressionInput's mask.</summary>
-        public static bool HasChannelOutputs(string className) => className is "MaterialExpressionVertexColor" or
-            "MaterialExpressionVectorParameter" || GlobalUnrealObjectInfo.IsA(className, "MaterialExpressionTextureSample", MEGame.LE3);
+        public static bool HasChannelOutputs(string className) => GetOutputCount(className) > 1;
+
+        /// <summary>Number of outputs declared by LE3's native material expressions (GetOutputs).</summary>
+        public static int GetOutputCount(string className) => className switch
+        {
+            "MaterialExpressionAntialiasedTextureMask" => 1,
+            "MaterialExpressionDynamicParameter" or "MaterialExpressionMeshEmitterDynamicParameter" or
+                "MaterialExpressionDepthBiasBlend" => 4,
+            "MaterialExpressionVertexColor" or "MaterialExpressionVectorParameter" or "MaterialExpressionMeshEmitterVertexColor" or
+                "BioMaterialExpressionKeyedFlipbook" or "BioMaterialExpressionWound" or "MaterialExpressionSceneTexture" or
+                "MaterialExpressionDestColor" or "MaterialExpressionDepthBiasedBlend" => 5,
+            _ => GlobalUnrealObjectInfo.IsA(className, "MaterialExpressionTextureSample", MEGame.LE3) ||
+                 GlobalUnrealObjectInfo.IsA(className, "MaterialExpressionFontSample", MEGame.LE3) ? 5 : 1
+        };
 
         public enum TextureDimension
         {
@@ -2862,7 +2874,7 @@ namespace LegendaryExplorerCore.Shaders
 
                 int outputIndex = input.GetProp<IntProperty>("OutputIndex")?.Value ?? 0;
                 if (outputIndex != 0 &&
-                    (outputIndex is < 1 or > 4 || !ReadInputMaskFlag(input, "Mask") || !HasChannelOutputs(expression.ClassName)))
+                    (outputIndex < 1 || outputIndex >= GetOutputCount(expression.ClassName) || !ReadInputMaskFlag(input, "Mask")))
                 {
                     errors.Add($"{source} selects output {outputIndex} on {ExpressionLabel(expression)}; multiple outputs are not supported yet.");
                     return null;
