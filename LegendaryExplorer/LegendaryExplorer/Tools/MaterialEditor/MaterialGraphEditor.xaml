@@ -7,14 +7,16 @@
              xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
              xmlns:level="clr-namespace:LegendaryExplorer.Tools.LevelEditor"
              xmlns:scene="clr-namespace:LegendaryExplorer.Tools.LevelEditor.Scene3D"
+             xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
              Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
-             FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+             FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" PreviewKeyDown="Editor_PreviewKeyDown">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
                 <ResourceDictionary Source="MaterialExpressionTemplates.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <converters:BoolEnabledConverter x:Key="BoolEnabledConverter" />
             <Style TargetType="fa:ImageAwesome">
                 <Setter Property="Foreground" Value="{StaticResource EditorText}" />
             </Style>
@@ -49,7 +51,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
-        <TextBlock x:Name="Empty" Text="Select a material, or create one from the Material menu." HorizontalAlignment="Center"
+        <TextBlock x:Name="Empty" HorizontalAlignment="Center" TextWrapping="Wrap" Margin="16"
                    VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" />
         <DockPanel x:Name="Root" Visibility="Collapsed">
             <Border DockPanel.Dock="Top" Background="{StaticResource EditorPanel}" Padding="7"
@@ -61,7 +63,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="MaterialName" Grid.Column="1" Margin="12,0,6,0"
-                             ToolTip="Name of the new export" AutomationProperties.Name="New material name" />
+                             ToolTip="Name of the new export, or Package.Name to put it in a package (a level's new materials need one)" AutomationProperties.Name="New material name" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Button x:Name="SaveCopyButton" Content="Save as New Material" Click="SaveCopy_Click"
                                 Background="{StaticResource EditorRaised}" />
@@ -73,10 +75,10 @@
                         </Button>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <Button Command="{Binding UndoCommand}" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo">
+                        <Button Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo">
                             <fa:ImageAwesome Icon="Solid_Undo" Width="14" />
                         </Button>
-                        <Button Command="{Binding RedoCommand}" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo">
+                        <Button Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo">
                             <fa:ImageAwesome Icon="Solid_Redo" Width="14" />
                         </Button>
                         <Border Style="{StaticResource EditorToolbarSeparator}" />
@@ -84,7 +86,7 @@
                             <Button Click="Frame_Click" ToolTip="Frame graph (F)" AutomationProperties.Name="Frame graph">
                                 <fa:ImageAwesome Icon="Solid_Expand" Width="14" />
                             </Button>
-                            <Button Command="{Binding AutoLayoutCommand}" ToolTip="Arrange expressions by their connections">
+                            <Button Command="{Binding AutoLayoutCommand}" IsEnabled="{Binding CanAutoLayout, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Arrange expressions by their connections">
                                 <StackPanel Orientation="Horizontal">
                                     <fa:ImageAwesome Icon="Solid_ProjectDiagram" Width="14" Margin="0,0,7,0" />
                                     <TextBlock Text="Auto Layout" />
@@ -189,8 +191,10 @@
                                     <Setter Property="ContextMenu">
                                         <Setter.Value>
                                             <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                <MenuItem Header="Duplicate" Command="{Binding Tag.DuplicateNodeCommand}" CommandParameter="{Binding DataContext}" />
-                                                <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}" />
+                                                <MenuItem Header="Duplicate" Command="{Binding Tag.DuplicateNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                          IsEnabled="{Binding DataContext.IsExpression, Converter={StaticResource BoolEnabledConverter}}" />
+                                                <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                          IsEnabled="{Binding DataContext.IsExpression, Converter={StaticResource BoolEnabledConverter}}" />
                                             </ContextMenu>
                                         </Setter.Value>
                                     </Setter>

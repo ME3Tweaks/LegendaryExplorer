@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorer.Tools.MaterialEditor.Expressions;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -17,6 +19,10 @@ public partial class MaterialGraphEditor
     private readonly List<IMEPackage> retiredInstancePreviews = [];
     private readonly List<InstanceParameterRow> instanceRows = [];
     private DispatcherOperation pendingInstancePreview;
+    //whether an instance preview update is running (UpdateInstancePreviewAsync), and whether edits made meanwhile wait for another
+    private bool updatingInstancePreview;
+    private bool instancePreviewQueued;
+    private MirrorPackage instancePreviewMirror;
 
     private void RefreshInstanceParameters()
     {
@@ -46,7 +52,7 @@ public partial class MaterialGraphEditor
                 if (disposed || opening || document != openedDocument) return;
                 var before = document.Snapshot();
                 mutation();
-                Property value = parameter.Kind == "Static mask"
+                Property value = parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask
                     ? new StructProperty("StaticComponentMaskParameter", [..row.Node.Properties.OfType<BoolProperty>().Select(p => p.DeepClone())], "ParameterValue")
                     : row.Node.Properties.GetProp<Property>("ParameterValue");
                 MaterialInstanceParameters.Set(parameter.IsStatic ? document.Draft.InstanceStatics : document.Draft.Root.Properties, parameter, value);
@@ -63,22 +69,22 @@ public partial class MaterialGraphEditor
 
     // A property owner for the existing node editors, never added to the graph canvas.
     private sealed class InstanceParameterRow(MaterialInstanceParameters.Parameter parameter, MaterialGraphNodeContext context)
-        : MaterialGraphNode(new(0, 0, "MaterialInstanceParameter", parameter.Kind == "Static mask"
+        : MaterialGraphNode(new(0, 0, "MaterialInstanceParameter", parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask
             ? parameter.Template.GetProp<StructProperty>("ParameterValue").Properties.DeepClone() : parameter.Template.Properties.DeepClone()), context)
     {
-        private readonly MaterialTexturePreview texturePreview = parameter.Kind == "Texture" ? new(context) : null;
+        private readonly MaterialTexturePreview texturePreview = parameter.Kind == MaterialInstanceParameters.ParameterKind.Texture ? new(context) : null;
         public bool IsOverride { get; set; } = parameter.IsOverride;
         public MaterialInstanceParameters.Parameter Parameter => parameter;
         public string Name => parameter.Name.Instanced;
-        public string Kind => parameter.Kind;
+        public string Kind => MaterialInstanceParameters.DisplayName(parameter.Kind);
         public string Source => IsOverride ? "Override" : "Inherited";
         public MaterialGraphPropertyEditor ValueEditor { get; private set; }
 
-        internal override string PropertyLabel(string name) => parameter.Kind == "Static mask" ? name : Name;
+        internal override string PropertyLabel(string name) => parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask ? name : Name;
 
         internal override IEnumerable<MaterialGraphPropertyEditor> CreateEditors()
         {
-            if (parameter.Kind == "Static mask")
+            if (parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask)
             {
                 foreach (var channel in Node.Properties.OfType<BoolProperty>()) yield return new MaterialBoolEditor(this, channel);
                 yield break;
@@ -89,11 +95,13 @@ public partial class MaterialGraphEditor
                 FloatProperty => new MaterialFloatEditor(this, value),
                 BoolProperty => new MaterialBoolEditor(this, value),
                 StructProperty { StructType: "LinearColor" } => new MaterialColorEditor(this, value),
-                ObjectProperty => new MaterialTextureEditor(this, value, parameter.TextureClass),
+                ObjectProperty => new MaterialTextureEditor(this, value, parameter.Requirement),
                 _ => null
             };
             if (ValueEditor != null) yield return ValueEditor;
         }
+
+        internal override void ReloadTexturePreview() => texturePreview?.Reload();
 
         internal override void RefreshAppearance()
         {
@@ -126,16 +134,65 @@ public partial class MaterialGraphEditor
         RecordEdit(before, affectsShaders: document.Draft.InstanceStaticsChanged);
     }
 
-    private void UpdateInstancePreview()
+    /// <summary>
+    /// Shows the instance with its draft's values. What it uses is brought into a mirror of the package (<see cref="MirrorPackage"/>), kept until what it
+    /// copied changes (<see cref="PackageChanged"/>); each update previews a copy of that mirror, made here, and given the draft's values on another
+    /// thread. One runs at a time: edits made meanwhile, and an apply's, are shown by another once it's shown. One that a static parameter's edit
+    /// overtakes, or that's of a document since replaced, is dropped: that edit's compile, or that document's preview, shows it
+    /// </summary>
+    private async Task UpdateInstancePreviewAsync()
     {
+        if (updatingInstancePreview)
+        {
+            instancePreviewQueued = true;
+            return;
+        }
+        var edited = document;
+        int revisionShown = shaderRevision;
         IMEPackage stage = null;
+        string error = null;
+        ExportEntry updated = null;
+        updatingInstancePreview = true;
+        instancePreviewQueued = false;
+        RefreshPreviewState();
         try
         {
-            using var stream = destination.SaveToStream(false);
+            // (drawing it uses its shader maps, and its parent's)
+            instancePreviewMirror ??= new MirrorPackage(destination, shaderMaps: true, tracksChanges: true);
+            var copy = (ExportEntry)instancePreviewMirror.Bring(material);
+            // The draft's textures are brought in here, where the packages they're from are read.
+            var properties = MaterialGraphBuild.InMirror(instancePreviewMirror, edited.Draft.Root.Properties, edited.Draft.Assets);
+            int index = copy.UIndex;
+            string filePath = instancePreviewMirror.Package.FilePath;
+            using var stream = instancePreviewMirror.Package.SaveToStream(false);
             stream.Position = 0;
-            stage = MEPackageHandler.OpenMEPackageFromStream(stream, destination.FilePath);
-            var updated = MaterialInstanceParameters.Apply(stage.GetUExport(material.UIndex), document.Draft.Root.Properties,
-                assets: document.Draft.Assets);
+            stage = await Task.Run(() =>
+            {
+                var package = MEPackageHandler.OpenMEPackageFromStream(stream, filePath);
+                try
+                {
+                    updated = MaterialInstanceParameters.Apply(package.GetUExport(index), properties);
+                    return package;
+                }
+                catch
+                {
+                    package.Dispose();
+                    throw;
+                }
+            });
+        }
+        catch (Exception e) { error = e.Message; }
+        updatingInstancePreview = false;
+        // Edits made meanwhile (or an apply's, which replaces the document) are shown by the next, once this one's is: it's newer than what's shown, so
+        // a drag shows its values as it goes
+        bool queued = instancePreviewQueued;
+        try
+        {
+            if (disposed || document != edited) return;
+            if (edited.Draft.InstanceStaticsChanged || shaderRevision != revisionShown) return;
+            previewRevision = previewAttempt = revisionShown;
+            previewError = error;
+            if (stage == null) return;
             if (instancePreview != null) retiredInstancePreviews.Add(instancePreview);
             instancePreview = stage;
             stage = null;
@@ -143,11 +200,36 @@ public partial class MaterialGraphEditor
             displayedBuild = null;
             previewMaterial = updated;
             previewCachesStale = true;
-            previewError = null;
             ShowPreview(preserveCamera: true);
         }
-        catch (Exception error) { previewError = error.Message; }
-        finally { stage?.Dispose(); }
+        catch (Exception e) { previewError = e.Message; }
+        finally
+        {
+            stage?.Dispose();
+            if (!disposed)
+            {
+                RefreshPreviewStatus();
+                if (queued && document is { IsInstance: true, Draft.InstanceStaticsChanged: false }) _ = UpdateInstancePreviewAsync();
+            }
+        }
+    }
+
+    //the mirror instance previews are made from (UpdateInstancePreviewAsync), which is the opened instance's. A running update has finished with it
+    private void ReleaseInstancePreviewMirror()
+    {
+        instancePreviewMirror?.Dispose();
+        instancePreviewMirror = null;
+        instancePreviewQueued = false;
+    }
+
+    //when another tool, or an apply, changes or removes what the instance preview's mirror copied, it's made again, and previews again
+    //exportChanges: the package's changes to its exports
+    private void RefreshStaleInstancePreview(IEnumerable<PackageUpdate> exportChanges)
+    {
+        if (instancePreviewMirror == null || !exportChanges.Any(update => instancePreviewMirror.IsBehind(update.Index)))
+            return;
+        ReleaseInstancePreviewMirror();
+        if (document is { IsInstance: true }) QueueInstancePreview();
     }
 
     private void QueueInstancePreview()
@@ -160,10 +242,7 @@ public partial class MaterialGraphEditor
         {
             pendingInstancePreview = null;
             if (disposed || opening || document != editedDocument || document.Draft.InstanceStaticsChanged) return;
-            UpdateInstancePreview();
-            previewRevision = shaderRevision;
-            previewAttempt = shaderRevision;
-            RefreshPreviewStatus();
+            _ = UpdateInstancePreviewAsync();
         }, DispatcherPriority.Background);
     }
 
@@ -172,22 +251,29 @@ public partial class MaterialGraphEditor
         if (!PackageWritesEnabled || opening || disposed) return;
         try
         {
-            material = MaterialInstanceParameters.Apply(material, document.Draft.Root.Properties, copy ? MaterialName.Text : null,
+            if (!copy) document.ThrowIfSourceChanged(material);
+            var saved = MaterialInstanceParameters.Apply(material, document.Draft.Root.Properties, copy ? MaterialName.Text : null,
                 document.Draft.Assets);
+            ReleaseInstancePreviewMirror();
+            if (ReopenApplied(saved) is not { } reopened) return;
             document.Dispose();
-            document = new MaterialGraphDocument(material);
-            undo.Clear();
-            redo.Clear();
-            dirty = false;
+            document = reopened;
+            // The same instance's users are the same: only a new one needs the package searched again.
+            if (saved != material) ResetPackagePreview(keepSelection: true);
+            material = saved;
+            ClearHistory();
             ShowSaveTarget();
             RefreshNodes();
-            ResetPackagePreview(keepSelection: true);
-            UpdateInstancePreview();
+            _ = UpdateInstancePreviewAsync();
             Status.Text = $"Applied {material.InstancedFullPath}. Save the package to keep it.";
             RefreshActions();
             RefreshPreviewStatus();
             MaterialChanged?.Invoke(this, EventArgs.Empty);
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error)
+        {
+            Status.Text = error.Message;
+            RefreshActions();
+        }
     }
 }

@@ -227,7 +227,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         UndoHistory.PropertyChanged += UndoHistory_PropertyChanged;
         //(an undone paste a dropped step held may have been the last user of its copied actor)
         UndoHistory.Dropped += ReleaseUnused;
-        assetPackages = new AssetPackages(this);
+        assetPackages = new AssetPackages(RenderContext);
         // What this window has of the copied actors is its own. It shares the clipboard with the other windows from when it's shown until it has closed
         // (a window that's never shown never closes)
         copiedActors = new CopiedActors(this);

@@ -17,6 +17,14 @@ internal sealed class MaterialTexturePreview(MaterialGraphNodeContext context) :
     private int version;
     private bool disposed;
 
+    /// <summary>Reads the thumbnail of the texture it shows again</summary>
+    internal void Reload()
+    {
+        var texture = Texture;
+        Texture = null;
+        Refresh(texture);
+    }
+
     internal void Refresh(IEntry texture)
     {
         if (disposed || ReferenceEquals(Texture, texture)) return;
@@ -60,6 +68,7 @@ internal abstract class TextureExpression(MaterialGraphDocument.Node node, Mater
     private readonly MaterialTexturePreview texturePreview = new(context);
     public override Brush Accent => MaterialGraphBrushes.Texture;
     public override string BodyTemplateKey => "TextureExpressionBody";
+    internal override void ReloadTexturePreview() => texturePreview.Reload();
     protected virtual string TextureProperty => "Texture";
     protected override string GetCaption() => texturePreview.Texture?.ObjectName.Instanced;
 

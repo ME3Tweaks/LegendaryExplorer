@@ -71,10 +71,10 @@ public sealed record AssetReference
     public string Description => Entry is not null ? InstancedFullPath : $"{SourcePath} (from {TemporaryPackages.FileName(SourceFile)})";
 
     /// <summary>
-    /// What it refers to: the destination's entry, or the export of the other file, opened through <paramref name="cache"/>. Null if the file can't be
-    /// opened or no longer has it
+    /// What it refers to: the destination's entry, or the export of the other file: a temporary package's (a chosen asset's copy: <see cref="AssetPackage"/>),
+    /// or a file's, opened through <paramref name="cache"/>. Null if the file can't be opened or no longer has it
     /// </summary>
-    public IEntry Find(PackageCache cache) => Entry ?? cache.GetCachedPackage(SourceFile)?.FindExport(SourcePath);
+    public IEntry Find(PackageCache cache) => Entry ?? (TemporaryPackages.Find(SourceFile) ?? cache.GetCachedPackage(SourceFile))?.FindExport(SourcePath);
 
     /// <summary>
     /// For a commit writing a reference to it into <paramref name="package"/>: its entry there. Another file's export must have been copied in, and the

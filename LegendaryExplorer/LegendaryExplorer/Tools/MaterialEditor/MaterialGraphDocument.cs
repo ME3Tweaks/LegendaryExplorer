@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Tools.LevelEditor;
@@ -64,13 +65,19 @@ internal sealed class MaterialGraphDocument : IDisposable
     }
 
     private readonly IMEPackage archivedPackage;
+    //the package the source is in, whose entries the draft's references are to
+    private readonly IMEPackage homePackage;
     private readonly ExportEntry graphSource;
     private readonly int originalIndex;
     private readonly string originalName;
     private readonly string originalPath;
+    //what the source's exports held when it was opened: the draft overwrites them, so it's refused when another tool has changed them since
+    private readonly byte[] sourceFingerprint;
     private int nextId = NewNodeStart;
     private int nextAssetId = int.MinValue;
     private readonly PackageCache assetPreviews = new();
+    //an instance's base material's, while it's the base's package's and unchanged: what static parameters are compiled from (BaseDocument)
+    private MaterialGraphDocument baseDocument;
 
     public bool IsStock { get; }
     public bool HasSource => originalIndex != 0;
@@ -98,8 +105,10 @@ internal sealed class MaterialGraphDocument : IDisposable
 
         if (!Supports(source)) throw new ArgumentException("Select an LE3 material or material instance.");
         originalIndex = source.UIndex;
+        homePackage = source.FileRef;
         originalName = source.ObjectName.Instanced;
         originalPath = source.MemoryFullPath;
+        sourceFingerprint = Fingerprint(source);
         ClassName = source.ClassName;
         IsDecal = MaterialInstanceParameters.IsDecalMaterial(source, assetPreviews);
 
@@ -165,10 +174,53 @@ internal sealed class MaterialGraphDocument : IDisposable
 
         bool hasWiring = props.OfType<StructProperty>().Any(p => p.GetProp<ObjectProperty>("Expression")?.Value is > 0);
         bool looksStripped = nodes.Count > 0 && !hasWiring &&
-            nodes.All(n => n.ClassName.Contains("Parameter", StringComparison.Ordinal) &&
+            nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "ParameterName", n.ClassName) != null &&
                 graphSource.FileRef.GetUExport(n.SourceIndex).GetProperty<IntProperty>(PositionX) == null);
         GraphAvailable = IsStock || ((expressions != null || hasWiring) && !looksStripped);
         Draft = new(new(0, 0, ClassName, props), nodes, nextId, errors);
+    }
+
+    /// <summary>The source and the expressions it owns: what writing a draft in place replaces</summary>
+    private static IEnumerable<ExportEntry> SourceExports(ExportEntry source) =>
+        (source.GetProperty<ArrayProperty<ObjectProperty>>("Expressions") ?? Enumerable.Empty<ObjectProperty>())
+        .Select(reference => source.FileRef.GetEntry(reference.Value)).OfType<ExportEntry>()
+        .Where(expression => expression.idxLink == source.UIndex).Distinct().Prepend(source);
+
+    //their data: what writing in place replaces (headers are left as they are, but for the expressions it trashes)
+    private static byte[] Fingerprint(ExportEntry source)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var export in SourceExports(source))
+        {
+            hash.AppendData(BitConverter.GetBytes(export.UIndex));
+            hash.AppendData(export.DataReadOnly);
+        }
+        return hash.GetHashAndReset();
+    }
+
+    /// <summary>
+    /// The document of <paramref name="baseMaterial"/>, this instance's base material in its own package, made once and kept while that's unchanged:
+    /// what each build compiles the instance's static parameters from. Called on that package's thread
+    /// </summary>
+    internal MaterialGraphDocument BaseDocument(ExportEntry baseMaterial)
+    {
+        if (baseDocument is { } kept && kept.homePackage == baseMaterial.FileRef && kept.originalIndex == baseMaterial.UIndex && kept.IsCurrent(baseMaterial))
+            return kept;
+        baseDocument?.Dispose();
+        baseDocument = null;
+        return baseDocument = new MaterialGraphDocument(baseMaterial);
+    }
+
+    //whether source, the opened export, is as it was when it was opened: its path, and its and its expressions' data
+    private bool IsCurrent(ExportEntry source) => source.ClassName == ClassName && source.MemoryFullPath == originalPath &&
+        Fingerprint(source).AsSpan().SequenceEqual(sourceFingerprint);
+
+    /// <summary>Throws if <paramref name="source"/>, the opened export in the package the draft is written to, was changed since it was opened</summary>
+    internal void ThrowIfSourceChanged(ExportEntry source)
+    {
+        if (!Fingerprint(source).AsSpan().SequenceEqual(sourceFingerprint))
+            throw new InvalidOperationException($"{originalName} was changed outside the material editor since it was opened. " +
+                "Reopen it to edit the current version, or save these edits as a new material.");
     }
 
     public void Restore(State state)
@@ -186,7 +238,8 @@ internal sealed class MaterialGraphDocument : IDisposable
         if (duplicate != null)
             foreach (var input in Inputs(node))
                 Connect(input, 0, 0, 0);
-        if (GlobalUnrealObjectInfo.IsA(className, "MaterialExpressionParameter", MEGame.LE3))
+        // Parameters are told apart by these: a texture or font parameter has one too, though it isn't a MaterialExpressionParameter.
+        if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "ExpressionGUID", className) != null)
             properties.AddOrReplaceProp(CommonStructs.GuidProp(Guid.NewGuid(), "ExpressionGUID"));
         Draft.Nodes.Add(node);
         return node;
@@ -304,42 +357,29 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     public ExportEntry WriteGraph(IMEPackage destination, State state, string newName) => WriteGraph(destination, state, newName, out _);
 
+    /// <summary>
+    /// Writes the draft to <paramref name="destination"/>, the package it was opened from: in place of its source, or as a new material named
+    /// <paramref name="newName"/> (a name, or a package path ending in one: <see cref="NewExportPath"/>)
+    /// </summary>
     /// <param name="nodeIds">The id of the node each expression export was written from, by its UIndex</param>
     public ExportEntry WriteGraph(IMEPackage destination, State state, string newName, out IReadOnlyDictionary<int, int> nodeIds)
     {
-        using var assetSources = new PackageCache();
-        var errors = Validate(state).ToArray();
-        if (errors.Length != 0) throw new InvalidDataException(string.Join(Environment.NewLine, errors));
-        if (!GraphAvailable) throw new InvalidOperationException("The source graph is unavailable.");
-
-        var source = HasSource ? destination.GetUExport(originalIndex) : null;
-        if (source != null && (source.ClassName != ClassName || source.MemoryFullPath != originalPath))
-            throw new InvalidOperationException("The source material changed. Reopen the material editor.");
+        ThrowIfUnwritable(state);
+        var source = Source(destination);
         bool copy = newName != null || source == null;
         ExportEntry material;
+        //the expressions an edit in place replaces, which it trashes once they're no longer the material's
+        ExportEntry[] replaced = [];
         if (copy)
         {
-            string name = newName?.Trim();
-            if (string.IsNullOrEmpty(name) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ||
-                !char.IsAsciiLetter(name[0]))
-                throw new ArgumentException("Enter a material name starting with a letter and using only letters, numbers and underscores.");
-            if (name.Equals(originalName, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("The copy must have a different object name.");
-            var parent = IsStock ? source.Parent : null;
-            string path = parent == null ? name : $"{parent.InstancedFullPath}.{name}";
-            bool forcedExport = IsStock && source.IsForcedExport;
-            string runtimePath = forcedExport ? path : $"{destination.FileNameNoExtension.StripUnrealLocalization()}.{path}";
-            if (Archive.Value.ContainsMaterialPath(runtimePath) || destination.FindEntry(path) != null ||
-                destination.FindImport(runtimePath) != null ||
-                destination.Exports.Any(e => e.MemoryFullPath.Equals(runtimePath, StringComparison.OrdinalIgnoreCase)))
-                throw new ArgumentException($"'{runtimePath}' already exists.");
-
+            var target = CopyTarget(destination, source, newName, out bool ownForcedExport);
+            var parent = target.CreateParent(destination);
             material = source?.Clone(newParentUIndex: parent?.UIndex ?? 0)
-                       ?? destination.CreateExport(name, ClassName, indexed: false);
+                       ?? destination.CreateExport(target.ObjectName, ClassName, parent, indexed: false);
             if (source != null)
             {
-                material.ObjectName = name;
-                if (!IsStock) material.SetForcedExportFlag(false);
+                material.ObjectName = target.ObjectName;
+                material.SetForcedExportFlag(ownForcedExport);
                 destination.AddExport(material);
             }
             material.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
@@ -351,28 +391,124 @@ internal sealed class MaterialGraphDocument : IDisposable
             // Enforce this at the writer as well as at the UI entry point.
             if (IsStock)
                 throw new InvalidOperationException("Stock materials must be saved as a renamed copy.");
+            ThrowIfSourceChanged(source);
             material = source;
+            replaced = SourceExports(source).Skip(1).ToArray();
         }
 
+        using var assetSources = new PackageCache();
+        var byNode = WriteExpressions(destination, destination, state, material, inPlace: !copy, entry => entry.UIndex,
+            (import, path) => destination.GetEntryOrAddImport(path, import.ClassName, import.PackageFile).UIndex,
+            asset => AssetPorting.Copy(asset, destination, assetSources).UIndex);
+        var kept = byNode.Values.ToHashSet();
+        var removed = replaced.Where(expression => !kept.Contains(expression)).ToArray();
+        if (removed.Length != 0) EntryPruner.TrashEntriesAndDescendants(removed);
+        nodeIds = byNode.ToDictionary(pair => pair.Value.UIndex, pair => pair.Key);
+        return material;
+    }
+
+    /// <summary>
+    /// Where a new material named <paramref name="newName"/> would be in <paramref name="destination"/>, the package the draft was opened from
+    /// (<see cref="WriteGraph(IMEPackage, State, string, out IReadOnlyDictionary{int, int})"/>): its path, and whether it's a forced export itself.
+    /// Throws if it can't be made there
+    /// </summary>
+    internal (string Path, bool OwnForcedExport) CopyPath(IMEPackage destination, string newName)
+    {
+        var target = CopyTarget(destination, Source(destination), newName, out bool ownForcedExport);
+        return (target.Path, ownForcedExport);
+    }
+
+    /// <summary>
+    /// Writes the draft, as it would be written to the package it was opened from, into <paramref name="mirror"/>, a mirror of that package, as a new
+    /// material named <paramref name="name"/> in <paramref name="parent"/> (one of its entries, or null for the top level): what it references there is
+    /// brought in (<see cref="MirrorPackage.Bring(IEntry)"/>). The package itself isn't changed. Called on the thread that owns the package the draft was
+    /// opened from: the mirror's level, or a file it imports from (<see cref="MirrorPackage.Loaded"/>)
+    /// </summary>
+    /// <param name="ownForcedExport">Whether the material is a forced export itself, as it is or will be in the package</param>
+    /// <param name="nodeIds">The id of the node each expression export was written from, by its UIndex</param>
+    public ExportEntry WriteGraphInto(MirrorPackage mirror, State state, IEntry parent, NameReference name, bool ownForcedExport,
+        out IReadOnlyDictionary<int, int> nodeIds)
+    {
+        ThrowIfUnwritable(state);
+        // A new material's package references are to the package it's made for, which the mirror is of.
+        var home = HasSource ? homePackage : mirror.Level;
+        var source = Source(home);
+        var target = mirror.Package;
+        var material = target.CreateExport(name, ClassName, parent, indexed: false);
+        material.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
+        material.SetForcedExportFlag(ownForcedExport);
+        var byNode = WriteExpressions(home, target, state, material, inPlace: false, entry => mirror.Bring(entry).UIndex,
+            (import, _) => AssetPorting.ImportOf(import, target).UIndex, asset => mirror.Bring(asset).UIndex);
+        // The source's compiled resource is what the compiler starts from, as a copy in its own package would be. Its references to the source's
+        // expressions are to those written from them (or none, for one the draft hasn't got); the rest are brought in.
+        var bySource = state.Nodes.Where(node => node.SourceIndex != 0 && !IsStock).GroupBy(node => node.SourceIndex)
+            .ToDictionary(group => group.Key, group => byNode[(group.FirstOrDefault(node => node.Id == node.SourceIndex) ?? group.First()).Id].UIndex);
+        if (source?.GetBinaryData<Material>() is { } binary)
+        {
+            binary.ForEachUIndex(target.Game, new AssetPorting.Renumber(index =>
+                index == 0 ? 0 : index == source.UIndex ? material.UIndex :
+                home.GetEntry(index) is { } entry && entry.idxLink == source.UIndex ? bySource.GetValueOrDefault(index) :
+                mirror.Bring(home.GetEntry(index))?.UIndex ?? 0));
+            material.WriteBinary(binary);
+        }
+        else material.WriteBinary(Material.Create());
+        nodeIds = byNode.ToDictionary(pair => pair.Value.UIndex, pair => pair.Key);
+        return material;
+    }
+
+    private void ThrowIfUnwritable(State state)
+    {
+        var errors = Validate(state).ToArray();
+        if (errors.Length != 0) throw new InvalidDataException(string.Join(Environment.NewLine, errors));
+        if (!GraphAvailable) throw new InvalidOperationException("The source graph is unavailable.");
+    }
+
+    //the opened material, in home, the package it was opened from; null for a new one
+    private ExportEntry Source(IMEPackage home)
+    {
+        var source = HasSource ? home.GetUExport(originalIndex) : null;
+        if (source != null && (source.ClassName != ClassName || source.MemoryFullPath != originalPath))
+            throw new InvalidOperationException("The source material changed. Reopen the material editor.");
+        return source;
+    }
+
+    //where a new material named newName goes in destination (NewExportPath.ForCopy), which must be free there and of the game's stock materials
+    private static NewExportPath CopyTarget(IMEPackage destination, ExportEntry source, string newName, out bool ownForcedExport)
+    {
+        var target = NewExportPath.ForCopy(destination, newName, source, out ownForcedExport, out string memoryPath);
+        // Where the game finds a stock material, it loads that one.
+        if (Archive.Value.ContainsMaterialPath(memoryPath)) throw new ArgumentException($"'{memoryPath}' already exists.");
+        return target;
+    }
+
+    /// <summary>
+    /// Writes the draft's expressions and properties to <paramref name="material"/>, in <paramref name="target"/>. References into
+    /// <paramref name="home"/>, the package the draft was opened from, are written as <paramref name="place"/> gives them, and imports of the archived
+    /// graph that home hasn't got as <paramref name="addImport"/> adds them
+    /// </summary>
+    /// <param name="inPlace">Whether the material is its source, whose expressions are written in place</param>
+    private Dictionary<int, ExportEntry> WriteExpressions(IMEPackage home, IMEPackage target, State state, ExportEntry material, bool inPlace,
+        Func<IEntry, int> place, Func<ImportEntry, string, int> addImport, Func<AssetReference, int> copyAsset)
+    {
         var byNode = new Dictionary<int, ExportEntry>();
         foreach (var node in state.Nodes)
         {
             var original = node.SourceIndex == 0 ? null :
-                IsStock ? archivedPackage.GetUExport(node.SourceIndex) : destination.GetUExport(node.SourceIndex);
+                IsStock ? archivedPackage.GetUExport(node.SourceIndex) : home.GetUExport(node.SourceIndex);
 
             ExportEntry entry;
-            if (original != null && !IsStock && !copy && node.Id == node.SourceIndex)
+            if (original != null && inPlace && node.Id == node.SourceIndex)
                 entry = original;
-            else if (original != null && !IsStock)
+            else if (original != null && !IsStock && target == home)
             {
                 entry = original.Clone(newParentUIndex: material.UIndex);
                 entry.ObjectName = UniqueChildName(material, original.ObjectName);
-                destination.AddExport(entry);
+                target.AddExport(entry);
             }
             else
             {
                 var name = UniqueChildName(material, original?.ObjectName ?? new NameReference(node.ClassName));
-                entry = destination.CreateExport(name, node.ClassName, material, indexed: false);
+                entry = target.CreateExport(name, node.ClassName, material, indexed: false);
             }
             byNode.Add(node.Id, entry);
         }
@@ -394,12 +530,11 @@ internal sealed class MaterialGraphDocument : IDisposable
         authored.AddOrReplaceProp(new ArrayProperty<ObjectProperty>(
             state.Nodes.Select(node => new ObjectProperty(byNode[node.Id].UIndex)), "Expressions"));
         material.WriteProperties(authored);
-        nodeIds = byNode.ToDictionary(pair => pair.Value.UIndex, pair => pair.Key);
-        return material;
+        return byNode;
 
         NameReference UniqueChildName(ExportEntry owner, NameReference desired)
         {
-            while (destination.FindEntry($"{owner.InstancedFullPath}.{desired.Instanced}") != null)
+            while (target.FindEntry($"{owner.InstancedFullPath}.{desired.Instanced}") != null)
                 desired = new NameReference(desired.Name, desired.Number + 1);
             return desired;
         }
@@ -422,25 +557,24 @@ internal sealed class MaterialGraphDocument : IDisposable
         int ResolveReference(int index, ExportEntry origin)
         {
             if (state.Assets.TryGetValue(index, out var asset))
-                return AssetPorting.Copy(asset, destination, assetSources).UIndex;
+                return copyAsset(asset);
             if (IsPackageReference(index))
-                return destination.GetEntry(index + NewNodeStart)?.UIndex
-                    ?? throw new InvalidDataException($"Package reference {index + NewNodeStart} is missing.");
+                return place(home.GetEntry(index + NewNodeStart)
+                    ?? throw new InvalidDataException($"Package reference {index + NewNodeStart} is missing."));
             if (origin != null)
             {
                 if (index == origin.UIndex) return material.UIndex;
                 if (byNode.TryGetValue(index, out var expression)) return expression.UIndex;
             }
-            if (!IsStock || origin == null) return destination.GetEntry(index)?.UIndex
-                ?? throw new InvalidDataException($"Package reference {index} is missing.");
+            if (!IsStock || origin == null) return place(home.GetEntry(index)
+                ?? throw new InvalidDataException($"Package reference {index} is missing."));
             var entry = archivedPackage.GetEntry(index)
                 ?? throw new InvalidDataException($"Archived reference {index} is missing.");
             string path = entry is ExportEntry export ? export.MemoryFullPath : entry.InstancedFullPath;
-            var match = destination.FindEntry(path, entry.ClassName) ?? destination.Exports.FirstOrDefault(e =>
+            var match = home.FindEntry(path, entry.ClassName) ?? home.Exports.FirstOrDefault(e =>
                 e.ClassName == entry.ClassName && e.MemoryFullPath.Equals(path, StringComparison.OrdinalIgnoreCase));
-            if (match != null) return match.UIndex;
-            if (entry is ImportEntry import)
-                return destination.GetEntryOrAddImport(path, import.ClassName, import.PackageFile).UIndex;
+            if (match != null) return place(match);
+            if (entry is ImportEntry import) return addImport(import, path);
             throw new InvalidDataException($"The archive reference {path} is missing from the destination.");
         }
     }
@@ -462,6 +596,7 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     public void Dispose()
     {
+        baseDocument?.Dispose();
         assetPreviews.Dispose();
         archivedPackage?.Dispose();
     }

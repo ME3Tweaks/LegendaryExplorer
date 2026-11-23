@@ -14,7 +14,8 @@ namespace LegendaryExplorer.Tools.MaterialEditor;
 /// <summary>Dynamic properties and detached static overrides for an instance parameter draft.</summary>
 internal static class MaterialInstanceParameters
 {
-    internal static readonly string[] Arrays = ["ScalarParameterValues", "VectorParameterValues", "TextureParameterValues"];
+    //an instance's parameter value properties, which its draft holds
+    private static readonly string[] DynamicArrays = [ArrayName(ParameterKind.Scalar), ArrayName(ParameterKind.Vector), ArrayName(ParameterKind.Texture)];
 
     internal static bool IsDecalMaterial(ExportEntry source, PackageCache cache)
     {
@@ -28,28 +29,60 @@ internal static class MaterialInstanceParameters
         return false;
     }
 
-    internal sealed record Parameter(NameReference Name, string Kind, StructProperty Template, IMEPackage Package,
+    internal enum ParameterKind { Scalar, Vector, Texture, StaticSwitch, StaticMask }
+
+    /// <summary>The property array a kind of parameter's values are in: an instance's for the dynamic kinds, a draft's static overrides
+    /// (<see cref="ReadStaticOverrides"/>) for the static ones, whose values are the static permutation's, not properties</summary>
+    internal static string ArrayName(ParameterKind kind) => kind switch
+    {
+        ParameterKind.Scalar => "ScalarParameterValues",
+        ParameterKind.Vector => "VectorParameterValues",
+        ParameterKind.Texture => "TextureParameterValues",
+        ParameterKind.StaticSwitch => "StaticSwitchParameterValues",
+        ParameterKind.StaticMask => "StaticComponentMaskParameterValues",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    //the struct each of ArrayName(kind)'s entries is
+    private static string StructName(ParameterKind kind) => kind switch
+    {
+        ParameterKind.Scalar => "ScalarParameterValue",
+        ParameterKind.Vector => "VectorParameterValue",
+        ParameterKind.Texture => "TextureParameterValue",
+        ParameterKind.StaticSwitch => "StaticSwitchParameterValue",
+        ParameterKind.StaticMask => "StaticComponentMaskParameterValue",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    internal static string DisplayName(ParameterKind kind) => kind switch
+    {
+        ParameterKind.StaticSwitch => "Static switch",
+        ParameterKind.StaticMask => "Static mask",
+        _ => kind.ToString()
+    };
+
+    internal sealed record Parameter(NameReference Name, ParameterKind Kind, StructProperty Template, IMEPackage Package,
         bool IsOverride)
     {
-        public string ArrayName => Kind + "ParameterValues";
-        public bool IsStatic => Kind is "Static switch" or "Static mask";
-        public string TextureClass { get; init; } = "Texture";
+        public string ArrayName => MaterialInstanceParameters.ArrayName(Kind);
+        public bool IsStatic => Kind is ParameterKind.StaticSwitch or ParameterKind.StaticMask;
+        //what a texture parameter's value can be
+        public MaterialReferenceRequirement Requirement { get; init; } = MaterialReferenceRequirement.OfClass("Texture");
         public string Value => Format(Template.GetProp<Property>("ParameterValue"), Package);
     }
 
     internal static IReadOnlyList<Parameter> Read(ExportEntry source, PropertyCollection draft, PackageCache cache,
         PropertyCollection staticOverrides = null)
     {
-        var result = new Dictionary<(string, NameReference), Parameter>();
+        var result = new Dictionary<(ParameterKind, NameReference), Parameter>();
         var visited = new HashSet<ExportEntry>();
         for (var current = source; current != null && visited.Add(current);)
         {
             bool local = current == source;
             var props = local ? draft : current.GetProperties();
-            foreach (string array in Arrays)
+            foreach (var kind in new[] { ParameterKind.Scalar, ParameterKind.Vector, ParameterKind.Texture })
             {
-                string kind = array.Replace("ParameterValues", "");
-                foreach (var parameter in props.GetProp<ArrayProperty<StructProperty>>(array)?.ToArray() ?? [])
+                foreach (var parameter in props.GetProp<ArrayProperty<StructProperty>>(ArrayName(kind))?.ToArray() ?? [])
                     if (parameter.GetProp<NameProperty>("ParameterName") is { } name &&
                         parameter.GetProp<Property>("ParameterValue") is FloatProperty or StructProperty or ObjectProperty)
                         result.TryAdd((kind, name.Value), new(name.Value, kind, parameter, current.FileRef, local));
@@ -63,16 +96,16 @@ internal static class MaterialInstanceParameters
                 {
                     var values = node.Properties;
                     if (values.GetProp<NameProperty>("ParameterName") is not { } name) continue;
-                    string kind;
+                    ParameterKind kind;
                     Property value;
                     if (node.ClassName == "MaterialExpressionStaticSwitchParameter")
                     {
-                        kind = "Static switch";
+                        kind = ParameterKind.StaticSwitch;
                         value = new BoolProperty(DefaultFlag("DefaultValue"), "ParameterValue");
                     }
                     else if (node.ClassName == "MaterialExpressionStaticComponentMaskParameter")
                     {
-                        kind = "Static mask";
+                        kind = ParameterKind.StaticMask;
                         value = new StructProperty("StaticComponentMaskParameter", [..new[] { "R", "G", "B", "A" }
                             .Select(c => new BoolProperty(DefaultFlag("Default" + c), c))], "ParameterValue");
                     }
@@ -88,34 +121,33 @@ internal static class MaterialInstanceParameters
                     if (reference.ResolveToEntry(current.FileRef) is not ExportEntry expression) continue;
                     var values = expression.GetProperties();
                     if (values.GetProp<NameProperty>("ParameterName") is not { } name) continue;
-                    string kind = expression.ClassName switch
+                    ParameterKind? found = expression.ClassName switch
                     {
-                        "MaterialExpressionScalarParameter" => "Scalar",
-                        "MaterialExpressionVectorParameter" => "Vector",
-                        _ when expression.IsA("MaterialExpressionTextureSampleParameter") => "Texture",
+                        "MaterialExpressionScalarParameter" => ParameterKind.Scalar,
+                        "MaterialExpressionVectorParameter" => ParameterKind.Vector,
+                        _ when expression.IsA("MaterialExpressionTextureSampleParameter") => ParameterKind.Texture,
                         _ => null
                     };
-                    if (kind == null) continue;
-                    var value = values.GetProp<Property>(kind == "Texture" ? "Texture" : "DefaultValue")?.DeepClone();
-                    value ??= kind == "Scalar" ? new FloatProperty(0) : kind == "Texture" ? new ObjectProperty(0) :
+                    if (found is not { } kind) continue;
+                    var value = values.GetProp<Property>(kind == ParameterKind.Texture ? "Texture" : "DefaultValue")?.DeepClone();
+                    value ??= kind == ParameterKind.Scalar ? new FloatProperty(0) : kind == ParameterKind.Texture ? new ObjectProperty(0) :
                         new StructProperty("LinearColor", [new FloatProperty(0, "R"), new FloatProperty(0, "G"),
                             new FloatProperty(0, "B"), new FloatProperty(0, "A")], isImmutable: true);
                     value.Name = "ParameterValue";
-                    var template = new StructProperty(kind + "ParameterValue", [new NameProperty(name.Value, "ParameterName"), value]);
+                    var template = new StructProperty(StructName(kind), [new NameProperty(name.Value, "ParameterName"), value]);
                     if (values.GetProp<StructProperty>("ExpressionGUID") is { } guid) template.Properties.Add(guid.DeepClone());
                     result.TryAdd((kind, name.Value), new(name.Value, kind, template, current.FileRef, false));
-                    if (kind == "Texture")
+                    if (kind == ParameterKind.Texture)
                         result[(kind, name.Value)] = result[(kind, name.Value)] with
                         {
-                            TextureClass = expression.IsA("MaterialExpressionTextureSampleParameterCube") ? "TextureCube" :
-                                expression.IsA("MaterialExpressionTextureSampleParameterMovie") ? "TextureMovie" : "Texture"
+                            Requirement = MaterialReferenceRequirement.For(expression.ClassName, "Texture", "Texture")
                         };
                 }
                 break;
             }
             var statics = local && staticOverrides != null ? staticOverrides : ReadStaticOverrides(current);
-            foreach (string kind in new[] { "Static switch", "Static mask" })
-                foreach (var p in statics.GetProp<ArrayProperty<StructProperty>>(kind + "ParameterValues")?.ToArray() ?? [])
+            foreach (var kind in new[] { ParameterKind.StaticSwitch, ParameterKind.StaticMask })
+                foreach (var p in statics.GetProp<ArrayProperty<StructProperty>>(ArrayName(kind))?.ToArray() ?? [])
                 {
                     var name = p.GetProp<NameProperty>("ParameterName").Value;
                     result.TryAdd((kind, name), new(name, kind, p, current.FileRef, local));
@@ -143,7 +175,8 @@ internal static class MaterialInstanceParameters
                 else
                 {
                     var entry = destination.FindEntry(text.Trim());
-                    if (entry == null || !entry.IsA("Texture")) throw new FormatException("Enter a texture import or export path in this package, or None.");
+                    if (entry == null || !parameter.Requirement.Accepts(entry))
+                        throw new FormatException($"Enter the path of a {parameter.Requirement.Description} import or export in this package, or None.");
                     texture.Value = entry.UIndex;
                 }
                 break;
@@ -182,7 +215,7 @@ internal static class MaterialInstanceParameters
         _ => ""
     };
 
-    private static Parameter StaticParameter(NameReference name, string kind, Property value, StructProperty guid,
+    private static Parameter StaticParameter(NameReference name, ParameterKind kind, Property value, StructProperty guid,
         IMEPackage package, bool local)
     {
         var template = new StructProperty("StaticParameter", [new NameProperty(name, "ParameterName"), value]);
@@ -190,13 +223,17 @@ internal static class MaterialInstanceParameters
         return new(name, kind, template, package, local);
     }
 
+    /// <summary>The binary of <paramref name="instance"/>'s static permutation, or null if it hasn't one: the game reads none unless bHasStaticPermutationResource says so</summary>
+    internal static MaterialInstance StaticPermutation(ExportEntry instance) =>
+        instance.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true ? instance.GetBinaryData<MaterialInstance>() : null;
+
     internal static PropertyCollection ReadStaticOverrides(ExportEntry instance)
     {
         PropertyCollection result = [];
-        if (instance.GetBinaryData<MaterialInstance>()?.SM3StaticParameterSet is not { } key) return result;
+        if (StaticPermutation(instance)?.SM3StaticParameterSet is not { } key) return result;
         foreach (var p in key.StaticSwitchParameters.Where(p => p.bOverride))
         {
-            var parameter = StaticParameter(p.ParameterName, "Static switch", new BoolProperty(p.Value, "ParameterValue"),
+            var parameter = StaticParameter(p.ParameterName, ParameterKind.StaticSwitch, new BoolProperty(p.Value, "ParameterValue"),
                 CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), instance.FileRef, true);
             Set(result, parameter, parameter.Template.GetProp<Property>("ParameterValue"));
         }
@@ -204,7 +241,7 @@ internal static class MaterialInstanceParameters
         {
             var value = new StructProperty("StaticComponentMaskParameter", [new BoolProperty(p.R, "R"), new BoolProperty(p.G, "G"),
                 new BoolProperty(p.B, "B"), new BoolProperty(p.A, "A")], "ParameterValue");
-            var parameter = StaticParameter(p.ParameterName, "Static mask", value,
+            var parameter = StaticParameter(p.ParameterName, ParameterKind.StaticMask, value,
                 CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), instance.FileRef, true);
             Set(result, parameter, value);
         }
@@ -217,12 +254,12 @@ internal static class MaterialInstanceParameters
         return new()
         {
             BaseMaterialId = id,
-            StaticSwitchParameters = values.Where(p => p.Kind == "Static switch").Select(p => new StaticParameterSet.StaticSwitchParameter
+            StaticSwitchParameters = values.Where(p => p.Kind == ParameterKind.StaticSwitch).Select(p => new StaticParameterSet.StaticSwitchParameter
             {
                 ParameterName = p.Name, bOverride = p.IsOverride, ExpressionGUID = CommonStructs.GetGuid(p.Template.GetProp<StructProperty>("ExpressionGUID")),
                 Value = p.Template.GetProp<BoolProperty>("ParameterValue").Value
             }).ToArray(),
-            StaticComponentMaskParameters = values.Where(p => p.Kind == "Static mask").Select(p =>
+            StaticComponentMaskParameters = values.Where(p => p.Kind == ParameterKind.StaticMask).Select(p =>
             {
                 var mask = p.Template.GetProp<StructProperty>("ParameterValue");
                 return new StaticParameterSet.StaticComponentMaskParameter
@@ -245,6 +282,19 @@ internal static class MaterialInstanceParameters
         return target;
     }
 
+    /// <summary>
+    /// Where a copy of <paramref name="source"/> named <paramref name="newName"/> would be (<see cref="NewExportPath"/>): its path, and whether it's a
+    /// forced export itself. Throws if it can't be made
+    /// </summary>
+    internal static (string Path, bool OwnForcedExport) CopyPath(ExportEntry source, string newName)
+    {
+        var place = CopyTarget(source, newName, out bool ownForcedExport);
+        return (place.Path, ownForcedExport);
+    }
+
+    private static NewExportPath CopyTarget(ExportEntry source, string newName, out bool ownForcedExport) =>
+        NewExportPath.ForCopy(source.FileRef, newName, source, out ownForcedExport, out _);
+
     // The compiled installer owns the transaction covering both these properties and the shader cache.
     internal static ExportEntry Write(ExportEntry source, PropertyCollection draft, string newName,
         IReadOnlyDictionary<int, AssetReference> assets)
@@ -253,17 +303,15 @@ internal static class MaterialInstanceParameters
         ExportEntry target = source;
         if (newName != null)
         {
-            string name = newName.Trim();
-            if (name.Length == 0 || !char.IsAsciiLetter(name[0]) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-                throw new ArgumentException("Enter a name starting with a letter and using only letters, numbers and underscores.");
-            string path = source.Parent == null ? name : $"{source.Parent.InstancedFullPath}.{name}";
-            if (source.FileRef.FindEntry(path) != null) throw new ArgumentException($"'{path}' already exists.");
-            target = source.Clone();
-            target.ObjectName = name;
+            var place = CopyTarget(source, newName, out bool ownForcedExport);
+            var parent = place.CreateParent(source.FileRef);
+            target = source.Clone(newParentUIndex: parent?.UIndex ?? 0);
+            target.ObjectName = place.ObjectName;
+            target.SetForcedExportFlag(ownForcedExport);
         }
         // Keep unrelated properties and the binary, including the compiled static permutation.
         var properties = target.GetProperties();
-        foreach (string name in Arrays)
+        foreach (string name in DynamicArrays)
         {
             properties.RemoveNamedProperty(name);
             if (draft.GetProp<Property>(name) is not { } value) continue;

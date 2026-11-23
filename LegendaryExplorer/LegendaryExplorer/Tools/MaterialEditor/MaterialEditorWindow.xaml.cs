@@ -171,6 +171,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         RefreshMaterials();
         //removed from the package, or no longer a material, by another tool
         if (Editor.Material is { } edited && !Materials.Contains(edited)) _ = Editor.CloseAsync();
+        else Editor.PackageChanged(updates);
     }
 
     private void OpenFile()

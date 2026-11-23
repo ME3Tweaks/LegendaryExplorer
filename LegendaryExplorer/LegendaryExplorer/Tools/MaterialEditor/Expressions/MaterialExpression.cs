@@ -40,8 +40,9 @@ internal abstract class MaterialExpression(MaterialGraphDocument.Node node, Mate
         new(this, MaterialGraphPropertyEditor.Template(this, property)) { PropertyName = property };
     protected MaterialColorEditor FlatColorField(bool alpha) =>
         new(this, new StructProperty("LinearColor", [], "Value", true), flat: true, hasAlpha: alpha) { PropertyName = "Value" };
-    protected MaterialTextureEditor TextureField(string property, string requiredClass) =>
-        new(this, MaterialGraphPropertyEditor.Template(this, property), requiredClass) { PropertyName = property };
+    protected MaterialTextureEditor TextureField(string property, string declaredClass) =>
+        new(this, MaterialGraphPropertyEditor.Template(this, property), MaterialReferenceRequirement.For(Node.ClassName, property, declaredClass))
+        { PropertyName = property };
 }
 
 // Unknown/custom classes keep their serialized inputs and authored output masks editable.

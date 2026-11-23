@@ -62,7 +62,7 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
                 NameProperty or StrProperty => new MaterialTextEditor(owner, property),
                 StructProperty { StructType: "LinearColor" } => new MaterialColorEditor(owner, property),
                 ObjectProperty when info?.Reference != null && GlobalUnrealObjectInfo.IsA(info.Reference, "Texture", MEGame.LE3) =>
-                    new MaterialTextureEditor(owner, property, info.Reference),
+                    new MaterialTextureEditor(owner, property, MaterialReferenceRequirement.For(owner.Node.ClassName, property.Name.Name, info.Reference)),
                 _ => null
             };
             if (editor != null) yield return editor;
@@ -211,19 +211,11 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
     public ICommand ClearCommand { get; }
     public string Value => Owner.Context.ResolveReference(Owner.Node, ((ObjectProperty)Current).Value)?.InstancedFullPath ?? "Choose texture…";
 
-    internal MaterialTextureEditor(MaterialGraphNode owner, Property template, string requiredClass) : base(owner, template)
+    internal MaterialTextureEditor(MaterialGraphNode owner, Property template, MaterialReferenceRequirement requirement) : base(owner, template)
     {
-        // These expressions inherit a generic Texture property but require a specific texture type.
-        if (template.Name.Name == "Texture")
-        {
-            if (GlobalUnrealObjectInfo.IsA(owner.Node.ClassName, "MaterialExpressionTextureSampleParameterCube", MEGame.LE3))
-                requiredClass = "TextureCube";
-            else if (GlobalUnrealObjectInfo.IsA(owner.Node.ClassName, "MaterialExpressionTextureSampleParameterMovie", MEGame.LE3))
-                requiredClass = "TextureMovie";
-        }
         BrowseCommand = new GenericCommand(() =>
         {
-            var asset = Owner.Context.PickAsset?.Invoke(Label, requiredClass);
+            var asset = Owner.Context.PickAsset?.Invoke(Label, requirement);
             if (asset == null || Owner.IsDisposed) return;
             var current = Owner.Context.ResolveReference(Owner.Node, ((ObjectProperty)Current).Value);
             if (current != null && (asset.Entry == current || asset.IsExternal &&

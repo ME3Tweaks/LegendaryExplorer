@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialShaderCompilation;
 using LegendaryExplorerCore.GameFilesystem;
@@ -32,46 +32,71 @@ internal enum MaterialGraphBuildScope
     MaterialAndInstances
 }
 
+/// <summary>
+/// A compile of a draft (a material's graph, or an instance's parameters), made in a mirror of its package (<see cref="MirrorPackage"/>) that holds what
+/// the draft uses, which it previews from. Applying it commits the draft to the package, as the Level Editor commits: the draft is written there, and
+/// the compiled shaders are installed for what it wrote
+/// </summary>
 internal sealed partial class MaterialGraphBuild : IDisposable
 {
     private readonly MaterialGraphDocument document;
     private readonly MaterialGraphDocument.State graph;
     private readonly string newName;
-    //the destination's fingerprint when it was copied, to apply to; null for a preview, which isn't applied
-    private readonly byte[] baseline;
+    private readonly MaterialGraphBuildScope scope;
+    private readonly MirrorPackage mirror;
     private readonly List<CompiledResource> resources = [];
-    private readonly List<IMEPackage> compilationPackages = [];
+    //the mirror's copies of the package's instances this recompiles
+    private readonly List<ExportEntry> instanceCopies = [];
+    //the base graph an instance's static permutation is compiled from, as a material of its own in the mirror, if it was written when staging
+    private ExportEntry instanceGraph;
+    private IReadOnlyDictionary<int, int> nodeIds = new Dictionary<int, int>();
+    private bool applied;
 
     private sealed record CompiledResource(int ExportIndex, Guid Id, StaticParameterSet Key,
         MaterialShaderCompileResult Result, int[] InstanceTextures = null, int[] UniformTextures = null);
 
-    public IMEPackage Package { get; }
+    /// <summary>The mirror it's compiled in, which its preview draws from</summary>
+    public IMEPackage Package => mirror.Package;
+    /// <summary>What it compiled, in <see cref="Package"/></summary>
     public ExportEntry Material { get; private set; }
 
-    private MaterialGraphBuild(MaterialGraphDocument document, MaterialGraphDocument.State graph,
-        string newName, byte[] baseline, IMEPackage package)
+    private MaterialGraphBuild(MaterialGraphDocument document, MaterialGraphDocument.State graph, string newName, MaterialGraphBuildScope scope,
+        MirrorPackage mirror)
     {
         this.document = document;
         this.graph = graph;
         this.newName = newName;
-        this.baseline = baseline;
-        Package = package;
+        this.scope = scope;
+        this.mirror = mirror;
     }
 
+    /// <summary>
+    /// Compiles <paramref name="graph"/>, a draft of <paramref name="document"/>, which was opened from <paramref name="destination"/>. Called on the thread
+    /// that owns it, which reads it only to bring what the draft uses into the build's mirror; the compiler, on another thread, sees only the mirror
+    /// </summary>
+    /// <param name="newName">What a copy is named (<see cref="NewExportPath"/>), or null to apply it in place</param>
     /// <param name="importedTextures">Where the metadata of textures imported from other files is kept between builds, or null to read it each time</param>
+    /// <param name="loadedFiles">
+    /// Where the files <paramref name="destination"/> imports from (an instance's parents') are kept open between builds, which run one at a time, or
+    /// null to open them for this one (<see cref="MirrorPackage.Loaded"/>)
+    /// </param>
     public static async Task<MaterialGraphBuild> CompileAsync(IMEPackage destination, MaterialGraphDocument document,
         MaterialGraphDocument.State graph, string newName, MaterialGraphBuildScope scope,
-        IProgress<string> progress, CancellationToken token, ImportedTextureCache importedTextures = null)
+        IProgress<string> progress, CancellationToken token, ImportedTextureCache importedTextures = null, PackageCache loadedFiles = null)
     {
-        // Read the editor-owned package on its owning thread. The compiler sees only a private copy.
-        using var stream = destination.SaveToStream(false);
-        stream.Position = 0;
-        byte[] baseline = scope == MaterialGraphBuildScope.Preview ? null : GetFingerprint(stream);
-        var stage = MEPackageHandler.OpenMEPackageFromStream(stream, destination.FilePath);
-        var build = new MaterialGraphBuild(document, graph, newName, baseline, stage);
+        token.ThrowIfCancellationRequested();
+        var gameRoot = LE3Directory.DefaultGamePath;
+        var shaderDirectory = gameRoot == null ? null : Path.Combine(gameRoot, "Engine", "Shaders");
+        if (shaderDirectory == null || !Directory.Exists(shaderDirectory))
+            throw new DirectoryNotFoundException("Set LEX's LE3 installation path to compile materials.");
+
+        // What's brought in is recompiled, so it needs none of its shader maps.
+        var build = new MaterialGraphBuild(document, graph, newName, scope, new MirrorPackage(destination, shaderMaps: false, loadedFiles));
         try
         {
-            await Task.Run(() => build.CompileAsync(scope, importedTextures, progress, token), token);
+            if (document.IsInstance) build.StageInstance(destination);
+            else build.StageMaterial(destination);
+            await Task.Run(() => build.CompileAsync(shaderDirectory, destination.FilePath, importedTextures, progress, token), token);
             return build;
         }
         catch
@@ -81,67 +106,86 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         }
     }
 
-    private async Task CompileAsync(MaterialGraphBuildScope scope, ImportedTextureCache importedTextures, IProgress<string> progress, CancellationToken token)
+    //writes the graph into the mirror, with the package's static-permutation instances of it that an edit in place recompiles
+    private void StageMaterial(IMEPackage destination)
+    {
+        var source = document.HasSource ? destination.GetUExport(document.SourceIndex) : null;
+        var (path, ownForcedExport) = newName != null ? document.CopyPath(destination, newName)
+            : source != null ? (source.InstancedFullPath, source.ExportFlags.HasFlag(UnrealFlags.EExportFlags.ForcedExport)) : ("NewMaterial", false);
+        Material = document.WriteGraphInto(mirror, graph, mirror.ParentFor(path), NameReference.FromInstancedString(path.Split('.')[^1]), ownForcedExport,
+            out nodeIds);
+        if (scope != MaterialGraphBuildScope.MaterialAndInstances || newName != null || source == null) return;
+        BringLocalInstancesOf(destination, source);
+    }
+
+    //the package's static-permutation instances of material (one of its exports), which an edit of it in place recompiles
+    private void BringLocalInstancesOf(IMEPackage package, ExportEntry material)
+    {
+        var local = new LocalExports(package);
+        foreach (var instance in package.Exports.Where(e => e != material && e.IsA("MaterialInstance") &&
+                     e.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true).ToArray())
+            if (GetLocalParentChain(instance, material, local) != null)
+                BringInstance(instance);
+    }
+
+    private void BringInstance(ExportEntry instance)
+    {
+        // An instance whose static permutation can't be read can't be recompiled, and porting couldn't copy it.
+        try
+        {
+            if (MaterialInstanceParameters.StaticPermutation(instance) is not { SM3StaticPermutationResource: not null, SM3StaticParameterSet: not null })
+                throw new InvalidDataException($"{instance.InstancedFullPath} has an unreadable static permutation.");
+        }
+        catch (EndOfStreamException e)
+        {
+            throw new InvalidDataException($"{instance.InstancedFullPath} has an unreadable static permutation.", e);
+        }
+        instanceCopies.Add((ExportEntry)mirror.Bring(instance));
+    }
+
+    private async Task CompileAsync(string shaderDirectory, string destinationFile, ImportedTextureCache importedTextures,
+        IProgress<string> progress, CancellationToken token)
     {
         bool preview = scope == MaterialGraphBuildScope.Preview;
         token.ThrowIfCancellationRequested();
-        var gameRoot = LE3Directory.DefaultGamePath;
-        var shaderDirectory = gameRoot == null ? null : Path.Combine(gameRoot, "Engine", "Shaders");
-        if (shaderDirectory == null || !Directory.Exists(shaderDirectory))
-            throw new DirectoryNotFoundException("Set LEX's LE3 installation path to compile materials.");
-
         if (document.IsInstance)
         {
-            await CompileInstanceAsync(scope, shaderDirectory, importedTextures, progress, token);
+            await CompileInstanceAsync(shaderDirectory, destinationFile, importedTextures, progress, token);
             return;
         }
 
-        Material = document.WriteGraph(Package, graph, newName, out var nodeIds);
         var context = Material.GetBinaryData<Material>()?.SM3MaterialResource ?? MaterialResource.Create();
         var snapshot = LE3ShaderSourceSnapshot.FromDirectory(shaderDirectory, 1252);
-        using var assets = new CompilationAssets(Package, importedTextures);
+        using var assets = new CompilationAssets(Package, destinationFile, importedTextures);
         var compiler = new MaterialShaderCompilationService(new() { Enabled = true });
         Guid baseId = Guid.NewGuid();
         var baseResult = await Compile(Material, context, null, baseId);
         var baseKey = (StaticParameterSet)baseId;
         resources.Add(new(Material.UIndex, baseId, baseKey, baseResult));
 
-        if (scope == MaterialGraphBuildScope.MaterialAndInstances && newName == null)
+        var compiled = new Dictionary<StaticParameterSet, (Guid Id, MaterialShaderCompileResult Result)>
         {
-            var compiled = new Dictionary<StaticParameterSet, (Guid Id, MaterialShaderCompileResult Result)>
-            {
-                [baseKey] = (baseId, baseResult)
-            };
-            // Materialize the list before compilation adds any imports.
-            foreach (var instance in Package.Exports.Where(e => e.IsA("MaterialInstance") &&
-                         e.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true).ToArray())
-            {
-                var parents = GetLocalParentChain(instance, Material);
-                if (parents == null) continue;
-                token.ThrowIfCancellationRequested();
+            [baseKey] = (baseId, baseResult)
+        };
+        var inMirror = new LocalExports(Package);
+        foreach (var instance in instanceCopies)
+        {
+            var parents = GetLocalParentChain(instance, Material, inMirror);
+            if (parents == null) throw new InvalidDataException($"{instance.InstancedFullPath} isn't an instance of the material in its copy.");
+            token.ThrowIfCancellationRequested();
 
-                MaterialInstance instanceBinary;
-                try
-                {
-                    instanceBinary = instance.GetBinaryData<MaterialInstance>();
-                }
-                catch (EndOfStreamException e)
-                {
-                    throw new InvalidDataException($"{instance.InstancedFullPath} has an unreadable static permutation.", e);
-                }
-                if (instanceBinary?.SM3StaticPermutationResource == null || instanceBinary.SM3StaticParameterSet == null)
-                    throw new InvalidDataException($"{instance.InstancedFullPath} has an unreadable static permutation.");
-                var key = GetEffectiveKey(parents, graph, baseId);
-                if (!compiled.TryGetValue(key, out var shader))
-                {
-                    var id = Guid.NewGuid();
-                    shader = (id, await Compile(instance, instanceBinary.SM3StaticPermutationResource, key, id));
-                    compiled.Add(key, shader);
-                }
-
-                int[] textures = GetInstanceTextures(parents, shader.Result.Translation);
-                resources.Add(new(instance.UIndex, shader.Id, key, shader.Result, textures));
+            // (its static permutation, which BringInstance checked the package's could be read)
+            var instanceBinary = instance.GetBinaryData<MaterialInstance>();
+            var key = GetEffectiveKey(parents, graph, baseId);
+            if (!compiled.TryGetValue(key, out var shader))
+            {
+                var id = Guid.NewGuid();
+                shader = (id, await Compile(instance, instanceBinary.SM3StaticPermutationResource, key, id));
+                compiled.Add(key, shader);
             }
+
+            int[] textures = GetInstanceTextures(parents, shader.Result.Translation);
+            resources.Add(new(instance.UIndex, shader.Id, key, shader.Result, textures));
         }
 
         token.ThrowIfCancellationRequested();
@@ -159,7 +203,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                 Resource = resource,
                 ResourceId = id,
                 ResolvedStaticParameters = parameters,
-                FriendlyName = namedExport.InstancedFullPath,
+                FriendlyName = namedExport.MemoryFullPath,
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata,
                 GetFontTexturePages = assets.GetFontPages,
@@ -185,49 +229,49 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         }
     }
 
+    /// <summary>
+    /// Commits the draft to <paramref name="destination"/>, the package it was opened from, as a Level Editor commit does, all or nothing: writes it
+    /// there, installs the shaders compiled for it, then drops the shader maps nothing in the package uses, and their shaders. Called on its thread, once
+    /// </summary>
     public ExportEntry Apply(IMEPackage destination)
     {
-        if (baseline == null) throw new InvalidOperationException("A preview build has only the preview's shaders, and can't be applied.");
-        using (var snapshot = destination.SaveToStream(false))
-            if (!GetFingerprint(snapshot).AsSpan().SequenceEqual(baseline))
-                throw new InvalidOperationException("The PCC changed during compilation. Reopen the material editor and retry.");
+        if (scope == MaterialGraphBuildScope.Preview) throw new InvalidOperationException("A preview build has only the preview's shaders, and can't be applied.");
+        if (applied) throw new InvalidOperationException("This build was already applied.");
+        if (destination != mirror.Level) throw new ArgumentException("A build is applied to the package it was compiled for.", nameof(destination));
 
         using var edit = PackageEditScope.Begin(destination);
-        var material = document.IsInstance ? WriteInstance(destination) : document.WriteGraph(destination, graph, newName);
-        if (material.UIndex != Material.UIndex)
-            throw new InvalidDataException("The compiled material no longer matches its destination export.");
-        Install(destination);
+        var written = document.IsInstance ? WriteInstance(destination) : document.WriteGraph(destination, graph, newName);
+        // (a path in a package is matched ignoring case)
+        if (written.ClassName != Material.ClassName || !written.MemoryFullPath.Equals(Material.MemoryFullPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The compiled material no longer matches what it's applied as.");
+        Install(destination, written);
+        // Each build installs its shaders under new ids, so the maps it replaced, and their shaders, are dropped here. Those the game's global shader
+        // cache also has are kept: the package is left using its own.
+        ShaderCacheManipulator.CompactSeekFreeShaderCaches(destination, localOnly: true);
         edit.Complete();
-        return material;
+        applied = true;
+        return written;
     }
 
-    private void Install(IMEPackage package)
+    /// <summary>Installs the compiled shaders in <paramref name="package"/>: the mirror, or the package it mirrors, for <paramref name="written"/>, what the draft was committed as there</summary>
+    private void Install(IMEPackage package, ExportEntry written = null)
     {
-        // Compilation resolves additional font-page imports on the isolated package. Replay those table
-        // entries before writing a resource whose texture indices can point into them.
-        if (package != Package)
+        // What the compile wrote references in the mirror is found in the package by path (MirrorPackage.Counterpart). An import the compile
+        // added (a font's page) is added there too.
+        bool committing = package != Package;
+        int InPackage(int index)
         {
-            foreach (var import in Package.Imports)
-            {
-                if (package.IsImport(import.UIndex))
-                {
-                    var existing = package.GetImport(import.UIndex);
-                    if (existing.InstancedFullPath != import.InstancedFullPath || existing.ClassName != import.ClassName)
-                        throw new InvalidDataException($"The compiled import {import.InstancedFullPath} moved.");
-                    continue;
-                }
-                // Cache creation can append its own class import after all graph and texture imports.
-                if (package.GetEntryOrAddImport(import.InstancedFullPath, import.ClassName, import.PackageFile).UIndex != import.UIndex)
-                    throw new InvalidDataException($"The compiled import {import.InstancedFullPath} could not be replayed.");
-            }
+            if (!committing) return index;
+            var entry = Package.GetEntry(index) ?? throw new InvalidDataException($"Compiled reference {index} is invalid.");
+            if (entry == Material) return written.UIndex;
+            return (mirror.CounterpartOrImport(entry) ?? throw new InvalidDataException(
+                $"{entry.InstancedFullPath}, which the compiled material uses, isn't in {Path.GetFileName(package.FilePath)}.")).UIndex;
         }
 
         var cacheExport = package.CreateShaderCache();
         if (cacheExport.ClassName != "ShaderCache")
             throw new InvalidDataException("SeekFreeShaderCache is occupied by another export.");
-        // A preview draws only this material, from the private copy, so its cache holds only these shaders: a level's is many MB, to read and rewrite
-        // here, and for the preview to read again
-        var cache = baseline == null ? ShaderCache.Create() : cacheExport.GetBinaryData<ShaderCache>();
+        var cache = cacheExport.GetBinaryData<ShaderCache>();
 
         foreach (var group in resources.GroupBy(r => r.Key))
         {
@@ -248,23 +292,16 @@ internal sealed partial class MaterialGraphBuild : IDisposable
 
             MergeCrcs(fragment.ShaderTypeCRCMap, cache.ShaderTypeCRCMap);
             MergeCrcs(fragment.VertexFactoryTypeCRCMap, cache.VertexFactoryTypeCRCMap);
+            // A shader map refers to no object (its textures are indices into its material's resource's), so it's the same in either package.
             fragment.MergeInto(cache);
         }
 
         foreach (var compiled in resources)
         {
-            var textures = compiled.UniformTextures ?? compiled.Result.Fragment.UniformExpressionTextures;
-            foreach (int index in textures.Concat(compiled.InstanceTextures ?? []))
-            {
-                var entry = package.GetEntry(index);
-                var compiledEntry = Package.GetEntry(index);
-                if (entry == null || compiledEntry == null || entry.ClassName != compiledEntry.ClassName ||
-                    entry.InstancedFullPath != compiledEntry.InstancedFullPath)
-                    throw new InvalidDataException($"Compiled texture reference {index} is invalid.");
-            }
-
-            var resource = LE3MaterialResourceBuilder.Build(compiled.Result.Translation, compiled.Id, textures, compiled.InstanceTextures);
-            var entryToWrite = package.GetUExport(compiled.ExportIndex);
+            int[] textures = (compiled.UniformTextures ?? compiled.Result.Fragment.UniformExpressionTextures).Select(InPackage).ToArray();
+            int[] instanceTextures = compiled.InstanceTextures?.Select(InPackage).ToArray();
+            var resource = LE3MaterialResourceBuilder.Build(compiled.Result.Translation, compiled.Id, textures, instanceTextures);
+            var entryToWrite = package.GetUExport(InPackage(compiled.ExportIndex));
             if (!entryToWrite.IsA("MaterialInstance"))
             {
                 var binary = entryToWrite.GetBinaryData<Material>() ?? LegendaryExplorerCore.Unreal.BinaryConverters.Material.Create();
@@ -273,7 +310,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             }
             else
             {
-                var binary = entryToWrite.GetBinaryData<MaterialInstance>();
+                var binary = MaterialInstanceParameters.StaticPermutation(entryToWrite) ?? MaterialInstance.Create();
                 binary.SM3StaticParameterSet = compiled.Key;
                 binary.SM3StaticPermutationResource = resource;
                 entryToWrite.WriteProperty(new BoolProperty(true, "bHasStaticPermutationResource"));
@@ -294,24 +331,37 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         }
     }
 
-    private static List<ExportEntry> GetLocalParentChain(ExportEntry instance, ExportEntry material)
+    /// <summary>
+    /// <paramref name="instance"/> and its parents up to <paramref name="ancestor"/>, all in its package (<paramref name="local"/>'s), or null if its
+    /// parents leave the package before reaching it: those in another file can't be any of the package's descendants
+    /// </summary>
+    private static List<ExportEntry> GetLocalParentChain(ExportEntry instance, ExportEntry ancestor, LocalExports local)
     {
         var visited = new HashSet<int>();
         var parents = new List<ExportEntry>();
-        var package = instance.FileRef;
         for (var current = instance; current != null && visited.Add(current.UIndex) && current.IsA("MaterialInstance");)
         {
             parents.Add(current);
-            int parentIndex = current.GetProperty<ObjectProperty>("Parent")?.Value ?? 0;
-            var parent = package.GetEntry(parentIndex);
-            var next = parent as ExportEntry;
-            if (parent is ImportEntry import)
-                next = package.Exports.FirstOrDefault(e => e.ClassName == import.ClassName &&
-                    e.MemoryFullPath.Equals(import.InstancedFullPath, StringComparison.OrdinalIgnoreCase));
-            if (next == material) return parents;
+            var next = local.Of(current.GetProperty<ObjectProperty>("Parent")?.Value ?? 0);
+            if (next == ancestor) return parents;
             current = next;
         }
         return null;
+    }
+
+    /// <summary>A package's exports, by reference or by an import of one at the path the game has it in memory</summary>
+    private sealed class LocalExports(IMEPackage package)
+    {
+        //made the first time an import is looked up
+        private ILookup<string, ExportEntry> byMemoryPath;
+
+        public ExportEntry Of(int index) => package.GetEntry(index) switch
+        {
+            ExportEntry export => export,
+            ImportEntry import => (byMemoryPath ??= package.Exports.ToLookup(e => e.MemoryFullPath, StringComparer.OrdinalIgnoreCase))[import.InstancedFullPath]
+                .FirstOrDefault(e => e.ClassName == import.ClassName),
+            _ => null
+        };
     }
 
     private static StaticParameterSet GetEffectiveKey(List<ExportEntry> parents, MaterialGraphDocument.State graph, Guid id)
@@ -348,22 +398,17 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             .Select(name => textures.GetValueOrDefault(name)).Where(index => index != 0).ToArray();
     }
 
-    private static byte[] GetFingerprint(MemoryStream stream)
-    {
-        stream.Position = 0;
-        var hash = SHA256.HashData(stream);
-        stream.Position = 0;
-        return hash;
-    }
-
     private sealed class CompileProgress(Action<MaterialShaderCompileProgress> report) : IProgress<MaterialShaderCompileProgress>
     {
         public void Report(MaterialShaderCompileProgress value) => report(value);
     }
 
-    private sealed class CompilationAssets(IMEPackage stage, ImportedTextureCache imported) : IDisposable
+    /// <param name="stage">The mirror compiled in</param>
+    /// <param name="destinationFile">The file it mirrors, whose imports it has: what what's read from other files is kept for</param>
+    private sealed class CompilationAssets(IMEPackage stage, string destinationFile, ImportedTextureCache imported) : IDisposable
     {
         private readonly PackageCache headers = new();
+        private readonly LocalExports inStage = new(stage);
         private readonly Dictionary<string, LE3TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
 
         public Compiler.TextureCompilationMetadata GetTextureMetadata(IEntry entry)
@@ -375,7 +420,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             //only what's read from another file is kept: the stage's own textures are the graph's, which can change between builds
             if (texture == null && import != null)
             {
-                if (imported?.Get(stage, import) is { } cached) return cached;
+                if (imported?.Get(destinationFile, import) is { } cached) return cached;
                 texture = EntryImporter.ResolveImport(import, headers, "INT", unsafeLoad: true);
             }
             if (texture == null) return null;
@@ -385,7 +430,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             var written = File.GetLastWriteTimeUtc(file);
             var reader = GetReader(file);
             var metadata = WithFlipBook(reader.Read(texture.InstancedFullPath), ReadProperties(reader, texture), texture);
-            if (import != null) imported?.Add(stage, import, file, written, metadata);
+            if (import != null) imported?.Add(destinationFile, import, file, written, metadata);
             return metadata;
         }
 
@@ -409,8 +454,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         private ExportEntry Resolve(IEntry entry) => entry as ExportEntry ?? FindInStage(entry as ImportEntry) ??
             (entry is ImportEntry import ? EntryImporter.ResolveImport(import, headers, "INT", unsafeLoad: true) : null);
 
-        private ExportEntry FindInStage(ImportEntry import) => import == null ? null : stage.Exports.FirstOrDefault(e => e.ClassName == import.ClassName &&
-            e.MemoryFullPath.Equals(import.InstancedFullPath, StringComparison.OrdinalIgnoreCase));
+        //(an import of the stage's own export, at its path in memory)
+        private ExportEntry FindInStage(ImportEntry import) => import == null ? null : inStage.Of(import.UIndex);
 
         private LE3TextureMetadataReader GetReader(string path)
         {
@@ -452,11 +497,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        foreach (var package in compilationPackages) package.Dispose();
-        Package.Dispose();
-    }
+    public void Dispose() => mirror.Dispose();
 }
 
 /// <param name="NodeId">The graph node it's with, or null for one that isn't any one node's</param>
@@ -479,19 +520,19 @@ internal sealed class ImportedTextureCache
     private readonly Dictionary<(string Destination, string Import, string Class), (string File, DateTime Written, Compiler.TextureCompilationMetadata Metadata)> entries = new();
     private readonly Lock sync = new();
 
-    public Compiler.TextureCompilationMetadata Get(IMEPackage destination, ImportEntry import)
+    public Compiler.TextureCompilationMetadata Get(string destination, ImportEntry import)
     {
         lock (sync)
             return entries.TryGetValue(Key(destination, import), out var entry) && File.GetLastWriteTimeUtc(entry.File) == entry.Written ? entry.Metadata : null;
     }
 
     /// <param name="written">When <paramref name="file"/> was last written, from before <paramref name="metadata"/> was read from it</param>
-    public void Add(IMEPackage destination, ImportEntry import, string file, DateTime written, Compiler.TextureCompilationMetadata metadata)
+    public void Add(string destination, ImportEntry import, string file, DateTime written, Compiler.TextureCompilationMetadata metadata)
     {
         lock (sync) entries[Key(destination, import)] = (file, written, metadata);
     }
 
-    private static (string, string, string) Key(IMEPackage destination, ImportEntry import) =>
-        (destination.FilePath?.ToLowerInvariant(), import.InstancedFullPath.ToLowerInvariant(), import.ClassName);
+    private static (string, string, string) Key(string destination, ImportEntry import) =>
+        (destination?.ToLowerInvariant(), import.InstancedFullPath.ToLowerInvariant(), import.ClassName);
 }
 

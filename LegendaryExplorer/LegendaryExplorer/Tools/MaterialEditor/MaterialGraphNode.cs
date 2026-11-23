@@ -48,6 +48,8 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
         }
     }
     public bool HasError => error != null;
+    /// <summary>Whether it's one of the graph's expressions, which can be duplicated or deleted: not its output</summary>
+    public bool IsExpression => Node.Id != 0;
 
     public Point Location
     {
@@ -106,6 +108,9 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
     }
 
     protected virtual string GetCaption() => null;
+
+    /// <summary>Reads its texture's thumbnail again, if it shows one</summary>
+    internal virtual void ReloadTexturePreview() { }
 
     internal virtual void RefreshAppearance()
     {

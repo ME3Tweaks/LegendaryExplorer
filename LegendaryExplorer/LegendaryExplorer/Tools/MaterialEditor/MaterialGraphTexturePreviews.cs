@@ -17,7 +17,10 @@ namespace LegendaryExplorer.Tools.MaterialEditor;
 internal sealed class MaterialGraphTexturePreviews(IMEPackage destination, int thumbnailSize = 96) : IDisposable
 {
     private readonly PackageCache packages = new("Material graph textures") { CacheMaxSize = 4 };
-    private readonly Dictionary<IEntry, Task<BitmapSource>> previews = new(ReferenceEqualityComparer.Instance);
+    //by file (null for an import, which is the same asset whichever file it's in), path and class, so that a thumbnail doesn't keep its package open
+    private readonly Dictionary<(string File, string Path, string Class), Task<BitmapSource>> previews = new();
+    //the thumbnails read from each of the destination's exports (a texture, or a cube's face): what a change to it makes stale (Forget)
+    private readonly Dictionary<int, List<(string, string, string)>> readFrom = new();
     private Task<BitmapSource> pending = Task.FromResult<BitmapSource>(null);
     private volatile bool disposed;
 
@@ -31,14 +34,46 @@ internal sealed class MaterialGraphTexturePreviews(IMEPackage destination, int t
                 export.ClassName == import.ClassName && export.MemoryFullPath.Equals(path, StringComparison.OrdinalIgnoreCase)))
                 ?? destination.FindImport(path, import.ClassName) ?? entry;
         }
-        if (!previews.TryGetValue(entry, out var task))
+        var key = Key(entry);
+        if (!previews.TryGetValue(key, out var task))
         {
             pending = task = pending.ContinueWith(_ => disposed ? null : Load(entry),
                 CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            previews.Add(entry, task);
+            previews.Add(key, task);
+            if (entry is ExportEntry export && export.FileRef == destination)
+            {
+                ReadFrom(export.UIndex, key);
+                if (export.ClassName == "TextureCube" && export.GetProperty<ObjectProperty>("FacePosX")?.Value is > 0 and var face) ReadFrom(face, key);
+            }
         }
         return task;
     }
+
+    private void ReadFrom(int uIndex, (string, string, string) key)
+    {
+        if (!readFrom.TryGetValue(uIndex, out var keys)) readFrom.Add(uIndex, keys = []);
+        keys.Add(key);
+    }
+
+    /// <summary>
+    /// Forgets the thumbnails read from the destination's exports <paramref name="uIndexes"/>, which changed, so each is read again when it's next asked
+    /// for. Whether there were any
+    /// </summary>
+    public bool Forget(IEnumerable<int> uIndexes)
+    {
+        bool any = false;
+        foreach (int uIndex in uIndexes)
+        {
+            if (!readFrom.Remove(uIndex, out var keys)) continue;
+            foreach (var key in keys) any |= previews.Remove(key);
+        }
+        return any;
+    }
+
+    //(an export's by its path in its file, which only it has)
+    private static (string, string, string) Key(IEntry entry) => entry is ExportEntry export
+        ? (export.FileRef.FilePath?.ToLowerInvariant(), export.InstancedFullPath.ToLowerInvariant(), export.ClassName)
+        : (null, entry.InstancedFullPath.ToLowerInvariant(), entry.ClassName);
 
     private BitmapSource Load(IEntry entry)
     {
@@ -88,6 +123,7 @@ internal sealed class MaterialGraphTexturePreviews(IMEPackage destination, int t
     {
         disposed = true;
         previews.Clear();
+        readFrom.Clear();
         _ = pending.ContinueWith(_ => packages.Dispose(), TaskScheduler.Default);
     }
 }

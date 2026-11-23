@@ -17,7 +17,7 @@ internal sealed record MaterialGraphNodeContext(
     Dispatcher Dispatcher)
 {
     internal Action<MaterialGraphNode, Action> Edit { get; init; }
-    internal Func<string, string, LegendaryExplorer.Tools.LevelEditor.AssetReference> PickAsset { get; init; }
+    internal Func<string, MaterialReferenceRequirement, LegendaryExplorer.Tools.LevelEditor.AssetReference> PickAsset { get; init; }
     internal Func<LegendaryExplorer.Tools.LevelEditor.AssetReference, int> RegisterAsset { get; init; }
 }
 

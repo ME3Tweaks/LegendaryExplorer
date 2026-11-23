@@ -243,7 +243,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
         public int Compact()
         {
             int oldCount = Shaders.Count;
-            List<Guid> guidsToKeep = new List<Guid>();
+            var guidsToKeep = new HashSet<Guid>();
             foreach (var msm in MaterialShaderMaps)
             {
                 foreach (var shaderRef in msm.Value.Shaders)
