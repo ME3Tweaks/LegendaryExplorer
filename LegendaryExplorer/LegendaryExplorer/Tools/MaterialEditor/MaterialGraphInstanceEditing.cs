@@ -246,13 +246,14 @@ public partial class MaterialGraphEditor
         }, DispatcherPriority.Background);
     }
 
-    private void SaveInstance(bool copy)
+    /// <param name="newName">Where to make a new instance (<see cref="NewExportPath.Parse"/>); null to save this one</param>
+    private void SaveInstance(string newName)
     {
         if (!PackageWritesEnabled || opening || disposed) return;
         try
         {
-            if (!copy) document.ThrowIfSourceChanged(material);
-            var saved = MaterialInstanceParameters.Apply(material, document.Draft.Root.Properties, copy ? MaterialName.Text : null,
+            if (newName == null) document.ThrowIfSourceChanged(material);
+            var saved = MaterialInstanceParameters.Apply(material, document.Draft.Root.Properties, newName,
                 document.Draft.Assets);
             ReleaseInstancePreviewMirror();
             if (ReopenApplied(saved) is not { } reopened) return;

@@ -62,8 +62,6 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="MaterialName" Grid.Column="1" Margin="12,0,6,0"
-                             ToolTip="Name of the new export, or Package.Name to put it in a package (a level's new materials need one)" AutomationProperties.Name="New material name" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Button x:Name="SaveCopyButton" Content="Save as New Material" Click="SaveCopy_Click"
                                 Background="{StaticResource EditorRaised}" />

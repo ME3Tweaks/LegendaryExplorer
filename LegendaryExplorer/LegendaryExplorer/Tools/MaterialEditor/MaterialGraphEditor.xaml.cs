@@ -332,8 +332,6 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
     private void ShowSaveTarget()
     {
-        MaterialName.Text = material != null ? material.ObjectName.Name + "_Edited" :
-            NewExportPath.IsLevel(destination) ? $"{NewExportPath.DefaultPackage}.NewMaterial" : "NewMaterial";
         SaveCopyButton.Content = document.IsInstance ? "Save as New Instance" : material == null ? "Create Material" : "Save as New Material";
         ApplyButton.Visibility = document.HasSource && !document.IsStock ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -648,7 +646,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         previewQueued = false;
         //one that's running queues the next when it stops
-        if (cancellation == null && PreviewNeedsCompile) _ = BuildAsync(save: false, copy: false);
+        if (cancellation == null && PreviewNeedsCompile) _ = BuildAsync(save: false);
         RefreshPreviewStatus();
     }
 
@@ -907,8 +905,28 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
     private void Frame_Click(object sender, RoutedEventArgs e) => FrameGraph();
     private void Cancel_Click(object sender, RoutedEventArgs e) => cancellation?.Cancel();
-    private async void Apply_Click(object sender, RoutedEventArgs e) => await BuildAsync(save: true, copy: false);
-    private async void SaveCopy_Click(object sender, RoutedEventArgs e) => await BuildAsync(save: true, copy: true);
+    private async void Apply_Click(object sender, RoutedEventArgs e) => await BuildAsync(save: true);
+
+    private async void SaveCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (AskCopyTarget() is { } newName) await BuildAsync(save: true, newName);
+    }
+
+    /// <summary>
+    /// Asks where the new material or instance goes: by default, a copy is named for its source and goes in its package, unless the source is stock,
+    /// when it goes in the mod's own package (<see cref="MaterialSaveAsDialog.StockCopyPath"/>). Null if cancelled
+    /// </summary>
+    private string AskCopyTarget()
+    {
+        if (document == null) return null;
+        string name = material != null ? material.ObjectName.Name + "_Edited" : "NewMaterial";
+        string path = material == null ? NewExportPath.IsLevel(destination) ? NewExportPath.DefaultPackage : "" :
+            document.IsStock ? MaterialSaveAsDialog.StockCopyPath(destination.FilePath) : material.Parent?.InstancedFullPath ?? "";
+        var checkedDocument = document;
+        Action<string> check = checkedDocument.IsInstance ? typed => MaterialInstanceParameters.CopyPath(material, typed)
+            : typed => checkedDocument.CopyPath(destination, typed);
+        return MaterialSaveAsDialog.Ask(Window.GetWindow(this), SaveCopyButton.Content as string, name, path, check);
+    }
 
     private void PreviewShape_Changed(object sender, RoutedEventArgs e)
     {
@@ -944,14 +962,23 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         else preview.ShowNothing(release);
     }
 
+    private const string EditorBusyNothingSaved = "The editor was busy, so nothing was saved. Try again.";
+
     /// <summary>
     /// Compiles the preview (which edits do by themselves, <see cref="QueuePreviewCompile"/>), or saves the material. A save stops a preview compile
     /// that's running, and shows its own build as the preview
     /// </summary>
-    private async Task BuildAsync(bool save, bool copy)
+    /// <param name="newName">Where a save makes a new material or instance (<see cref="NewExportPath.Parse"/>); null to save in place</param>
+    private async Task BuildAsync(bool save, string newName = null)
     {
+        bool copy = newName != null;
         var built = document;
-        if (built is not ({ GraphAvailable: true } or { IsInstance: true }) || opening || holds != 0 || (save && !PackageWritesEnabled)) return;
+        if (built is not ({ GraphAvailable: true } or { IsInstance: true }) || (save && !PackageWritesEnabled)) return;
+        if (opening || holds != 0)
+        {
+            if (save) Status.Text = EditorBusyNothingSaved;
+            return;
+        }
         if (!save && built.IsInstance && !built.Draft.InstanceStaticsChanged) return;
         if (save && !copy && (!built.HasSource || built.IsStock)) return;
         if (save && cancellation != null && !saving && !saveWaiting)
@@ -970,20 +997,26 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             }
         }
         //another material may have been opened meanwhile
-        if (cancellation != null || holds != 0 || disposed || document != built) return;
-        if (built.IsInstance && !built.Draft.InstanceStaticsChanged)
+        if (disposed) return;
+        if (cancellation != null || holds != 0 || document != built)
         {
-            SaveInstance(copy);
+            if (save) Status.Text = document != built ? "Another material was opened, so nothing was saved." : EditorBusyNothingSaved;
             return;
         }
-        var build = RunBuildAsync(save, copy);
+        if (built.IsInstance && !built.Draft.InstanceStaticsChanged)
+        {
+            SaveInstance(newName);
+            return;
+        }
+        var build = RunBuildAsync(save, newName);
         runningBuild = build;
         await build;
     }
 
     //handles its own failures, so that a save waiting for it (BuildAsync) can't be stopped by them
-    private async Task RunBuildAsync(bool save, bool copy)
+    private async Task RunBuildAsync(bool save, string name)
     {
+        bool copy = name != null;
         var operation = new CancellationTokenSource();
         cancellation = operation;
         saving = save;
@@ -996,7 +1029,6 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         RefreshActions();
         RefreshPreviewStatus();
         int requestedRevision = CurrentRevision();
-        string name = copy ? MaterialName.Text : null;
         var progress = !save ? null : new Progress<string>(message =>
         {
             if (cancellation == operation && !operation.IsCancellationRequested)

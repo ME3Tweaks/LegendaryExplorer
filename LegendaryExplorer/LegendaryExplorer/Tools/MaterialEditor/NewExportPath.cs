@@ -7,16 +7,16 @@ using LegendaryExplorerCore.Unreal;
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
 /// <summary>
-/// Where a new material or instance goes, from what the user typed: a name, put beside the export it's a copy of, or a package path ending in a
-/// name (Package.Name), whose missing packages <see cref="CreateParent"/> makes. A level file keeps its assets in packages, so a bare name for an
-/// export with nothing to sit beside is refused there
+/// Where a new material or instance goes, from its name and the package path it goes in, together as Package.Name (<see cref="Combine"/>): the
+/// path's missing packages <see cref="CreateParent"/> makes, and a bare name is the file's top level. A path to the package of the export it's a copy of puts it beside that
+/// export. A level file keeps its assets in packages, so a bare name is refused there
 /// </summary>
 internal sealed class NewExportPath
 {
     public string Name { get; }
     /// <summary><see cref="Name"/>, as the object name it's typed as: Foo_2 is Foo with number 3, as Unreal parses it</summary>
     public NameReference ObjectName => NameReference.FromInstancedString(Name);
-    //the package path typed, or null for a bare name
+    //the packages typed, or null for one beside its source
     private readonly string[] packages;
     //the existing package it goes in, which for a typed path CreateParent makes the rest of the path from
     private readonly IEntry parent;
@@ -24,7 +24,7 @@ internal sealed class NewExportPath
     /// <summary>The new export's path in its package</summary>
     public string Path { get; }
 
-    /// <summary>Whether a typed package path replaces the place a copy would have had</summary>
+    /// <summary>Whether it goes somewhere other than beside the export it's a copy of</summary>
     public bool HasPackagePath => packages != null;
 
     /// <summary>Whether its runtime path is its package path (its parent, or the deepest of the typed packages that exists, is a forced export); a package
@@ -40,32 +40,48 @@ internal sealed class NewExportPath
         Path = path;
     }
 
-    /// <param name="besides">What the export is a copy of, beside which a bare name puts it; null for a new one</param>
+    private const string InvalidName = "Enter a name that starts with a letter and uses only letters, numbers and underscores.";
+
+    /// <summary>
+    /// What <see cref="Parse"/> reads for <paramref name="name"/> in the package at <paramref name="packagePath"/> (empty for the top level), which
+    /// checks both. Throws if the name has a dot, which would make part of it the path
+    /// </summary>
+    public static string Combine(string name, string packagePath)
+    {
+        name = name?.Trim() ?? "";
+        packagePath = packagePath?.Trim() ?? "";
+        if (name.Contains('.')) throw new ArgumentException(InvalidName);
+        return packagePath.Length == 0 ? name : $"{packagePath}.{name}";
+    }
+
+    /// <param name="typed">The package path and name, as <see cref="Combine"/> gives them</param>
+    /// <param name="besides">What the export is a copy of, beside which a path to its package puts it; null for a new one</param>
     public static NewExportPath Parse(IMEPackage destination, string typed, IEntry besides)
     {
-        string[] segments = typed?.Trim().Split('.') ?? [];
-        if (segments.Length == 0 || !segments.All(IsValidName))
-            throw new ArgumentException("Enter a name, or a package path ending in one (Package.Name), each part starting with a letter and using only letters, numbers and underscores.");
+        string[] segments = typed?.Trim().Split('.') ?? [""];
         string name = segments[^1];
-        if (segments.Length == 1)
-        {
-            var parent = besides?.Parent;
-            if (parent == null && IsLevel(destination))
-                throw new ArgumentException($"A level keeps its materials in packages: enter a package path, such as {DefaultPackage}.{name}.");
-            return new(name, null, parent, parent == null ? name : $"{parent.InstancedFullPath}.{name}");
-        }
+        string[] packages = segments[..^1];
+        if (!IsValidName(name)) throw new ArgumentException(InvalidName);
+        if (!packages.All(IsValidName))
+            throw new ArgumentException("Enter a path of package names separated by dots (Package.Subpackage), each starting with a letter and using only letters, numbers and underscores.");
 
         // A missing package is made, so each existing part of the path must be a package export to make it in.
         IEntry existing = null;
-        for (int i = 0; i < segments.Length - 1; i++)
+        int found = 0;
+        for (; found < packages.Length; found++)
         {
-            string prefix = string.Join('.', segments[..(i + 1)]);
+            string prefix = string.Join('.', packages[..(found + 1)]);
             if (destination.FindEntry(prefix) is not { } entry) break;
-            if (entry is not ExportEntry { ClassName: "Package" })
+            //(whatever the source is in, it can be beside)
+            bool sourceParent = entry == besides?.Parent && found == packages.Length - 1;
+            if (entry is not ExportEntry { ClassName: "Package" } && !sourceParent)
                 throw new ArgumentException($"'{prefix}' isn't a package in this file.");
             existing = entry;
         }
-        string[] packages = segments[..^1];
+        if (packages.Length == 0 && IsLevel(destination))
+            throw new ArgumentException($"Assets in level files must be in packages: enter a package path, such as {DefaultPackage}.");
+        if (besides != null && found == packages.Length && existing == besides.Parent)
+            return new(name, null, existing, existing == null ? name : $"{existing.InstancedFullPath}.{name}");
         return new(name, packages, existing, string.Join('.', segments));
     }
 
