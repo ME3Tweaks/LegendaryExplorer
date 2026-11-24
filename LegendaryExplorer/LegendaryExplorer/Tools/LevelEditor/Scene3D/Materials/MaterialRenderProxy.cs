@@ -94,6 +94,34 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     internal static bool IsAssetPreviewShader(string shaderTypeName, string vertexFactoryTypeName) => vertexFactoryTypeName == VERTEX_FACTORY_TYPE_NAME &&
         (ShaderTypeNames.Contains(shaderTypeName) || shaderTypeName is ShadowDepthVertexShaderType or ShadowDepthPixelShaderType);
 
+    internal const string DecalVertexFactoryTypeName = "FLocalDecalVertexFactory";
+
+    /// <summary>
+    /// Whether the Level Editor's renderer can draw a level's meshes, decals and lights with this shader of a material's: a base pass shader for any
+    /// light-map type (<see cref="LoadShaders"/>), a shadow depth shader, a light pass for a point, spot or directional light with any static shadowing
+    /// (<see cref="GetLightShaders"/>), the SH light pass (<see cref="GetSHLightPassShaders"/>) or a modulated shadow mesh shader
+    /// (<see cref="GetModShadowMeshShaders"/>), for a mesh (FLocalVertexFactory) or a decal (FLocalDecalVertexFactory); or, of the material's own shaders,
+    /// its light function's (<see cref="GetLightFunctionPixelShader"/>). Terrain is drawn with its own material resource, compiled apart from its materials'.
+    /// What a level preview of a material's edit compiles: far fewer than its whole shader set
+    /// </summary>
+    internal static bool IsLevelEditorShader(string shaderTypeName, string vertexFactoryTypeName) => vertexFactoryTypeName is null
+        ? shaderTypeName == LightFunctionShaderType
+        : vertexFactoryTypeName is VERTEX_FACTORY_TYPE_NAME or DecalVertexFactoryTypeName && LevelEditorShaderTypeNames.Contains(shaderTypeName);
+
+    private const string LightFunctionShaderType = "FLightFunctionPixelShader";
+
+    private static readonly HashSet<string> LevelEditorShaderTypeNames =
+    [
+        .. Enum.GetValues<ELightMapType>().SelectMany(GetShaderTypeNames),
+        ShadowDepthVertexShaderType, ShadowDepthPixelShaderType,
+        .. from light in new[] { "FSpotLightPolicy", "FDirectionalLightPolicy", "FPointLightPolicy" }
+           from shadowing in new[] { "FShadowTexturePolicy", "FSignedDistanceFieldShadowTexturePolicy", "FShadowVertexBufferPolicy", "FNoStaticShadowingPolicy" }
+           from stage in new[] { "TLightVertexShader", "TLightPixelShader" }
+           select $"{stage}{light}{shadowing}",
+        "TLightVertexShaderFSphericalHarmonicLightPolicyFNoStaticShadowingPolicy", "TLightPixelShaderFSphericalHarmonicLightPolicyFNoStaticShadowingPolicy",
+        "FModShadowMeshVertexShader", "FModShadowMeshPixelShader"
+    ];
+
     private static string[] GetShaderTypeNames(ELightMapType lightMapType) => GetLightMapShaderTypes(lightMapType).Concat(LitShaderTypes).Concat(UnlitShaderTypes)
         .SelectMany(types => new[] { types.VertexShaderType, types.PixelShaderType })
         .Distinct().ToArray();
@@ -333,7 +361,8 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     /// </summary>
     public string LoadedGameShaderError => AttemptedShaderLoad ? gameShaderError : null;
 
-    public MaterialRenderProxy(MeshRenderContext context, ExportEntry export) : base(export, context.PackageCache, true)
+    /// <param name="level">The level it's drawn in, whose uncommitted materials are drawn in their originals' places (<see cref="MeshRenderContext.MaterialSubstitutes"/>); null for none</param>
+    public MaterialRenderProxy(MeshRenderContext context, ExportEntry export, IMEPackage level = null) : base(export, context.PackageCache, true, SubstituteIn(context, level))
     {
         Context = context;
         if (!Game.IsLEGame())
@@ -342,6 +371,9 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
             AttemptedShaderLoad = true;
         }
     }
+
+    private static Func<ExportEntry, ExportEntry, ExportEntry> SubstituteIn(MeshRenderContext context, IMEPackage level) =>
+        level is null ? null : (material, child) => context.SubstituteMaterial(material, level, child);
 
     /// <summary>
     /// A material resource the engine compiles from other materials, rather than one read from a material export: a terrain's FTerrainMaterialResource.
@@ -352,7 +384,7 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     /// <param name="package">The package the resource is in: its textures' indices are into it, and its shaders are looked for in its shader cache first</param>
     internal MaterialRenderProxy(MeshRenderContext context, string name, IMEPackage package, MaterialResource resource, string vertexFactoryType,
         InputElement[] vertexInputElements, IEnumerable<(string Name, IEntry Texture)> textureParameters, IEnumerable<ExportEntry> parameterMaterials)
-        : base(package.Game, name)
+        : base(package.Game, name, SubstituteIn(context, package))
     {
         Context = context;
         VertexFactoryType = vertexFactoryType;
@@ -812,7 +844,7 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
                     try
                     {
                         (_, Shader[] shaders) = ShaderCacheManipulator.GetMaterialShaderMapAndShaders(LightShaderMapOwner.Package, LightShaderMapOwner.Id,
-                            Context.GetSeekFreeShaderCache, vertexFactoryShaders: false, ["FLightFunctionPixelShader"]);
+                            Context.GetSeekFreeShaderCache, vertexFactoryShaders: false, [LightFunctionShaderType]);
                         LightFunctionPixelShader = shaders[0];
                     }
                     catch (Exception e)

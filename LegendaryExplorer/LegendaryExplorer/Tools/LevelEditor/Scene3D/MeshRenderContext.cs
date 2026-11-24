@@ -43,6 +43,19 @@ public struct ScreenLabel(float x, float y, string text)
 }
 
 /// <summary>
+/// A material drawn in another's place in a level (<see cref="MeshRenderContext.MaterialSubstitutes"/>), except as the parent of the instances that
+/// keep the other (<paramref name="KeptBy"/>, as they are in their package; null for none): those a swap leaves on it. Two are the same if they keep the
+/// same instances, whichever sets hold them (what changed is drawn again: LevelEditor.RefreshMaterialSubstitutes)
+/// </summary>
+internal readonly record struct MaterialSubstitute(ExportEntry Replacement, IReadOnlySet<ExportEntry> KeptBy = null)
+{
+    public bool Equals(MaterialSubstitute other) => Replacement == other.Replacement &&
+        (KeptBy is not { Count: > 0 } ? other.KeptBy is not { Count: > 0 } : other.KeptBy is { Count: > 0 } && KeptBy.SetEquals(other.KeptBy));
+
+    public override int GetHashCode() => Replacement?.GetHashCode() ?? 0;
+}
+
+/// <summary>
 /// Handles rendering of mesh data
 /// </summary>
 public partial class MeshRenderContext : RenderContext
@@ -157,6 +170,34 @@ public partial class MeshRenderContext : RenderContext
         StaticMeshes.GetCollision(mesh, () => this.GetMeshFromAggGeom(mesh.GetCollisionMeshProperty(mesh.Export.FileRef)));
 
     /// <summary>
+    /// Materials drawn in others' places in a level, wherever one of its meshes' materials, or a material instance's parent, is one of them: its uncommitted
+    /// material edits and the material editor's preview of one (<see cref="MaterialWorkspace"/>). Each level's are its own: another file's material (one it
+    /// imports, say) is drawn in its place only in that level. Replaced whole, never changed; read as materials are read, on any thread. Meshes already made
+    /// keep what they read until they're refreshed
+    /// </summary>
+    internal IReadOnlyDictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute> MaterialSubstitutes { get; set; } =
+        new Dictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute>();
+
+    /// <summary>
+    /// What a material is drawn as in <paramref name="level"/>, read as the parent of <paramref name="child"/> (null for a mesh's): its replacement there in
+    /// <see cref="MaterialSubstitutes"/> (and that one's, in turn), unless the child keeps it; or itself
+    /// </summary>
+    //(a few steps: an edit's preview of a copy that replaces another, of a swap's copy; never a cycle, but guarded against one)
+    private const int MaxSubstituteSteps = 8;
+
+    internal ExportEntry SubstituteMaterial(ExportEntry material, IMEPackage level, ExportEntry child)
+    {
+        var substitutes = MaterialSubstitutes;
+        for (int i = 0; i < MaxSubstituteSteps && Find(material, out var substitute) && !(child is not null && substitute.KeptBy?.Contains(child) == true); i++)
+            material = substitute.Replacement;
+        return material;
+
+        // Its own, or a copy's of the level's at its path (a pasted actor's captured material, which its commit finds there), whose replacement it's drawn as
+        bool Find(ExportEntry drawn, out MaterialSubstitute substitute) => substitutes.TryGetValue((level, drawn), out substitute) ||
+            drawn.FileRef != level && level.FindEntry(drawn.InstancedFullPath, drawn.ClassName) is ExportEntry own && substitutes.TryGetValue((level, own), out substitute);
+    }
+
+    /// <summary>
     /// Lighting for meshes rendered with the game's shaders
     /// </summary>
     public PreviewLighting Lighting { get; } = new();
@@ -191,6 +232,20 @@ public partial class MeshRenderContext : RenderContext
             //it may hold the level's meshes and BSP. Rebuilt the next time it's needed
             LevelGeometry = null;
         }
+    }
+
+    /// <summary>
+    /// Lets go of what's kept of <paramref name="package"/>, one only materials are drawn from (a copy of a level's uncommitted materials, which has its
+    /// path): its shader cache, and the textures first read from it, which are read from <paramref name="homes"/> instead (<see cref="PreviewTextureCache.Forget"/>).
+    /// Not what's kept by its path (<see cref="ForgetPackage"/>), which is the level's. Call between frames, before it's disposed
+    /// </summary>
+    internal void ForgetMaterialPackage(IMEPackage package, IReadOnlyList<IMEPackage> homes)
+    {
+        lock (SeekFreeShaderCaches)
+        {
+            SeekFreeShaderCaches.Remove(package);
+        }
+        TextureCache.Forget(package, homes);
     }
 
     /// <summary>

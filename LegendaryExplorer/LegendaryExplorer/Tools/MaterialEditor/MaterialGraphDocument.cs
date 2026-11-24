@@ -92,14 +92,15 @@ internal sealed class MaterialGraphDocument : IDisposable
         entry.FileRef.Platform == MEPackage.GamePlatform.PC &&
         entry.ClassName is "Material" or "DecalMaterial" or "MaterialInstanceConstant" or "MaterialInstanceTimeVarying";
 
-    public MaterialGraphDocument(ExportEntry source, string newClass = "Material")
+    /// <param name="newProperties">For a new material: the properties it starts with (what it's used with, say); null for none</param>
+    public MaterialGraphDocument(ExportEntry source, string newClass = "Material", PropertyCollection newProperties = null)
     {
         if (source == null)
         {
             ClassName = newClass;
             IsDecal = newClass == "DecalMaterial";
             GraphAvailable = true;
-            Draft = new(new(0, 0, newClass, []), [], nextId, []);
+            Draft = new(new(0, 0, newClass, newProperties?.DeepClone() ?? []), [], nextId, []);
             return;
         }
 

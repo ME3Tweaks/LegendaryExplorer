@@ -7,6 +7,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../LevelEditorStyles.xaml"/></ResourceDictionary.MergedDictionaries>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+            <converters:BoolEnabledConverter x:Key="BoolEnabledConverter"/>
         </ResourceDictionary>
     </UserControl.Resources>
     <Expander Header="Spline point" IsExpanded="True" Padding="10,0,10,10" Visibility="{Binding IsSplineSelected, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -49,6 +50,16 @@
                                     <Button Content="Choose…" Tag="Choose" Click="SplineMaterialSlot_Click" Margin="0,3,4,0"/>
                                     <Button Content="Use mesh material" Tag="Clear" Click="SplineMaterialSlot_Click" Margin="0,3,4,0"/>
                                     <Button Content="Remove slot" Tag="Remove" Click="SplineMaterialSlot_Click" Margin="0,3,0,0"/>
+                                </WrapPanel>
+                                <WrapPanel Visibility="{Binding CanUseMaterialEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Button Content="Edit material…" Tag="Edit" Click="SplineMaterialSlot_Click" Margin="0,3,4,0"
+                                            IsEnabled="{Binding HasMaterial, Converter={StaticResource BoolEnabledConverter}}" ToolTipService.ShowOnDisabled="True"
+                                            ToolTip="Edit this override in the Material Editor, which shows the edits in the level as they're made. A stock material's edits are saved as a copy, which this slot then uses."/>
+                                    <Button Content="New material…" Tag="New" Click="SplineMaterialSlot_Click" Margin="0,3,4,0"
+                                            ToolTip="Make a new material for this slot in the Material Editor. The slot uses it once it's saved."/>
+                                    <Button Content="New instance…" Tag="Instance" Click="SplineMaterialSlot_Click" Margin="0,3,0,0"
+                                            IsEnabled="{Binding HasMaterial, Converter={StaticResource BoolEnabledConverter}}" ToolTipService.ShowOnDisabled="True"
+                                            ToolTip="Make a material instance of this override, local to the point or in one of the level's packages, for this slot to use, and edit it in the Material Editor."/>
                                 </WrapPanel>
                             </StackPanel>
                         </DataTemplate></ItemsControl.ItemTemplate>

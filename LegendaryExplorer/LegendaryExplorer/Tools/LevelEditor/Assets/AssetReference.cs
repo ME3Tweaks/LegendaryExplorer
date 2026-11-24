@@ -39,13 +39,24 @@ public sealed record AssetReference
     /// A reference to <paramref name="entry"/>, as <paramref name="package"/> has or inherits it: its own entry, or another package's (an archetype's), which
     /// is referred to by the export it resolves to, or, if it doesn't resolve, by its own file and path. Null for none
     /// </summary>
-    public static AssetReference Of(IEntry entry, IMEPackage package, PackageCache cache)
+    public static AssetReference Of(IEntry entry, IMEPackage package, PackageCache cache) => Of(entry, package, cache, out var unreferable) ?? (unreferable is null
+        ? null
+        : throw new InvalidOperationException($"{unreferable.InstancedFullPath} is in a package that wasn't opened from a file, so it can't be referred to from {TemporaryPackages.FileName(package.FilePath)}."));
+
+    /// <summary><see cref="Of"/>, or null for an entry that resolves into a package that wasn't opened from a file, which another can't refer to</summary>
+    public static AssetReference TryOf(IEntry entry, IMEPackage package, PackageCache cache) => Of(entry, package, cache, out _);
+
+    private static AssetReference Of(IEntry entry, IMEPackage package, PackageCache cache, out IEntry unreferable)
     {
+        unreferable = null;
         if (entry is null) return null;
         if (entry.FileRef == package) return To(entry);
         var export = EffectiveLightingProperties.Resolve(entry, cache) ?? entry;
         if (export.FileRef.FilePath is null)
-            throw new InvalidOperationException($"{export.InstancedFullPath} is in a package that wasn't opened from a file, so it can't be referred to from {TemporaryPackages.FileName(package.FilePath)}.");
+        {
+            unreferable = export;
+            return null;
+        }
         return InFile(export.FileRef.FilePath, export.InstancedFullPath);
     }
 

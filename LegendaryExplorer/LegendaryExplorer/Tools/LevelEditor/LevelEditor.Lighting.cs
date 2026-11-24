@@ -251,7 +251,8 @@ public partial class LevelEditor
     private void UpdateLightHighlights()
     {
         RenderContext.HighlightedComponents.Clear();
-        if (ShowLightReach && SelectedSceneLight is { } light)
+        //(not while the material editor is open, whose edits the tint would cover)
+        if (ShowLightReach && !IsMaterialEditing && SelectedSceneLight is { } light)
         {
             FindLightReach(light, RenderContext.HighlightedComponents);
         }

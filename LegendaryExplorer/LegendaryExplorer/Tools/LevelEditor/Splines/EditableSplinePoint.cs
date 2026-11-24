@@ -14,6 +14,7 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 public sealed class EditableSplinePoint(SplineActorProxy owner) : NotifyPropertyChangedBase
 {
     public bool IsEditable => !owner.IsReadOnly;
+    internal void NotifyEditable() => OnPropertyChanged(nameof(IsEditable));
     public bool IsLoft => owner.IsLoft;
     private SplineLoftSettings S => owner.Settings;
     private void Set(SplineLoftSettings value, string property) => owner.ApplySettings(value, property);

@@ -41,7 +41,7 @@
                                 <ToggleButton.Style>
                                     <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
                                         <Setter Property="ToolTip" Value="Read-only: prevent actor edits"/>
-                                        <Style.Triggers><DataTrigger Binding="{Binding Name.CanChangeReadOnly}" Value="False"><Setter Property="ToolTip" Value="Read-only is unavailable while the file has new or deleted actors to commit"/></DataTrigger></Style.Triggers>
+                                        <Style.Triggers><DataTrigger Binding="{Binding Name.CanChangeReadOnly}" Value="False"><Setter Property="ToolTip" Value="Read-only is unavailable while the file has new or deleted actors to commit"/></DataTrigger><DataTrigger Binding="{Binding Data.IsMaterialEditing, Source={StaticResource bindingProxy}}" Value="True"><Setter Property="ToolTip" Value="Every file is read-only while the Material Editor is open"/></DataTrigger></Style.Triggers>
                                     </Style>
                                 </ToggleButton.Style>
                                 <Grid Width="11" Height="12">
@@ -345,7 +345,9 @@
                                     <TextBlock Text="{Binding SelectedActor.ExportLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageLabel}" FontWeight="SemiBold" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageReason}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,3,0,0"/>
-                                    <TextBlock Text="Read-only package" Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" Visibility="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                    <TextBlock Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="Read-only package"/><Style.Triggers><DataTrigger Binding="{Binding IsMaterialEditing}" Value="True"><Setter Property="Text" Value="Editing is disabled while the Material Editor is open"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                    </TextBlock>
                                 </StackPanel>
                                 <local:TransformPanel/>
                                 <local:MeshPanel/>

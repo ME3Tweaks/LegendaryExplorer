@@ -249,7 +249,7 @@ public partial class MaterialGraphEditor
     /// <param name="newName">Where to make a new instance (<see cref="NewExportPath.Parse"/>); null to save this one</param>
     private void SaveInstance(string newName)
     {
-        if (!PackageWritesEnabled || opening || disposed) return;
+        if (opening || disposed) return;
         try
         {
             if (newName == null) document.ThrowIfSourceChanged(material);
@@ -261,15 +261,19 @@ public partial class MaterialGraphEditor
             document = reopened;
             // The same instance's users are the same: only a new one needs the package searched again.
             if (saved != material) ResetPackagePreview(keepSelection: true);
+            var source = material;
             material = saved;
+            //(a new one is the package's own)
+            if (saved != source) CopyOnly = false;
             ClearHistory();
             ShowSaveTarget();
             RefreshNodes();
             _ = UpdateInstancePreviewAsync();
-            Status.Text = $"Applied {material.InstancedFullPath}. Save the package to keep it.";
+            Status.Text = $"Applied {material.InstancedFullPath}. {AppliedHint}";
             RefreshActions();
             RefreshPreviewStatus();
             MaterialChanged?.Invoke(this, EventArgs.Empty);
+            Applied?.Invoke(this, new(source, saved));
         }
         catch (Exception error)
         {

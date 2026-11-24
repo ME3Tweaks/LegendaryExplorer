@@ -29,6 +29,11 @@ public sealed class DecalActorProxy : EditorActorProxy
         return () => Decal.Restore(settings);
     }
     public bool CanReproject => decal?.EditUnsupportedReason is null && decal is not null;
+    internal override void NotifyReadOnlyChanged()
+    {
+        base.NotifyReadOnlyChanged();
+        Decal?.NotifyEditable();
+    }
     public string DecalEditingStatus => decal?.EditingStatus ?? "No decal component.";
     public override string Category => "Decals";
     internal override AssetReference DraftAsset => IsDraft && CloneSource is null ? Decal?.Settings.Material : null;

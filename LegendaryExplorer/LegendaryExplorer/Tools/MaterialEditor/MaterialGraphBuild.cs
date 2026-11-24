@@ -26,10 +26,29 @@ internal enum MaterialGraphBuildScope
     /// <summary>Only the shaders the editor's preview draws with (<see cref="LegendaryExplorer.Tools.LevelEditor.Scene3D.MaterialRenderProxy.IsAssetPreviewShader"/>),
     /// a small part of the material's: fast enough to recompile on each edit. It can't be applied</summary>
     Preview,
+    /// <summary>
+    /// Only the shaders a level's meshes, decals and lights are drawn with in the Level Editor (<see cref="LegendaryExplorer.Tools.LevelEditor.Scene3D.MaterialRenderProxy.IsLevelEditorShader"/>):
+    /// what a preview of an edit drawn in a level compiles, a part of the material's. It can't be applied
+    /// </summary>
+    LevelPreview,
     /// <summary>The material's complete shader set</summary>
     Material,
     /// <summary>The material's, and those of the package's static-permutation instances of it, when it's rebuilt in place</summary>
     MaterialAndInstances
+}
+
+internal static class MaterialGraphBuildScopes
+{
+    /// <summary>Whether a build of <paramref name="scope"/> compiles only some of the material's shaders, which can't be applied</summary>
+    public static bool IsPreview(this MaterialGraphBuildScope scope) => scope is MaterialGraphBuildScope.Preview or MaterialGraphBuildScope.LevelPreview;
+
+    /// <summary>Which of the material's shaders a build of <paramref name="scope"/> compiles, or null for all of them</summary>
+    public static Func<Compiler.ShaderCompileTarget, bool> SelectJobs(MaterialGraphBuildScope scope) => scope switch
+    {
+        MaterialGraphBuildScope.Preview => target => MaterialRenderProxy.IsAssetPreviewShader(target.ShaderTypeName, target.VertexFactoryTypeName),
+        MaterialGraphBuildScope.LevelPreview => target => MaterialRenderProxy.IsLevelEditorShader(target.ShaderTypeName, target.VertexFactoryTypeName),
+        _ => null
+    };
 }
 
 /// <summary>
@@ -146,7 +165,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     private async Task CompileAsync(string shaderDirectory, string destinationFile, ImportedTextureCache importedTextures,
         IProgress<string> progress, CancellationToken token)
     {
-        bool preview = scope == MaterialGraphBuildScope.Preview;
+        bool preview = scope.IsPreview();
         token.ThrowIfCancellationRequested();
         if (document.IsInstance)
         {
@@ -207,7 +226,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata,
                 GetFontTexturePages = assets.GetFontPages,
-                SelectJobs = preview ? target => MaterialRenderProxy.IsAssetPreviewShader(target.ShaderTypeName, target.VertexFactoryTypeName) : null
+                SelectJobs = MaterialGraphBuildScopes.SelectJobs(scope)
             }, new CompileProgress(p => progress?.Report(
                 $"{label} · {p.CompletedJobs}/{p.SelectedJobs} shaders")), token);
             token.ThrowIfCancellationRequested();
@@ -235,7 +254,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     /// </summary>
     public ExportEntry Apply(IMEPackage destination)
     {
-        if (scope == MaterialGraphBuildScope.Preview) throw new InvalidOperationException("A preview build has only the preview's shaders, and can't be applied.");
+        if (scope.IsPreview()) throw new InvalidOperationException("A preview build has only the preview's shaders, and can't be applied.");
         if (applied) throw new InvalidOperationException("This build was already applied.");
         if (destination != mirror.Level) throw new ArgumentException("A build is applied to the package it was compiled for.", nameof(destination));
 

@@ -87,7 +87,7 @@ public class SkeletalMeshComponentProxy : MeshComponentProxy
                         if (staticLighting is not null) staticLighting.IsDeleted = IsDeleted;
                     }
                 }
-                Mesh = new ModelPreview<VertexType>(context, skm, staticLighting, LOD, MaterialOverrides);
+                Mesh = new ModelPreview<VertexType>(context, skm, staticLighting, LOD, MaterialOverrides, level: Actor?.Package ?? Export.FileRef);
                 StaticLighting = staticLighting;
                 MaterialOverrides.Clear();
                 MeshIFP = meshExport.InstancedFullPath;

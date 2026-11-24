@@ -16,4 +16,5 @@ public partial class MeshPanel : UserControl
     private void ClearMaterial_Click(object sender, RoutedEventArgs e) => Editor.ClearMaterial_Click(sender, e);
     private void DeleteExtraMaterial_Click(object sender, RoutedEventArgs e) => Editor.DeleteExtraMaterial_Click(sender, e);
     private void RevertMaterials_Click(object sender, RoutedEventArgs e) => Editor.RevertMaterials_Click(sender, e);
+    private void MaterialTool_Click(object sender, RoutedEventArgs e) => Editor.MeshMaterialTool_Click(sender, e);
 }

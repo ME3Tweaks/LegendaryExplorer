@@ -12,6 +12,7 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// Writes level files' pending actor edits (transforms, spline points, lights, decals, sculpted terrain, mesh lighting and chosen meshes) inside one <see cref="PackageEditScope"/>,
 /// then accepts them. Either every write lands and the actors become clean, or the packages are restored exactly and every actor keeps its pending edits.
 /// Writers change only the packages (and what <see cref="ActorProxy.AbandonCommit"/> puts back); views take on what was written in <see cref="ActorProxy.MarkClean"/>.
+/// Their uncommitted materials (<see cref="MaterialWorkspace"/>) are copied in with them.
 /// What it adds, changes or deletes that a bake reads (<see cref="BakeInputs"/>) is marked as changed since the last bake (<see cref="StaticLightingChanges"/>)
 /// </summary>
 public static class ActorCommit
@@ -42,6 +43,8 @@ public static class ActorCommit
                 // First, since it checks that nothing has changed the packages since it was prepared. A moved decal's material from another file is
                 // copied into its new package there
                 beforeActors?.Invoke();
+                // The files' uncommitted materials, before any actor's reference to one is copied in (it then finds it in the level at its path)
+                var materials = files.Where(f => f.Materials is { HasChanges: true }).Select(f => (File: f, Commit: f.Materials.BeginCommit(sources))).ToList();
                 var committing = files.SelectMany(f => f.PendingCreations.Concat(f.Actors.Where(a => a.IsDirty))).Where(a => skipped?.Contains(a) != true).Distinct().ToList();
                 // Chosen materials the game wouldn't draw aren't written: what decides that can change after they're chosen
                 foreach (var actor in committing)
@@ -89,6 +92,10 @@ public static class ActorCommit
                 // Include references written by other participants in this commit before approving any deletion.
                 var deletionPlans = PendingActorDeletion.Revalidate(deletions);
                 ActorDeletionPlan.Apply(deletionPlans);
+                // Once every reference is written, the materials replaced and swapped are referred to no more
+                foreach (var (_, commit) in materials) commit.Finish();
+                // An actor drawn with a material that changed (its own reference to it, or its mesh's, in a slot it doesn't override) bakes differently
+                foreach (var (file, commit) in materials) unbaked.AddRange(DrawnWithChanged(file, commit));
                 // Until a bake: a deleted actor's light or shadows are still baked into its level, which is marked for it
                 foreach (var actor in unbaked) if (actor.Export is { } export) StaticLightingChanges.Mark(export);
                 foreach (var level in unbakedLevels) StaticLightingChanges.Mark(level);
@@ -123,6 +130,28 @@ public static class ActorCommit
         }
         //after the files have let go of them, so nothing is told about a disposed view
         foreach (var deletion in deletions) deletion.Accept();
+    }
+
+    //the actors of file a bake reads that are drawn with what its uncommitted materials changed (MaterialWorkspace.DrawnWith): each whose export, or one
+    //of its components, is drawn with one
+    private static IEnumerable<ActorProxy> DrawnWithChanged(OpenLevelFile file, MaterialWorkspace.Commit commit)
+    {
+        var drawn = MaterialWorkspace.DrawnWith(commit.Changed);
+        if (drawn.Count == 0) yield break;
+        var actors = new Dictionary<IEntry, ActorProxy>();
+        foreach (var actor in file.Actors.Where(a => a.Export is not null && a.PendingDeletion is null))
+        {
+            actors.TryAdd(actor.Export, actor);
+            foreach (var component in actor.Components) if (component.Export is { } export) actors.TryAdd(export, actor);
+        }
+        var found = new HashSet<ActorProxy>();
+        foreach (var user in drawn)
+            for (IEntry entry = user; entry is not null; entry = entry.Parent)
+                if (actors.TryGetValue(entry, out var actor))
+                {
+                    if (found.Add(actor) && BakeInputs.MayRead(actor, actor.Editor?.PackageCache)) yield return actor;
+                    break;
+                }
     }
 
     /// <summary>An actor's export and the components under it (a collection member's export is its component)</summary>

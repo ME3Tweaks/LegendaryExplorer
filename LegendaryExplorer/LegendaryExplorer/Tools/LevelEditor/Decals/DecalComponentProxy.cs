@@ -641,7 +641,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
         {
             r.LightingSource = r.Source.DecalReceiverLOD;
             lighting = MeshStaticLighting.CreateDecal(context, Export, r.Data, r.LightingSource?.StaticLighting);
-            r.Mesh = ModelPreview<LEVertex>.CreateDecal(context, mesh, material, lighting);
+            r.Mesh = ModelPreview<LEVertex>.CreateDecal(context, mesh, material, lighting, owner?.Package ?? Export.FileRef);
             r.Mesh.LODs[0].LightEnvironment = r.LightingSource?.LightEnvironment;
             r.Mesh.LODs[0].LightEnvironmentPrimitive = r.LightingSource?.LightEnvironmentPrimitive;
         }

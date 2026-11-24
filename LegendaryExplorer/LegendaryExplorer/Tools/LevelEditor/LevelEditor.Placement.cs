@@ -141,7 +141,7 @@ public partial class LevelEditor
         string className = option.ClassName;
         if (!CanMutateScene)
         {
-            PlacementStatus = "Wait for the current operation to finish, then place again.";
+            PlacementStatus = SceneMutationRefusal;
             return;
         }
         if (ActorCreation.PlacementRefusal(placementFile, className, RenderContext.PackageCache) is { } refusal)
@@ -183,7 +183,7 @@ public partial class LevelEditor
         if (!CanMutateScene)
         {
             EndPlacement();
-            PlacementStatus = "Placing was cancelled: wait for the current operation to finish, then place again.";
+            PlacementStatus = $"Placing was cancelled. {SceneMutationRefusal}";
             return;
         }
         string className = placing.ClassName;

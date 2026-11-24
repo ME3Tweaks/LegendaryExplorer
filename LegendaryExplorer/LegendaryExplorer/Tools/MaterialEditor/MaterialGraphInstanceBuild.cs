@@ -86,7 +86,7 @@ internal sealed partial class MaterialGraphBuild
     private async Task CompileInstanceAsync(string shaderDirectory, string destinationFile, ImportedTextureCache importedTextures,
         IProgress<string> progress, CancellationToken token)
     {
-        bool preview = scope == MaterialGraphBuildScope.Preview;
+        bool preview = scope.IsPreview();
         // (the files the package imports from: its parents there are imported, as the package imports them)
         var parents = mirror.Loaded;
         var chain = InstanceChain(Material, parents);
@@ -139,7 +139,7 @@ internal sealed partial class MaterialGraphBuild
                 ResourceId = id, ResolvedStaticParameters = key, FriendlyName = instance.MemoryFullPath,
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata, GetFontTexturePages = assets.GetFontPages,
-                SelectJobs = preview ? target => MaterialRenderProxy.IsAssetPreviewShader(target.ShaderTypeName, target.VertexFactoryTypeName) : null
+                SelectJobs = MaterialGraphBuildScopes.SelectJobs(scope)
             }, new CompileProgress(p => progress?.Report($"{label} · {p.CompletedJobs}/{p.SelectedJobs} shaders")), token);
             token.ThrowIfCancellationRequested();
             if (result.Outcome != MaterialShaderCompileOutcome.SucceededFragment ||

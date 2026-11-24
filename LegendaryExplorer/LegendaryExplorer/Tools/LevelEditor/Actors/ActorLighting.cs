@@ -59,6 +59,12 @@ public sealed class EditableActorLighting : NotifyPropertyChangedBase
     }
     internal void NotifyMeshName() => OnPropertyChanged(nameof(MeshName));
     public bool IsReadOnly => Mesh.Actor is null || Mesh.Actor.IsReadOnly;
+    internal void NotifyReadOnlyChanged()
+    {
+        OnPropertyChanged(nameof(IsReadOnly));
+        OnPropertyChanged(nameof(CanCreateEnvironment));
+        OnPropertyChanged(nameof(CanEditEnvironment));
+    }
     internal bool IsOrphaned => Mesh.Actor is null || Mesh.Actor.IsDisposed;
     internal ActorId? OwnerId => Mesh.Actor?.Id;
     public ActorLightingSettings Settings => settings;

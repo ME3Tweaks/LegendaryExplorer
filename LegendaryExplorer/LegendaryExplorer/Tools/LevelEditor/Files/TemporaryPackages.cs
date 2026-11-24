@@ -48,6 +48,26 @@ public static class TemporaryPackages
     }
 
     /// <summary>
+    /// A key, like a temporary package's path, that finds a package of the editor's that has another file's path (a level's material workspace, which
+    /// has its level's: <see cref="MaterialWorkspace"/>): a reference to one of its objects is to this key and the object's path, as to another file's.
+    /// <see cref="Find"/> finds what's <see cref="Assign"/>ed to it. Messages call it <paramref name="name"/>
+    /// </summary>
+    public static string Reserve(IMEPackage pathOf, string name)
+    {
+        string folder = Path.GetDirectoryName(pathOf.FilePath) ?? "";
+        string key;
+        do key = Path.Combine(folder, $"LEXLevelEditorTEMP_{Interlocked.Increment(ref lastNumber)}.pcc");
+        while (File.Exists(key) || !byPath.TryAdd(key, (name, null)));
+        return key;
+    }
+
+    /// <summary>Has <paramref name="key"/> (<see cref="Reserve"/>) find <paramref name="package"/>, in place of what it found</summary>
+    public static void Assign(string key, IMEPackage package) => byPath[key] = (byPath[key].Name, package);
+
+    /// <summary>Forgets <paramref name="key"/> (<see cref="Reserve"/>). What it found isn't disposed</summary>
+    public static void Unreserve(string key) => byPath.TryRemove(key, out _);
+
+    /// <summary>
     /// Has <paramref name="package"/>, a new package in memory, import what <paramref name="importsAs"/> imports (<see cref="Create"/>), as far as its
     /// tag data and flags say: whether it's loaded after a save, and its import hints
     /// </summary>

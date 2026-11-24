@@ -12,8 +12,8 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// <summary>
 /// A package in memory only, holding copies of the level's objects that something is made from, brought in as they're needed (<see cref="Bring"/>):
 /// what a preview or a compile is made in, so that it reads only those, and never changes or holds the level. It has the level's file path (it's never
-/// saved, nor opened as the level), so its imports are found as the level's are, and its copies are at their objects' paths: an object and its copy are
-/// found from each other by path. What the level imports, it imports too. A commit doesn't copy from it: it writes the level, and finds there what it
+/// saved to it, nor opened as the level; one saved to memory and opened again is one too, <see cref="Of"/>), so its imports are found as the level's are,
+/// and its copies are at their objects' paths: an object and its copy are found from each other by path. What the level imports, it imports too. A commit doesn't copy from it: it writes the level, and finds there what it
 /// made here (<see cref="Counterpart"/>)
 /// </summary>
 public sealed class MirrorPackage : IDisposable
@@ -42,13 +42,8 @@ public sealed class MirrorPackage : IDisposable
     /// </param>
     /// <param name="tracksChanges">Whether it's kept while the level changes, which <see cref="IsBehind"/> tells it's behind: it keeps each copy's hash</param>
     public MirrorPackage(IMEPackage level, bool shaderMaps, PackageCache loaded = null, bool tracksChanges = false)
+        : this(level, MEPackageHandler.CreateMemoryEmptyPackage(level.FilePath, level.Game), shaderMaps, loaded, tracksChanges)
     {
-        Level = level;
-        this.shaderMaps = shaderMaps;
-        copied = tracksChanges ? [] : null;
-        ownsLoaded = loaded == null;
-        Loaded = loaded ?? new PackageCache();
-        Package = MEPackageHandler.CreateMemoryEmptyPackage(level.FilePath, level.Game);
         try
         {
             TemporaryPackages.ImportAs(Package, level);
@@ -58,6 +53,27 @@ public sealed class MirrorPackage : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    private MirrorPackage(IMEPackage level, IMEPackage package, bool shaderMaps, PackageCache loaded, bool tracksChanges)
+    {
+        Level = level;
+        this.shaderMaps = shaderMaps;
+        copied = tracksChanges ? [] : null;
+        ownsLoaded = loaded == null;
+        Loaded = loaded ?? new PackageCache();
+        Package = package;
+    }
+
+    /// <summary>
+    /// A mirror of <paramref name="level"/> that's <paramref name="package"/>, a mirror's package saved and opened again (whose imports are found as the
+    /// level's, as it was made to), which it then owns
+    /// </summary>
+    public static MirrorPackage Of(IMEPackage level, IMEPackage package, bool shaderMaps)
+    {
+        if (!string.Equals(package.FilePath, level.FilePath, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A level's mirror has the level's path.", nameof(package));
+        return new MirrorPackage(level, package, shaderMaps, null, false);
     }
 
     /// <summary>
@@ -77,7 +93,7 @@ public sealed class MirrorPackage : IDisposable
         if (Package.FindEntry(export.InstancedFullPath, export.ClassName) is { } existing) return existing;
         int before = Package.ExportCount;
         using var edit = PackageEditScope.Begin(Package);
-        var copy = AssetPorting.Port(export, Package, sources, keepImports: true, shaderMaps: shaderMaps);
+        var copy = AssetPorting.Port(export, Package, sources, OuterOf(export), keepImports: true, shaderMaps: shaderMaps);
         if (!string.Equals(copy.InstancedFullPath, export.InstancedFullPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"{export.InstancedFullPath} couldn't be copied at its path: it was copied to {copy.InstancedFullPath}.");
         edit.Complete();
@@ -88,6 +104,23 @@ public sealed class MirrorPackage : IDisposable
                 if (Level.FindExport(made.InstancedFullPath, made.ClassName) is { } original)
                     copied[original.UIndex] = (original.InstancedFullPath, original.ClassName, Hash(original));
         return copy;
+    }
+
+    /// <summary>
+    /// Where a copy of the level's <paramref name="export"/> goes: null for one that isn't in the level object, whose copy makes its outers as it's copied; for
+    /// one in it (an instance local to an actor), what's here at its outer's path, made of packages as needed, as a new one's is
+    /// (<see cref="MaterialWorkspace.CreateInstance"/>). Copying the actor would bring the level object, and the level's actors, with it
+    /// </summary>
+    private IEntry OuterOf(ExportEntry export)
+    {
+        var outers = new List<IEntry>();
+        for (var outer = export.Parent; outer is not null; outer = outer.Parent) outers.Insert(0, outer);
+        if (!outers.Any(o => o.ClassName == "Level")) return null;
+        IEntry parent = null;
+        foreach (var outer in outers)
+            parent = Package.FindEntry(outer.InstancedFullPath) ??
+                     Package.CreatePackageExport(outer.ObjectName, parent, forcedExport: outer is ExportEntry { ClassName: "Package", IsForcedExport: true });
+        return parent;
     }
 
     /// <summary>

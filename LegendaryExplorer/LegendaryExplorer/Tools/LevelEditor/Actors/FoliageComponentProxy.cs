@@ -40,7 +40,7 @@ public sealed class FoliageComponentProxy : MeshComponentProxy
         if (stm.LODModels.Length == 0 || context.Device is null) return;
         var (vertices, triangles) = BuildInstances(stm.LODModels[0], instances);
         if (triangles.Count == 0) return;
-        Mesh = ModelPreview<LEVertex>.CreateSurface(context, new Mesh<LEVertex>(context.Device, triangles, vertices), material, null);
+        Mesh = ModelPreview<LEVertex>.CreateSurface(context, new Mesh<LEVertex>(context.Device, triangles, vertices), material, null, Export.FileRef);
         MeshIFP = meshExport.InstancedFullPath;
         Mesh.UpdateLocalToWorld(Matrix4x4.Identity);
     }

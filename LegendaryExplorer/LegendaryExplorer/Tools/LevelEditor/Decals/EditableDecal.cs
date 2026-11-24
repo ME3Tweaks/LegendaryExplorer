@@ -45,6 +45,11 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
         || Settings.NearPlane != clean.NearPlane || Settings.FarPlane != clean.FarPlane || Settings.Rotation != clean.Rotation
         || Settings.Filter.Mode != clean.Filter.Mode || Settings.Filter.Mode != "FM_None" && !Settings.Filter.SameActors(clean.Filter);
     public bool IsEditable => !owner.IsReadOnly && owner.CanReproject;
+    internal void NotifyEditable()
+    {
+        OnPropertyChanged(nameof(IsEditable));
+        OnPropertyChanged(nameof(CanEditMaterial));
+    }
     internal bool MaterialChanged => Settings.Material != clean.Material;
     /// <param name="material">Its material: its component's (<see cref="MaterialOf"/>), or a new decal's, whose component is a stand-in</param>
     /// <param name="filterFrom">
@@ -68,6 +73,10 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
     /// <summary>The package the decal's component is in, whose materials it can be given</summary>
     public IMEPackage Package => owner.DecalComponent.Export.FileRef;
     public string MaterialName => Settings.Material?.Description ?? "None";
+    /// <summary>Whether the material editor can be opened from it (<see cref="MaterialTarget.IsSupported"/>)</summary>
+    public bool CanUseMaterialEditor => MaterialTarget.IsSupported(Package);
+    /// <summary>Whether its material can be edited, or an instance made of it, now</summary>
+    public bool CanEditMaterial => IsEditable && Settings.Material is not null;
     /// <summary>Why the game won't draw the decal's material (<see cref="MaterialUsage.DecalProblem"/>), or null</summary>
     public string MaterialProblem => MaterialUsage.DecalProblem(Settings.Material?.Find(owner.Editor.PackageCache), owner.Editor.PackageCache);
 
@@ -164,6 +173,7 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
     {
         OnPropertyChanged(nameof(MaterialName));
         OnPropertyChanged(nameof(MaterialProblem));
+        OnPropertyChanged(nameof(CanEditMaterial));
     }
     private void NotifySettings()
     {

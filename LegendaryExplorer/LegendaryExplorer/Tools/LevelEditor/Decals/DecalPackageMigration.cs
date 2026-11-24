@@ -7,6 +7,7 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
@@ -35,6 +36,20 @@ internal sealed class DecalPackageMigration : IDisposable
         catch { result.Dispose(); throw; }
     }
 
+    //the first of the materials instance inherits from, through the level's exports, that the level's uncommitted materials replace or swap; or null
+    private static IEntry InheritedReplacement(IEntry instance, MaterialWorkspace materials)
+    {
+        var visited = new HashSet<IEntry>();
+        for (var current = instance as ExportEntry; current is not null && visited.Add(current) && current.IsA("MaterialInstance");)
+        {
+            var parent = current.GetProperty<ObjectProperty>("Parent")?.ResolveToEntry(current.FileRef);
+            if (parent is null) return null;
+            if (materials.ReplacementOf(parent, current) is not null) return parent;
+            current = parent as ExportEntry;
+        }
+        return null;
+    }
+
     private PackageEdit Edit(IMEPackage package)
     {
         if (!packages.TryGetValue(package, out var edit)) packages.Add(package, edit = new PackageEdit(package));
@@ -61,13 +76,19 @@ internal sealed class DecalPackageMigration : IDisposable
         // A pending material of the source package is an entry the donor (a copy of it) has at the same index, and the import carries it across. Another
         // file's is copied into the destination after the import, as a commit copies one in (AssetPorting), never into the package the decal is leaving;
         // until then the donor has none, so the import doesn't carry the old one across
-        AssetReference external = null;
-        if (actor.Decal.MaterialChanged)
+        var material = actor.Decal.Settings.Material;
+        AssetReference external = actor.Decal.MaterialChanged && material is { IsExternal: true } ? material : null;
+        // What the level's uncommitted materials put in its material's place (an edit of it, or a copy swapped in for it) is what the decal is drawn with,
+        // so it's what it takes along, copied in as another file's is. One that inherits from one of them would take the material it replaces
+        if (external is null && material?.Entry is { } own && actor.OwningFile?.Materials is { } materials)
         {
-            var material = actor.Decal.Settings.Material;
-            if (material is { IsExternal: true }) external = material;
-            donorComponent.WriteProperty(new ObjectProperty(external is null ? material?.EntryIn(actor.Export.FileRef).UIndex ?? 0 : 0, "DecalMaterial"));
+            external = materials.ReplacementOf(own);
+            if (external is null && InheritedReplacement(own, materials) is { } inherited)
+                throw new InvalidOperationException($"Cannot move {actor.Export.ObjectName}: its material, {own.InstancedFullPath}, inherits from " +
+                    $"{inherited.InstancedFullPath}, whose uncommitted edits wouldn't move with it. Undo them, or keep the decal in this level until they're committed.");
         }
+        if (actor.Decal.MaterialChanged || external is not null)
+            donorComponent.WriteProperty(new ObjectProperty(external is null ? material?.EntryIn(actor.Export.FileRef).UIndex ?? 0 : 0, "DecalMaterial"));
         donorComponent.WriteBinary(DecalComponent.Create());
         var subtree = donorActor.GetAllDescendants().Append(donorActor).ToHashSet();
         if (subtree.GetEntriesThatReferenceThese().Values.Any(referrers => referrers.Keys.Any(e => !subtree.Contains(e) && e.UIndex != sourceLevel.UIndex)))

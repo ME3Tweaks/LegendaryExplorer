@@ -62,8 +62,7 @@ public partial class LevelEditor
         return null;
     }
 
-    private string DuplicateRefusal(ActorProxy actor) => CanMutateScene ? actor.DuplicateRefusal
-        : "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again.";
+    private string DuplicateRefusal(ActorProxy actor) => SceneMutationRefusal ?? actor.DuplicateRefusal;
 
     /// <summary>A spline point's duplicate, which connects the copy to it, or any other actor's copy</summary>
     private static IActorDuplication BeginDuplicate(ActorProxy actor, Vector3 offset = default) =>
@@ -108,7 +107,7 @@ public partial class LevelEditor
 
     //why Paste can't make a copy now, or null: what was copied passed Copy's checks, and its level never changes, so only where it goes is checked
     private string FindPasteRefusal() =>
-        !CanMutateScene ? "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again."
+        SceneMutationRefusal is { } busy ? busy
         : RenderContext.IsDragging ? "Finish moving first."
         : ActorClipboard.Copied is null ? "Copy an actor first (Ctrl+C), in this or another Level Editor window."
         : PlacementFile is not { } destination ? "Choose the level to paste it in, on the Place Actors tab."
@@ -125,7 +124,8 @@ public partial class LevelEditor
     {
         if ((parameter as ActorProxy ?? SelectedActor) is not { } actor) return false;
         // (why the actor itself can't be copied is Make's to say)
-        string refusal = !CanMutateScene ? "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again."
+        // (only reading the level, which the material editor doesn't change, it needn't wait for that)
+        string refusal = !SceneIsIdle ? "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again."
             : RenderContext.IsDragging ? "Finish moving first."
             : null;
         if (refusal is not null)

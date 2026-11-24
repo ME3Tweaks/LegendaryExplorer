@@ -28,13 +28,6 @@ namespace LegendaryExplorer.Tools.MaterialEditor;
 /// </summary>
 public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyPropertyChanged
 {
-#if DEBUG
-    private const bool PackageWritesEnabled = true;
-#else
-    // Enable release writes after validating the saved packages in LE3.
-    private const bool PackageWritesEnabled = false;
-#endif
-
     //null while nothing is open
     private IMEPackage destination;
     private MaterialGraphDocument document;
@@ -96,8 +89,42 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     internal bool IsOpening => opening;
     /// <summary>Whether it's compiling: <see cref="StopAsync"/> stops that</summary>
     public bool IsBuilding => cancellation != null;
+    /// <summary>Whether it's saving, or waiting for a preview compile to stop to save: closing then would stop the save</summary>
+    internal bool IsSaving => saving || saveWaiting;
     /// <summary>Raised when another material is opened, or when a save makes the edited material another export</summary>
     public event EventHandler MaterialChanged;
+    /// <summary>Raised once a save has written a material or instance to the package: in place, as a copy, or as a new one</summary>
+    internal event EventHandler<MaterialApplied> Applied;
+    /// <summary>
+    /// Raised when what the opened material is drawn as changes (<see cref="MaterialPreview"/>): a level showing it (<see cref="PreviewsInLevel"/>) draws
+    /// it so in place of the material
+    /// </summary>
+    internal event EventHandler<MaterialPreview> PreviewChanged;
+
+    /// <summary>
+    /// Whether a level draws the preview (<see cref="PreviewChanged"/>), so preview compiles make the shaders the Level Editor draws with
+    /// (<see cref="MaterialGraphBuildScope.LevelPreview"/>), not only those of the editor's own preview: a level's meshes have light-maps and lights, and decals
+    /// their own vertex factory
+    /// </summary>
+    internal bool PreviewsInLevel { get; set; }
+
+    /// <summary>
+    /// Whether the opened material is saved only as a new one, as a stock material is: its host's (a copy of a material that isn't the package's to change).
+    /// Set before it's opened. Once it's saved as a new one, which is the package's own, the editor clears it
+    /// </summary>
+    internal bool CopyOnly { get; set; }
+
+    /// <summary>What a save says keeps what it wrote: saving the package, unless its host keeps it otherwise</summary>
+    internal string AppliedHint { get; set; } = "Save the package to keep it.";
+
+    /// <summary>Where a new material, or a copy of one saved only as a new one, goes by default; null for the editor's own default</summary>
+    internal string NewExportPackage { get; set; }
+
+    /// <summary>Throws why a new material or instance can't be at a path (Package.Name) besides the editor's own checks, as its host has it: null for none</summary>
+    internal Action<string> CheckNewExport { get; set; }
+
+    //the last raised PreviewChanged's
+    private MaterialPreview raisedPreview = new(null, null);
 
     public ObservableCollection<MaterialGraphNode> Nodes { get; } = [];
     public ObservableCollection<MaterialGraphNode> SelectedNodes { get; } = [];
@@ -165,10 +192,11 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     /// place of what's open, whose edits are dropped: the host asks first. Waits for a build to stop. False when another open overtook it meanwhile.
     /// Throws if the material can't be opened, which leaves what's open as it was
     /// </summary>
-    internal Task<bool> OpenAsync(IMEPackage package, ExportEntry source, string newClass = null)
+    /// <param name="newProperties">For a new material: the properties it starts with, or null for none</param>
+    internal Task<bool> OpenAsync(IMEPackage package, ExportEntry source, string newClass = null, PropertyCollection newProperties = null)
     {
         ArgumentNullException.ThrowIfNull(package);
-        return SwitchAsync(package, source, () => new MaterialGraphDocument(source, newClass ?? source?.ClassName));
+        return SwitchAsync(package, source, () => new MaterialGraphDocument(source, newClass ?? source?.ClassName, newProperties));
     }
 
     /// <summary>Closes what's open, dropping its edits, as <see cref="OpenAsync"/> replaces it</summary>
@@ -256,6 +284,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         RefreshPreviewStatus();
         // Once the canvas has made the nodes' containers.
         if (arrangePending && IsLoaded) Dispatcher.InvokeAsync(ArrangeOpenedGraph, DispatcherPriority.Loaded);
+        RaisePreviewChanged();
         MaterialChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -330,10 +359,13 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         RefreshPreviewStatus();
     }
 
+    //whether a save can write it in place: it was opened from the package, isn't stock, and its host doesn't save it only as a copy
+    private bool CanApplyInPlace(MaterialGraphDocument opened) => opened.HasSource && !opened.IsStock && !CopyOnly;
+
     private void ShowSaveTarget()
     {
         SaveCopyButton.Content = document.IsInstance ? "Save as New Instance" : material == null ? "Create Material" : "Save as New Material";
-        ApplyButton.Visibility = document.HasSource && !document.IsStock ? Visibility.Visible : Visibility.Collapsed;
+        ApplyButton.Visibility = CanApplyInPlace(document) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ArrangeOpenedGraph()
@@ -811,10 +843,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void ShowGraphStatus()
     {
         Status.Text = document == null ? "" :
-            document.IsInstance ? !PackageWritesEnabled ? "Package writes are disabled in this build pending LE3 runtime validation." :
-                IsDirty ? "Instance parameters edited." : "Edit parameter values. Static switches and masks recompile the instance shaders." :
+            document.IsInstance ? IsDirty ? "Instance parameters edited." : "Edit parameter values. Static switches and masks recompile the instance shaders." :
             !document.GraphAvailable ? "The source graph is unavailable." :
-            !PackageWritesEnabled ? "Package writes are disabled in this build pending LE3 runtime validation." :
             document.IsStock ? "Stock material. Save graph edits as a new material with a different name." :
             IsDirty ? "Graph edited." : "Ready.";
     }
@@ -822,8 +852,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void RefreshActions()
     {
         //a preview compile gives way to a save (BuildAsync), so it doesn't disable saving
-        bool canSave = PackageWritesEnabled && (document is { GraphAvailable: true } or { IsInstance: true }) && !saving && !saveWaiting;
-        ApplyButton.IsEnabled = canSave && document.HasSource && !document.IsStock;
+        bool canSave = (document is { GraphAvailable: true } or { IsInstance: true }) && !saving && !saveWaiting;
+        ApplyButton.IsEnabled = canSave && CanApplyInPlace(document);
         SaveCopyButton.IsEnabled = canSave;
         CancelButton.IsEnabled = saving;
     }
@@ -920,11 +950,22 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         if (document == null) return null;
         string name = material != null ? material.ObjectName.Name + "_Edited" : "NewMaterial";
-        string path = material == null ? NewExportPath.IsLevel(destination) ? NewExportPath.DefaultPackage : "" :
-            document.IsStock ? MaterialSaveAsDialog.StockCopyPath(destination.FilePath) : material.Parent?.InstancedFullPath ?? "";
+        string path = material == null ? NewExportPackage ?? (NewExportPath.IsLevel(destination) ? NewExportPath.DefaultPackage : "") :
+            document.IsStock ? MaterialSaveAsDialog.StockCopyPath(destination.FilePath) :
+            CopyOnly ? NewExportPackage ?? NewExportPath.DefaultPackage : material.Parent?.InstancedFullPath ?? "";
         var checkedDocument = document;
+        var hostCheck = CheckNewExport;
         Action<string> check = checkedDocument.IsInstance ? typed => MaterialInstanceParameters.CopyPath(material, typed)
             : typed => checkedDocument.CopyPath(destination, typed);
+        if (hostCheck != null)
+        {
+            var own = check;
+            check = typed =>
+            {
+                own(typed);
+                hostCheck(typed);
+            };
+        }
         return MaterialSaveAsDialog.Ask(Window.GetWindow(this), SaveCopyButton.Content as string, name, path, check);
     }
 
@@ -960,6 +1001,16 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (previewMaterial != null && PackageShape.IsChecked == true) ShowPackagePreview(release, preserveCamera);
         else if (previewMaterial != null) preview.ShowMaterial(previewMaterial, previewShape, release, preserveCamera: preserveCamera);
         else preview.ShowNothing(release);
+        RaisePreviewChanged();
+    }
+
+    //tells a level drawing the preview what the opened material is drawn as now, if that's changed
+    private void RaisePreviewChanged()
+    {
+        var current = new MaterialPreview(material, previewMaterial == material ? null : previewMaterial);
+        if (current == raisedPreview) return;
+        raisedPreview = current;
+        PreviewChanged?.Invoke(this, current);
     }
 
     private const string EditorBusyNothingSaved = "The editor was busy, so nothing was saved. Try again.";
@@ -973,14 +1024,14 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         bool copy = newName != null;
         var built = document;
-        if (built is not ({ GraphAvailable: true } or { IsInstance: true }) || (save && !PackageWritesEnabled)) return;
+        if (built is not ({ GraphAvailable: true } or { IsInstance: true })) return;
         if (opening || holds != 0)
         {
             if (save) Status.Text = EditorBusyNothingSaved;
             return;
         }
         if (!save && built.IsInstance && !built.Draft.InstanceStaticsChanged) return;
-        if (save && !copy && (!built.HasSource || built.IsStock)) return;
+        if (save && !copy && !CanApplyInPlace(built)) return;
         if (save && cancellation != null && !saving && !saveWaiting)
         {
             saveWaiting = true;
@@ -1040,7 +1091,9 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         MaterialGraphBuild result = null;
         try
         {
-            var scope = !save ? MaterialGraphBuildScope.Preview : copy ? MaterialGraphBuildScope.Material : MaterialGraphBuildScope.MaterialAndInstances;
+            // (a level's preview is drawn with the shaders the level's meshes, decals and lights use)
+            var scope = !save ? PreviewsInLevel ? MaterialGraphBuildScope.LevelPreview : MaterialGraphBuildScope.Preview
+                : copy ? MaterialGraphBuildScope.Material : MaterialGraphBuildScope.MaterialAndInstances;
             result = await MaterialGraphBuild.CompileAsync(destination, document, document.Snapshot(), name, scope, progress, operation.Token,
                 importedTextures, loadedFiles);
             if (requestedRevision != CurrentRevision() || operation.IsCancellationRequested)
@@ -1060,13 +1113,17 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
                 document = savedDocument;
                 // The same material's users are the same: only a new one needs the package searched again.
                 if (applied != material) ResetPackagePreview(keepSelection: true);
+                var source = material;
                 material = applied;
+                //(a new one is the package's own)
+                if (applied != source) CopyOnly = false;
                 ShowSaveTarget();
                 SelectedNodes.Clear();
                 ClearHistory();
                 RefreshNodes();
-                Status.Text = $"Applied {applied.InstancedFullPath}. Save the package to keep it.";
+                Status.Text = $"Applied {applied.InstancedFullPath}. {AppliedHint}";
                 MaterialChanged?.Invoke(this, EventArgs.Empty);
+                Applied?.Invoke(this, new(source, applied));
             }
             else previewAttempt = requestedRevision;
             previewError = null;
