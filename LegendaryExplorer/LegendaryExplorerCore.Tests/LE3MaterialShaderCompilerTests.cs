@@ -5675,6 +5675,35 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             "%u\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n#line %u\n";
 
         [TestMethod]
+        public void TranslationErrorsNameTheInnermostCompilingExpressionWithinTheMaterial()
+        {
+            GlobalTest.Init();
+            using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ErrorExpressions.pcc", MEGame.LE3);
+            var material = package.CreateExport("Material", "Material", indexed: false);
+            var sample = package.CreateExport("Sample", "MaterialExpressionTextureSample", material, indexed: false);
+            var constant = package.CreateExport("Constant", "MaterialExpressionConstant", material, indexed: false);
+            var multiply = package.CreateExport("Multiply", "MaterialExpressionMultiply", material, indexed: false);
+            var subtract = package.CreateExport("Subtract", "MaterialExpressionSubtract", material, indexed: false);
+            var unsupportedOutput = Input("B", constant.UIndex);
+            unsupportedOutput.Properties.Add(new IntProperty(7, "OutputIndex"));
+            multiply.WriteProperty(Input("A", sample.UIndex));
+            multiply.WriteProperty(unsupportedOutput);
+            subtract.WriteProperty(Input("A", constant.UIndex));
+            material.WriteProperty(Input("EmissiveColor", multiply.UIndex));
+            material.WriteProperty(Input("DiffuseColor", subtract.UIndex));
+
+            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+
+            Assert.AreEqual(result.Errors.Count, result.ErrorExpressions.Count);
+            CollectionAssert.AreEquivalent(new[]
+            {
+                ("TextureSample> Missing input texture", sample),
+                ("Multiply.B selects output 7 on Constant; multiple outputs are not supported yet.", multiply),
+                ("Missing Subtract input B", subtract)
+            }, result.Errors.Zip(result.ErrorExpressions).ToArray());
+        }
+
+        [TestMethod]
         [DataRow("Directional", true, false)]
         [DataRow("Directional", false, false)]
         [DataRow("Point", true, false)]

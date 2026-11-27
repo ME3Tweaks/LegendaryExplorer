@@ -125,8 +125,9 @@ public class MaterialShaderCompilationServiceTests
         GetTextureMetadata = metadata ? _ => { probe.MetadataCalls++; return null; } : null,
     };
 
+    // One job at a time, so that the tests can pin which jobs run and in what order; Parallel tests the default
     private static MaterialShaderCompilationService Enabled(FakeBackend backend) =>
-        new(new MaterialShaderCompilationOptions { Enabled = true }, backend);
+        new(new MaterialShaderCompilationOptions { Enabled = true, MaxParallelJobs = 1 }, backend);
 
     #endregion
 
@@ -830,7 +831,7 @@ public class MaterialShaderCompilationServiceTests
     }
 
     private static MaterialShaderCompilationService WithResolver(FakeBackend backend, IMaterialShaderInstanceResolver resolver) =>
-        new(new MaterialShaderCompilationOptions { Enabled = true, InstanceResolver = resolver }, backend);
+        new(new MaterialShaderCompilationOptions { Enabled = true, InstanceResolver = resolver, MaxParallelJobs = 1 }, backend);
 
     private static MaterialShaderCompileRequest InstanceRequest(ExportEntry instance, Probe probe, bool resource = false) =>
         Request(instance, probe, resource: resource);
@@ -1275,6 +1276,149 @@ public class MaterialShaderCompilationServiceTests
         // An ordinary material planned in the shipping context reports native required membership.
         Assert.AreEqual(result.Fragment.IsCompleteShaderSet, result.IsCompleteShaderSet);
         Assert.IsTrue(result.IsCompleteShaderSet);
+    }
+
+    #endregion
+
+    #region Parallel jobs
+
+    /// <summary>A session whose jobs may be compiled at the same time: it counts calls and how many ran at once</summary>
+    private sealed class ConcurrentSession : IMaterialShaderCompilerSession
+    {
+        public IReadOnlyList<string> Targets;
+        public Func<int, MaterialShaderStepResult> OnCompileJob = _ => Ok();
+        public readonly int[] CallsPerJob;
+        public int Started, MaxConcurrent;
+        private int running;
+
+        public ConcurrentSession(int jobs)
+        {
+            Targets = Enumerable.Range(0, jobs).Select(i => $"T{i}").ToArray();
+            CallsPerJob = new int[jobs];
+        }
+
+        public MaterialShaderStepResult Translate() => Ok();
+        public MaterialShaderStepResult Plan() => Ok();
+        public IReadOnlyList<string> PlannedTargets => Targets;
+
+        public MaterialShaderStepResult CompileJob(int jobIndex)
+        {
+            Interlocked.Increment(ref CallsPerJob[jobIndex]);
+            Interlocked.Increment(ref Started);
+            int now = Interlocked.Increment(ref running);
+            for (int max = Volatile.Read(ref MaxConcurrent); now > max; max = Volatile.Read(ref MaxConcurrent))
+                Interlocked.CompareExchange(ref MaxConcurrent, now, max);
+            try { return OnCompileJob(jobIndex); }
+            finally { Interlocked.Decrement(ref running); }
+        }
+
+        public MaterialShaderStepResult Assemble() => Ok();
+        public bool IsCompleteShaderSet => false;
+        public Compiler.TranslationResult Translation => null;
+        public Compiler.ShaderCompilePlan CompilePlan => null;
+        public IReadOnlyList<Compiler.ShaderCompilationResult> CompiledShaders => null;
+        public Compiler.ShaderCacheFragmentResult Fragment => null;
+    }
+
+    private static MaterialShaderCompilationService InParallel(ConcurrentSession session, int workers = 4) =>
+        new(new MaterialShaderCompilationOptions { Enabled = true, MaxParallelJobs = workers }, new FakeBackend { OnCreate = () => session });
+
+    private sealed class LockedProgress : IProgress<MaterialShaderCompileProgress>
+    {
+        public readonly List<MaterialShaderCompileProgress> Reports = [];
+        public void Report(MaterialShaderCompileProgress value) { lock (Reports) Reports.Add(value); }
+    }
+
+    [TestMethod]
+    public void MaxParallelJobs_DefaultsToEveryCore() =>
+        Assert.AreEqual(Environment.ProcessorCount, new MaterialShaderCompilationOptions().MaxParallelJobs);
+
+    [TestMethod]
+    public async Task Parallel_CompilesEveryJobOnceAtTheSameTime_KeepsReportsInPlanOrder_AndCountsProgress()
+    {
+        var session = new ConcurrentSession(24) { OnCompileJob = i => { Thread.Sleep(5 + i % 3 * 5); return Ok($"w{i}"); } };
+        var progress = new LockedProgress();
+        var result = await InParallel(session).CompileMaterialAsync(Request(CreateMaterial(), new Probe()), progress);
+
+        Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome);
+        Assert.IsTrue(session.CallsPerJob.All(calls => calls == 1));
+        if (Environment.ProcessorCount > 1) Assert.IsGreaterThan(1, session.MaxConcurrent);
+        Assert.IsLessThanOrEqualTo(4, session.MaxConcurrent);
+        CollectionAssert.AreEqual(Enumerable.Range(0, 24).ToArray(), result.Jobs.Select(j => j.JobIndex).ToArray());
+        Assert.IsTrue(result.Jobs.All(j => j.Success && j.Target == $"T{j.JobIndex}" && j.Diagnostics == $"w{j.JobIndex}"));
+        // (0,N) first, then one report per job, counting up, whatever order they finish in
+        CollectionAssert.AreEqual(Enumerable.Range(0, 25).ToArray(), progress.Reports.Select(r => r.CompletedJobs).ToArray());
+        Assert.IsNull(progress.Reports[0].CurrentTarget);
+        CollectionAssert.AreEquivalent(session.Targets.ToArray(), progress.Reports.Skip(1).Select(r => r.CurrentTarget).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Parallel_FirstFailureInPlanOrderDecides_EvenIfALaterJobFailedFirst()
+    {
+        var session = new ConcurrentSession(4)
+        {
+            OnCompileJob = i => i switch
+            {
+                1 => SleepThen(80, Fail("slow failure")),
+                3 => Fail("fast failure"),
+                _ => Ok()
+            }
+        };
+        var result = await InParallel(session).CompileMaterialAsync(Request(CreateMaterial(), new Probe()));
+
+        Assert.AreEqual(MaterialShaderCompileOutcome.Failed, result.Outcome);
+        Assert.AreEqual(MaterialShaderCompilePhase.Compilation, result.Phase);
+        Assert.AreEqual("T1", result.FailedTarget);
+        CollectionAssert.AreEqual(new[] { "slow failure" }, result.Errors.ToArray());
+        CollectionAssert.AreEqual(result.Jobs.OrderBy(j => j.JobIndex).ToArray(), result.Jobs.ToArray());
+
+        static MaterialShaderStepResult SleepThen(int ms, MaterialShaderStepResult step)
+        {
+            Thread.Sleep(ms);
+            return step;
+        }
+    }
+
+    [TestMethod]
+    public async Task Parallel_StartsNoJobAfterAFailure()
+    {
+        var session = new ConcurrentSession(200) { OnCompileJob = i => i == 0 ? Fail("first") : SleepOk() };
+        var result = await InParallel(session).CompileMaterialAsync(Request(CreateMaterial(), new Probe()));
+
+        Assert.AreEqual("T0", result.FailedTarget);
+        // the jobs already running when job 0 failed, and no more
+        Assert.IsLessThan(20, session.Started);
+
+        static MaterialShaderStepResult SleepOk()
+        {
+            Thread.Sleep(20);
+            return Ok();
+        }
+    }
+
+    [TestMethod]
+    public async Task Parallel_ExceptionInAJob_RecordsItsTargetAndException()
+    {
+        var boom = new InvalidOperationException("job boom");
+        var session = new ConcurrentSession(8) { OnCompileJob = i => i == 2 ? throw boom : Ok() };
+        var result = await InParallel(session).CompileMaterialAsync(Request(CreateMaterial(), new Probe()));
+
+        AssertException(result, MaterialShaderCompilePhase.Compilation, boom);
+        Assert.AreEqual("T2", result.FailedTarget);
+        Assert.IsFalse(result.Jobs.Any(j => j.JobIndex == 2));
+    }
+
+    [TestMethod]
+    public async Task Parallel_CancelledDuringJobs_StartsNoMore_AndIsCancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        var session = new ConcurrentSession(200) { OnCompileJob = i => { if (i == 3) cts.Cancel(); Thread.Sleep(10); return Ok(); } };
+        var result = await InParallel(session).CompileMaterialAsync(Request(CreateMaterial(), new Probe()), null, cts.Token);
+
+        Assert.AreEqual(MaterialShaderCompileOutcome.Cancelled, result.Outcome);
+        Assert.AreEqual(MaterialShaderCompilePhase.Compilation, result.Phase);
+        Assert.IsLessThan(20, session.Started);
+        Assert.IsNull(result.Exception);
     }
 
     #endregion

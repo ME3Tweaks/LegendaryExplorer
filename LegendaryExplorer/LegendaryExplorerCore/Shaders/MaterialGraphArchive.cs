@@ -217,13 +217,20 @@ public sealed class MaterialGraphArchive : IDisposable
     private sealed record PackedBlock(GraphBlock Block, MaterialGraphColumns.Block Data, List<string> Paths, List<string> Errors);
 
     /// <summary>Writes a packed archive from existing graphs without reparsing T3Ds.</summary>
-    public MemoryStream Repack()
+    /// <param name="rewrite">
+    /// Null to keep the graphs as they are; otherwise makes a block's package to pack in place of its graphs (given as stored, its local assets' imports
+    /// unscoped), which the archive disposes. The index lists the graphs it still has; a block left with none is dropped. Called on several blocks at once
+    /// </param>
+    public MemoryStream Repack(Func<GraphBlock, IMEPackage, IMEPackage> rewrite = null)
     {
         var paths = graphIndex.ToLookup(pair => pair.Value, pair => pair.Key[(pair.Value.SourcePackage.Length + 1)..]);
         return WriteArchive(PackInBatches(Blocks, block =>
         {
             using IMEPackage package = OpenRawGraphPackage(block);
-            return new PackedBlock(block, MaterialGraphPayload.Encode(package), paths[block].ToList(), []);
+            if (rewrite == null) return new PackedBlock(block, MaterialGraphPayload.Encode(package), paths[block].ToList(), []);
+            using IMEPackage rewritten = rewrite(block, package);
+            var kept = paths[block].Where(path => rewritten.FindExport(path) is { ClassName: "Material" or "DecalMaterial" }).ToList();
+            return new PackedBlock(block, kept.Count == 0 ? null : MaterialGraphPayload.Encode(rewritten), kept, []);
         }), out _);
     }
 
