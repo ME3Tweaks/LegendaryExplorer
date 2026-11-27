@@ -83,14 +83,19 @@ internal sealed class MaterialGraphDocument : IDisposable
     public bool HasSource => originalIndex != 0;
     internal int SourceIndex => originalIndex;
     public bool GraphAvailable { get; }
-    public bool IsInstance => ClassName is "MaterialInstanceConstant" or "MaterialInstanceTimeVarying";
+    public bool IsInstance => IsInstanceClass(ClassName);
     public bool IsDecal { get; }
     public string ClassName { get; }
     public State Draft { get; private set; }
 
     public static bool Supports(ExportEntry entry) => entry is { Game: MEGame.LE3, IsDefaultObject: false } &&
         entry.FileRef.Platform == MEPackage.GamePlatform.PC &&
-        entry.ClassName is "Material" or "DecalMaterial" or "MaterialInstanceConstant" or "MaterialInstanceTimeVarying";
+        (entry.ClassName is "Material" or "DecalMaterial" || IsInstanceClass(entry.ClassName));
+
+    // An instance it edits: a time-varying one, or a constant one, BioMaterialInstanceConstant included (it only subclasses MaterialInstanceConstant: the
+    // game serializes and renders it as one)
+    private static bool IsInstanceClass(string className) => className == "MaterialInstanceTimeVarying" ||
+        GlobalUnrealObjectInfo.IsA(className, "MaterialInstanceConstant", MEGame.LE3);
 
     /// <param name="newProperties">For a new material: the properties it starts with (what it's used with, say); null for none</param>
     public MaterialGraphDocument(ExportEntry source, string newClass = "Material", PropertyCollection newProperties = null)

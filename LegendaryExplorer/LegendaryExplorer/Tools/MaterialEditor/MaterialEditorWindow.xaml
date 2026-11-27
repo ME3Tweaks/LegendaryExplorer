@@ -90,6 +90,10 @@
                                     <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_SlidersH" />
                                     <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceConstantClassBrush}" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding ClassName}" Value="BioMaterialInstanceConstant">
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_SlidersH" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceConstantClassBrush}" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding ClassName}" Value="MaterialInstanceTimeVarying">
                                     <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_Stopwatch" />
                                     <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceTimeVaryingClassBrush}" />
