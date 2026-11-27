@@ -1,29 +1,90 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
-/// <summary>The same declaration boundary applies to inline controls and the properties inspector.</summary>
+/// <summary>
+/// The properties a node's controls edit, inline and in the details pane: those the engine's editor shows (declared var()), in their declared categories,
+/// as the classes' packages declare them, with the class's defaults. Each class is read once and kept, a read opening each package its class chain is
+/// declared in (so each class's opens Engine's again). None while a class's package can't be found: a class that isn't read is read again next time.
+/// Only the UI thread reads them
+/// </summary>
 internal static class MaterialGraphEditableProperties
 {
+    /// <param name="Category">The category it's declared in</param>
+    internal sealed record Editable(NameReference Name, string Category, PropertyInfo Info);
+
+    private sealed record ClassRead(IReadOnlyList<Editable> Properties, PropertyCollection Defaults, IReadOnlyDictionary<NameReference, string> DefaultReferences);
+
+    private static readonly Dictionary<string, ClassRead> ByClass = [];
+    // (read with the classes whose properties they're the types of)
+    private static readonly Dictionary<string, IReadOnlyList<Editable>> ByStruct = [];
+
+    // A material's categories, in the order the details pane lists them; any other comes after them
+    private static readonly string[] MaterialCategories = ["Material", "Usage", "MutuallyExclusiveUsage", "Translucency", "Misc", "Lightmass", "PhysicalMaterialMask"];
+
+    /// <summary>Where the details pane lists a category: a material's in their own order, before any other</summary>
+    internal static int CategoryOrder(string category) => Array.IndexOf(MaterialCategories, category) is var index and >= 0 ? index : MaterialCategories.Length;
+
+    // A material's settings that Mass Effect doesn't use: the mobile ones, and the Xbox 360's
+    private static bool UsedByMassEffect(Editable material) => material.Category != "Mobile" && material.Name.Name != "Xbox360GammaQuality";
+
+    // A material's settings its shaders aren't compiled from: the physical materials collision uses, the editor's preview mesh, and the Lightmass
+    // settings lighting builds read (UE3 also doesn't recompile a material for PhysMaterial)
+    private static readonly HashSet<string> MaterialNotCompiled =
+        ["PhysMaterial", "PhysMaterialMask", "PhysMaterialMaskUVChannel", "BlackPhysicalMaterial", "WhitePhysicalMaterial", "PreviewMesh", "LightmassSettings"];
+
+    /// <summary>
+    /// Whether a node's property is one the material's shaders are compiled from, so editing it compiles them again: all but a material's
+    /// physical-material, preview and Lightmass settings, and an expression's description, which only the editor shows
+    /// </summary>
+    internal static bool AffectsShaders(MaterialGraphDocument.Node node, NameReference property) =>
+        node.Id == 0 ? !MaterialNotCompiled.Contains(property.Name) : property.Name != "Desc";
+
     // The output node edits a Material, not an expression; retain its material settings, excluding Object.
     internal static string BaseClass(MaterialGraphDocument.Node node) => node.Id == 0 ? "Object" : "MaterialExpression";
 
-    internal static IReadOnlyDictionary<NameReference, PropertyInfo> For(MaterialGraphDocument.Node node)
+    internal static IReadOnlyList<Editable> For(MaterialGraphDocument.Node node) => Read(node)?.Properties ?? [];
+
+    /// <summary>The editable fields of the struct type of one of a node's editable properties</summary>
+    internal static IReadOnlyList<Editable> Fields(string structType) => ByStruct.GetValueOrDefault(structType, []);
+
+    /// <summary>The node's class's defaults, with no references: the objects they reference aren't the node's (<see cref="DefaultReference"/>)</summary>
+    internal static PropertyCollection Defaults(MaterialGraphDocument.Node node) => Read(node)?.Defaults ?? [];
+
+    /// <summary>
+    /// The path of the object a node's class defaults the property to, as the game loads the node without it; null for None, or while the class's
+    /// package can't be found
+    /// </summary>
+    internal static string DefaultReference(MaterialGraphDocument.Node node, NameReference property) => Read(node)?.DefaultReferences.GetValueOrDefault(property);
+
+    // (Only a material's class is an output node's, and only an expression's an expression's: the class name decides the boundary.)
+    private static ClassRead Read(MaterialGraphDocument.Node node)
     {
-        var properties = new Dictionary<NameReference, PropertyInfo>();
-        var classes = GlobalUnrealObjectInfo.GetClasses(MEGame.LE3);
-        var visited = new HashSet<string>();
-        string boundary = BaseClass(node);
-        for (string name = node.ClassName; name != boundary && name != "Object" && name != null && visited.Add(name) &&
-             classes.TryGetValue(name, out var info); name = info.baseClass)
+        if (ByClass.TryGetValue(node.ClassName, out var read)) return read;
+        if (GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LE3, node.ClassName, BaseClass(node)) is not { } info) return null;
+        foreach (var (structType, fields) in info.StructFields) ByStruct.TryAdd(structType, Editables(fields, structType));
+        ClearReferences(info.Defaults);
+        var properties = Editables(info.Properties, node.ClassName);
+        return ByClass[node.ClassName] = new ClassRead(node.Id == 0 ? [..properties.Where(UsedByMassEffect)] : properties, info.Defaults,
+            info.DefaultReferences);
+    }
+
+    private static Editable[] Editables(IEnumerable<(NameReference Name, string Category)> declared, string container) =>
+        [..declared.Select(p => GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, p.Name, container) is { } info ? new Editable(p.Name, p.Category, info) : null)
+            .Where(p => p != null).DistinctBy(p => p.Name)];
+
+    // A struct's fields included: a node given one of the defaults has none of the class package's references in it
+    private static void ClearReferences(IEnumerable<Property> properties)
+    {
+        foreach (var property in properties)
         {
-            foreach (var property in info.properties)
-                if (property.Key.Name is not ("ObjectInternalInteger" or "NetIndex" or "Name" or "ExpressionGUID"))
-                    properties.TryAdd(property.Key, property.Value);
+            if (property is ObjectProperty reference) reference.Value = 0;
+            else if (property is StructProperty structure) ClearReferences(structure.Properties);
         }
-        return properties;
     }
 }

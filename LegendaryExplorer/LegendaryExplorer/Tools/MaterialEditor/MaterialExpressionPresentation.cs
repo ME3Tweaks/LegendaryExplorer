@@ -38,8 +38,12 @@ public static class MaterialExpressionBinding
         if (args.NewValue is not MaterialGraphPropertyEditor field)
         {
             BindingOperations.ClearBinding(element, target);
+            if (element is ComboBox) BindingOperations.ClearBinding(element, ItemsControl.ItemsSourceProperty);
             return;
         }
+        // The choices first: a selection the list doesn't have yet is dropped
+        if (element is ComboBox && field is MaterialEnumEditor)
+            BindingOperations.SetBinding(element, ItemsControl.ItemsSourceProperty, new Binding(nameof(MaterialEnumEditor.Values)) { Source = field });
         BindingOperations.SetBinding(element, target, new Binding(field.PropertyName ?? "Value")
         {
             Source = field.PropertyName == null ? field : field.Owner,

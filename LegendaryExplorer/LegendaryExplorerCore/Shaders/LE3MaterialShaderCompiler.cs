@@ -1456,8 +1456,8 @@ namespace LegendaryExplorerCore.Shaders
         public const uint CapturedDefaultCompileFlags = (1u << 12) | (1u << 15);
         public const uint PreferFlowControlCompileFlag = 1u << 10;
 
-        // Native ab52280 excludes precisely blend modes0,1,5 from the translucent family.
-        private static bool IsTranslucentBlend(EBlendMode blend)
+        /// <summary>UE3's IsTranslucentBlendMode. Native ab52280 excludes precisely blend modes 0, 1 and 5 from the translucent family</summary>
+        public static bool IsTranslucentBlend(EBlendMode blend)
             => blend is not (EBlendMode.BLEND_Opaque or EBlendMode.BLEND_Masked or EBlendMode.BLEND_SoftMasked);
 
         /// <summary>

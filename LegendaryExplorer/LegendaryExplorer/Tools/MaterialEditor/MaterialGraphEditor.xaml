@@ -44,10 +44,6 @@
                     </Trigger>
                 </Style.Triggers>
             </Style>
-            <Style x:Key="InspectorText" TargetType="TextBlock">
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
@@ -113,7 +109,7 @@
                     <ColumnDefinition x:Name="PaletteSplitterColumn" Width="5" />
                     <ColumnDefinition Width="*" MinWidth="320" />
                     <ColumnDefinition Width="5" />
-                    <ColumnDefinition Width="330" MinWidth="245" />
+                    <ColumnDefinition Width="360" MinWidth="280" />
                 </Grid.ColumnDefinitions>
                 <DockPanel x:Name="PalettePanel" Background="{StaticResource EditorPanel}">
                     <TextBlock DockPanel.Dock="Top" Text="Expressions" Style="{StaticResource PaneLabel}" />
@@ -256,9 +252,9 @@
                 <Grid Grid.Column="4" Background="{StaticResource EditorPanel}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="3*" MinHeight="130" />
+                        <RowDefinition Height="*" MinHeight="130" />
                         <RowDefinition Height="6" />
-                        <RowDefinition x:Name="InspectorRowDefinition" Height="2*" MinHeight="140" />
+                        <RowDefinition x:Name="InspectorRowDefinition" Height="*" MinHeight="200" />
                     </Grid.RowDefinitions>
                     <DockPanel>
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="0,2,5,2">
@@ -309,20 +305,207 @@
                     </DockPanel>
                     <GridSplitter x:Name="InspectorSplitter" Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                     <DockPanel x:Name="InspectorPanel" Grid.Row="3">
-                        <TextBlock x:Name="InspectorTitle" DockPanel.Dock="Top" Text="Properties" Style="{StaticResource PaneLabel}" />
-                        <DataGrid x:Name="Inspector" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                                  CanUserSortColumns="False" CanUserReorderColumns="False" HeadersVisibility="None"
-                                  SelectionUnit="Cell" BorderThickness="0" RowHeight="26" CellStyle="{StaticResource InspectorCell}"
-                                  Background="{StaticResource EditorPanel}" RowBackground="{StaticResource EditorInput}"
-                                  AlternatingRowBackground="{StaticResource EditorPanel}" AlternationCount="2"
-                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource EditorBorder}">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Property" Binding="{Binding Label}" IsReadOnly="True" Width="1.15*"
-                                                    ElementStyle="{StaticResource InspectorText}" />
-                                <DataGridTextColumn Header="Value" Binding="{Binding Value, ValidatesOnExceptions=True}" Width="*"
-                                                    ElementStyle="{StaticResource InspectorText}" />
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <StackPanel DockPanel.Dock="Top" Margin="9,7,9,7">
+                            <!-- The name, then its class -->
+                            <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}">
+                                <Run x:Name="DetailsTitle" FontWeight="SemiBold" /><Run Text="  " /><Run x:Name="DetailsClass" Foreground="#81B3DD" FontSize="11" />
+                            </TextBlock>
+                            <TextBlock x:Name="DetailsNote" Foreground="{StaticResource EditorDirty}" FontSize="11" Margin="0,5,0,0"
+                                       TextWrapping="Wrap" Visibility="Collapsed" />
+                        </StackPanel>
+                        <DockPanel x:Name="DetailsFilter" DockPanel.Dock="Top" Margin="9,0,9,6">
+                            <ToggleButton x:Name="DetailsModifiedOnly" DockPanel.Dock="Right" Margin="5,0,0,0" Padding="7,4"
+                                          Checked="DetailsFilter_Changed" Unchecked="DetailsFilter_Changed"
+                                          AutomationProperties.Name="Show only modified properties"
+                                          ToolTip="Show only properties whose values differ from their defaults">
+                                <StackPanel Orientation="Horizontal">
+                                    <fa:ImageAwesome Icon="Solid_Filter" Width="10" Margin="0,0,6,0" />
+                                    <TextBlock Text="Modified" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <xctk:WatermarkTextBox x:Name="DetailsSearch" Watermark="Search properties" TextChanged="DetailsFilter_Changed"
+                                                   AutomationProperties.Name="Search properties" />
+                        </DockPanel>
+                        <TextBlock x:Name="DetailsEmpty" DockPanel.Dock="Top" Margin="9,4,9,0" Foreground="{StaticResource EditorMuted}"
+                                   TextWrapping="Wrap" Visibility="Collapsed" />
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="DetailsSections" Margin="4,0,4,6" AutomationProperties.Name="Properties"
+                                          KeyboardNavigation.TabNavigation="Local">
+                                <ItemsControl.Resources>
+                                    <Style x:Key="DetailsLabel" TargetType="TextBlock">
+                                        <Setter Property="VerticalAlignment" Value="Center" />
+                                        <Setter Property="Margin" Value="0,0,8,0" />
+                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                        <Setter Property="ToolTip" Value="{Binding SerializedNames}" />
+                                    </Style>
+                                    <!-- The pane's own templates for the editors: the node's are sized and styled for the canvas -->
+                                    <DataTemplate DataType="{x:Type local:MaterialFloatEditor}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                            <xctk:SingleUpDown Grid.Column="1" local:MaterialExpressionBinding.Field="{Binding}" Increment="0.01" FormatString="G7"
+                                                               UpdateValueOnEnterKey="True" AutomationProperties.Name="{Binding Label}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialIntegerEditor}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                            <xctk:IntegerUpDown Grid.Column="1" local:MaterialExpressionBinding.Field="{Binding}"
+                                                                UpdateValueOnEnterKey="True" AutomationProperties.Name="{Binding Label}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialBoolEditor}">
+                                        <CheckBox local:MaterialExpressionBinding.Field="{Binding}" ToolTip="{Binding SerializedNames}"
+                                                  AutomationProperties.Name="{Binding Label}" Margin="0">
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                        </CheckBox>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialTextEditor}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                            <TextBox Grid.Column="1" Padding="4,3" local:MaterialExpressionBinding.Field="{Binding}" AutomationProperties.Name="{Binding Label}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialEnumEditor}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                            <ComboBox Grid.Column="1" local:MaterialExpressionBinding.Field="{Binding}"
+                                                      AutomationProperties.Name="{Binding Label}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialColorEditor}">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                                <xctk:ColorPicker Grid.Column="1" Height="26" local:MaterialExpressionBinding.Field="{Binding}"
+                                                                  UsingAlphaChannel="{Binding HasAlpha, Mode=OneWay}" AutomationProperties.Name="{Binding Label}" />
+                                            </Grid>
+                                            <!-- The picker shows display colors; the channels also take HDR values -->
+                                            <UniformGrid Rows="1" Margin="0,4,0,0">
+                                                <DockPanel Margin="0,0,4,0">
+                                                    <TextBlock Text="R" Width="13" VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" />
+                                                    <xctk:SingleUpDown Value="{Binding R, Mode=TwoWay, ValidatesOnExceptions=True}" Increment="0.01" FormatString="G5"
+                                                                       UpdateValueOnEnterKey="True" ShowButtonSpinner="False" AutomationProperties.Name="Red" />
+                                                </DockPanel>
+                                                <DockPanel Margin="0,0,4,0">
+                                                    <TextBlock Text="G" Width="13" VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" />
+                                                    <xctk:SingleUpDown Value="{Binding G, Mode=TwoWay, ValidatesOnExceptions=True}" Increment="0.01" FormatString="G5"
+                                                                       UpdateValueOnEnterKey="True" ShowButtonSpinner="False" AutomationProperties.Name="Green" />
+                                                </DockPanel>
+                                                <DockPanel Margin="0,0,4,0">
+                                                    <TextBlock Text="B" Width="13" VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" />
+                                                    <xctk:SingleUpDown Value="{Binding B, Mode=TwoWay, ValidatesOnExceptions=True}" Increment="0.01" FormatString="G5"
+                                                                       UpdateValueOnEnterKey="True" ShowButtonSpinner="False" AutomationProperties.Name="Blue" />
+                                                </DockPanel>
+                                                <DockPanel Visibility="{Binding HasAlpha, Converter={StaticResource BooleanVisibility}}">
+                                                    <TextBlock Text="A" Width="13" VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" />
+                                                    <xctk:SingleUpDown Value="{Binding A, Mode=TwoWay, ValidatesOnExceptions=True}" Increment="0.01" FormatString="G5"
+                                                                       UpdateValueOnEnterKey="True" ShowButtonSpinner="False" AutomationProperties.Name="Alpha" />
+                                                </DockPanel>
+                                            </UniformGrid>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialTextureEditor}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" Margin="0,0,0,3" />
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Style="{StaticResource EditorCompactButton}" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="Choose texture" ToolTip="Choose a texture from this package or the game's.">
+                                                    <fa:ImageAwesome Icon="Solid_FolderOpen" Width="12" />
+                                                </Button>
+                                                <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1"
+                                                        CornerRadius="2" Padding="6,4">
+                                                    <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding Description}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="{Binding ReferencePath}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ReferencePath}" Value="{x:Null}">
+                                                                        <Setter Property="Text" Value="None" />
+                                                                        <Setter Property="Foreground" Value="{StaticResource EditorMuted}" />
+                                                                        <Setter Property="FontStyle" Value="Italic" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialObjectEditor}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" Margin="0,0,0,3" />
+                                            <!-- Packages can have thousands of matches: virtualized, and typing a path's start finds it -->
+                                            <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Value}" DisplayMemberPath="Label"
+                                                      IsTextSearchEnabled="True" TextSearch.TextPath="Label" ToolTip="{Binding Hint}"
+                                                      AutomationProperties.Name="{Binding Label}">
+                                                <ComboBox.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <VirtualizingStackPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ComboBox.ItemsPanel>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </DataTemplate>
+
+                                    <DataTemplate DataType="{x:Type local:MaterialDetailsRow}">
+                                        <Grid Margin="6,2" MinHeight="28" Visibility="{Binding IsVisible, Converter={StaticResource BooleanVisibility}}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <ContentControl Content="{Binding Editor}" Focusable="False" VerticalAlignment="Center" />
+                                            <!-- Hidden, not collapsed, while there's nothing to revert: the controls stay aligned -->
+                                            <Button Grid.Column="1" Command="{Binding ResetCommand}" Margin="4,0,0,0" VerticalAlignment="Top"
+                                                    ToolTip="{Binding ResetToolTip}" AutomationProperties.Name="{Binding ResetToolTip}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource EditorCompactButton}">
+                                                        <Setter Property="Padding" Value="5,7" />
+                                                        <Setter Property="Visibility" Value="Hidden" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsModified}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                                <fa:ImageAwesome Icon="Solid_Undo" Width="11" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialDetailsSection}">
+                                        <ContentControl Focusable="False" Visibility="{Binding IsVisible, Converter={StaticResource BooleanVisibility}}">
+                                            <ContentControl.Style>
+                                                <Style TargetType="ContentControl">
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate>
+                                                                <Expander Header="{Binding Title}" IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Padding="0,4">
+                                                                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" />
+                                                                </Expander>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasTitle}" Value="False">
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate>
+                                                                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" />
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ContentControl.Style>
+                                        </ContentControl>
+                                    </DataTemplate>
+                                </ItemsControl.Resources>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </DockPanel>
                 </Grid>
             </Grid>

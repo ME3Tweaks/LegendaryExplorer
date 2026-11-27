@@ -530,6 +530,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         Relink(authored, state.Root, graphSource);
         authored.AddOrReplaceProp(new ArrayProperty<ObjectProperty>(
             state.Nodes.Select(node => new ObjectProperty(byNode[node.Id].UIndex)), "Expressions"));
+        DeriveFlags(authored);
         material.WriteProperties(authored);
         return byNode;
 
@@ -577,6 +578,36 @@ internal sealed class MaterialGraphDocument : IDisposable
             if (match != null) return place(match);
             if (entry is ImportEntry import) return addImport(import, path);
             throw new InvalidDataException($"The archive reference {path} is missing from the destination.");
+        }
+    }
+
+    /// <summary>
+    /// Sets the flags UE3's editor derives from a material's other properties whenever it's edited (UMaterial::PostEditChangeProperty), which the game,
+    /// and the compiler, read as they're stored: bUsesDistortion, for a translucent blend mode with a connected or nonzero Distortion; bIsMasked, for a
+    /// masked or soft masked blend mode with a connected opacity mask, or a constant one below 0.999. Each is written only when set, its class default
+    /// being false
+    /// </summary>
+    internal static void DeriveFlags(PropertyCollection material)
+    {
+        var blendMode = Enum.TryParse(material.GetProp<EnumProperty>("BlendMode")?.Value.Name, out EBlendMode mode) ? mode : EBlendMode.BLEND_Opaque;
+        bool translucent = LE3MaterialShaderCompiler.IsTranslucentBlend(blendMode);
+        var distortion = material.GetProp<StructProperty>("Distortion");
+        // Not FVector2D::IsNearlyZero, which is each component below KINDA_SMALL_NUMBER
+        bool distorts = Connected(distortion) || UsesConstant(distortion) &&
+            (Math.Abs(distortion.GetProp<FloatProperty>("ConstantX")?.Value ?? 0) >= 1e-4f || Math.Abs(distortion.GetProp<FloatProperty>("ConstantY")?.Value ?? 0) >= 1e-4f);
+        var opacityMask = material.GetProp<StructProperty>("OpacityMask");
+        bool masks = Connected(opacityMask) || UsesConstant(opacityMask) && (opacityMask.GetProp<FloatProperty>("Constant")?.Value ?? 0) < 0.999f;
+        Set("bUsesDistortion", translucent && distorts);
+        Set("bIsMasked", blendMode is EBlendMode.BLEND_Masked or EBlendMode.BLEND_SoftMasked && masks);
+
+        static bool Connected(StructProperty input) => input?.GetProp<ObjectProperty>("Expression") is { Value: not 0 };
+        // (an integer flag, as the compiler reads it, too)
+        static bool UsesConstant(StructProperty input) => input?.GetProp<Property>("UseConstant") is BoolProperty { Value: true } or IntProperty { Value: not 0 };
+
+        void Set(string flag, bool value)
+        {
+            if (value) material.AddOrReplaceProp(new BoolProperty(true, flag));
+            else material.RemoveNamedProperty(flag);
         }
     }
 

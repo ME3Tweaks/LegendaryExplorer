@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -12,62 +11,173 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
-/// <summary>Typed controls over draft properties. Reading defaults never writes them into the graph.</summary>
+/// <summary>
+/// Typed controls over draft properties: a node's, or a field of one of its struct properties (<see cref="Struct"/>). Reading defaults never writes them
+/// into the graph.
+/// </summary>
 internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Property template) : INotifyPropertyChanged
 {
-    private static readonly ConcurrentDictionary<string, PropertyCollection> Defaults = new();
     public MaterialGraphNode Owner { get; } = owner;
+    /// <summary>The node's CLR property its controls bind to, which edits through it; null to bind to its own Value</summary>
     public string PropertyName { get; init; }
     public string Name => template.Name.Instanced;
     public string Label => Owner.PropertyLabel(Name);
-    protected virtual Property Current => Owner.Node.Properties.GetProp<Property>(template.Name, template.StaticArrayIndex) ?? template;
-    protected void Commit(Property property) => Owner.Edit(() => Owner.Node.Properties.AddOrReplaceProp(property));
+
+    /// <summary>The node's struct property whose field it edits, or null for one of the node's own properties</summary>
+    internal NameReference? Struct { get; private init; }
+
+    protected virtual Property Current => Struct is { } structName
+        ? StructValue(structName).Properties.GetProp<Property>(template.Name, template.StaticArrayIndex) ?? template
+        : Owner.Node.Properties.GetProp<Property>(template.Name, template.StaticArrayIndex) ?? template;
+
+    protected void Commit(Property property) => Edit(() =>
+    {
+        if (Struct is { } structName)
+        {
+            var updated = (StructProperty)StructValue(structName).DeepClone();
+            updated.Properties.RemoveAll(p => p is NoneProperty);
+            updated.Properties.AddOrReplaceProp(property);
+            property = updated;
+        }
+        Owner.Node.Properties.AddOrReplaceProp(property);
+    });
+
+    /// <summary>Edits the node, recompiling the material only if what it edits is something its shaders are compiled from</summary>
+    protected void Edit(Action mutation) =>
+        Owner.Edit(mutation, MaterialGraphEditableProperties.AffectsShaders(Owner.Node, Struct ?? template.Name));
+
+    //the node's, or its class's default
+    private StructProperty StructValue(NameReference structName) =>
+        Owner.Node.Properties.GetProp<StructProperty>(structName) ?? (StructProperty)Template(Owner, structName.Instanced);
+
     public event PropertyChangedEventHandler PropertyChanged;
     internal void Refresh() => PropertyChanged?.Invoke(this, new(null));
 
     internal static Property Template(MaterialGraphNode owner, string name)
     {
-        var defaults = Defaults.GetOrAdd(owner.Node.ClassName,
-            type => GlobalUnrealObjectInfo.getClassDefaults(MEGame.LE3, type, "MaterialExpression") ?? []);
         var info = GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, name, owner.Node.ClassName);
-        // Object defaults reference a different package's table.
-        return info.Type == PropertyType.ObjectProperty ? new ObjectProperty(0, name) :
-            defaults.GetProp<Property>(name) ?? GlobalUnrealObjectInfo.GetDefaultProperty(MEGame.LE3, name, info, null, null);
+        // (the object a class defaults a reference to is DefaultReference's)
+        if (info.Type == PropertyType.ObjectProperty) return new ObjectProperty(0, name);
+        var property = MaterialGraphEditableProperties.Defaults(owner.Node).GetProp<Property>(name) ??
+            GlobalUnrealObjectInfo.GetDefaultProperty(MEGame.LE3, name, info, null, null);
+        // An enum the defaults don't set is zero, its first value: not None, which it doesn't have
+        if (property is EnumProperty { Value.Name: "None" } unset && GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, unset.EnumType) is [var first, ..])
+        {
+            //(not the cached defaults')
+            unset = (EnumProperty)unset.DeepClone();
+            unset.Value = first;
+            return unset;
+        }
+        return property;
     }
 
-    internal static IEnumerable<MaterialGraphPropertyEditor> Create(MaterialGraphNode owner)
+    /// <summary>
+    /// The node's own editors, which it shows inline, for each of its editable properties that has one the canvas can show: not a reference to an object
+    /// other than a texture, or a struct's field, which only the details pane has
+    /// </summary>
+    internal static IEnumerable<MaterialGraphPropertyEditor> Create(MaterialGraphNode owner) =>
+        MaterialGraphEditableProperties.For(owner.Node).Where(ShownInline).SelectMany(editable => For(owner, editable));
+
+    // (decided before making them: For makes a struct's, other than a color's, for its fields)
+    private static bool ShownInline(MaterialGraphEditableProperties.Editable editable) => editable.Info.Type switch
     {
-        var editable = MaterialGraphEditableProperties.For(owner.Node);
-        var defaults = Defaults.GetOrAdd(owner.Node.ClassName,
-            name => GlobalUnrealObjectInfo.getClassDefaults(MEGame.LE3, name, MaterialGraphEditableProperties.BaseClass(owner.Node)) ?? []);
-        var properties = owner.Node.Properties.Where(p => editable.ContainsKey(p.Name)).DistinctBy(p => p.Name).ToDictionary(p => p.Name, p => p);
-        foreach (var (name, info) in editable)
+        PropertyType.StructProperty => editable.Info.Reference == "LinearColor",
+        PropertyType.ObjectProperty => editable.Info.Reference is { } declared && GlobalUnrealObjectInfo.IsA(declared, "Texture", MEGame.LE3),
+        _ => true
+    };
+
+    /// <summary>
+    /// The editors for one of a node's editable properties: one for a value, a color or a reference; one for each editable field of another struct that
+    /// has one; none for an array
+    /// </summary>
+    internal static IEnumerable<MaterialGraphPropertyEditor> For(MaterialGraphNode owner, MaterialGraphEditableProperties.Editable editable)
+    {
+        var template = Template(owner, editable.Name.Instanced);
+        if (template is StructProperty { StructType: not "LinearColor" } structure)
         {
-            if (properties.ContainsKey(name)) continue;
-            // Class-default object indices belong to the class package, not this graph's package.
-            var property = info.Type == PropertyType.ObjectProperty ? new ObjectProperty(0, name) :
-                defaults.GetProp<Property>(name) ?? GlobalUnrealObjectInfo.GetDefaultProperty(MEGame.LE3, name, info, null, null);
-            if (property != null) properties.Add(name, property);
+            foreach (var field in MaterialGraphEditableProperties.Fields(structure.StructType))
+                if (structure.Properties.GetProp<Property>(field.Name) is { } fieldTemplate &&
+                    For(owner, fieldTemplate, field.Info, structure.StructType, editable.Name) is { } fieldEditor)
+                    yield return fieldEditor;
         }
-        foreach (var property in properties.Values)
-        {
-            if (property.Name.Name is "Material" or "Desc" or "MaterialExpressionEditorX" or "MaterialExpressionEditorY") continue;
-            var info = GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, owner.Node.ClassName);
-            MaterialGraphPropertyEditor editor = property switch
-            {
-                FloatProperty => new MaterialFloatEditor(owner, property),
-                BoolProperty => new MaterialBoolEditor(owner, property),
-                IntProperty or ByteProperty => new MaterialIntegerEditor(owner, property),
-                EnumProperty => new MaterialEnumEditor(owner, property),
-                NameProperty or StrProperty => new MaterialTextEditor(owner, property),
-                StructProperty { StructType: "LinearColor" } => new MaterialColorEditor(owner, property),
-                ObjectProperty when info?.Reference != null && GlobalUnrealObjectInfo.IsA(info.Reference, "Texture", MEGame.LE3) =>
-                    new MaterialTextureEditor(owner, property, MaterialReferenceRequirement.For(owner.Node.ClassName, property.Name.Name, info.Reference)),
-                _ => null
-            };
-            if (editor != null) yield return editor;
-        }
+        else if (For(owner, template, editable.Info, owner.Node.ClassName, null) is { } editor) yield return editor;
     }
+
+    /// <param name="container">The class or struct declaring it</param>
+    private static MaterialGraphPropertyEditor For(MaterialGraphNode owner, Property template, PropertyInfo info, string container, NameReference? structName) =>
+        template switch
+        {
+            FloatProperty => new MaterialFloatEditor(owner, template) { Struct = structName },
+            BoolProperty => new MaterialBoolEditor(owner, template) { Struct = structName },
+            IntProperty or ByteProperty => new MaterialIntegerEditor(owner, template) { Struct = structName },
+            EnumProperty => new MaterialEnumEditor(owner, template) { Struct = structName },
+            NameProperty or StrProperty => new MaterialTextEditor(owner, template) { Struct = structName },
+            StructProperty { StructType: "LinearColor" } => new MaterialColorEditor(owner, template) { Struct = structName },
+            // (the texture editor registers what it picks as a node property: not a struct field)
+            ObjectProperty when !structName.HasValue && info.Reference is { } declared => GlobalUnrealObjectInfo.IsA(declared, "Texture", MEGame.LE3)
+                ? new MaterialTextureEditor(owner, template, MaterialReferenceRequirement.For(container, template.Name.Name, declared))
+                : new MaterialObjectEditor(owner, template, MaterialReferenceRequirement.For(container, template.Name.Name, declared)),
+            _ => null
+        };
+
+    /// <summary>The node's serialized properties it edits</summary>
+    internal virtual IEnumerable<string> PropertyNames => Struct is { } structName ? [structName.Instanced] : [Name];
+    /// <summary>The serialized names of what it edits (a struct's field as Struct.Field), to tell the user</summary>
+    public string SerializedNames => Struct is { } structName ? $"{structName.Instanced}.{Name}" : string.Join(", ", PropertyNames);
+
+    /// <summary>Whether what it edits has a value other than its class's default (a reference, other than None)</summary>
+    public bool IsModified => Struct.HasValue ? !SameValue(Current, template) : PropertyNames.Any(name =>
+        Owner.Node.Properties.GetProp<Property>(NameReference.FromInstancedString(name)) is { } set && !SameValue(set, Template(Owner, name)));
+
+    /// <summary>
+    /// The path of the object it references, or null for none. Only the node's own value: the material is compiled from the node's properties, so an
+    /// object its class defaults the reference to isn't used (<see cref="ClassDefaultNote"/>)
+    /// </summary>
+    protected string ReferencePathOf => References ? Owner.Context.ResolveReference(Owner.Node, ((ObjectProperty)Current).Value)?.InstancedFullPath : null;
+
+    /// <summary>Whether the node references an object, which it may no longer find (<see cref="IsMissing"/>)</summary>
+    protected bool References => Owner.Node.Properties.GetProp<ObjectProperty>(template.Name) is { Value: not 0 };
+
+    /// <summary>Whether the object the node references is no longer in its package or the files it uses: it can only be cleared or replaced</summary>
+    protected bool IsMissing => References && ReferencePathOf == null;
+
+    /// <summary>For a reference the node doesn't set, the object its class defaults it to, which the compiled material doesn't use; otherwise null</summary>
+    protected string ClassDefaultNote => !References && MaterialGraphEditableProperties.DefaultReference(Owner.Node, template.Name) is { } path
+        ? $"Its class defaults it to {path}, but the material is compiled from the node's own value: choose it to use it." : null;
+
+    protected const string MissingNote = "The object it references is no longer in this package or the files it uses: choose another, or clear it.";
+
+    /// <summary>
+    /// Gives what it edits its class's default value, as one edit: a node's properties are no longer serialized; a struct's field is set to the struct's
+    /// default
+    /// </summary>
+    internal void Reset()
+    {
+        if (!IsModified) return;
+        if (Struct.HasValue) Commit(template.DeepClone());
+        else Edit(() =>
+        {
+            foreach (string name in PropertyNames)
+                Owner.Node.Properties.RemoveAll(p => p.Name == NameReference.FromInstancedString(name));
+        });
+    }
+
+    private static bool SameValue(Property a, Property b) => (a, b) switch
+    {
+        (FloatProperty x, FloatProperty y) => x.Value.Equals(y.Value),
+        (IntProperty x, IntProperty y) => x.Value == y.Value,
+        (BoolProperty x, BoolProperty y) => x.Value == y.Value,
+        (ByteProperty x, ByteProperty y) => x.Value == y.Value,
+        (EnumProperty x, EnumProperty y) => x.Value == y.Value,
+        (NameProperty x, NameProperty y) => x.Value == y.Value,
+        (StrProperty x, StrProperty y) => x.Value == y.Value,
+        (ObjectProperty x, ObjectProperty y) => x.Value == y.Value,
+        (StructProperty x, StructProperty y) => Fields(x).Count() == Fields(y).Count() &&
+            Fields(x).All(field => y.Properties.GetProp<Property>(field.Name, field.StaticArrayIndex) is { } other && SameValue(field, other)),
+        _ => false
+    };
+
+    private static IEnumerable<Property> Fields(StructProperty s) => s.Properties.Where(p => p is not NoneProperty);
 }
 
 internal sealed class MaterialFloatEditor(MaterialGraphNode owner, Property template) : MaterialGraphPropertyEditor(owner, template)
@@ -135,7 +245,9 @@ internal sealed class MaterialTextEditor(MaterialGraphNode owner, Property templ
 
 internal sealed class MaterialEnumEditor(MaterialGraphNode owner, Property template) : MaterialGraphPropertyEditor(owner, template)
 {
-    public IEnumerable<string> Values => GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, ((EnumProperty)Current).EnumType)?.Select(n => n.Instanced) ?? [];
+    // (the same list every time, so the dropdown keeps its items across edits)
+    public IReadOnlyList<string> Values => values ??= [..GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, ((EnumProperty)Current).EnumType)?.Select(n => n.Instanced) ?? []];
+    private IReadOnlyList<string> values;
     public string Value
     {
         get => ((EnumProperty)Current).Value.Instanced;
@@ -153,6 +265,7 @@ internal sealed class MaterialColorEditor(MaterialGraphNode owner, Property temp
 {
     public bool HasAlpha => hasAlpha;
     public string ChannelsLabel => HasAlpha ? "RGBA channels" : "RGB channels";
+    internal override IEnumerable<string> PropertyNames => flat ? hasAlpha ? ["R", "G", "B", "A"] : ["R", "G", "B"] : base.PropertyNames;
     protected override Property Current => flat ? new StructProperty("LinearColor",
         [..new[] { "R", "G", "B", "A" }.Select(name =>
             new FloatProperty(Owner.Node.Properties.GetProp<FloatProperty>(name)?.Value ??
@@ -160,7 +273,7 @@ internal sealed class MaterialColorEditor(MaterialGraphNode owner, Property temp
     private void CommitColor(StructProperty updated)
     {
         if (!flat) { Commit(updated); return; }
-        Owner.Edit(() =>
+        Edit(() =>
         {
             foreach (var channel in updated.Properties.OfType<FloatProperty>())
                 if (channel.Name != "A" || hasAlpha) Owner.Node.Properties.AddOrReplaceProp(channel.DeepClone());
@@ -209,7 +322,10 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
     }
     public ICommand BrowseCommand { get; }
     public ICommand ClearCommand { get; }
-    public string Value => Owner.Context.ResolveReference(Owner.Node, ((ObjectProperty)Current).Value)?.InstancedFullPath ?? "Choose texture…";
+    public string Value => ReferencePath ?? (IsMissing ? "Missing texture" : "Choose texture…");
+    /// <summary>The referenced texture's path, or null for none, or one it no longer finds</summary>
+    public string ReferencePath => ReferencePathOf;
+    public string Description => ReferencePath ?? (IsMissing ? MissingNote : ClassDefaultNote);
 
     internal MaterialTextureEditor(MaterialGraphNode owner, Property template, MaterialReferenceRequirement requirement) : base(owner, template)
     {
@@ -222,7 +338,7 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
                 string.Equals(asset.SourceFile, current.FileRef.FilePath, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(asset.SourcePath, current.InstancedFullPath, StringComparison.OrdinalIgnoreCase))) return;
             // Register inside the edit, so undo also restores the draft's external references.
-            Owner.Edit(() =>
+            Edit(() =>
             {
                 int reference = Owner.Context.RegisterAsset(asset);
                 var updated = (ObjectProperty)Current.DeepClone();
@@ -230,11 +346,106 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
                 Owner.Node.Properties.AddOrReplaceProp(updated);
             });
         }, () => !Owner.IsDisposed && Owner.Context.PickAsset != null);
+        // (enabled by CanClear)
         ClearCommand = new GenericCommand(() =>
         {
+            if (!CanClear) return;
             var updated = (ObjectProperty)Current.DeepClone();
             updated.Value = 0;
             Commit(updated);
-        }, () => !Owner.IsDisposed && ((ObjectProperty)Current).Value != 0);
+        });
     }
+    /// <summary>Whether it references a texture, even one it no longer finds, which Clear sets to None</summary>
+    public bool CanClear => !Owner.IsDisposed && References;
+}
+
+/// <summary>One of the objects a reference editor offers, by path (null for None, or for the object it references when it no longer finds it)</summary>
+/// <param name="Entry">
+/// The package's import or export; null for None, and for the object it references while the package has no entry for it, which can't be chosen again
+/// </param>
+internal sealed record MaterialObjectChoice(string Path, IEntry Entry)
+{
+    private readonly string label;
+    public string Label { get => label ?? Path ?? "None"; init => label = value; }
+}
+
+/// <summary>A reference to an object of a class the asset picker doesn't offer, chosen from the package's imports and exports of a class it takes</summary>
+internal sealed class MaterialObjectEditor(MaterialGraphNode owner, Property template, MaterialReferenceRequirement requirement) : MaterialGraphPropertyEditor(owner, template)
+{
+    private static readonly MaterialObjectChoice None = new(null, null);
+    private static readonly MaterialObjectChoice Missing = new(null, null) { Label = "Missing object" };
+    private IReadOnlyList<MaterialObjectChoice> offered, choices;
+
+    public string Hint => $"A {requirement.Description} import or export in this package, or None." +
+        (IsMissing ? " " + MissingNote : ClassDefaultNote is { } note ? " " + note : "");
+
+    /// <summary>
+    /// None, then the object it references while the package has no entry for it (another file's, or one it no longer finds), then the package's imports
+    /// and exports it can reference. The same list until the first of those changes, or the package's entries do (<see cref="ForgetEntries"/>), so the
+    /// dropdown keeps its items across edits
+    /// </summary>
+    public IReadOnlyList<MaterialObjectChoice> Choices
+    {
+        get
+        {
+            offered ??= Owner.Context.Package is { } package
+                ? [..package.Exports.Concat<IEntry>(package.Imports).Where(Offers)
+                    .Select(entry => new MaterialObjectChoice(entry.InstancedFullPath, entry))
+                    .OrderBy(choice => choice.Path, StringComparer.OrdinalIgnoreCase)]
+                : [];
+            var unlisted = Unlisted();
+            if (choices == null || unlisted != (choices.Count > 1 && choices[1].Entry == null ? choices[1] : null))
+                choices = unlisted == null ? [None, ..offered] : [None, unlisted, ..offered];
+            return choices;
+        }
+    }
+
+    //the choice for what it references, when that isn't one the package offers; otherwise null
+    private MaterialObjectChoice Unlisted()
+    {
+        if (!References) return null;
+        string current = ReferencePathOf;
+        if (current == null) return Missing;
+        return offered.Any(choice => Same(choice.Path, current)) ? null : new MaterialObjectChoice(current, null);
+    }
+
+    /// <summary>Lists the package's entries again, after some were added, removed, renamed, moved or given another class</summary>
+    internal void ForgetEntries()
+    {
+        offered = choices = null;
+        Refresh();
+    }
+
+    // (not a class's defaults, which are of the class too: the engine names each Default__ and its class's name)
+    private bool Offers(IEntry entry) => !entry.IsTrash() && requirement.Accepts(entry) &&
+        !(entry is ExportEntry { IsDefaultObject: true } || entry is ImportEntry && entry.ObjectName.Name == "Default__" + entry.ClassName);
+
+    public MaterialObjectChoice Value
+    {
+        get
+        {
+            var listed = Choices;
+            if (!References) return None;
+            string current = ReferencePathOf;
+            return current == null ? Missing : listed.First(choice => choice.Path != null && Same(choice.Path, current));
+        }
+        set
+        {
+            // (the dropdown sets none while its items change; a missing object can't be chosen again)
+            if (value == null || value == Value || value == Missing) return;
+            int reference = 0;
+            if (value.Path != null)
+            {
+                // An entry the package no longer has, or has moved, until the list is made again
+                if (value.Entry is not { } entry || Owner.Context.Package is not { } package || !package.TryGetEntry(entry.UIndex, out var at) || at != entry ||
+                    !Same(entry.InstancedFullPath, value.Path)) return;
+                reference = MaterialGraphDocument.PackageReference(entry.UIndex);
+            }
+            var updated = (ObjectProperty)Current.DeepClone();
+            updated.Value = reference;
+            Commit(updated);
+        }
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

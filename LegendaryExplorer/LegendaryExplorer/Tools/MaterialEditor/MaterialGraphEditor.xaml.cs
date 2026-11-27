@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -41,7 +40,6 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private readonly PackageCache loadedFiles = new();
     private readonly Stack<GraphEdit> undo = [];
     private readonly Stack<GraphEdit> redo = [];
-    private readonly Dictionary<string, PropertyCollection> classDefaults = new();
     private readonly IReadOnlyList<PaletteItem> paletteItems;
     private readonly HashSet<MEGame> declinedAssetDatabasePrompts = [];
     private MaterialGraphDocument.State moveStart;
@@ -260,13 +258,12 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         PaletteSplitterColumn.Width = new GridLength(instance ? 0 : 5);
         InspectorPanel.Visibility = instance ? Visibility.Collapsed : Visibility.Visible;
         InspectorSplitter.Visibility = instance ? Visibility.Collapsed : Visibility.Visible;
-        InspectorRowDefinition.Height = instance ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
-        InspectorRowDefinition.MinHeight = instance ? 0 : 140;
+        InspectorRowDefinition.Height = instance ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        InspectorRowDefinition.MinHeight = instance ? 0 : 200;
         if (isOpen)
         {
             ShowSaveTarget();
-            PalettePanel.IsEnabled = Canvas.IsEnabled = Inspector.IsEnabled = document.GraphAvailable;
-            Inspector.IsReadOnly = !document.GraphAvailable;
+            PalettePanel.IsEnabled = Canvas.IsEnabled = DetailsSections.IsEnabled = document.GraphAvailable;
         }
         RefreshNodes();
         RefreshActions();
@@ -398,7 +395,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         {
             Edit = EditNode,
             PickAsset = PickTexture,
-            RegisterAsset = asset => document.RegisterAsset(asset, destination)
+            RegisterAsset = asset => document.RegisterAsset(asset, destination),
+            Package = destination
         };
         // In the draft's order: the output node is first (ArrangeGraph, PositionAuthoredOutput).
         var ordered = document.Draft.AllNodes.Select(node => MaterialGraphNodeFactory.Create(node, context)).ToArray();
@@ -439,6 +437,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     internal void PackageChanged(IEnumerable<PackageUpdate> updates)
     {
         if (disposed || destination == null) return;
+        // What a reference can be chosen from: the package's imports and exports, by path and class
+        if (updates.Any(update => update.Change.HasFlag(PackageChange.Entry) &&
+                (update.Change.HasFlag(PackageChange.Add) || update.Change.HasFlag(PackageChange.Remove) || update.Change.HasFlag(PackageChange.Header))))
+            foreach (var editor in Nodes.SelectMany(view => view.MadePaneEditors).OfType<MaterialObjectEditor>()) editor.ForgetEntries();
         var changes = updates.Where(update => update.Change.HasFlag(PackageChange.Export)).ToList();
         RefreshStaleInstancePreview(changes);
         if (texturePreviews == null || changes.Count == 0) return;
@@ -682,13 +684,13 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         RefreshPreviewStatus();
     }
 
-    private void EditNode(MaterialGraphNode view, Action mutation)
+    private void EditNode(MaterialGraphNode view, Action mutation, bool affectsShaders)
     {
         var before = document.Snapshot();
         mutation();
         view.RefreshAppearance();
-        RecordEdit(before, refresh: false);
-        if (SelectedNodes.FirstOrDefault() == view) RefreshInspector();
+        RecordEdit(before, refresh: false, affectsShaders: affectsShaders);
+        if (details?.View == view) RefreshInspector();
     }
 
     private AssetReference PickTexture(string label, MaterialReferenceRequirement requirement) =>
@@ -698,145 +700,47 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             Problem = (entry, _) => requirement.Accepts(entry) ? null : $"Choose a {requirement.Description} for this property."
         }, asset => assetPackages.Keep(asset, destination));
 
+    //the details pane's node, the selected one or the output while none is: null while several are, or nothing is open
+    private MaterialDetails details;
+    //the details pane's sections' expanded state, by title
+    private readonly Dictionary<string, bool> expandedSections = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Shows the selected node's editable properties in the details pane, or the material's while none is selected. An edit of the node it shows reads
+    /// the values again, keeping the pane's controls, and their focus: it doesn't filter the rows again, so the one being edited stays, even once it no
+    /// longer matches "Modified"
+    /// </summary>
     private void RefreshInspector()
     {
-        if (document == null || document.IsInstance)
+        var view = document is { IsInstance: false } && SelectedNodes.Count <= 1
+            ? SelectedNodes.FirstOrDefault() ?? Nodes.FirstOrDefault(node => !node.IsExpression) : null;
+        if (view != null && details?.View == view)
         {
-            Inspector.ItemsSource = null;
+            details.Refresh();
             return;
         }
-        var node = SelectedNodes.FirstOrDefault()?.Node ?? document.Draft.Root;
-        var editable = MaterialGraphEditableProperties.For(node);
-        InspectorTitle.Text = node.Id == 0 ? "Material properties" : MaterialGraphNode.ShortName(node.ClassName) + " properties";
-        if (!classDefaults.TryGetValue(node.ClassName, out var defaults))
-        {
-            defaults = GlobalUnrealObjectInfo.getClassDefaults(MEGame.LE3, node.ClassName, MaterialGraphEditableProperties.BaseClass(node)) ?? [];
-            classDefaults.Add(node.ClassName, defaults);
-        }
-
-        var fields = Scalars([.. node.Properties.Where(p => editable.ContainsKey(p.Name))], "", () => node.Properties, node.ClassName)
-            .DistinctBy(field => field.Label).ToDictionary(field => field.Label, StringComparer.Ordinal);
-        foreach (var property in defaults.Where(p => p is not ObjectProperty && editable.ContainsKey(p.Name)))
-            if (IsEditableScalar(property) && !Hidden(property))
-                fields.TryAdd(property.Name.Instanced, new(property.Name.Instanced, property, () => node.Properties, node.ClassName));
-        foreach (var (name, info) in editable)
-        {
-            bool scalar = info.Type is PropertyType.FloatProperty or PropertyType.IntProperty or PropertyType.BoolProperty or
-                PropertyType.NameProperty or PropertyType.StrProperty or PropertyType.ObjectProperty or PropertyType.ByteProperty;
-            bool structure = info.Type == PropertyType.StructProperty &&
-                (info.Reference is "Color" or "LinearColor" or "Vector" or "Vector2D" ||
-                    info.Reference?.EndsWith("MaterialInput", StringComparison.Ordinal) == true);
-            if ((!scalar && !structure) || node.Properties.ContainsNamedProp(name) || fields.ContainsKey(name.Instanced)) continue;
-            var property = GlobalUnrealObjectInfo.GetDefaultProperty(MEGame.LE3, name, info, null, null);
-            if (property == null || Hidden(property)) continue;
-            var template = defaults.GetProp<Property>(name) ?? property;
-            foreach (var field in Scalars([template], "", () => node.Properties, node.ClassName))
-                fields.TryAdd(field.Label, field);
-        }
-
-        Inspector.ItemsSource = fields.Values.OrderBy(field => field.Label)
-            .Select(field => new InspectorRow(this, node, field)).ToArray();
+        details = view == null ? null : new MaterialDetails(view, expandedSections);
+        DetailsSections.ItemsSource = details?.Sections;
+        DetailsFilter.Visibility = details == null ? Visibility.Collapsed : Visibility.Visible;
+        DetailsTitle.Text = view == null ? SelectedNodes.Count > 1 ? $"{SelectedNodes.Count} expressions selected" : "" :
+            view.IsExpression ? view.Title : material?.ObjectName.Instanced ?? "New material";
+        DetailsClass.Text = view?.Node.ClassName ?? "";
+        DetailsNote.Text = SelectedNodes.Count > 1 ? "Select one expression to edit its properties." :
+            document is { GraphAvailable: false } ? "The source graph is unavailable, so its properties can't be edited." : "";
+        DetailsNote.Visibility = DetailsNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FilterDetails();
     }
 
-    /// <param name="Container">The class or struct declaring the property</param>
-    private sealed record ScalarField(string Label, Property Property, Func<PropertyCollection> GetOwner, string Container);
+    private void DetailsFilter_Changed(object sender, RoutedEventArgs e) => FilterDetails();
 
-    private static IEnumerable<ScalarField> Scalars(PropertyCollection props, string prefix, Func<PropertyCollection> getOwner, string container)
+    private void FilterDetails()
     {
-        foreach (var p in props)
-        {
-            if (Hidden(p)) continue;
-            string label = prefix + p.Name.Instanced;
-            if (IsEditableScalar(p))
-                yield return new(label, p, getOwner, container);
-            else if (p is StructProperty s)
-            {
-                foreach (var nested in Scalars(s.Properties, label + ".", GetStructProperties, s.StructType)) yield return nested;
-
-                PropertyCollection GetStructProperties()
-                {
-                    var owner = getOwner();
-                    if (owner.GetProp<StructProperty>(s.Name, s.StaticArrayIndex) is { } existing)
-                        return existing.Properties;
-                    var created = (StructProperty)s.DeepClone();
-                    created.Properties.RemoveAll(p => p is NoneProperty);
-                    owner.AddOrReplaceProp(created);
-                    return created.Properties;
-                }
-            }
-        }
-    }
-
-    private static bool Hidden(Property p) => p.Name.Name is "Expression" or "OutputIndex" or "Mask" or "MaskR" or "MaskG"
-        or "MaskB" or "MaskA" or "Material" or "MaterialExpressionEditorX" or "MaterialExpressionEditorY" ||
-        p is StructProperty s && s.StructType == "Guid";
-
-    private static bool IsEditableScalar(Property property) => property is FloatProperty or IntProperty or BoolProperty or
-        LegendaryExplorerCore.Unreal.NameProperty or StrProperty or EnumProperty or ByteProperty or ObjectProperty;
-
-    private sealed class InspectorRow(MaterialGraphEditor editor, MaterialGraphDocument.Node node, ScalarField descriptor)
-    {
-        private Property property = descriptor.Property;
-        public string Label => descriptor.Label;
-        public string Value
-        {
-            get => property switch
-            {
-                FloatProperty f => f.Value.ToString("R", CultureInfo.InvariantCulture),
-                IntProperty i => i.Value.ToString(CultureInfo.InvariantCulture),
-                BoolProperty b => b.Value.ToString(),
-                ByteProperty b => b.Value.ToString(CultureInfo.InvariantCulture),
-                NameProperty n => n.Value.Instanced,
-                StrProperty s => s.Value,
-                EnumProperty e => e.Value.Instanced,
-                ObjectProperty o => editor.document.GetReference(node, o.Value, editor.destination)?.InstancedFullPath ?? "",
-                _ => ""
-            };
-            set
-            {
-                if (value == Value) return;
-                var updated = property.DeepClone();
-                switch (updated)
-                {
-                    case FloatProperty f:
-                        f.Value = float.Parse(value, CultureInfo.InvariantCulture);
-                        if (!float.IsFinite(f.Value)) throw new FormatException("Enter a finite number.");
-                        break;
-                    case IntProperty i: i.Value = int.Parse(value, CultureInfo.InvariantCulture); break;
-                    case BoolProperty b: b.Value = bool.Parse(value); break;
-                    case ByteProperty b: b.Value = byte.Parse(value, CultureInfo.InvariantCulture); break;
-                    case NameProperty n: n.Value = NameReference.FromInstancedString(value); break;
-                    case StrProperty s: s.Value = value; break;
-                    case EnumProperty e:
-                        var values = GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, e.EnumType);
-                        var name = values?.FirstOrDefault(n => n.Instanced.Equals(value, StringComparison.OrdinalIgnoreCase));
-                        if (name is not { Name: not null })
-                            throw new FormatException($"Choose one of: {string.Join(", ", values ?? [])}");
-                        e.Value = name.Value;
-                        break;
-                    case ObjectProperty o:
-                        if (string.IsNullOrWhiteSpace(value)) o.Value = 0;
-                        else
-                        {
-                            var entry = editor.destination.FindEntry(value.Trim()) ??
-                                throw new FormatException("Enter an import or export path in this PCC.");
-                            var declared = GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, o.Name, descriptor.Container)?.Reference;
-                            var requirement = declared == null ? null : MaterialReferenceRequirement.For(descriptor.Container, o.Name.Name, declared);
-                            if (requirement != null && !requirement.Accepts(entry))
-                                throw new FormatException($"Enter a {requirement.Description} for this property.");
-                            o.Value = MaterialGraphDocument.PackageReference(entry.UIndex);
-                        }
-                        break;
-                }
-                var before = editor.document.Snapshot();
-                descriptor.GetOwner().AddOrReplaceProp(updated);
-                property = updated;
-                if (editor.Nodes.FirstOrDefault(view => view.Node == node) is { } view)
-                    view.RefreshAppearance();
-                bool isDescription = node.Id != 0 && updated is StrProperty && descriptor.Label == "Desc";
-                editor.RecordEdit(before, refresh: false, affectsShaders: !isDescription);
-            }
-        }
+        //(raised while the XAML loads)
+        if (DetailsEmpty == null) return;
+        bool shown = details?.Filter(DetailsSearch.Text, DetailsModifiedOnly.IsChecked == true) ?? true;
+        DetailsEmpty.Text = shown ? "" : !details.Rows.Any() ? "It has no editable properties." :
+            DetailsModifiedOnly.IsChecked == true && DetailsSearch.Text.Trim().Length == 0 ? "All properties have their default values." : "No properties match.";
+        DetailsEmpty.Visibility = shown ? Visibility.Collapsed : Visibility.Visible;
     }
 
     //what's wrong with the graph is on the preview (RefreshPreviewStatus)

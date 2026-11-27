@@ -32,7 +32,9 @@ namespace LegendaryExplorer.SharedUI.Bases
             private set => SetProperty(ref pcc, value);
         }
 
-        protected WPFBase(string memoryTrackerName, bool submitTelemetry = true)
+        /// <param name="followAppTheme">False for windows that style themselves and must not take the app's
+        /// light/dark theme dictionaries.</param>
+        protected WPFBase(string memoryTrackerName, bool submitTelemetry = true, bool followAppTheme = true) : base(followAppTheme)
         {
             MemoryAnalyzer.AddTrackedMemoryItem(new MemoryAnalyzerObjectExtended($"[{nameof(WPFBase)}] {memoryTrackerName}", new WeakReference(this)));
             if (submitTelemetry)

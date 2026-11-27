@@ -40,7 +40,8 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     private bool closeConfirmed;
     private bool waitingToClose;
 
-    public MaterialEditorWindow() : base("Material Editor")
+    // Has the Level Editor's dark styling (LevelEditorStyles.xaml), which the app theme would override.
+    public MaterialEditorWindow() : base("Material Editor", true, followAppTheme: false)
     {
         OpenFileCommand = new GenericCommand(OpenFile);
         SaveFileCommand = new GenericCommand(SaveFile, () => Pcc != null);
@@ -49,6 +50,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         NewDecalMaterialCommand = new GenericCommand(() => _ = OpenMaterialAsync(null, "DecalMaterial"));
         OpenInPackageEditorCommand = new GenericCommand(OpenInPackageEditor);
         InitializeComponent();
+        LegendaryExplorer.Tools.LevelEditor.EditorTitleBar.Apply(this);
         CollectionViewSource.GetDefaultView(Materials).Filter = item => item is ExportEntry export &&
             export.ObjectName.Instanced.Contains(Search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
         Editor.MaterialChanged += (_, _) => RefreshMaterials();
@@ -167,8 +169,10 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
 
     public override void HandleUpdate(List<PackageUpdate> updates)
     {
-        if (!updates.Any(update => update.Change.HasFlag(PackageChange.Export))) return;
-        RefreshMaterials();
+        bool exports = updates.Any(update => update.Change.HasFlag(PackageChange.Export));
+        // (imports too: a reference can be to one)
+        if (!exports && !updates.Any(update => update.Change.HasFlag(PackageChange.Import))) return;
+        if (exports) RefreshMaterials();
         //removed from the package, or no longer a material, by another tool
         if (Editor.Material is { } edited && !Materials.Contains(edited)) _ = Editor.CloseAsync();
         else Editor.PackageChanged(updates);

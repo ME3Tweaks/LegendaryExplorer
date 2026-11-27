@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using LegendaryExplorerCore.Unreal;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
@@ -78,10 +79,23 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
 
     internal virtual string PropertyLabel(string name) => name;
 
-    internal void Edit(Action mutation)
+    private readonly Dictionary<NameReference, MaterialGraphPropertyEditor[]> paneEditors = [];
+
+    /// <summary>
+    /// The details pane's editors for one of its editable properties that it has none of its own for: made once, so the pane keeps them, and what they
+    /// list, from one selection to the next
+    /// </summary>
+    internal IReadOnlyList<MaterialGraphPropertyEditor> PaneEditors(MaterialGraphEditableProperties.Editable editable) =>
+        paneEditors.TryGetValue(editable.Name, out var made) ? made : paneEditors[editable.Name] = [..MaterialGraphPropertyEditor.For(this, editable)];
+
+    /// <summary>The details pane's editors made for it so far (<see cref="PaneEditors"/>)</summary>
+    internal IEnumerable<MaterialGraphPropertyEditor> MadePaneEditors => paneEditors.Values.SelectMany(made => made);
+
+    /// <param name="affectsShaders">Whether it changes something the material's shaders are compiled from, so the preview compiles them again</param>
+    internal void Edit(Action mutation, bool affectsShaders = true)
     {
         if (IsDisposed) return;
-        if (Context.Edit != null) Context.Edit(this, mutation);
+        if (Context.Edit != null) Context.Edit(this, mutation, affectsShaders);
         else
         {
             mutation();
@@ -116,7 +130,8 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
     {
         Caption = GetCaption();
         Notify(null); // Includes the concrete expression's editable CLR properties.
-        foreach (var editor in editors) editor.Refresh();
+        // (the details pane's too, which only it refreshes)
+        foreach (var editor in editors.Concat(MadePaneEditors)) editor.Refresh();
     }
 
     internal static string ShortName(string className) => className.StartsWith("MaterialExpression", StringComparison.Ordinal)

@@ -3,7 +3,9 @@
                     xmlns:nodify="https://miroiu.github.io/nodify"
                     xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
                     xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
-                    xmlns:expressions="clr-namespace:LegendaryExplorer.Tools.MaterialEditor.Expressions">
+                    xmlns:expressions="clr-namespace:LegendaryExplorer.Tools.MaterialEditor.Expressions"
+                    xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters">
+    <converters:BoolEnabledConverter x:Key="BoolEnabledConverter" />
     <Style x:Key="NodeHeader" TargetType="Border">
         <Setter Property="CornerRadius" Value="4,4,0,0" />
     </Style>
@@ -180,7 +182,7 @@
     <DataTemplate DataType="{x:Type local:MaterialEnumEditor}">
         <DockPanel Margin="0,2">
             <TextBlock Text="{Binding Label}" Style="{StaticResource InlineLabel}" />
-            <ComboBox Width="120" MinHeight="24" Padding="3,1" ItemsSource="{Binding Values}" local:MaterialExpressionBinding.Field="{Binding}"
+            <ComboBox Width="120" MinHeight="24" Padding="3,1" local:MaterialExpressionBinding.Field="{Binding}"
                       AutomationProperties.Name="{Binding Label}" />
         </DockPanel>
     </DataTemplate>
@@ -221,7 +223,8 @@
         <StackPanel Margin="0,2" Width="230">
             <TextBlock Text="{Binding Label}" Foreground="#C6CBD4" FontSize="11" />
             <DockPanel>
-                <Button DockPanel.Dock="Right" Content="×" Command="{Binding ClearCommand}" ToolTip="Clear texture" Padding="5,2" MinHeight="24" />
+                <Button DockPanel.Dock="Right" Content="×" Command="{Binding ClearCommand}" IsEnabled="{Binding CanClear, Converter={StaticResource BoolEnabledConverter}}"
+                        ToolTip="Clear texture" Padding="5,2" MinHeight="24" />
                 <Button Command="{Binding BrowseCommand}" ToolTip="{Binding Value}" Padding="5,2" AutomationProperties.Name="Choose texture">
                     <TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis" />
                 </Button>

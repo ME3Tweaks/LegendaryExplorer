@@ -16,9 +16,12 @@ internal sealed record MaterialGraphNodeContext(
     Func<IEntry, Task<BitmapSource>> LoadTexturePreview,
     Dispatcher Dispatcher)
 {
-    internal Action<MaterialGraphNode, Action> Edit { get; init; }
+    /// <summary>Makes an edit to a node: the node, the edit, and whether it changes something the material's shaders are compiled from</summary>
+    internal Action<MaterialGraphNode, Action, bool> Edit { get; init; }
     internal Func<string, MaterialReferenceRequirement, LegendaryExplorer.Tools.LevelEditor.AssetReference> PickAsset { get; init; }
     internal Func<LegendaryExplorer.Tools.LevelEditor.AssetReference, int> RegisterAsset { get; init; }
+    /// <summary>The package the material is in, whose imports and exports its references can be to</summary>
+    internal IMEPackage Package { get; init; }
 }
 
 internal static class MaterialGraphNodeFactory

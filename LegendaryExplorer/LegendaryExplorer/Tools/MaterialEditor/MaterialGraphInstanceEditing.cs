@@ -47,7 +47,7 @@ public partial class MaterialGraphEditor
         {
             PickAsset = PickTexture,
             RegisterAsset = asset => asset.Entry?.FileRef == destination ? asset.Entry.UIndex : openedDocument.RegisterAsset(asset, destination),
-            Edit = (_, mutation) =>
+            Edit = (_, mutation, _) =>
             {
                 if (disposed || opening || document != openedDocument) return;
                 var before = document.Snapshot();
