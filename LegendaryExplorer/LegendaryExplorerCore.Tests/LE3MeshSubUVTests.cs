@@ -109,6 +109,8 @@ public class LE3MeshSubUVTests
     public void MeshSubUVMissingTextureFailsBeforeCoordinatesOrMetadata(string className, bool parameterized)
     {
         using var f = Fixture(className, includeTexture: false);
+        // (set to None: an unset parameter's texture is its class's default)
+        f.Node.WriteProperty(new ObjectProperty(0, "Texture"));
         f.Node.WriteProperty(Input("Coordinates", Junk(f.Package, f.Material, "MaterialExpressionTime")));
         f.Material.WriteProperty(Input("Opacity", f.Node)); int reads = 0;
         var result = Compile(f.Material, _ => { reads++; throw new AssertFailedException("Texture metadata must not be queried."); });

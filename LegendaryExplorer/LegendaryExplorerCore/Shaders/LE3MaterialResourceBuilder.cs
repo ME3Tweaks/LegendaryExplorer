@@ -85,7 +85,7 @@ public static class LE3MaterialResourceBuilder
     }
 
     /// <summary>
-    /// The game's texture lookup rebuild: every texture sample with a texture in the base Material's
+    /// The game's texture lookup rebuild: every texture sample with a texture (its own, or its class's default) in the base Material's
     /// Expressions, connected or not, whose coordinates are absent or a TextureCoordinate, matched to the
     /// first identical 2D texture uniform. Read only by the texel-density view mode.
     /// </summary>
@@ -100,7 +100,8 @@ public static class LE3MaterialResourceBuilder
         {
             if (!package.TryGetEntry(reference.Value, out var entry) || entry is not ExportEntry expression ||
                 !expression.IsA("MaterialExpressionTextureSample")) continue;
-            int texture = expression.GetProperty<ObjectProperty>("Texture")?.Value ?? 0;
+            int texture = expression.GetProperty<ObjectProperty>("Texture")?.Value ??
+                (GetClassDefaultTexture(expression.ClassName) is { } byDefault ? package.FindEntry(byDefault.Path, byDefault.ClassName)?.UIndex ?? 0 : 0);
             if (texture == 0) continue;
 
             int coordinateIndex = 0;

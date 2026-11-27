@@ -301,12 +301,12 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
         /// classes' first, each class's in the order its compiler linked them, which groups them by type
         /// </param>
         /// <param name="Defaults">The class's defaults, a class's own over its base classes', with their references into the declaring packages' tables</param>
-        /// <param name="DefaultReferences">The objects the defaults reference, by property: each one's instanced full path, or null for None</param>
+        /// <param name="DefaultReferences">The objects the defaults reference, by property: each one's instanced full path and class, or null for None</param>
         /// <param name="StructFields">The editable fields of the struct types of the editable properties, by struct type, as <paramref name="Properties"/></param>
         public sealed record EditableClassInfo(
             IReadOnlyList<(NameReference Name, string Category)> Properties,
             PropertyCollection Defaults,
-            IReadOnlyDictionary<NameReference, string> DefaultReferences,
+            IReadOnlyDictionary<NameReference, (string Path, string ClassName)?> DefaultReferences,
             IReadOnlyDictionary<string, IReadOnlyList<(NameReference Name, string Category)>> StructFields);
 
         /// <summary>
@@ -317,13 +317,14 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
         {
             using var packages = new ClassPackages(game);
             var defaults = new PropertyCollection();
-            var references = new Dictionary<NameReference, string>();
+            var references = new Dictionary<NameReference, (string Path, string ClassName)?>();
             var properties = EditableProperties(packages, GetClasses(game), className, notIncludingClass, (package, classExport) =>
             {
                 foreach (var property in package.GetUExport(ObjectBinary.From<UClass>(classExport).Defaults).GetProperties())
                 {
                     if (!defaults.ContainsNamedProp(property.Name, property.StaticArrayIndex)) defaults.Add(property);
-                    if (property is ObjectProperty reference) references.TryAdd(reference.Name, reference.ResolveToEntry(package)?.InstancedFullPath);
+                    if (property is ObjectProperty reference)
+                        references.TryAdd(reference.Name, reference.ResolveToEntry(package) is { } entry ? (entry.InstancedFullPath, entry.ClassName) : null);
                 }
             });
             if (properties == null) return null;

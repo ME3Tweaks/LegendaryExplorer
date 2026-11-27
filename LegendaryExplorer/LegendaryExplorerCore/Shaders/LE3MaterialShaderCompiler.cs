@@ -39,6 +39,7 @@ namespace LegendaryExplorerCore.Shaders
         private readonly Func<ImportEntry, ExportEntry> resolveTextureImport;
         private readonly Func<IEntry, TextureCompilationMetadata> getTextureMetadata;
         private readonly Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages;
+        private readonly Func<string, string, IEntry> resolveDefaultObject;
 
         /// <summary>Expression classes with runtime translation handlers, for the material editor's palette.</summary>
         public static bool HasExpressionTranslator(string className) => className.StartsWith("MaterialExpression", StringComparison.Ordinal) &&
@@ -88,6 +89,34 @@ namespace LegendaryExplorerCore.Shaders
             TextureCube
         }
 
+        // The objects LE3's Engine.pcc class defaults set these expressions' Texture to. An expression that doesn't set its own has its class's, as the
+        // game loads it, so it compiles with that texture (LE3MaterialClassDefaultsTests checks them against Engine.pcc)
+        private static readonly Dictionary<string, (string Path, string ClassName)> ClassDefaultTextures = new(StringComparer.Ordinal)
+        {
+            ["MaterialExpressionAntialiasedTextureMask"] = ("EngineResources.DefaultTexture", "Texture2D"),
+            ["MaterialExpressionTextureSampleParameter2D"] = ("EngineResources.DefaultTexture", "Texture2D"),
+            ["MaterialExpressionTextureSampleParameterCube"] = ("EngineResources.DefaultTextureCube", "TextureCube"),
+            ["MaterialExpressionTextureSampleParameterMeshSubUV"] = ("EngineResources.DefaultTexture", "Texture2D"),
+            ["MaterialExpressionTextureSampleParameterMeshSubUVBlend"] = ("EngineResources.DefaultTexture", "Texture2D"),
+            ["MaterialExpressionTextureSampleParameterNormal"] = ("EngineMaterials.DefaultNormal", "Texture2D"),
+            ["MaterialExpressionTextureSampleParameterSubUV"] = ("EngineResources.DefaultTexture", "Texture2D"),
+        };
+
+        /// <summary>The texture an expression of the class has when it doesn't set its own Texture: its class default's path and class; null for None</summary>
+        public static (string Path, string ClassName)? GetClassDefaultTexture(string expressionClass) =>
+            ClassDefaultTextures.TryGetValue(expressionClass, out var texture) ? texture : null;
+
+        /// <summary>
+        /// The sampler a texture compiles to, as UE3's UTexture::GetMaterialType gives it: a cube for TextureCube and TextureRenderTargetCube; 2D for
+        /// Texture2D and its subclasses, TextureRenderTarget2D, TextureMovie, Texture2DComposite and Texture2DDynamic. Null for any other class,
+        /// which no texture sample takes
+        /// </summary>
+        public static TextureDimension? GetMaterialTextureDimension(IEntry texture) =>
+            texture.IsA("TextureCube") || texture.IsA("TextureRenderTargetCube") ? TextureDimension.TextureCube
+            : texture.IsA("Texture2D") || texture.IsA("TextureRenderTarget2D") || texture.IsA("TextureMovie") || texture.IsA("Texture2DComposite") ||
+              texture.IsA("Texture2DDynamic") ? TextureDimension.Texture2D
+            : null;
+
         /// <summary>
         /// Immutable metadata used by the current texture translation subset. Contains no export,
         /// package, mip, pixel, or bulk-data payload. Texture identity remains the graph's original
@@ -135,18 +164,17 @@ namespace LegendaryExplorerCore.Shaders
             }
 
             /// <summary>
-            /// Compatibility adapter for an already-loaded LE3 texture export. Reads properties once,
-            /// without parsing texture binary/mips or loading an unloaded export.
+            /// Compatibility adapter for an already-loaded LE3 texture export of a class a texture sample takes
+            /// (<see cref="GetMaterialTextureDimension"/>). Reads properties once, without parsing texture binary/mips or loading an unloaded export.
             /// </summary>
             public static TextureCompilationMetadata FromExport(ExportEntry texture)
             {
                 ArgumentNullException.ThrowIfNull(texture);
-                if (!texture.Game.IsLEGame3() || (!texture.IsA("Texture2D") && !texture.IsA("TextureCube")))
-                    throw new ArgumentException("An LE3 Texture2D or TextureCube export is required.", nameof(texture));
+                if (!texture.Game.IsLEGame3() || GetMaterialTextureDimension(texture) is not { } dimension)
+                    throw new ArgumentException("An LE3 texture export of a class a texture sample takes is required.", nameof(texture));
                 if (!texture.IsDataLoaded())
                     throw new InvalidOperationException("Texture export data is not loaded; supply texture compilation metadata instead.");
-                return FromProperties(texture.IsA("TextureCube") ? TextureDimension.TextureCube : TextureDimension.Texture2D,
-                    texture.GetProperties());
+                return FromProperties(dimension, texture.GetProperties());
             }
         }
 
@@ -208,19 +236,24 @@ namespace LegendaryExplorerCore.Shaders
         /// <param name="getFontTexturePages">Optional authoritative font-page metadata provider.
         /// Returns atlas texture references in this graph's table; null pages use worldDefaultTexture.
         /// Null results fail with no automatic font loading or provider fallback.</param>
+        /// <param name="resolveDefaultObject">Optional: the base graph's package's entry for an object a class defaults an expression's reference to
+        /// (<see cref="GetClassDefaultTexture"/>), by path and class, which it may add as an import. Without it, or when it gives none, the package's own
+        /// entry is used, if it has one.</param>
         public LE3MaterialShaderCompiler(ExportEntry material, StaticParameterSet staticParameters = null,
             Func<ImportEntry, ExportEntry> resolveTextureImport = null,
             Func<IEntry, TextureCompilationMetadata> getTextureMetadata = null, IEntry engineDefaultTexture = null,
-            IEntry worldDefaultTexture = null, Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages = null)
+            IEntry worldDefaultTexture = null, Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages = null,
+            Func<string, string, IEntry> resolveDefaultObject = null)
             : this(new ResolvedMaterialCompilationInput(material, staticParameters, engineDefaultTexture: engineDefaultTexture,
-                worldDefaultTexture: worldDefaultTexture), resolveTextureImport, getTextureMetadata, getFontTexturePages)
+                worldDefaultTexture: worldDefaultTexture), resolveTextureImport, getTextureMetadata, getFontTexturePages, resolveDefaultObject)
         {
         }
 
         public LE3MaterialShaderCompiler(ResolvedMaterialCompilationInput input,
             Func<ImportEntry, ExportEntry> resolveTextureImport = null,
             Func<IEntry, TextureCompilationMetadata> getTextureMetadata = null,
-            Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages = null)
+            Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages = null,
+            Func<string, string, IEntry> resolveDefaultObject = null)
         {
             CompilationInput = input ?? throw new ArgumentNullException(nameof(input));
             material = input.BaseMaterial;
@@ -228,6 +261,7 @@ namespace LegendaryExplorerCore.Shaders
             this.resolveTextureImport = resolveTextureImport;
             this.getTextureMetadata = getTextureMetadata;
             this.getFontTexturePages = getFontTexturePages;
+            this.resolveDefaultObject = resolveDefaultObject;
         }
 
         private static void ValidateDefaultTextureReference(ExportEntry baseMaterial, IEntry texture, string argumentName)
@@ -2936,6 +2970,17 @@ namespace LegendaryExplorerCore.Shaders
                 Dictionary<(int UIndex, int OutputIndex), CodeValue> cache)
             {
                 var properties = expression.GetProperties();
+                // (the game loads an expression with its class's defaults, a texture included)
+                if (properties.GetProp<ObjectProperty>("Texture") == null && GetClassDefaultTexture(expression.ClassName) is { } byDefault)
+                {
+                    var texture = resolveDefaultObject?.Invoke(byDefault.Path, byDefault.ClassName) ?? material.FileRef.FindEntry(byDefault.Path, byDefault.ClassName);
+                    if (texture == null || !ReferenceEquals(texture.FileRef, material.FileRef))
+                    {
+                        errors.Add($"{ExpressionLabel(expression)} doesn't set its Texture, and its class defaults it to {byDefault.Path}, which the material's package has no entry for.");
+                        return null;
+                    }
+                    properties.Add(new ObjectProperty(texture.UIndex, "Texture"));
+                }
                 CodeValue value;
 
                 switch (expression.ClassName)
@@ -3950,8 +3995,9 @@ namespace LegendaryExplorerCore.Shaders
                         }
 
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
+                        // (any texture: render targets and movies sample as 2D textures)
                         if (textureUIndex == 0 || !material.FileRef.TryGetEntry(textureUIndex, out var texture) ||
-                            texture == null || (!texture.IsA("Texture2D") && !texture.IsA("TextureCube")))
+                            texture == null || GetMaterialTextureDimension(texture) is not { } dimension)
                         {
                             errors.Add("TextureSample> Missing input texture");
                             return null;
@@ -3962,7 +4008,7 @@ namespace LegendaryExplorerCore.Shaders
                         float[] unpackMin = [metadata.UnpackMin.X, metadata.UnpackMin.Y, metadata.UnpackMin.Z, metadata.UnpackMin.W];
                         float[] unpackMax = [metadata.UnpackMax.X, metadata.UnpackMax.Y, metadata.UnpackMax.Z, metadata.UnpackMax.W];
 
-                        bool isCube = texture.IsA("TextureCube");
+                        bool isCube = dimension == TextureDimension.TextureCube;
                         bool isParameter = expression.ClassName != "MaterialExpressionTextureSample" && !depthBiasBlend;
                         NameReference parameterName = properties.GetProp<NameProperty>("ParameterName")?.Value ?? "None";
                         // Generic parameter Compile checks the NAME_None index, not its number.
@@ -5306,7 +5352,7 @@ namespace LegendaryExplorerCore.Shaders
                 if (textureMetadata.TryGetValue(texture.UIndex, out var cached)) return cached;
                 // Cache failures as well, so repeated nodes do not retry I/O through the provider.
                 textureMetadata.Add(texture.UIndex, null);
-                TextureDimension expected = texture.IsA("TextureCube") ? TextureDimension.TextureCube : TextureDimension.Texture2D;
+                TextureDimension expected = GetMaterialTextureDimension(texture) ?? TextureDimension.Texture2D;
                 TextureCompilationMetadata metadata;
                 if (getTextureMetadata != null)
                 {

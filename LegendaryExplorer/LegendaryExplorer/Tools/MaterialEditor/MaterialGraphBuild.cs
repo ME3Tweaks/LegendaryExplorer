@@ -226,6 +226,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata,
                 GetFontTexturePages = assets.GetFontPages,
+                ResolveDefaultObject = assets.GetDefaultObject,
                 SelectJobs = MaterialGraphBuildScopes.SelectJobs(scope)
             }, new CompileProgress(p => progress?.Report(
                 $"{label} · {p.CompletedJobs}/{p.SelectedJobs} shaders")), token);
@@ -276,7 +277,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     private void Install(IMEPackage package, ExportEntry written = null)
     {
         // What the compile wrote references in the mirror is found in the package by path (MirrorPackage.Counterpart). An import the compile
-        // added (a font's page) is added there too.
+        // added (a font's page, a class's default texture) is added there too.
         bool committing = package != Package;
         int InPackage(int index)
         {
@@ -432,8 +433,6 @@ internal sealed partial class MaterialGraphBuild : IDisposable
 
         public Compiler.TextureCompilationMetadata GetTextureMetadata(IEntry entry)
         {
-            if (entry.IsA("TextureRenderTarget2D") || entry.IsA("TextureMovie"))
-                return new(Compiler.TextureDimension.Texture2D);
             var import = entry as ImportEntry;
             var texture = entry as ExportEntry ?? FindInStage(import);
             //only what's read from another file is kept: the stage's own textures are the graph's, which can change between builds
@@ -469,6 +468,11 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                        ?? stage.GetEntryOrAddImport(path, texture.ClassName, (texture as ImportEntry)?.PackageFile ?? "Engine");
             }).ToArray();
         }
+
+        /// <summary>The stage's entry for an object a class defaults a reference to: its export or import at that path, or one added</summary>
+        public IEntry GetDefaultObject(string path, string className) => stage.FindEntry(path, className) ??
+            stage.Exports.FirstOrDefault(e => e.ClassName == className && e.MemoryFullPath.Equals(path, StringComparison.OrdinalIgnoreCase)) ??
+            stage.GetEntryOrAddImport(path, className, "Engine");
 
         private ExportEntry Resolve(IEntry entry) => entry as ExportEntry ?? FindInStage(entry as ImportEntry) ??
             (entry is ImportEntry import ? EntryImporter.ResolveImport(import, headers, "INT", unsafeLoad: true) : null);

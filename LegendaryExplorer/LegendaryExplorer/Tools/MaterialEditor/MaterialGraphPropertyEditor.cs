@@ -125,27 +125,37 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
     /// <summary>The serialized names of what it edits (a struct's field as Struct.Field), to tell the user</summary>
     public string SerializedNames => Struct is { } structName ? $"{structName.Instanced}.{Name}" : string.Join(", ", PropertyNames);
 
-    /// <summary>Whether what it edits has a value other than its class's default (a reference, other than None)</summary>
+    /// <summary>Whether what it edits has a value other than its class's default (a reference, another object, None included)</summary>
     public bool IsModified => Struct.HasValue ? !SameValue(Current, template) : PropertyNames.Any(name =>
-        Owner.Node.Properties.GetProp<Property>(NameReference.FromInstancedString(name)) is { } set && !SameValue(set, Template(Owner, name)));
+        Owner.Node.Properties.GetProp<Property>(NameReference.FromInstancedString(name)) is { } set &&
+        (set is ObjectProperty ? IsMissing || !Same(ReferencePathOf, ClassDefault?.Path) : !SameValue(set, Template(Owner, name))));
 
     /// <summary>
-    /// The path of the object it references, or null for none. Only the node's own value: the material is compiled from the node's properties, so an
-    /// object its class defaults the reference to isn't used (<see cref="ClassDefaultNote"/>)
+    /// The path of the object it references, or null for None: the node's own, or while it doesn't set one, its class's default, which the game loads
+    /// it with and the material is compiled from
     /// </summary>
-    protected string ReferencePathOf => References ? Owner.Context.ResolveReference(Owner.Node, ((ObjectProperty)Current).Value)?.InstancedFullPath : null;
+    protected string ReferencePathOf => SetsReference ? OwnReferencePath : ClassDefault?.Path;
 
-    /// <summary>Whether the node references an object, which it may no longer find (<see cref="IsMissing"/>)</summary>
+    private string OwnReferencePath => References ? Owner.Context.ResolveReference(Owner.Node, ((ObjectProperty)Current).Value)?.InstancedFullPath : null;
+
+    /// <summary>The object the node's class defaults the reference to, which it has while it doesn't set its own; null for None</summary>
+    protected (string Path, string ClassName)? ClassDefault => MaterialGraphEditableProperties.DefaultReference(Owner.Node, template.Name);
+
+    /// <summary>Whether the node sets the reference itself, to an object or to None</summary>
+    protected bool SetsReference => Owner.Node.Properties.GetProp<ObjectProperty>(template.Name) != null;
+
+    /// <summary>Whether the node references an object of its own, which it may no longer find (<see cref="IsMissing"/>)</summary>
     protected bool References => Owner.Node.Properties.GetProp<ObjectProperty>(template.Name) is { Value: not 0 };
 
     /// <summary>Whether the object the node references is no longer in its package or the files it uses: it can only be cleared or replaced</summary>
-    protected bool IsMissing => References && ReferencePathOf == null;
+    protected bool IsMissing => References && OwnReferencePath == null;
 
-    /// <summary>For a reference the node doesn't set, the object its class defaults it to, which the compiled material doesn't use; otherwise null</summary>
-    protected string ClassDefaultNote => !References && MaterialGraphEditableProperties.DefaultReference(Owner.Node, template.Name) is { } path
-        ? $"Its class defaults it to {path}, but the material is compiled from the node's own value: choose it to use it." : null;
+    /// <summary>Whether it has its class's default object, not setting its own</summary>
+    protected bool IsClassDefault => !SetsReference && ClassDefault != null;
 
     protected const string MissingNote = "The object it references is no longer in this package or the files it uses: choose another, or clear it.";
+
+    protected static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Gives what it edits its class's default value, as one edit: a node's properties are no longer serialized; a struct's field is set to the struct's
@@ -323,9 +333,9 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
     public ICommand BrowseCommand { get; }
     public ICommand ClearCommand { get; }
     public string Value => ReferencePath ?? (IsMissing ? "Missing texture" : "Choose texture…");
-    /// <summary>The referenced texture's path, or null for none, or one it no longer finds</summary>
+    /// <summary>The referenced texture's path (its class default's, while it sets none), or null for None, or one it no longer finds</summary>
     public string ReferencePath => ReferencePathOf;
-    public string Description => ReferencePath ?? (IsMissing ? MissingNote : ClassDefaultNote);
+    public string Description => IsMissing ? MissingNote : IsClassDefault ? $"{ReferencePath}, its class default" : ReferencePath;
 
     internal MaterialTextureEditor(MaterialGraphNode owner, Property template, MaterialReferenceRequirement requirement) : base(owner, template)
     {
@@ -355,8 +365,8 @@ internal sealed class MaterialTextureEditor : MaterialGraphPropertyEditor
             Commit(updated);
         });
     }
-    /// <summary>Whether it references a texture, even one it no longer finds, which Clear sets to None</summary>
-    public bool CanClear => !Owner.IsDisposed && References;
+    /// <summary>Whether it has a texture (its class default's included), or one it no longer finds, which Clear sets to None</summary>
+    public bool CanClear => !Owner.IsDisposed && (ReferencePath != null || IsMissing);
 }
 
 /// <summary>One of the objects a reference editor offers, by path (null for None, or for the object it references when it no longer finds it)</summary>
@@ -377,7 +387,7 @@ internal sealed class MaterialObjectEditor(MaterialGraphNode owner, Property tem
     private IReadOnlyList<MaterialObjectChoice> offered, choices;
 
     public string Hint => $"A {requirement.Description} import or export in this package, or None." +
-        (IsMissing ? " " + MissingNote : ClassDefaultNote is { } note ? " " + note : "");
+        (IsMissing ? " " + MissingNote : IsClassDefault ? $" {ReferencePathOf} is its class default." : "");
 
     /// <summary>
     /// None, then the object it references while the package has no entry for it (another file's, or one it no longer finds), then the package's imports
@@ -400,13 +410,12 @@ internal sealed class MaterialObjectEditor(MaterialGraphNode owner, Property tem
         }
     }
 
-    //the choice for what it references, when that isn't one the package offers; otherwise null
+    //the choice for what it references (its class default, while it sets none), when that isn't one the package offers; otherwise null
     private MaterialObjectChoice Unlisted()
     {
-        if (!References) return null;
+        if (IsMissing) return Missing;
         string current = ReferencePathOf;
-        if (current == null) return Missing;
-        return offered.Any(choice => Same(choice.Path, current)) ? null : new MaterialObjectChoice(current, null);
+        return current == null || offered.Any(choice => Same(choice.Path, current)) ? null : new MaterialObjectChoice(current, null);
     }
 
     /// <summary>Lists the package's entries again, after some were added, removed, renamed, moved or given another class</summary>
@@ -425,9 +434,9 @@ internal sealed class MaterialObjectEditor(MaterialGraphNode owner, Property tem
         get
         {
             var listed = Choices;
-            if (!References) return None;
+            if (IsMissing) return Missing;
             string current = ReferencePathOf;
-            return current == null ? Missing : listed.First(choice => choice.Path != null && Same(choice.Path, current));
+            return current == null ? None : listed.First(choice => choice.Path != null && Same(choice.Path, current));
         }
         set
         {
@@ -446,6 +455,4 @@ internal sealed class MaterialObjectEditor(MaterialGraphNode owner, Property tem
             Commit(updated);
         }
     }
-
-    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

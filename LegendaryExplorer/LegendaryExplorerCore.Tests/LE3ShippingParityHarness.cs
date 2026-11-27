@@ -518,9 +518,11 @@ public partial class LE3ShippingParityHarness
         string where = export.InstancedFullPath + " @ " + Path.GetFileName(export.FileRef.FilePath);
         // ---- translate -------------------------------------------------------------------------
         var sw = Stopwatch.StartNew();
+        var graphPackage = (instance?.BaseMaterial ?? export).FileRef;
         var compiler = new LE3MaterialShaderCompiler(instance == null ? new ResolvedMaterialCompilationInput(export)
             : new ResolvedMaterialCompilationInput(instance.BaseMaterial, instance.Key, requestedMaterialInstance: export),
-            null, instance == null ? resolver.Get : texture => resolver.Get(texture, instance.CookedBaseFile, export.FileRef.FilePath), null);
+            null, instance == null ? resolver.Get : texture => resolver.Get(texture, instance.CookedBaseFile, export.FileRef.FilePath), null,
+            (path, className) => graphPackage.GetEntryOrAddImport(path, className, "Engine"));
         TranslationResult translation;
         try
         {
@@ -1229,11 +1231,11 @@ public partial class LE3ShippingParityHarness
         {
             try
             {
-                bool cube = texture.IsA("TextureCube");
+                bool cube = LE3MaterialShaderCompiler.GetMaterialTextureDimension(texture) == TextureDimension.TextureCube;
                 var defaultMeta = new TextureCompilationMetadata(cube ? TextureDimension.TextureCube : TextureDimension.Texture2D);
                 if (texture is ExportEntry local)
                 {
-                    if (local.IsA("Texture2D") || cube)
+                    if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(local) != null)
                     {
                         Count("local export read");
                         return WithFlipBookScale(TextureCompilationMetadata.FromExport(local), local);
@@ -1290,7 +1292,7 @@ public partial class LE3ShippingParityHarness
             // A texture in its own source file may instead have a package-relative export path.
             var export = reader.Package.FindExport(full) ?? (primary ? reader.Package.FindExport(inner) : null);
             if (export == null) { Count("import: export not found in package"); return null; }
-            if (cube ? !export.IsA("TextureCube") : !export.IsA("Texture2D") || export.IsA("TextureCube"))
+            if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(export) != (cube ? TextureDimension.TextureCube : TextureDimension.Texture2D))
             { Count("import: incompatible texture class " + export.ClassName); return null; }
             try
             {

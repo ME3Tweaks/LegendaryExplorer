@@ -18,7 +18,8 @@ internal static class MaterialGraphEditableProperties
     /// <param name="Category">The category it's declared in</param>
     internal sealed record Editable(NameReference Name, string Category, PropertyInfo Info);
 
-    private sealed record ClassRead(IReadOnlyList<Editable> Properties, PropertyCollection Defaults, IReadOnlyDictionary<NameReference, string> DefaultReferences);
+    private sealed record ClassRead(IReadOnlyList<Editable> Properties, PropertyCollection Defaults,
+        IReadOnlyDictionary<NameReference, (string Path, string ClassName)?> DefaultReferences);
 
     private static readonly Dictionary<string, ClassRead> ByClass = [];
     // (read with the classes whose properties they're the types of)
@@ -57,10 +58,20 @@ internal static class MaterialGraphEditableProperties
     internal static PropertyCollection Defaults(MaterialGraphDocument.Node node) => Read(node)?.Defaults ?? [];
 
     /// <summary>
-    /// The path of the object a node's class defaults the property to, as the game loads the node without it; null for None, or while the class's
-    /// package can't be found
+    /// The path and class of the object a node's class defaults the property to, which the game loads the node with while it doesn't set its own, and the
+    /// material is compiled from; null for None, or while the class's package can't be found
     /// </summary>
-    internal static string DefaultReference(MaterialGraphDocument.Node node, NameReference property) => Read(node)?.DefaultReferences.GetValueOrDefault(property);
+    internal static (string Path, string ClassName)? DefaultReference(MaterialGraphDocument.Node node, NameReference property) =>
+        Read(node)?.DefaultReferences.GetValueOrDefault(property);
+
+    // (imports of the objects classes default references to, to show them: in a package of their own, so the edited one gains none)
+    private static IMEPackage defaultObjects;
+
+    /// <summary>An import of the object a node's class defaults the property to (<see cref="DefaultReference"/>), for its thumbnail; null for None</summary>
+    internal static IEntry DefaultObject(MaterialGraphDocument.Node node, NameReference property) => DefaultReference(node, property) is { } reference
+        ? (defaultObjects ??= MEPackageHandler.CreateMemoryEmptyPackage("MaterialClassDefaults.pcc", MEGame.LE3))
+            .GetEntryOrAddImport(reference.Path, reference.ClassName, "Engine")
+        : null;
 
     // (Only a material's class is an output node's, and only an expression's an expression's: the class name decides the boundary.)
     private static ClassRead Read(MaterialGraphDocument.Node node)

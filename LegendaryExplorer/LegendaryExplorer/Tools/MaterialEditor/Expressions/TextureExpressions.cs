@@ -74,8 +74,10 @@ internal abstract class TextureExpression(MaterialGraphDocument.Node node, Mater
 
     internal override void RefreshAppearance()
     {
-        var reference = Node.Properties.GetProp<ObjectProperty>(TextureProperty)?.Value ?? 0;
-        var texture = reference == 0 ? null : Context.ResolveReference(Node, reference);
+        // (its class's default, while it sets none)
+        var texture = Node.Properties.GetProp<ObjectProperty>(TextureProperty) is { } reference
+            ? reference.Value == 0 ? null : Context.ResolveReference(Node, reference.Value)
+            : MaterialGraphEditableProperties.DefaultObject(Node, TextureProperty);
         texturePreview.Refresh(texture);
         Preview = texture == null ? null : texturePreview;
         base.RefreshAppearance();

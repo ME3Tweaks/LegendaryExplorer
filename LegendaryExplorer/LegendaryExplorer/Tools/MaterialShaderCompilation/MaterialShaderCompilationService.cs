@@ -73,6 +73,9 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         /// <summary>Authoritative metadata provider. It must not load texture payloads.</summary>
         public Func<IEntry, Compiler.TextureCompilationMetadata> GetTextureMetadata { get; init; }
         public Func<IEntry, IReadOnlyList<IEntry>> GetFontTexturePages { get; init; }
+        /// <summary>The base graph's package's entry for an object a class defaults an expression's reference to, by path and class; it may add an
+        /// import</summary>
+        public Func<string, string, IEntry> ResolveDefaultObject { get; init; }
         public bool ResourceForcesFloatUsage { get; init; }
         public Compiler.ShouldCacheEnvironmentContext EnvironmentContext { get; init; }
         /// <summary>Evidence-backed resource ShouldCache hook; null results mean unresolved.</summary>
@@ -403,7 +406,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             LE3ShaderSourceSnapshot sources) : IMaterialShaderCompilerSession
         {
             private readonly Compiler compiler = new(input, getTextureMetadata: request.GetTextureMetadata,
-                getFontTexturePages: request.GetFontTexturePages);
+                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject);
             // by job index, so that jobs compiled at the same time are kept in plan order
             private Compiler.ShaderCompilationResult[] compiled = [];
 
