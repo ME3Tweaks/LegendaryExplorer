@@ -15,6 +15,7 @@ using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorer.UserControls.SharedToolControls;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.Win32;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
@@ -30,7 +31,15 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     public ICommand SaveAsCommand { get; }
     public ICommand NewMaterialCommand { get; }
     public ICommand NewDecalMaterialCommand { get; }
+    // Each acts on its parameter, one of Materials (the list's context menu's), or on the edited material if that's null (the Material menu's)
     public ICommand OpenInPackageEditorCommand { get; }
+    public ICommand CloneCommand { get; }
+    public ICommand MakeConstantInstanceCommand { get; }
+    public ICommand MakeTimeVaryingInstanceCommand { get; }
+    /// <summary>Makes a constant instance time-varying, or a time-varying one constant</summary>
+    public ICommand ConvertInstanceCommand { get; }
+    /// <summary>The Tag of the list's context menu's item that runs <see cref="ConvertInstanceCommand"/>, which its class says the text of</summary>
+    public static readonly object ConvertMenuItemMarker = new();
     public string Toolname => "MaterialEditor";
 
     private ExportEntry materialQueuedForOpening;
@@ -39,6 +48,8 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     //the user agreed to drop the graph's edits, for this close
     private bool closeConfirmed;
     private bool waitingToClose;
+    //bumped whenever the package notifies of changes (HandleUpdate)
+    private int packageVersion;
 
     // Has the Level Editor's dark styling (LevelEditorStyles.xaml), which the app theme would override.
     public MaterialEditorWindow() : base("Material Editor", true, followAppTheme: false)
@@ -48,7 +59,13 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         SaveAsCommand = new GenericCommand(SaveFileAs, () => Pcc != null);
         NewMaterialCommand = new GenericCommand(() => _ = OpenMaterialAsync(null, "Material"));
         NewDecalMaterialCommand = new GenericCommand(() => _ = OpenMaterialAsync(null, "DecalMaterial"));
-        OpenInPackageEditorCommand = new GenericCommand(OpenInPackageEditor);
+        OpenInPackageEditorCommand = new RelayCommand(entry => OpenInPackageEditor(entry as ExportEntry ?? Editor.Material));
+        CloneCommand = new RelayCommand(entry => _ = CloneAsync(entry as ExportEntry ?? Editor.Material));
+        MakeConstantInstanceCommand = new RelayCommand(entry =>
+            _ = MakeInstanceAsync(entry as ExportEntry ?? Editor.Material, "MaterialInstanceConstant", "Create Constant Instance"));
+        MakeTimeVaryingInstanceCommand = new RelayCommand(entry =>
+            _ = MakeInstanceAsync(entry as ExportEntry ?? Editor.Material, "MaterialInstanceTimeVarying", "Create Time Varying Instance"));
+        ConvertInstanceCommand = new RelayCommand(entry => _ = ConvertInstanceAsync(entry as ExportEntry ?? Editor.Material));
         InitializeComponent();
         LegendaryExplorer.Tools.LevelEditor.EditorTitleBar.Apply(this);
         CollectionViewSource.GetDefaultView(Materials).Filter = item => item is ExportEntry export &&
@@ -117,13 +134,16 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
     /// <param name="source">null for a new material, of <paramref name="className"/></param>
-    private async Task OpenMaterialAsync(ExportEntry source, string className)
+    /// <returns>Whether it opened</returns>
+    private async Task<bool> OpenMaterialAsync(ExportEntry source, string className)
     {
+        bool opened = false;
         if (Pcc != null && ConfirmDiscard())
         {
             try
             {
-                if (!await Editor.OpenAsync(Pcc, source, className)) return;
+                if (!await Editor.OpenAsync(Pcc, source, className)) return false;
+                opened = true;
             }
             catch (Exception e)
             {
@@ -131,6 +151,106 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
             }
         }
         SelectEditedMaterial();
+        return opened;
+    }
+
+    /// <summary>
+    /// Saves <paramref name="source"/>, as it is in the package, as a new material or instance where the user says, by opening it and saving it as a new
+    /// one: a stock material's graph is only in the archive, so a copy of its export wouldn't have one
+    /// </summary>
+    private async Task CloneAsync(ExportEntry source)
+    {
+        if (source == null || source.FileRef != Pcc) return;
+        // (its edits that haven't been applied aren't the package's, so they aren't cloned)
+        if ((source != Editor.Material || Editor.IsDirty || Editor.IsOpening) && !await OpenMaterialAsync(source, source.ClassName)) return;
+        await Editor.SaveAsNewAsync("Clone", "_Copy");
+    }
+
+    /// <summary>Makes an instance of <paramref name="parent"/>, of <paramref name="className"/>, where the user says, beside it by default, and opens it</summary>
+    private async Task MakeInstanceAsync(ExportEntry parent, string className, string caption)
+    {
+        if (parent == null || parent.FileRef != Pcc) return;
+        var package = Pcc;
+        string path = parent.Parent is ExportEntry { ClassName: "Package" } outer ? outer.InstancedFullPath :
+            NewExportPath.IsLevel(package) ? NewExportPath.DefaultPackage : "";
+        Action<string> check = typed => MaterialInstanceParameters.CheckNewPath(package, typed);
+        string name = MaterialSaveAsDialog.FreeName($"{parent.ObjectName.Instanced}_Inst", path, check);
+        if (MaterialSaveAsDialog.Ask(this, caption, name, path, check) is not { } typedPath || Pcc != package) return;
+        ExportEntry instance;
+        try
+        {
+            instance = MaterialInstanceParameters.Create(parent, className, typedPath);
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(this, $"The instance couldn't be made: {e.Message}", caption, MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        await OpenMaterialAsync(instance, className);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="instance"/> time-varying if it's constant, or constant if it's time-varying, once the user agrees to what that loses: always
+    /// for a time-varying one, whose curves and timing a constant one hasn't got. If it's being edited, its edits that haven't been applied are dropped (the
+    /// user is asked), and it's opened again as converted
+    /// </summary>
+    private async Task ConvertInstanceAsync(ExportEntry instance)
+    {
+        if (instance == null || instance.FileRef != Pcc) return;
+        var package = Pcc;
+        int version = packageVersion;
+        string newClass = MaterialInstanceParameters.ConvertedClass(instance);
+        string caption = newClass == "MaterialInstanceTimeVarying" ? "Convert to Time Varying Instance" : "Convert to Constant Instance";
+        MaterialInstanceParameters.PreparedConversion prepared;
+        try
+        {
+            prepared = MaterialInstanceParameters.PrepareConversion(instance);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            MessageBox.Show(this, e.Message, caption, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(this, $"It couldn't be converted: {e.Message}", caption, MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        if (MaterialInstanceParameters.IsTimeVarying(instance) || prepared.Losses.Count != 0)
+        {
+            string lost = prepared.Losses.Count == 0 ? "" : $"\n\nThis loses:\n{string.Join("\n", prepared.Losses.Select(loss => "• " + loss))}";
+            string timing = MaterialInstanceParameters.IsTimeVarying(instance)
+                ? "\n\nInitial values of parameters are kept, but not their curves." : "";
+            if (MessageBox.Show(this, $"Convert {instance.ObjectName.Instanced} to a {newClass}?{timing}{lost}", caption,
+                    MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            if (Pcc != package || instance.FileRef != Pcc) return;
+        }
+
+        bool edited = instance == Editor.Material || instance == Editor.OpeningMaterial;
+        if (edited)
+        {
+            if (!ConfirmDiscard() || Pcc != package || instance.FileRef != Pcc) return;
+            //(its document is of its class)
+            if (!await Editor.CloseAsync() || Pcc != package || instance.FileRef != Pcc) return;
+        }
+        try
+        {
+            // Re-prepare if the package changed while a dialog or close was open (skip if it was already converted externally)
+            if (packageVersion != version)
+            {
+                if (MaterialInstanceParameters.ConvertedClass(instance) == newClass) MaterialInstanceParameters.Convert(instance);
+            }
+            else MaterialInstanceParameters.Convert(prepared);
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(this, $"It couldn't be converted: {e.Message}", caption, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        if (Pcc != package) return;
+        //(the same export, so the list shows its new class once it's drawn again)
+        RefreshList();
+        if (edited && MaterialGraphDocument.Supports(instance)) await OpenMaterialAsync(instance, instance.ClassName);
     }
 
     private async void MaterialList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -139,7 +259,10 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         await OpenMaterialAsync(selected, selected.ClassName);
     }
 
-    private void Search_TextChanged(object sender, TextChangedEventArgs e)
+    private void Search_TextChanged(object sender, TextChangedEventArgs e) => RefreshList();
+
+    //filters and draws the list's materials again
+    private void RefreshList()
     {
         syncingSelection = true;
         CollectionViewSource.GetDefaultView(Materials).Refresh();
@@ -169,6 +292,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
 
     public override void HandleUpdate(List<PackageUpdate> updates)
     {
+        packageVersion++;
         bool exports = updates.Any(update => update.Change.HasFlag(PackageChange.Export));
         // (imports too: a reference can be to one)
         if (!exports && !updates.Any(update => update.Change.HasFlag(PackageChange.Import))) return;
@@ -197,9 +321,44 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         if (dialog.ShowDialog(this) == true) await Pcc.SaveAsync(dialog.FileName);
     }
 
-    private void OpenInPackageEditor()
+    // Right-clicking a material opens its context menu without selecting it, which would open it in the editor
+    private void MaterialItem_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    // A material's class says which conversion its menu has, if any: set as it opens, as a converted instance is the same export, whose class change nothing
+    // is told of
+    private void MaterialItem_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        if (Editor.Material is not { } material) return;
+        if (sender is not ListBoxItem { DataContext: ExportEntry material, ContextMenu: { } menu }) return;
+        // (by its marker: its bindings, to the item it opens on, are resolved only once it's open)
+        ShowConversion(menu.Items.OfType<MenuItem>().Single(item => item.Tag == ConvertMenuItemMarker), material);
+    }
+
+    // What's for the edited material is enabled while one's open (a new one isn't until it's saved): the editor doesn't say when it changes, so it's set as
+    // the menu opens, as its conversion is
+    private void MaterialMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        //(not a submenu's)
+        if (e.OriginalSource != sender) return;
+        var edited = Editor.Material;
+        foreach (var item in new[] { OpenInPackageEditorMenuItem, CloneMenuItem, CreateConstantInstanceMenuItem, CreateTimeVaryingInstanceMenuItem })
+            item.IsEnabled = edited != null;
+        ShowConversion(ConvertInstanceMenuItem, edited);
+    }
+
+    //shows convert, a menu's item that runs ConvertInstanceCommand, for material's class: only an instance has one (null for none)
+    private static void ShowConversion(MenuItem convert, ExportEntry material)
+    {
+        bool instance = material?.IsA("MaterialInstance") == true;
+        convert.Visibility = instance ? Visibility.Visible : Visibility.Collapsed;
+        convert.Header = !instance ? null : MaterialInstanceParameters.IsTimeVarying(material) ? "Convert to Constant Instance…" : "Convert to Time Varying Instance";
+        convert.ToolTip = !instance ? null : MaterialInstanceParameters.IsTimeVarying(material)
+            ? "Makes it a MaterialInstanceConstant, which keeps its parameters' values but not their curves or timing"
+            : "Makes it a MaterialInstanceTimeVarying, with its parameters' values";
+    }
+
+    private static void OpenInPackageEditor(ExportEntry material)
+    {
+        if (material == null) return;
         var packageEditor = new PackageEditor.PackageEditorWindow();
         packageEditor.Show();
         packageEditor.LoadFile(material.FileRef.FilePath, material.UIndex);

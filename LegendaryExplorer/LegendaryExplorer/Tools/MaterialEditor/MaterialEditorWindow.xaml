@@ -43,12 +43,21 @@
                 <Separator />
                 <MenuItem x:Name="Recents_MenuItem" Header="Recent" IsEnabled="False" />
             </MenuItem>
-            <MenuItem Header="_Material" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+            <!-- What's for the material being edited is enabled, and the conversion shown, as it opens (MaterialMenu_SubmenuOpened) -->
+            <MenuItem Header="_Material" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" SubmenuOpened="MaterialMenu_SubmenuOpened">
                 <MenuItem Header="New Material" Command="{Binding NewMaterialCommand}" />
                 <MenuItem Header="New Decal Material" Command="{Binding NewDecalMaterialCommand}" />
                 <Separator />
-                <MenuItem Header="Open in Package Editor" Command="{Binding OpenInPackageEditorCommand}"
+                <MenuItem x:Name="OpenInPackageEditorMenuItem" Header="Open in Package Editor" Command="{Binding OpenInPackageEditorCommand}"
                           ToolTip="Opens the material being edited in Package Editor" />
+                <Separator />
+                <MenuItem x:Name="CloneMenuItem" Header="Clone" Command="{Binding CloneCommand}"
+                          ToolTip="Saves the material being edited, as it is in the package, as a new material or instance with another name" />
+                <MenuItem x:Name="CreateConstantInstanceMenuItem" Header="Create Constant Instance" Command="{Binding MakeConstantInstanceCommand}"
+                          ToolTip="Creates a MaterialInstanceConstant of the material being edited" />
+                <MenuItem x:Name="CreateTimeVaryingInstanceMenuItem" Header="Create Time Varying Instance" Command="{Binding MakeTimeVaryingInstanceCommand}"
+                          ToolTip="Creates a MaterialInstanceTimeVarying of the material being edited" />
+                <MenuItem x:Name="ConvertInstanceMenuItem" Command="{Binding ConvertInstanceCommand}" Visibility="Collapsed" />
             </MenuItem>
         </Menu>
         <Grid Margin="4,4,0,4">
@@ -64,6 +73,31 @@
                 <ListBox x:Name="MaterialList" ItemsSource="{Binding Materials}" SelectionChanged="MaterialList_SelectionChanged"
                          HorizontalContentAlignment="Stretch" AutomationProperties.Name="Materials"
                          VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                            <EventSetter Event="PreviewMouseRightButtonDown" Handler="MaterialItem_PreviewMouseRightButtonDown" />
+                            <EventSetter Event="ContextMenuOpening" Handler="MaterialItem_ContextMenuOpening" />
+                            <Setter Property="ContextMenu">
+                                <Setter.Value>
+                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="Open in Package Editor" Command="{Binding Tag.OpenInPackageEditorCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Opens it in Package Editor" />
+                                        <Separator />
+                                        <MenuItem Header="Clone" Command="{Binding Tag.CloneCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Saves it as a new material or instance with another name" />
+                                        <MenuItem Header="Create Constant Instance" Command="{Binding Tag.MakeConstantInstanceCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Creates a MaterialInstanceConstant of it" />
+                                        <MenuItem Header="Create Time Varying Instance" Command="{Binding Tag.MakeTimeVaryingInstanceCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Creates a MaterialInstanceTimeVarying of it" />
+                                        <!-- Its header, and whether it's shown, are its class's (MaterialItem_ContextMenuOpening) -->
+                                        <MenuItem Command="{Binding Tag.ConvertInstanceCommand}" CommandParameter="{Binding DataContext}" Visibility="Collapsed"
+                                                  Tag="{x:Static local:MaterialEditorWindow.ConvertMenuItemMarker}" />
+                                    </ContextMenu>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type packages:ExportEntry}">
                             <DockPanel Margin="2,1" ToolTip="{Binding InstancedFullPath}">

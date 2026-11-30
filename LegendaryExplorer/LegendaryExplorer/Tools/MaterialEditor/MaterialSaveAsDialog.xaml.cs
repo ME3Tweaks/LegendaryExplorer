@@ -43,6 +43,25 @@ public partial class MaterialSaveAsDialog : TrackingNotifyPropertyChangedWindowB
     }
 
     /// <summary>
+    /// The first of <paramref name="name"/>, name2, name3… that <paramref name="check"/> accepts in <paramref name="path"/>, or name if none of the first few
+    /// is (the dialog it's suggested in says why not)
+    /// </summary>
+    public static string FreeName(string name, string path, Action<string> check)
+    {
+        for (int i = 1; i <= 20; i++)
+        {
+            string candidate = i == 1 ? name : $"{name}{i}";
+            try
+            {
+                check(NewExportPath.Combine(candidate, path));
+                return candidate;
+            }
+            catch (ArgumentException) { }
+        }
+        return name;
+    }
+
+    /// <summary>
     /// Where a copy of a stock material goes by default: the Materials package of the mod the file is in, named for its DLC_MOD_ folder (whose
     /// characters that can't be in a name become underscores), or a placeholder for the mod's name
     /// </summary>

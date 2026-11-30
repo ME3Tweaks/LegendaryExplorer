@@ -64,9 +64,10 @@ internal static class MaterialInstanceParameters
     /// <paramref name="entry"/> (a dynamic parameter's value, from wherever it was found) as <paramref name="instance"/>'s array holds one: its name, value
     /// and expression GUID, with the rest of the instance's struct, which for a time-varying one is the entry's own curve and timing if it has them
     /// </summary>
-    internal static StructProperty Shape(StructProperty entry, ParameterKind kind, IEntry instance)
+    internal static StructProperty Shape(StructProperty entry, ParameterKind kind, IEntry instance) => Shape(entry, StructName(kind, IsTimeVarying(instance)));
+
+    private static StructProperty Shape(StructProperty entry, string structName)
     {
-        string structName = StructName(kind, IsTimeVarying(instance));
         var shaped = GlobalUnrealObjectInfo.getDefaultStructValue(MEGame.LE3, structName, true, null) ??
             throw new InvalidOperationException($"LE3 has no {structName} struct.");
         shaped.RemoveAll(p => p is NoneProperty);
@@ -319,6 +320,163 @@ internal static class MaterialInstanceParameters
         var target = Write(source, draft, newName, assets);
         edit.Complete();
         return target;
+    }
+
+    /// <summary>Throws why a new instance can't be at <paramref name="typed"/> (<see cref="NewExportPath.Combine"/>) in <paramref name="destination"/></summary>
+    internal static void CheckNewPath(IMEPackage destination, string typed) => NewExportPath.ForCopy(destination, typed, null, out _, out _);
+
+    /// <summary>
+    /// Makes an instance of <paramref name="parent"/>, of <paramref name="className"/> (a MaterialInstanceConstant or MaterialInstanceTimeVarying), at
+    /// <paramref name="typed"/> (<see cref="NewExportPath.Combine"/>) in its package, overriding nothing, as the Level Editor makes one
+    /// (<see cref="MaterialWorkspace.CreateInstance"/>). All or nothing
+    /// </summary>
+    internal static ExportEntry Create(ExportEntry parent, string className, string typed)
+    {
+        var destination = parent.FileRef;
+        var place = NewExportPath.ForCopy(destination, typed, null, out _, out _);
+        using var edit = PackageEditScope.Begin(destination);
+        var instance = new ExportEntry(destination, place.CreateParent(destination), place.ObjectName)
+        {
+            Class = EngineClass(destination, className)
+        };
+        instance.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
+        destination.AddExport(instance);
+        instance.WriteProperty(new ObjectProperty(parent.UIndex, "Parent"));
+        edit.Complete();
+        return instance;
+    }
+
+    // An Engine class in destination: its own export when destination is Engine.pcc, otherwise an import
+    // (imported directly, as EnsureClassIsInFile hides a failure, which the scope must see to undo what's made)
+    private static IEntry EngineClass(IMEPackage destination, string className) =>
+        destination.FindExport(className, "Class") ?? destination.GetEntryOrAddImport($"Engine.{className}", "Class");
+
+    /// <summary>The class <see cref="Convert(ExportEntry)"/> makes <paramref name="instance"/>: a time-varying one becomes constant, and a constant one time-varying</summary>
+    internal static string ConvertedClass(ExportEntry instance) => IsTimeVarying(instance) ? "MaterialInstanceConstant" : "MaterialInstanceTimeVarying";
+
+    /// <summary>A prepared in-place conversion of an instance (<see cref="PrepareConversion"/>), applied by <see cref="Convert(PreparedConversion)"/></summary>
+    internal sealed class PreparedConversion
+    {
+        internal ExportEntry Instance { get; }
+        internal string NewClass { get; }
+        internal PropertyCollection Properties { get; }
+        /// <summary>What applying the conversion loses: a time-varying instance's curves and properties the target class hasn't got</summary>
+        internal IReadOnlyList<string> Losses { get; }
+
+        internal PreparedConversion(ExportEntry instance, string newClass, PropertyCollection properties, IReadOnlyList<string> losses) =>
+            (Instance, NewClass, Properties, Losses) = (instance, newClass, properties, losses);
+    }
+
+    /// <summary>
+    /// Validates <paramref name="instance"/> and builds its converted properties and losses (<see cref="PreparedConversion.Losses"/>): a time-varying one's
+    /// curves (the constant one keeps each parameter's value), and its properties that the other class hasn't got. Throws why it can't be converted
+    /// </summary>
+    internal static PreparedConversion PrepareConversion(ExportEntry instance)
+    {
+        var losses = new List<string>();
+        var properties = Converted(instance, losses, out string newClass);
+        return new PreparedConversion(instance, newClass, properties, losses);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="instance"/> a <see cref="ConvertedClass"/>, in place: its parameter values are written as that class's entries (a constant one's
+    /// keep their value, losing their curve and timing; a time-varying one's have no curve, so the game applies their value as it is), and its properties that
+    /// class hasn't got are dropped. Its static permutation, which both classes serialize alike, is kept. All or nothing
+    /// </summary>
+    internal static void Convert(ExportEntry instance) => Convert(PrepareConversion(instance));
+
+    /// <summary>Applies a <see cref="PreparedConversion"/> in place. All or nothing</summary>
+    internal static void Convert(PreparedConversion prepared)
+    {
+        var instance = prepared.Instance;
+        using var edit = PackageEditScope.Begin(instance.FileRef);
+        // Write properties while the export still has its old class so propsEnd() parses its existing layout if uncached.
+        instance.WriteProperties(prepared.Properties);
+        instance.Class = EngineClass(instance.FileRef, prepared.NewClass);
+        edit.Complete();
+    }
+
+    private static readonly ParameterKind[] DynamicKinds = [ParameterKind.Scalar, ParameterKind.Vector, ParameterKind.Texture];
+
+    //instance's properties as ConvertedClass's, adding what's lost to losses; throws why it can't be converted
+    private static PropertyCollection Converted(ExportEntry instance, List<string> losses, out string newClass)
+    {
+        if (!MaterialGraphDocument.Supports(instance) || !instance.IsA("MaterialInstance"))
+            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE3 material instance.");
+        // (one made from a template: what it inherits from that is of its class)
+        if (instance.Archetype is not null)
+            throw new InvalidOperationException($"{instance.ObjectName.Instanced} is made from the template {instance.Archetype.InstancedFullPath}, so it can't change class.");
+        newClass = ConvertedClass(instance);
+        bool toTimeVarying = newClass == "MaterialInstanceTimeVarying";
+        string[] mistyped = ReferencesRequiringItsClass(instance, newClass).Distinct().ToArray();
+        if (mistyped.Length != 0)
+            throw new InvalidOperationException($"{instance.ObjectName.Instanced} can't be a {newClass}, as these must be of a class it wouldn't be:{Environment.NewLine}" +
+                string.Join(Environment.NewLine, mistyped));
+
+        var result = new PropertyCollection();
+        foreach (var property in instance.GetProperties())
+        {
+            if (property is NoneProperty) continue;
+            int kindIndex = Array.IndexOf(DynamicArrays, property.Name.Name);
+            string targetStruct = kindIndex >= 0 ? StructName(DynamicKinds[kindIndex], toTimeVarying) :
+                property.Name.Name == "FontParameterValues" ? (toTimeVarying ? "FontParameterValueOverTime" : "FontParameterValue") : null;
+            if (targetStruct != null && property is ArrayProperty<StructProperty> entries)
+            {
+                var converted = new ArrayProperty<StructProperty>(property.Name);
+                foreach (var entry in entries)
+                {
+                    if (kindIndex >= 0 && !toTimeVarying && entry.GetProp<StructProperty>("ParameterValueCurve")?.GetProp<ArrayProperty<StructProperty>>("Points") is { Count: > 0 })
+                        losses.Add($"the curve of {DisplayName(DynamicKinds[kindIndex]).ToLowerInvariant()} parameter {entry.GetProp<NameProperty>("ParameterName")?.Value.Instanced}");
+                    var shaped = Shape(entry, targetStruct);
+                    // (as a new override in the editor does: SetEntry)
+                    if (shaped.GetProp<StructProperty>("ParameterValueCurve") != null && shaped.GetProp<BoolProperty>("bAutoActivate") is { } activates)
+                        activates.Value = true;
+                    converted.Add(shaped);
+                }
+                result.Add(converted);
+            }
+            else if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, newClass) == null) losses.Add($"its {property.Name.Instanced} property");
+            else result.Add(property);
+        }
+        return result;
+    }
+
+    //where instance's package has it as an archetype or property whose class newClass isn't: "Export's Archetype/Property (Class)"
+    private static IEnumerable<string> ReferencesRequiringItsClass(ExportEntry instance, string newClass)
+    {
+        foreach (var (entry, locations) in instance.GetEntriesThatReferenceThisOne())
+        {
+            if (entry is not ExportEntry referencer) continue;
+            if (referencer.Archetype == instance)
+                yield return $"{referencer.InstancedFullPath}'s Archetype ({referencer.ClassName})";
+            if (!locations.Any(location => location.StartsWith("Property:", StringComparison.Ordinal))) continue;
+            foreach (var (name, declared) in References(referencer.GetProperties(), referencer.ClassName, referencer))
+                if (!GlobalUnrealObjectInfo.IsA(newClass, declared, MEGame.LE3))
+                    yield return $"{referencer.InstancedFullPath}'s {name} ({declared})";
+        }
+
+        //the properties in properties, of containing (a class or struct), that are to instance, and the class each is declared as
+        IEnumerable<(string Name, string Declared)> References(IEnumerable<Property> properties, string containing, ExportEntry referencer)
+        {
+            foreach (var property in properties)
+            {
+                switch (property)
+                {
+                    case ObjectProperty reference when reference.Value == instance.UIndex:
+                    case ArrayProperty<ObjectProperty> array when array.Any(item => item.Value == instance.UIndex):
+                        if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, containing, containingExport: referencer)?.Reference is { } declared)
+                            yield return (property.Name.Instanced, declared);
+                        break;
+                    case StructProperty structProperty:
+                        foreach (var found in References(structProperty.Properties, structProperty.StructType, referencer)) yield return found;
+                        break;
+                    case ArrayProperty<StructProperty> structs:
+                        foreach (var item in structs)
+                            foreach (var found in References(item.Properties, item.StructType, referencer)) yield return found;
+                        break;
+                }
+            }
+        }
     }
 
     /// <summary>

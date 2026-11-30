@@ -269,7 +269,7 @@ public partial class LevelEditor
             if (owner is not null) RequireLocalPath(owner, typed);
             workspace.CheckNewPath(typed, owner is not null);
         };
-        string name = FreeName($"{target.Current.Name}_Inst", path, check);
+        string name = MaterialSaveAsDialog.FreeName($"{target.Current.Name}_Inst", path, check);
         if (MaterialSaveAsDialog.Ask(this, caption, name, path, check) is not { } typedPath) return;
         StartMaterialSession(target, $"New instance of {target.Current.Name} for {target.Label}", ws =>
         {
@@ -286,22 +286,6 @@ public partial class LevelEditor
     {
         var current = target.Current?.In(workspace.Level, cache);
         return current?.Entry is { } entry && workspace.ReplacementOf(entry) is { } replacement ? replacement : current;
-    }
-
-    //the first of name, name2, name3… that check accepts in path, or name if none of the first few is (the dialog it's suggested in says why not)
-    private static string FreeName(string name, string path, Action<string> check)
-    {
-        for (int i = 1; i <= 20; i++)
-        {
-            string candidate = i == 1 ? name : $"{name}{i}";
-            try
-            {
-                check(NewExportPath.Combine(candidate, path));
-                return candidate;
-            }
-            catch (ArgumentException) { }
-        }
-        return name;
     }
 
     /// <summary>Throws why <paramref name="typed"/> (as <see cref="NewExportPath.Combine"/> gives it) isn't the path of an object directly in <paramref name="actor"/> with a name that can be one</summary>

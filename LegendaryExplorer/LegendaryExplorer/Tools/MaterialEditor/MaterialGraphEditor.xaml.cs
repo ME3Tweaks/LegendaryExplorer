@@ -79,6 +79,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private bool updatingGraph;
     private bool disposed;
     private bool opening;
+    private ExportEntry openingMaterial;
     private bool initialPreviewPending;
 
     /// <summary>The material being edited: null while nothing is open, or for a new material until it's saved</summary>
@@ -90,6 +91,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     public bool CanAutoLayout => document is { GraphAvailable: true } && Nodes.Count > 1;
     public event PropertyChangedEventHandler PropertyChanged;
     internal bool IsOpening => opening;
+    internal ExportEntry OpeningMaterial => opening ? openingMaterial : null;
     /// <summary>Whether it's compiling: <see cref="StopAsync"/> stops that</summary>
     public bool IsBuilding => cancellation != null;
     /// <summary>Whether it's saving, or waiting for a preview compile to stop to save: closing then would stop the save</summary>
@@ -311,6 +313,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private async Task<MaterialGraphDocument> LoadDocumentAsync(Func<MaterialGraphDocument> open, ExportEntry source, int request)
     {
         opening = open != null;
+        openingMaterial = opening ? source : null;
         Loading.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
         LoadingText.Text = source == null ? "Creating material graph…" : $"Loading {source.ObjectName.Instanced}…";
         Root.IsEnabled = !opening;
@@ -335,6 +338,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             if (request == openRequest)
             {
                 opening = false;
+                openingMaterial = null;
                 Root.IsEnabled = true;
                 Loading.Visibility = Visibility.Collapsed;
                 if (!loaded && open != null && !disposed)
@@ -865,19 +869,34 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void Cancel_Click(object sender, RoutedEventArgs e) => cancellation?.Cancel();
     private async void Apply_Click(object sender, RoutedEventArgs e) => await BuildAsync(save: true);
 
-    private async void SaveCopy_Click(object sender, RoutedEventArgs e)
+    private async void SaveCopy_Click(object sender, RoutedEventArgs e) => await SaveAsNewAsync();
+
+    /// <summary>
+    /// Saves what's open as a new material or instance, where the user says (<see cref="AskCopyTarget"/>): the Save as New button's, which its host
+    /// runs too (a clone)
+    /// </summary>
+    /// <param name="title">The dialog's title: the button's text if null</param>
+    /// <param name="nameSuffix">What a copy's suggested name adds to its source's</param>
+    internal async Task SaveAsNewAsync(string title = null, string nameSuffix = "_Edited")
     {
-        if (AskCopyTarget() is { } newName) await BuildAsync(save: true, newName);
+        // (as the button is)
+        if (!SaveCopyButton.IsEnabled)
+        {
+            Status.Text = document is { GraphAvailable: false, IsInstance: false } ? "The source graph is unavailable, so it can't be saved as a new material." :
+                EditorBusyNothingSaved;
+            return;
+        }
+        if (AskCopyTarget(title ?? SaveCopyButton.Content as string, nameSuffix) is { } newName) await BuildAsync(save: true, newName);
     }
 
     /// <summary>
     /// Asks where the new material or instance goes: by default, a copy is named for its source and goes in its package, unless the source is stock,
     /// when it goes in the mod's own package (<see cref="MaterialSaveAsDialog.StockCopyPath"/>). Null if cancelled
     /// </summary>
-    private string AskCopyTarget()
+    private string AskCopyTarget(string title, string nameSuffix)
     {
         if (document == null) return null;
-        string name = material != null ? material.ObjectName.Name + "_Edited" : "NewMaterial";
+        string name = material != null ? material.ObjectName.Name + nameSuffix : "NewMaterial";
         string path = material == null ? NewExportPackage ?? (NewExportPath.IsLevel(destination) ? NewExportPath.DefaultPackage : "") :
             document.IsStock ? MaterialSaveAsDialog.StockCopyPath(destination.FilePath) :
             CopyOnly ? NewExportPackage ?? NewExportPath.DefaultPackage : material.Parent?.InstancedFullPath ?? "";
@@ -894,7 +913,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
                 hostCheck(typed);
             };
         }
-        return MaterialSaveAsDialog.Ask(Window.GetWindow(this), SaveCopyButton.Content as string, name, path, check);
+        return MaterialSaveAsDialog.Ask(Window.GetWindow(this), title, MaterialSaveAsDialog.FreeName(name, path, check), path, check);
     }
 
     private void PreviewShape_Changed(object sender, RoutedEventArgs e)
