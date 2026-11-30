@@ -372,7 +372,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         {
             invalid = null;
             if (request?.Material == null) { invalid = "A material export is required."; return null; }
-            if (request.Material.Game != MEGame.LE3) return $"Only LE3 materials are supported, not {request.Material.Game}.";
+            if (!request.Material.Game.IsLEGame3()) return $"Only LE3/LMP materials are supported, not {request.Material.Game}.";
             bool isInstance = request.Material.IsA("MaterialInstance");
             if (isInstance && !canResolveInstances)
                 return "MaterialInstance compilation requires an instance resolver, and none is configured.";

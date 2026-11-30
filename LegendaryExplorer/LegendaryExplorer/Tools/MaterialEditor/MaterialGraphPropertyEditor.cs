@@ -53,15 +53,18 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
     public event PropertyChangedEventHandler PropertyChanged;
     internal void Refresh() => PropertyChanged?.Invoke(this, new(null));
 
+    private static MEGame GameOf(MaterialGraphNode owner) => owner.Context.Package?.Game ?? MEGame.LE3;
+
     internal static Property Template(MaterialGraphNode owner, string name)
     {
-        var info = GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, name, owner.Node.ClassName);
+        var game = GameOf(owner);
+        var info = GlobalUnrealObjectInfo.GetPropertyInfo(game, name, owner.Node.ClassName);
         // (the object a class defaults a reference to is DefaultReference's)
         if (info.Type == PropertyType.ObjectProperty) return new ObjectProperty(0, name);
         var property = MaterialGraphEditableProperties.Defaults(owner.Node).GetProp<Property>(name) ??
-            GlobalUnrealObjectInfo.GetDefaultProperty(MEGame.LE3, name, info, null, null);
+            GlobalUnrealObjectInfo.GetDefaultProperty(game, name, info, null, null);
         // An enum the defaults don't set is zero, its first value: not None, which it doesn't have
-        if (property is EnumProperty { Value.Name: "None" } unset && GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, unset.EnumType) is [var first, ..])
+        if (property is EnumProperty { Value.Name: "None" } unset && GlobalUnrealObjectInfo.GetEnumValues(game, unset.EnumType) is [var first, ..])
         {
             //(not the cached defaults')
             unset = (EnumProperty)unset.DeepClone();
@@ -114,7 +117,7 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
             NameProperty or StrProperty => new MaterialTextEditor(owner, template) { Struct = structName },
             StructProperty { StructType: "LinearColor" } => new MaterialColorEditor(owner, template) { Struct = structName },
             // (the texture editor registers what it picks as a node property: not a struct field)
-            ObjectProperty when !structName.HasValue && info.Reference is { } declared => GlobalUnrealObjectInfo.IsA(declared, "Texture", MEGame.LE3)
+            ObjectProperty when !structName.HasValue && info.Reference is { } declared => GlobalUnrealObjectInfo.IsA(declared, "Texture", GameOf(owner))
                 ? new MaterialTextureEditor(owner, template, MaterialReferenceRequirement.For(container, template.Name.Name, declared))
                 : new MaterialObjectEditor(owner, template, MaterialReferenceRequirement.For(container, template.Name.Name, declared)),
             _ => null
@@ -256,7 +259,7 @@ internal sealed class MaterialTextEditor(MaterialGraphNode owner, Property templ
 internal sealed class MaterialEnumEditor(MaterialGraphNode owner, Property template) : MaterialGraphPropertyEditor(owner, template)
 {
     // (the same list every time, so the dropdown keeps its items across edits)
-    public IReadOnlyList<string> Values => values ??= [..GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, ((EnumProperty)Current).EnumType)?.Select(n => n.Instanced) ?? []];
+    public IReadOnlyList<string> Values => values ??= [..GlobalUnrealObjectInfo.GetEnumValues(Owner.Context.Package?.Game ?? MEGame.LE3, ((EnumProperty)Current).EnumType)?.Select(n => n.Instanced) ?? []];
     private IReadOnlyList<string> values;
     public string Value
     {
@@ -265,7 +268,7 @@ internal sealed class MaterialEnumEditor(MaterialGraphNode owner, Property templ
         {
             if (value == null || value == Value) return;
             var updated = (EnumProperty)Current.DeepClone();
-            updated.Value = GlobalUnrealObjectInfo.GetEnumValues(MEGame.LE3, updated.EnumType).Single(n => n.Instanced == value);
+            updated.Value = GlobalUnrealObjectInfo.GetEnumValues(Owner.Context.Package?.Game ?? MEGame.LE3, updated.EnumType).Single(n => n.Instanced == value);
             Commit(updated);
         }
     }

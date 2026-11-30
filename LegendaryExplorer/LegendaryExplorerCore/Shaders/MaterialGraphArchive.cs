@@ -47,11 +47,9 @@ public sealed class MaterialGraphArchive : IDisposable
     public void Preload() => _ = graphs.Value;
 
     public MEGame Game;
-    public MaterialGraphArchive(MEGame game) : this(game, LegendaryExplorerCoreUtilities.LoadEmbeddedFile(game switch
-    {
-        MEGame.LE3 => "LE3MaterialGraphArchive.zip",
-        _ => throw new ArgumentException("Material graph archives are only supported for LE3 right now.", nameof(game))
-    })){}
+    public MaterialGraphArchive(MEGame game) : this(game, LegendaryExplorerCoreUtilities.LoadEmbeddedFile(
+        game.IsLEGame3() ? "LE3MaterialGraphArchive.zip" :
+            throw new ArgumentException("Material graph archives are only supported for LE3 and LMP right now.", nameof(game)))){}
 
     internal MaterialGraphArchive(MEGame game, Stream archiveStream)
     {
@@ -104,9 +102,11 @@ public sealed class MaterialGraphArchive : IDisposable
     }
 
     /// <summary>Opens a private, editable copy of a block's graphs. The caller owns the package.</summary>
-    public IMEPackage OpenGraphPackage(GraphBlock block)
+    public IMEPackage OpenGraphPackage(GraphBlock block) => OpenGraphPackage(block, Game);
+
+    private IMEPackage OpenGraphPackage(GraphBlock block, MEGame game)
     {
-        IMEPackage package = OpenRawGraphPackage(block);
+        IMEPackage package = OpenRawGraphPackage(block, game);
         try
         {
             // T3D exports write references to root-level assets in the source package as bare names.
@@ -130,10 +130,10 @@ public sealed class MaterialGraphArchive : IDisposable
         }
     }
 
-    private IMEPackage OpenRawGraphPackage(GraphBlock block)
+    private IMEPackage OpenRawGraphPackage(GraphBlock block, MEGame game)
     {
         using var data = new MaterialGraphColumns.Reader(graphs.Value[blockOrdinals[block]]);
-        return MaterialGraphPayload.Decode(data, block.SourcePackage);
+        return MaterialGraphPayload.Decode(data, block.SourcePackage, game);
     }
 
     /// <summary>Opens the matching block using the cooked material's package-qualified identity.</summary>
@@ -141,13 +141,14 @@ public sealed class MaterialGraphArchive : IDisposable
     {
         ArgumentNullException.ThrowIfNull(cookedMaterial);
         graph = null;
-        if (cookedMaterial.Game != Game || cookedMaterial.IsDefaultObject ||
+        if (!(cookedMaterial.Game == Game || (cookedMaterial.Game.IsLEGame3() && Game.IsLEGame3())) ||
+            cookedMaterial.IsDefaultObject ||
             cookedMaterial.ClassName is not ("Material" or "DecalMaterial")) return null;
 
         string path = cookedMaterial.MemoryFullPath;
         if (!graphIndex.TryGetValue(path, out GraphBlock block)) return null;
 
-        IMEPackage package = OpenGraphPackage(block);
+        IMEPackage package = OpenGraphPackage(block, cookedMaterial.Game);
         graph = package.FindExport(path[(block.SourcePackage.Length + 1)..], cookedMaterial.ClassName);
         if (graph != null) return package;
         package?.Dispose();
@@ -226,7 +227,7 @@ public sealed class MaterialGraphArchive : IDisposable
         var paths = graphIndex.ToLookup(pair => pair.Value, pair => pair.Key[(pair.Value.SourcePackage.Length + 1)..]);
         return WriteArchive(PackInBatches(Blocks, block =>
         {
-            using IMEPackage package = OpenRawGraphPackage(block);
+            using IMEPackage package = OpenRawGraphPackage(block, Game);
             if (rewrite == null) return new PackedBlock(block, MaterialGraphPayload.Encode(package), paths[block].ToList(), []);
             using IMEPackage rewritten = rewrite(block, package);
             var kept = paths[block].Where(path => rewritten.FindExport(path) is { ClassName: "Material" or "DecalMaterial" }).ToList();

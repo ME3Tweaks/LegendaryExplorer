@@ -104,10 +104,9 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         IProgress<string> progress, CancellationToken token, ImportedTextureCache importedTextures = null, PackageCache loadedFiles = null)
     {
         token.ThrowIfCancellationRequested();
-        var gameRoot = LE3Directory.DefaultGamePath;
-        var shaderDirectory = gameRoot == null ? null : Path.Combine(gameRoot, "Engine", "Shaders");
-        if (shaderDirectory == null || !Directory.Exists(shaderDirectory))
-            throw new DirectoryNotFoundException("Set LEX's LE3 installation path to compile materials.");
+        var shaderDirectory = FindShaderDirectory(destination.Game);
+        if (shaderDirectory == null)
+            throw new DirectoryNotFoundException($"Set LEX's {destination.Game} installation path to compile materials.");
 
         // What's brought in is recompiled, so it needs none of its shader maps.
         var build = new MaterialGraphBuild(document, graph, newName, scope, new MirrorPackage(destination, shaderMaps: false, loadedFiles));
@@ -123,6 +122,14 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             build.Dispose();
             throw;
         }
+    }
+
+    private static string FindShaderDirectory(MEGame game)
+    {
+        static string ShadersOf(MEGame candidate) =>
+            MEDirectories.GetDefaultGamePath(candidate) is { } root && Directory.Exists(Path.Combine(root, "Engine", "Shaders"))
+                ? Path.Combine(root, "Engine", "Shaders") : null;
+        return ShadersOf(game) ?? (game.IsLEGame3() ? ShadersOf(MEGame.LE3) : null);
     }
 
     //writes the graph into the mirror, with the package's static-permutation instances of it that an edit in place recompiles
@@ -310,8 +317,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                     shader.ShaderByteCode is not { Length: > 0 } || cache.Shaders.ContainsKey(reference.Id))
                     throw new InvalidDataException("A compiled shader reference is invalid or already in use.");
 
-            MergeCrcs(fragment.ShaderTypeCRCMap, cache.ShaderTypeCRCMap);
-            MergeCrcs(fragment.VertexFactoryTypeCRCMap, cache.VertexFactoryTypeCRCMap);
+            MergeCrcs(fragment.ShaderTypeCRCMap, cache.ShaderTypeCRCMap, package.Game);
+            MergeCrcs(fragment.VertexFactoryTypeCRCMap, cache.VertexFactoryTypeCRCMap, package.Game);
             // A shader map refers to no object (its textures are indices into its material's resource's), so it's the same in either package.
             fragment.MergeInto(cache);
         }
@@ -341,13 +348,13 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         cacheExport.WriteBinary(cache);
     }
 
-    private static void MergeCrcs(UMultiMap<NameReference, uint> source, UMultiMap<NameReference, uint> target)
+    private static void MergeCrcs(UMultiMap<NameReference, uint> source, UMultiMap<NameReference, uint> target, MEGame game)
     {
         foreach (var pair in source)
         {
             if (!target.TryGetValue(pair.Key, out var existing)) target.Add(pair.Key, pair.Value);
             else if (existing != pair.Value)
-                throw new InvalidDataException($"The installed LE3 shader sources disagree with the cache CRC for {pair.Key} ({pair.Value:X8} vs {existing:X8}).");
+                throw new InvalidDataException($"The installed {game} shader sources disagree with the cache CRC for {pair.Key} ({pair.Value:X8} vs {existing:X8}).");
         }
     }
 

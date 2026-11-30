@@ -77,7 +77,7 @@ internal abstract class TextureExpression(MaterialGraphDocument.Node node, Mater
         // (its class's default, while it sets none)
         var texture = Node.Properties.GetProp<ObjectProperty>(TextureProperty) is { } reference
             ? reference.Value == 0 ? null : Context.ResolveReference(Node, reference.Value)
-            : MaterialGraphEditableProperties.DefaultObject(Node, TextureProperty);
+            : MaterialGraphEditableProperties.DefaultObject(Node, TextureProperty, Context.Package?.Game ?? MEGame.LE3);
         texturePreview.Refresh(texture);
         Preview = texture == null ? null : texturePreview;
         base.RefreshAppearance();

@@ -98,6 +98,7 @@ internal sealed class MaterialCurveEditor : MaterialGraphPropertyEditor
     //a curve with a key at 0 holding the parameter's value, as it is now; with the curve's interpolation method, so its segments evaluate as its others do
     private StructProperty Starting()
     {
+        var game = Owner.Context.Package?.Game ?? MEGame.LE3;
         var value = Owner.Node.Properties.GetProp<Property>("ParameterValue");
         StructProperty start;
         if (IsColor)
@@ -107,13 +108,13 @@ internal sealed class MaterialCurveEditor : MaterialGraphPropertyEditor
             var vector = new InterpCurve<Vector3>();
             vector.Points.Add(new InterpCurvePoint<Vector3>(0, new Vector3(Channel("R"), Channel("G"), Channel("B")), Vector3.Zero, Vector3.Zero,
                 EInterpCurveMode.CIM_Linear));
-            start = vector.ToStructProperty(MEGame.LE3, Curve.Name);
+            start = vector.ToStructProperty(game, Curve.Name);
         }
         else
         {
             var scalar = new InterpCurve<float>();
             scalar.Points.Add(new InterpCurvePoint<float>(0, (value as FloatProperty)?.Value ?? 0, 0, 0, EInterpCurveMode.CIM_Linear));
-            start = scalar.ToStructProperty(MEGame.LE3, Curve.Name);
+            start = scalar.ToStructProperty(game, Curve.Name);
         }
         if (Curve.GetProp<EnumProperty>("InterpMethod") is { } method) start.Properties.AddOrReplaceProp(method.DeepClone());
         return start;
@@ -218,7 +219,7 @@ internal sealed class MaterialCurveHost : IDisposable
     {
         pending = null;
         // (the vector curve's a color's red, green and blue: its alpha isn't a key's, and is 0 while the curve plays)
-        Editor.LoadCurve(MEGame.LE3, $"{curve.ParameterName} curve", curve.ToEdit, edited =>
+        Editor.LoadCurve(curve.Owner.Context.Package?.Game ?? MEGame.LE3, $"{curve.ParameterName} curve", curve.ToEdit, edited =>
         {
             pending = edited;
             Schedule();

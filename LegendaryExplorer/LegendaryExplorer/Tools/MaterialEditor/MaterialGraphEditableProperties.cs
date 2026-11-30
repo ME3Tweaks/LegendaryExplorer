@@ -64,20 +64,24 @@ internal static class MaterialGraphEditableProperties
     internal static (string Path, string ClassName)? DefaultReference(MaterialGraphDocument.Node node, NameReference property) =>
         Read(node)?.DefaultReferences.GetValueOrDefault(property);
 
-    // (imports of the objects classes default references to, to show them: in a package of their own, so the edited one gains none)
-    private static IMEPackage defaultObjects;
+    // (imports of the objects classes default references to, to show them: in packages of their own, so the edited one gains none)
+    private static readonly Dictionary<MEGame, IMEPackage> DefaultObjects = [];
 
     /// <summary>An import of the object a node's class defaults the property to (<see cref="DefaultReference"/>), for its thumbnail; null for None</summary>
-    internal static IEntry DefaultObject(MaterialGraphDocument.Node node, NameReference property) => DefaultReference(node, property) is { } reference
-        ? (defaultObjects ??= MEPackageHandler.CreateMemoryEmptyPackage("MaterialClassDefaults.pcc", MEGame.LE3))
-            .GetEntryOrAddImport(reference.Path, reference.ClassName, "Engine")
-        : null;
+    internal static IEntry DefaultObject(MaterialGraphDocument.Node node, NameReference property, MEGame game = MEGame.LE3)
+    {
+        if (DefaultReference(node, property) is not { } reference) return null;
+        if (!DefaultObjects.TryGetValue(game, out var package))
+            DefaultObjects[game] = package = MEPackageHandler.CreateMemoryEmptyPackage("MaterialClassDefaults.pcc", game);
+        return package.GetEntryOrAddImport(reference.Path, reference.ClassName, "Engine");
+    }
 
     // (Only a material's class is an output node's, and only an expression's an expression's: the class name decides the boundary.)
     private static ClassRead Read(MaterialGraphDocument.Node node)
     {
         if (ByClass.TryGetValue(node.ClassName, out var read)) return read;
-        if (GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LE3, node.ClassName, BaseClass(node)) is not { } info) return null;
+        if ((GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LE3, node.ClassName, BaseClass(node)) ??
+             GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LMP, node.ClassName, BaseClass(node))) is not { } info) return null;
         foreach (var (structType, fields) in info.StructFields) ByStruct.TryAdd(structType, Editables(fields, structType));
         ClearReferences(info.Defaults);
         var properties = Editables(info.Properties, node.ClassName);

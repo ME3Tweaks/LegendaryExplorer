@@ -88,14 +88,15 @@ internal sealed class MaterialGraphDocument : IDisposable
     public string ClassName { get; }
     public State Draft { get; private set; }
 
-    public static bool Supports(ExportEntry entry) => entry is { Game: MEGame.LE3, IsDefaultObject: false } &&
+    public static bool Supports(ExportEntry entry) => entry is { IsDefaultObject: false } &&
+        entry.Game.IsLEGame3() &&
         entry.FileRef.Platform == MEPackage.GamePlatform.PC &&
-        (entry.ClassName is "Material" or "DecalMaterial" || IsInstanceClass(entry.ClassName));
+        (entry.ClassName is "Material" or "DecalMaterial" || IsInstanceClass(entry.ClassName, entry.Game));
 
     // An instance it edits: a time-varying one, or a constant one, BioMaterialInstanceConstant included (it only subclasses MaterialInstanceConstant: the
     // game serializes and renders it as one)
-    private static bool IsInstanceClass(string className) => className == "MaterialInstanceTimeVarying" ||
-        GlobalUnrealObjectInfo.IsA(className, "MaterialInstanceConstant", MEGame.LE3);
+    private static bool IsInstanceClass(string className, MEGame game = MEGame.LE3) => className == "MaterialInstanceTimeVarying" ||
+        GlobalUnrealObjectInfo.IsA(className, "MaterialInstanceConstant", game);
 
     /// <param name="newProperties">For a new material: the properties it starts with (what it's used with, say); null for none</param>
     public MaterialGraphDocument(ExportEntry source, string newClass = "Material", PropertyCollection newProperties = null)
@@ -109,7 +110,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             return;
         }
 
-        if (!Supports(source)) throw new ArgumentException("Select an LE3 material or material instance.");
+        if (!Supports(source)) throw new ArgumentException("Select an LE3 or LMP material or material instance.");
         originalIndex = source.UIndex;
         homePackage = source.FileRef;
         originalName = source.ObjectName.Instanced;
@@ -180,7 +181,7 @@ internal sealed class MaterialGraphDocument : IDisposable
 
         bool hasWiring = props.OfType<StructProperty>().Any(p => p.GetProp<ObjectProperty>("Expression")?.Value is > 0);
         bool looksStripped = nodes.Count > 0 && !hasWiring &&
-            nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "ParameterName", n.ClassName) != null &&
+            nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(source.Game, "ParameterName", n.ClassName) != null &&
                 graphSource.FileRef.GetUExport(n.SourceIndex).GetProperty<IntProperty>(PositionX) == null);
         GraphAvailable = IsStock || ((expressions != null || hasWiring) && !looksStripped);
         Draft = new(new(0, 0, ClassName, props), nodes, nextId, errors);
@@ -245,7 +246,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             foreach (var input in Inputs(node))
                 Connect(input, 0, 0, 0);
         // Parameters are told apart by these: a texture or font parameter has one too, though it isn't a MaterialExpressionParameter.
-        if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "ExpressionGUID", className) != null)
+        if (GlobalUnrealObjectInfo.GetPropertyInfo(homePackage?.Game ?? MEGame.LE3, "ExpressionGUID", className) != null)
             properties.AddOrReplaceProp(CommonStructs.GuidProp(Guid.NewGuid(), "ExpressionGUID"));
         Draft.Nodes.Add(node);
         return node;
@@ -523,7 +524,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         {
             var props = node.Properties.DeepClone();
             Relink(props, node, node.SourceIndex == 0 ? null : graphSource);
-            if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "Material", node.ClassName)?.Type == PropertyType.ObjectProperty)
+            if (GlobalUnrealObjectInfo.GetPropertyInfo(target.Game, "Material", node.ClassName)?.Type == PropertyType.ObjectProperty)
                 props.AddOrReplaceProp(new ObjectProperty(material.UIndex, "Material"));
             byNode[node.Id].WriteProperties(props);
         }

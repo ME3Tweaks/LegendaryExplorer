@@ -21,7 +21,7 @@ using Microsoft.Win32;
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
 /// <summary>
-/// Lists the materials in an LE3 package, and edits the one selected, or a new one, in a <see cref="MaterialGraphEditor"/>
+/// Lists the materials in an LE3 or LMP package, and edits the one selected, or a new one, in a <see cref="MaterialGraphEditor"/>
 /// </summary>
 public partial class MaterialEditorWindow : WPFBase, IRecents
 {
@@ -125,10 +125,10 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
             Title = "Material Editor";
         }
 
-        if (Pcc is not { Game: MEGame.LE3, Platform: MEPackage.GamePlatform.PC })
+        if (Pcc is not { Platform: MEPackage.GamePlatform.PC } || !Pcc.Game.IsLEGame3())
         {
             UnLoadMEPackage();
-            MessageBox.Show(this, "Material Editor edits LE3 PC packages.", "Material Editor", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Material Editor edits LE3 and LMP PC packages.", "Material Editor", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         Title = $"Material Editor - {Pcc.FilePath}";

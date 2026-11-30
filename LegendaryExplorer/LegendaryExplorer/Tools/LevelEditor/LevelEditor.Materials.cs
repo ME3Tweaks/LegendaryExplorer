@@ -27,8 +27,8 @@ internal sealed record MaterialTarget(ActorProxy Actor, AssetReference Current, 
 {
     public IMEPackage Package => Actor.Package;
 
-    /// <summary>Whether the material editor edits <paramref name="package"/>'s materials: it's an LE3 PC package</summary>
-    public static bool IsSupported(IMEPackage package) => package is { Game: MEGame.LE3, Platform: MEPackage.GamePlatform.PC };
+    /// <summary>Whether the material editor edits <paramref name="package"/>'s materials: it's an LE3 or LMP PC package</summary>
+    public static bool IsSupported(IMEPackage package) => package is { Platform: MEPackage.GamePlatform.PC } && package.Game.IsLEGame3();
 }
 
 public partial class LevelEditor
@@ -181,7 +181,7 @@ public partial class LevelEditor
     //says why the material editor can't be opened for target now, if it can't: its material is needed to edit it or make an instance of it
     private bool MaterialToolRefused(MaterialTarget target, bool needsMaterial, string caption)
     {
-        string refusal = !MaterialTarget.IsSupported(target.Package) ? "The material editor edits LE3 levels' materials."
+        string refusal = !MaterialTarget.IsSupported(target.Package) ? "The material editor edits LE3 and LMP levels' materials."
             : SceneMutationRefusal is { } busy ? busy
             : target.Actor.IsDisposed ? "It isn't in the scene."
             : target.Actor.PendingDeletion is not null ? "It's being deleted."

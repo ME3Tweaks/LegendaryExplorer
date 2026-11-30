@@ -65,6 +65,7 @@ public partial class MaterialGraphEditor
         {
             PickAsset = PickTexture,
             RegisterAsset = asset => asset.Entry?.FileRef == destination ? asset.Entry.UIndex : openedDocument.RegisterAsset(asset, destination),
+            Package = destination,
             Edit = (_, mutation, _) =>
             {
                 if (disposed || opening || document != openedDocument) return;
@@ -119,9 +120,10 @@ public partial class MaterialGraphEditor
             {
                 if (Curve == null) return 0;
                 var entry = new StructProperty(parameter.Template.StructType, Node.Properties);
+                var game = Context.Package?.Game ?? parameter.Package.Game;
                 return (parameter.Kind == MaterialInstanceParameters.ParameterKind.Vector
-                    ? TimeVaryingParameter<System.Numerics.Vector3>.Read(Name, entry, MEGame.LE3)?.EndTime
-                    : TimeVaryingParameter<float>.Read(Name, entry, MEGame.LE3)?.EndTime) ?? 0;
+                    ? TimeVaryingParameter<System.Numerics.Vector3>.Read(Name, entry, game)?.EndTime
+                    : TimeVaryingParameter<float>.Read(Name, entry, game)?.EndTime) ?? 0;
             }
         }
 

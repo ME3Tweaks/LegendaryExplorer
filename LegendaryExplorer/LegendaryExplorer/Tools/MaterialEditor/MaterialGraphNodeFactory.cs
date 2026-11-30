@@ -67,7 +67,7 @@ internal static class MaterialGraphPinDiscovery
 {
     internal static void AddInputs(MaterialGraphNode owner)
     {
-        var order = GlobalUnrealObjectInfo.GetAllProperties(MEGame.LE3, owner.Node.ClassName)
+        var order = GlobalUnrealObjectInfo.GetAllProperties(owner.Context.Package?.Game ?? MEGame.LE3, owner.Node.ClassName)
             .Select(p => p.Key).Distinct().Select((name, index) => (name, index))
             .ToDictionary(item => item.name, item => item.index);
         foreach (var input in MaterialGraphDocument.Inputs(owner.Node).OrderBy(input => order.GetValueOrDefault(input.Name, int.MaxValue)))

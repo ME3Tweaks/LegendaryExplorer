@@ -108,9 +108,9 @@ internal static class MaterialGraphPayload
             : null;
     }
 
-    internal static IMEPackage Decode(MaterialGraphColumns.Reader columns, string sourcePackage)
+    internal static IMEPackage Decode(MaterialGraphColumns.Reader columns, string sourcePackage, MEGame game = MEGame.LE3)
     {
-        IMEPackage package = MEPackageHandler.CreateMemoryEmptyPackage(sourcePackage + ".pcc", MEGame.LE3);
+        IMEPackage package = MEPackageHandler.CreateMemoryEmptyPackage(sourcePackage + ".pcc", game);
         try
         {
             int nameCount = columns.For(Field.NameCount).Read7BitEncodedInt();

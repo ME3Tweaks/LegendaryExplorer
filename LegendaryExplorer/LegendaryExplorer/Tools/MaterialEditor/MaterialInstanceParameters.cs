@@ -64,12 +64,12 @@ internal static class MaterialInstanceParameters
     /// <paramref name="entry"/> (a dynamic parameter's value, from wherever it was found) as <paramref name="instance"/>'s array holds one: its name, value
     /// and expression GUID, with the rest of the instance's struct, which for a time-varying one is the entry's own curve and timing if it has them
     /// </summary>
-    internal static StructProperty Shape(StructProperty entry, ParameterKind kind, IEntry instance) => Shape(entry, StructName(kind, IsTimeVarying(instance)));
+    internal static StructProperty Shape(StructProperty entry, ParameterKind kind, IEntry instance) => Shape(entry, StructName(kind, IsTimeVarying(instance)), instance.Game);
 
-    private static StructProperty Shape(StructProperty entry, string structName)
+    private static StructProperty Shape(StructProperty entry, string structName, MEGame game)
     {
-        var shaped = GlobalUnrealObjectInfo.getDefaultStructValue(MEGame.LE3, structName, true, null) ??
-            throw new InvalidOperationException($"LE3 has no {structName} struct.");
+        var shaped = GlobalUnrealObjectInfo.getDefaultStructValue(game, structName, true, null) ??
+            throw new InvalidOperationException($"{game} has no {structName} struct.");
         shaped.RemoveAll(p => p is NoneProperty);
         foreach (var field in shaped.ToArray())
             if (entry.GetProp<Property>(field.Name) is { } own && own.GetType() == field.GetType() &&
@@ -138,7 +138,9 @@ internal static class MaterialInstanceParameters
                         values.GetProp<StructProperty>("ExpressionGUID"), current.FileRef, false));
 
                     bool DefaultFlag(string property) => (values.GetProp<BoolProperty>(property) ??
-                        GlobalUnrealObjectInfo.getClassDefaults(MEGame.LE3, node.ClassName, "MaterialExpression")?.GetProp<BoolProperty>(property))?.Value ?? false;
+                        (GlobalUnrealObjectInfo.getClassDefaults(current.Game, node.ClassName, "MaterialExpression") ??
+                         (current.Game.IsLEGame3() ? GlobalUnrealObjectInfo.getClassDefaults(MEGame.LE3, node.ClassName, "MaterialExpression") : null))
+                        ?.GetProp<BoolProperty>(property))?.Value ?? false;
                 }
                 foreach (var reference in props.GetProp<ArrayProperty<ObjectProperty>>("Expressions")?.ToArray() ?? [])
                 {
@@ -402,7 +404,7 @@ internal static class MaterialInstanceParameters
     private static PropertyCollection Converted(ExportEntry instance, List<string> losses, out string newClass)
     {
         if (!MaterialGraphDocument.Supports(instance) || !instance.IsA("MaterialInstance"))
-            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE3 material instance.");
+            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE3 or LMP material instance.");
         // (one made from a template: what it inherits from that is of its class)
         if (instance.Archetype is not null)
             throw new InvalidOperationException($"{instance.ObjectName.Instanced} is made from the template {instance.Archetype.InstancedFullPath}, so it can't change class.");
@@ -427,7 +429,7 @@ internal static class MaterialInstanceParameters
                 {
                     if (kindIndex >= 0 && !toTimeVarying && entry.GetProp<StructProperty>("ParameterValueCurve")?.GetProp<ArrayProperty<StructProperty>>("Points") is { Count: > 0 })
                         losses.Add($"the curve of {DisplayName(DynamicKinds[kindIndex]).ToLowerInvariant()} parameter {entry.GetProp<NameProperty>("ParameterName")?.Value.Instanced}");
-                    var shaped = Shape(entry, targetStruct);
+                    var shaped = Shape(entry, targetStruct, instance.Game);
                     // (as a new override in the editor does: SetEntry)
                     if (shaped.GetProp<StructProperty>("ParameterValueCurve") != null && shaped.GetProp<BoolProperty>("bAutoActivate") is { } activates)
                         activates.Value = true;
@@ -435,7 +437,7 @@ internal static class MaterialInstanceParameters
                 }
                 result.Add(converted);
             }
-            else if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, newClass) == null) losses.Add($"its {property.Name.Instanced} property");
+            else if (GlobalUnrealObjectInfo.GetPropertyInfo(instance.Game, property.Name, newClass) == null) losses.Add($"its {property.Name.Instanced} property");
             else result.Add(property);
         }
         return result;
@@ -451,7 +453,7 @@ internal static class MaterialInstanceParameters
                 yield return $"{referencer.InstancedFullPath}'s Archetype ({referencer.ClassName})";
             if (!locations.Any(location => location.StartsWith("Property:", StringComparison.Ordinal))) continue;
             foreach (var (name, declared) in References(referencer.GetProperties(), referencer.ClassName, referencer))
-                if (!GlobalUnrealObjectInfo.IsA(newClass, declared, MEGame.LE3))
+                if (!GlobalUnrealObjectInfo.IsA(newClass, declared, instance.Game))
                     yield return $"{referencer.InstancedFullPath}'s {name} ({declared})";
         }
 
@@ -464,7 +466,7 @@ internal static class MaterialInstanceParameters
                 {
                     case ObjectProperty reference when reference.Value == instance.UIndex:
                     case ArrayProperty<ObjectProperty> array when array.Any(item => item.Value == instance.UIndex):
-                        if (GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, containing, containingExport: referencer)?.Reference is { } declared)
+                        if (GlobalUnrealObjectInfo.GetPropertyInfo(instance.Game, property.Name, containing, containingExport: referencer)?.Reference is { } declared)
                             yield return (property.Name.Instanced, declared);
                         break;
                     case StructProperty structProperty:
