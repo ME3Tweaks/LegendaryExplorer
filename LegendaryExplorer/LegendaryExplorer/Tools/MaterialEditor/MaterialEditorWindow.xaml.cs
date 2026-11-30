@@ -87,6 +87,17 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         _ = LoadAsync(() => RegisterPackage(material.FileRef), material);
     }
 
+    /// <summary>Opens <paramref name="material"/> in the window that has its package open, or in a new one</summary>
+    public static void Open(ExportEntry material)
+    {
+        if (material.FileRef.Users.OfType<MaterialEditorWindow>().FirstOrDefault() is { } window)
+        {
+            window.RestoreAndBringToFront();
+            window.OpenMaterial(material);
+        }
+        else new MaterialEditorWindow(material).Show();
+    }
+
     /// <summary>Opens <paramref name="material"/>, one of this window's package's</summary>
     public void OpenMaterial(ExportEntry material)
     {

@@ -210,8 +210,13 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         return SwitchAsync(package, source, () => new MaterialGraphDocument(source, newClass ?? source?.ClassName, newProperties));
     }
 
-    /// <summary>Closes what's open, dropping its edits, as <see cref="OpenAsync"/> replaces it</summary>
-    internal Task<bool> CloseAsync() => SwitchAsync(null, null, null);
+    /// <summary>Closes what's open, dropping its edits, as <see cref="OpenAsync"/> replaces it, and shows <paramref name="message"/> in its place if given</summary>
+    internal async Task<bool> CloseAsync(string message = null)
+    {
+        if (!await SwitchAsync(null, null, null)) return false;
+        if (message != null) Empty.Text = message;
+        return true;
+    }
 
     /// <summary>Stops the running build, if any, and waits for it to stop</summary>
     internal Task StopAsync() => StopBuildAsync();
@@ -1143,15 +1148,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             // What was applied is the package's now: closing doesn't ask to discard it, and if another document is opened first, this one's history
             // isn't left to undo past it
             ClearHistory();
-            _ = CloseAfterApplyAsync($"Applied {applied.InstancedFullPath}, but it couldn't be opened again: {error.Message}");
+            //(a running build, which may be the apply's, is waited for)
+            _ = CloseAsync($"Applied {applied.InstancedFullPath}, but it couldn't be opened again: {error.Message}");
             return null;
         }
-    }
-
-    //(a running build, which may be the apply's, is waited for)
-    private async Task CloseAfterApplyAsync(string message)
-    {
-        if (await CloseAsync()) Empty.Text = message;
     }
 
     public void Dispose()

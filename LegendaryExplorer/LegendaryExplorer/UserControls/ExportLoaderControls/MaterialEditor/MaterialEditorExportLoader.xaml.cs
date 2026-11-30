@@ -199,9 +199,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor
             export.WriteBinary(mat);
         }
 
+        /// <summary>
+        /// Whether it leaves the materials the graph editor edits (<see cref="Tools.MaterialEditor.MaterialGraphDocument.Supports"/>) to it, as Package
+        /// Editor's tabs do
+        /// </summary>
+        public bool ExcludeGraphEditorMaterials { get; set; }
+
         public override bool CanParse(ExportEntry exportEntry)
         {
-            return !exportEntry.IsDefaultObject && exportEntry.IsA("MaterialInterface");
+            return !exportEntry.IsDefaultObject && exportEntry.IsA("MaterialInterface") &&
+                   !(ExcludeGraphEditorMaterials && Tools.MaterialEditor.MaterialGraphDocument.Supports(exportEntry));
         }
 
         public override void LoadExport(ExportEntry exportEntry)

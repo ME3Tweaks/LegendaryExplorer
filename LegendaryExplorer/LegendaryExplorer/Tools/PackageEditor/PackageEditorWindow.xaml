@@ -21,6 +21,7 @@
         xmlns:packageEditor="clr-namespace:LegendaryExplorer.Tools.PackageEditor"
         xmlns:fa5="http://schemas.fontawesome.com/icons/"
         xmlns:materialEditor="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor"
+        xmlns:materialGraph="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
         mc:Ignorable="d"
         xmlns:global="clr-namespace:LegendaryExplorer"
         Icon="pack://application:,,,/Tools/Icons/16x16/PackageEditor_Icon_16.ico"
@@ -578,11 +579,18 @@
                         </TabItem.Header>
                         <exportLoaderControls:TLKEditorExportLoader x:Name="TlkEditorTab_TlkEditor"/>
                     </TabItem>
+                    <!-- At most one of the two Material Editor tabs is shown: the graph editor's for what it edits (LE3), the other's for the rest -->
+                    <TabItem Name="MaterialGraphEditor_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                        <TabItem.Header>
+                            <TextBlock Text="Material Editor" ToolTip="Edit this material's expression graph, or this instance's parameters"/>
+                        </TabItem.Header>
+                        <materialGraph:MaterialGraphExportLoader x:Name="MaterialGraphEditorTab_MaterialGraphLoader"/>
+                    </TabItem>
                     <TabItem Name="MaterialEditor_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                         <TabItem.Header>
                             <TextBlock Text="Material Editor" ToolTip="View and edit material inputs"/>
                         </TabItem.Header>
-                        <materialEditor:MaterialEditorExportLoader x:Name="MaterialEditorTab_MaterialEditorExportLoader"/>
+                        <materialEditor:MaterialEditorExportLoader x:Name="MaterialEditorTab_MaterialEditorExportLoader" ExcludeGraphEditorMaterials="True"/>
                     </TabItem>
                     <TabItem Name="MaterialViewer_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                         <TabItem.Header>
