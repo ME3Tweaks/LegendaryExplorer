@@ -466,10 +466,10 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
-                                                <xctk:ColorPicker Grid.Column="1" Height="26" local:MaterialExpressionBinding.Field="{Binding}"
+                                                <xctk:ColorPicker Kind="HdrFloat" Grid.Column="1" Height="26" local:MaterialExpressionBinding.Field="{Binding}"
                                                                   UsingAlphaChannel="{Binding HasAlpha, Mode=OneWay}" AutomationProperties.Name="{Binding Label}" />
                                             </Grid>
-                                            <!-- The picker shows display colors; the channels also take HDR values -->
+                                            <!-- The channels as numbers, for typing them in -->
                                             <UniformGrid Rows="1" Margin="0,4,0,0">
                                                 <DockPanel Margin="0,0,4,0">
                                                     <TextBlock Text="R" Width="13" VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" />

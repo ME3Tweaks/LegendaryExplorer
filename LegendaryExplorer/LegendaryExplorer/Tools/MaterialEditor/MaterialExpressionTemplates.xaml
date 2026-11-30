@@ -190,7 +190,7 @@
         <StackPanel Margin="0,2">
             <DockPanel>
                 <TextBlock Text="{Binding Label}" Style="{StaticResource InlineLabel}" />
-                <xctk:ColorPicker Width="112" Height="24" local:MaterialExpressionBinding.Field="{Binding}" UsingAlphaChannel="{Binding HasAlpha, Mode=OneWay}"
+                <xctk:ColorPicker Kind="HdrFloat" Width="112" Height="24" local:MaterialExpressionBinding.Field="{Binding}" UsingAlphaChannel="{Binding HasAlpha, Mode=OneWay}"
                                   AutomationProperties.Name="{Binding Label}" />
             </DockPanel>
             <Expander Header="{Binding ChannelsLabel}" Foreground="#C6CBD4" FontSize="11">

@@ -4622,12 +4622,6 @@ namespace LegendaryExplorer.Tools.PackageEditor
             Task.Run(() => ShaderCacheManipulator.CompactSeekFreeShaderCaches(Pcc)).ContinueWithOnUIThread(_ => IsBusy = false);
         }
 
-        private void InterpreterWPF_LinearColorWheel_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            Settings.Interpreter_ShowLinearColorWheel =
-                !Settings.Interpreter_ShowLinearColorWheel;
-        }
-
         private void ShowExportMetadataInTree_Clicked(object sender, RoutedEventArgs e)
         {
             Settings.PackageEditor_ShowTreeEntrySubText =

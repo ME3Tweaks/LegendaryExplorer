@@ -2921,9 +2921,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         var g = colorStruct.GetProp<FloatProperty>("G").Value;
                         var b = colorStruct.GetProp<FloatProperty>("B").Value;
 
-                        static int ToByteColor(float f) => ((int)(f * 255)).Clamp(0, 255);
-
-                        return _colorStructCode = $"#{ToByteColor(a):X2}{ToByteColor(r):X2}{ToByteColor(g):X2}{ToByteColor(b):X2}";
+                        //The picker edits it as linear floats, without quantizing or clamping them
+                        return _colorStructCode = Color.FromScRgb(a, r, g, b).ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }
                 }
 
@@ -2931,7 +2930,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
             set
             {
-                if (_colorStructCode != value && ColorConverter.ConvertFromString(value) is Color newColor)
+                if (_colorStructCode != value && new ColorConverter().ConvertFromString(null, System.Globalization.CultureInfo.InvariantCulture, value) is Color newColor)
                 {
                     if (Property is StructProperty { StructType: "Color" } colorStruct)
                     {
@@ -2953,10 +2952,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         var r = linColStruct.GetProp<FloatProperty>("R");
                         var g = linColStruct.GetProp<FloatProperty>("G");
                         var b = linColStruct.GetProp<FloatProperty>("B");
-                        a.Value = newColor.A / 255f;
-                        r.Value = newColor.R / 255f;
-                        g.Value = newColor.G / 255f;
-                        b.Value = newColor.B / 255f;
+                        a.Value = newColor.ScA;
+                        r.Value = newColor.ScR;
+                        g.Value = newColor.ScG;
+                        b.Value = newColor.ScB;
 
                         _colorStructCode = value;
                         OnPropertyChanged();
@@ -2964,6 +2963,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 }
             }
         }
+
+        /// <summary>What the color picker shown for a Color or LinearColor struct edits</summary>
+        public Xceed.Wpf.Toolkit.ColorPickerKind ColorPickerKind => Property is StructProperty { StructType: "LinearColor" }
+            ? Xceed.Wpf.Toolkit.ColorPickerKind.HdrFloat
+            : Xceed.Wpf.Toolkit.ColorPickerKind.Byte;
 
         private bool isSelected;
         public bool IsSelected

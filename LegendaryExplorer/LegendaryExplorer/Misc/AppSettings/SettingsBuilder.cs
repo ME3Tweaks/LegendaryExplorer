@@ -267,11 +267,6 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _interpreter_colorize;
             set => SetProperty(ref _interpreter_colorize, value);
         }
-        private static bool _interpreter_showlinearcolorwheel = false;
-        public static bool Interpreter_ShowLinearColorWheel {
-            get => _interpreter_showlinearcolorwheel;
-            set => SetProperty(ref _interpreter_showlinearcolorwheel, value);
-        }
         private static bool _soundpanel_loopaudio = false;
         public static bool Soundpanel_LoopAudio {
             get => _soundpanel_loopaudio;
@@ -491,7 +486,6 @@ namespace LegendaryExplorer.Misc.AppSettings
             Interpreter_LimitArrayPropertySize = TryGetSetting(settingsJson, "interpreter_limitarraypropertysize", true);
             Interpreter_AdvancedDisplay = TryGetSetting(settingsJson, "interpreter_advanceddisplay", true);
             Interpreter_Colorize = TryGetSetting(settingsJson, "interpreter_colorize", true);
-            Interpreter_ShowLinearColorWheel = TryGetSetting(settingsJson, "interpreter_showlinearcolorwheel", false);
             Soundpanel_LoopAudio = TryGetSetting(settingsJson, "soundpanel_loopaudio", false);
             Wwise_3773Path = TryGetSetting(settingsJson, "wwise_3773path", "");
             Wwise_7110Path = TryGetSetting(settingsJson, "wwise_7110path", "");
@@ -580,7 +574,6 @@ namespace LegendaryExplorer.Misc.AppSettings
                     settingsJson["interpreter_limitarraypropertysize"] = Interpreter_LimitArrayPropertySize.ToString();
                     settingsJson["interpreter_advanceddisplay"] = Interpreter_AdvancedDisplay.ToString();
                     settingsJson["interpreter_colorize"] = Interpreter_Colorize.ToString();
-                    settingsJson["interpreter_showlinearcolorwheel"] = Interpreter_ShowLinearColorWheel.ToString();
                     settingsJson["soundpanel_loopaudio"] = Soundpanel_LoopAudio.ToString();
                     settingsJson["wwise_3773path"] = Wwise_3773Path.ToString();
                     settingsJson["wwise_7110path"] = Wwise_7110Path.ToString();

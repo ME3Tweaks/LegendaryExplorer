@@ -302,7 +302,7 @@ internal sealed class MaterialColorEditor(MaterialGraphNode owner, Property temp
             CommitColor(updated);
         }
     }
-    // The picker uses display colors; numeric channels also allow HDR values without clipping.
+    // The channels as numbers, for typing them in
     public float? R { get => Channel("R"); set => SetChannel("R", value); }
     public float? G { get => Channel("G"); set => SetChannel("G", value); }
     public float? B { get => Channel("B"); set => SetChannel("B", value); }

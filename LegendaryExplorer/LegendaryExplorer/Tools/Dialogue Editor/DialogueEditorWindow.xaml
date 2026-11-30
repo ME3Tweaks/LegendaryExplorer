@@ -190,40 +190,40 @@
                     </MenuItem>
                     <MenuItem Header="Adjust graph color settings">
                         <TextBlock Text="Spoken Text: " />
-                        <xctk:ColorPicker Name="ClrPcker_Line" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Line" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Right" />
                         <Separator />
                         <TextBlock Text="Entry outline: " />
-                        <xctk:ColorPicker Name="ClrPcker_EntryPen" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_EntryPen" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <TextBlock Text="Entry Header: " />
-                        <xctk:ColorPicker Name="ClrPcker_Entry" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Entry" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <TextBlock Text="Reply outline: " />
-                        <xctk:ColorPicker Name="ClrPcker_ReplyPen" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_ReplyPen" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <TextBlock Text="Reply Header: " />
-                        <xctk:ColorPicker Name="ClrPcker_Reply" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Reply" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <Separator />
                         <TextBlock Text="Paragon Interrupt: " ToolTip="Adjust the color of Paragon Interrupt" />
-                        <xctk:ColorPicker Name="ClrPcker_ParaInt" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_ParaInt" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" ToolTip="Adjust the color of Paragon Interrupt" />
                         <TextBlock Text="Renegade Interrupt: " ToolTip="Adjust the color of Renegade Interrupt" />
-                        <xctk:ColorPicker Name="ClrPcker_RenInt" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_RenInt" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch"
                                           ToolTip="Adjust the color of Renegade Interrupt" />
                         <TextBlock Text="Agree: " />
-                        <xctk:ColorPicker Name="ClrPcker_Agree" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Agree" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <TextBlock Text="Disagree: " />
-                        <xctk:ColorPicker Name="ClrPcker_Disagree" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Disagree" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <TextBlock Text="Friendly response: " />
-                        <xctk:ColorPicker Name="ClrPcker_Friendly" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Friendly" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                         <TextBlock Text="Hostile response: " />
-                        <xctk:ColorPicker Name="ClrPcker_Hostile" SelectedColorChanged="ChangeLineColor"
+                        <xctk:ColorPicker Kind="Byte" Name="ClrPcker_Hostile" SelectedColorChanged="ChangeLineColor"
                                           HorizontalAlignment="Stretch" />
                     </MenuItem>
                     <MenuItem Header="Reset colors to default" Command="{Binding DefaultColorsCommand}" />

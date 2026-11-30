@@ -74,6 +74,8 @@ namespace LegendaryExplorer.Startup
             ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(DependencyObject), new FrameworkPropertyMetadata(int.MaxValue));
             //fixes bad WPF default. Users aren't going to not want to know what a button does just because it's disabled at the moment!
             ToolTipService.ShowOnDisabledProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(true));
+            //HDR color pickers preview colors as the Level Editor's viewport shows them
+            Xceed.Wpf.Toolkit.Core.Utilities.ColorUtilities.HdrTonemapper = Tools.LevelEditor.Scene3D.FilmicTonemap.ToDisplayColor;
 
             //force fontawesome's icons into memory, so that it won't need to happen when the main window is opening 
             EFontAwesomeIcon.None.GetUnicode();
