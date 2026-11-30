@@ -667,8 +667,9 @@
                                                               Template="{StaticResource Theme.ColorPickerTabItemTemplate}">
                                         <Grid Width="{Binding MaxDropDownWidth, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Theme.AdditionConverter}, ConverterParameter=-18}">
                                             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Hidden">
+                                                <!-- (the drop-down's text color, like its tabs': not the picker's, which it inherits from wherever it is) -->
                                                 <xctk:ColorCanvas Background="Transparent" BorderThickness="0"
-                                                                  Foreground="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"
+                                                                  Foreground="{Binding TabForeground, RelativeSource={RelativeSource TemplatedParent}}"
                                                                   UsingAlphaChannel="{Binding UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}}"
                                                                   SelectedColor="{Binding SelectedColor, RelativeSource={RelativeSource TemplatedParent}}"/>
                                             </ScrollViewer>

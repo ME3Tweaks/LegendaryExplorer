@@ -58,6 +58,37 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             InitializeComponent();
         }
 
+        // A curve that isn't an export's property (LoadCurve): its game, what it's called, and what's given each change to it
+        private MEGame curvesGame;
+        private string curvesName;
+        private Action<StructProperty> commitCurve;
+
+        private MEGame Game => CurrentLoadedExport?.Game ?? curvesGame;
+        //what files of its curves are called
+        private string FileStem => CurrentLoadedExport is { } export ? $"{export.ObjectNameString}_{export.UIndex}" : curvesName;
+
+        /// <summary>
+        /// Edits a curve that isn't an export's property: <paramref name="curve"/>, an InterpCurve struct of <paramref name="game"/>,
+        /// called <paramref name="name"/>. <paramref name="commit"/> is called after each change.
+        /// </summary>
+        /// <param name="channelNames">What to call its curves (defaults to X, Y and Z)</param>
+        public void LoadCurve(MEGame game, string name, StructProperty curve, Action<StructProperty> commit, IReadOnlyList<string> channelNames = null)
+        {
+            if (CurrentLoadedExport != null) UnloadExport();
+            graph.Clear();
+            curvesGame = game;
+            curvesName = name;
+            commitCurve = null;
+            InterpCurveTracks = [new CurveEdInterpCurve(game, curve, channelNames)];
+            foreach (var channel in InterpCurveTracks.SelectMany(track => track.Curves)) channel.SaveChanges = Commit;
+            TrackList.ItemsSource = InterpCurveTracks;
+            CurrentExportName_TextBlock.Text = name;
+            btnClamped.Visibility = game is MEGame.ME1 or MEGame.ME2 ? Visibility.Collapsed : Visibility.Visible;
+            commitCurve = commit;
+            if (InterpCurveTracks.SelectMany(track => track.Curves).FirstOrDefault() is { } first) first.IsSelected = true;
+            graph.Paint(true);
+        }
+
         public override void PopOut()
         {
             if (CurrentLoadedExport != null)
@@ -74,6 +105,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             if (CurrentLoadedExport != exportEntry || !IsKeyboardFocusWithin)
             {
+                commitCurve = null;
                 graph.Clear();
                 CurrentLoadedExport = exportEntry;
                 Load();
@@ -183,7 +215,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     nameof(btnConstant) => EInterpCurveMode.CIM_Constant,
                     nameof(btnUser) => EInterpCurveMode.CIM_CurveUser,
                     nameof(btnBreak) => EInterpCurveMode.CIM_CurveBreak,
-                    nameof(btnClamped) when Pcc.Game is not (MEGame.ME1 or MEGame.ME2) => EInterpCurveMode.CIM_CurveAutoClamped,
+                    nameof(btnClamped) when Game is not (MEGame.ME1 or MEGame.ME2) => EInterpCurveMode.CIM_CurveAutoClamped,
                     _ => selectedPoint.InterpMode
                 };
                 graph.Paint();
@@ -193,14 +225,21 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void Commit()
         {
-            if (!CurveGraph.TrackLoading && CurrentLoadedExport is not null)
+            if (!CurveGraph.TrackLoading)
             {
-                var props = CurrentLoadedExport.GetProperties();
-                foreach (CurveEdInterpCurve item in InterpCurveTracks)
+                if (commitCurve is not null && InterpCurveTracks is [var track])
                 {
-                    props.AddOrReplaceProp(item.WriteProperties());
+                    commitCurve(track.WriteProperties());
                 }
-                CurrentLoadedExport.WriteProperties(props);
+                else if (CurrentLoadedExport is not null)
+                {
+                    var props = CurrentLoadedExport.GetProperties();
+                    foreach (CurveEdInterpCurve item in InterpCurveTracks)
+                    {
+                        props.AddOrReplaceProp(item.WriteProperties());
+                    }
+                    CurrentLoadedExport.WriteProperties(props);
+                }
             }
         }
 
@@ -263,7 +302,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             var m = new CommonSaveFileDialog
             {
                 Title = "Select excel output",
-                DefaultFileName = $"{CurrentLoadedExport.ObjectNameString}_{CurrentLoadedExport.UIndex}.xlsx",
+                DefaultFileName = $"{FileStem}.xlsx",
                 DefaultExtension = "xlsx",
             };
             m.Filters.Add(new CommonFileDialogFilter("Excel Files", "*.xlsx"));
@@ -373,9 +412,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 {
                     foreach (var curve in track.Curves)
                     {
-                        curve.CurvePoints.Clear();
                         string cname = curve.Name;
                         int xlcolumn = curveList.IndexOf(cname) + 2;  //Find correct column offset as XL starts at 1, skip first column (time)
+                        var points = new List<CurvePoint>();
 
                         for (int xlrow = 2; xlrow <= xlrowCount; xlrow++) //Get Excel points start at 2 because top contains headers
                         {
@@ -383,8 +422,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                             var outval = iWorksheet.Cell(xlrow, xlcolumn).Value.ToString();
                             if (outval != null && float.TryParse(time, out float t) && float.TryParse(outval, out float v))
                             {
-                                var point = new CurvePoint(t, v, 0, 0, EInterpCurveMode.CIM_CurveUser);
-                                curve.CurvePoints.AddLast(point);
+                                points.Add(new CurvePoint(t, v, 0, 0, EInterpCurveMode.CIM_CurveUser));
                             }
                             else
                             {
@@ -392,9 +430,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                                 return;
                             }
                         }
+                        ReplacePoints(curve, points);
                     }
                     Commit();
                 }
+                graph.Paint(true);
                 MessageBox.Show("Import complete.", "Import Curves");
             }
             catch (Exception e)
@@ -406,13 +446,25 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
         }
 
+        /// <summary>
+        /// Has <paramref name="curve"/>'s points be <paramref name="points"/>, added as the curve adds a point so that editing one saves the curve. Nothing's
+        /// saved for the replacement itself: the importer commits once its curves are all replaced
+        /// </summary>
+        internal static void ReplacePoints(Curve curve, IEnumerable<CurvePoint> points)
+        {
+            curve.CurvePoints.Clear();
+            foreach (var point in points) curve.AddPoint(point, curve.CurvePoints.Last, before: false, notify: false);
+        }
+
         public override void UnloadExport()
         {
             // Do not commit changes if we were never even visible while the export was visible.
-            if (WasLoadedThisExport)
+            // (Does not apply to curves not loaded from an Export)
+            if (WasLoadedThisExport && commitCurve is null)
             {
                 Commit();
             }
+            commitCurve = null;
 
             graph.Clear();
             InterpCurveTracks = null;
@@ -483,7 +535,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             CommonSaveFileDialog m = new CommonSaveFileDialog
             {
                 Title = "Select excel output",
-                DefaultFileName = $"{CurrentLoadedExport.ObjectNameString}_{CurrentLoadedExport.UIndex}_{curve.Name}.xlsx",
+                DefaultFileName = $"{FileStem}_{curve.Name}.xlsx",
                 DefaultExtension = "xlsx",
             };
             m.Filters.Add(new CommonFileDialogFilter("Excel Files", "*.xlsx"));

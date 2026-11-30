@@ -232,6 +232,10 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     private readonly Dictionary<string, float> ScalarParameterValues = [];
     private readonly Dictionary<string, LinearColor> VectorParameterValues = [];
     private readonly Dictionary<string, string> TextureParameterValues = [];
+    // A time-varying instance's parameters that play a curve, which give ScalarParameterValues and VectorParameterValues their values each frame
+    private readonly List<TimeVaryingParameter<float>> ScalarCurves = [];
+    private readonly List<TimeVaryingParameter<Vector3>> VectorCurves = [];
+    private uint CurvesFrameNumber = uint.MaxValue;
     private readonly List<string> Uniform2DTextureExpressions = [];
     public Dictionary<string, PreviewTextureCache.TextureEntry> TextureMap;
     private MaterialShaderMap ShaderMap;
@@ -864,15 +868,18 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
 
         if (!Game.IsLEGame()) return;
 
-        //The most derived value wins (UMaterialInstanceConstant::Get*ParameterValue); a null texture defers to the parent
+        //The most derived value wins (UMaterialInstanceConstant::Get*ParameterValue); a null texture defers to the parent. A time-varying instance's
+        //value with a curve is the curve's, once it's activated
         if (props.GetProp<ArrayProperty<StructProperty>>("ScalarParameterValues") is { } scalarValues)
         {
             foreach (StructProperty scalarValue in scalarValues)
             {
                 if (scalarValue.GetProp<NameProperty>("ParameterName") is { } paramNameProp
-                    && scalarValue.GetProp<FloatProperty>("ParameterValue") is { } valProp)
+                    && scalarValue.GetProp<FloatProperty>("ParameterValue") is { } valProp
+                    && ScalarParameterValues.TryAdd(paramNameProp.Value.Instanced, valProp.Value)
+                    && TimeVaryingParameter<float>.Read(paramNameProp.Value.Instanced, scalarValue, Game) is { } curve)
                 {
-                    ScalarParameterValues.TryAdd(paramNameProp.Value.Instanced, valProp.Value);
+                    ScalarCurves.Add(curve);
                 }
             }
         }
@@ -881,9 +888,11 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
             foreach (StructProperty vectorValue in vectorValues)
             {
                 if (vectorValue.GetProp<NameProperty>("ParameterName") is { } paramNameProp
-                    && vectorValue.GetProp<StructProperty>("ParameterValue") is { } valProp)
+                    && vectorValue.GetProp<StructProperty>("ParameterValue") is { } valProp
+                    && VectorParameterValues.TryAdd(paramNameProp.Value.Instanced, CommonStructs.GetLinearColor(valProp))
+                    && TimeVaryingParameter<Vector3>.Read(paramNameProp.Value.Instanced, vectorValue, Game) is { } curve)
                 {
-                    VectorParameterValues.TryAdd(paramNameProp.Value.Instanced, CommonStructs.GetLinearColor(valProp));
+                    VectorCurves.Add(curve);
                 }
             }
         }
@@ -988,9 +997,26 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
         return (CachedPixelScalarParameters, CachedPixelVectorParameters, CachedTexture2DParameters, CachedCubeTextureParameters);
     }
 
+    //the curves' values at this frame (FMaterialInstanceTimeVaryingResource::GetScalarValue, GetVectorValue)
+    private void UpdateCurves(MeshRenderContext context)
+    {
+        if (CurvesFrameNumber == context.NumFrames || ScalarCurves.Count + VectorCurves.Count == 0) return;
+        CurvesFrameNumber = context.NumFrames;
+        // (as if activated at the context's TimeVaryingStart, as the game plays them once they auto-activate, or script starts them)
+        float activated = context.TimeVaryingStart;
+        foreach (var curve in ScalarCurves) ScalarParameterValues[curve.Name] = curve.Evaluate(context.Time - activated);
+        foreach (var curve in VectorCurves)
+        {
+            var color = curve.Evaluate(context.Time - activated);
+            // (a curve has no alpha: the game gives it 0)
+            VectorParameterValues[curve.Name] = new LinearColor(color.X, color.Y, color.Z, 0);
+        }
+    }
+
     private void UpdateUniformVertexParameters(MeshRenderContext context)
     {
         if (CachedVertexFrameNumber == context.NumFrames) return;
+        UpdateCurves(context);
         CachedVertexFrameNumber = context.NumFrames;
         CachedVertexScalarParameters.Clear();
         CachedVertexVectorParameters.Clear();
@@ -1007,6 +1033,7 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     private void UpdateUniformPixelParameters(MeshRenderContext context)
     {
         if (CachedPixelFrameNumber == context.NumFrames) return;
+        UpdateCurves(context);
         CachedPixelFrameNumber = context.NumFrames;
         CachedPixelScalarParameters.Clear();
         CachedPixelVectorParameters.Clear();

@@ -43,16 +43,39 @@ internal static class MaterialInstanceParameters
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    //the struct each of ArrayName(kind)'s entries is
-    private static string StructName(ParameterKind kind) => kind switch
+    //the struct each of ArrayName(kind)'s entries is: a time-varying instance's dynamic kinds' are ...OverTime, with a curve and when it plays
+    private static string StructName(ParameterKind kind, bool timeVarying = false) => kind switch
     {
-        ParameterKind.Scalar => "ScalarParameterValue",
-        ParameterKind.Vector => "VectorParameterValue",
-        ParameterKind.Texture => "TextureParameterValue",
+        ParameterKind.Scalar => timeVarying ? "ScalarParameterValueOverTime" : "ScalarParameterValue",
+        ParameterKind.Vector => timeVarying ? "VectorParameterValueOverTime" : "VectorParameterValue",
+        ParameterKind.Texture => timeVarying ? "TextureParameterValueOverTime" : "TextureParameterValue",
         ParameterKind.StaticSwitch => "StaticSwitchParameterValue",
         ParameterKind.StaticMask => "StaticComponentMaskParameterValue",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
+
+    /// <summary>
+    /// Whether <paramref name="instance"/> is a MaterialInstanceTimeVarying, whose parameter values can follow a curve: it doesn't subclass
+    /// MaterialInstanceConstant, and its arrays hold ...ParameterValueOverTime structs
+    /// </summary>
+    internal static bool IsTimeVarying(IEntry instance) => instance.IsA("MaterialInstanceTimeVarying");
+
+    /// <summary>
+    /// <paramref name="entry"/> (a dynamic parameter's value, from wherever it was found) as <paramref name="instance"/>'s array holds one: its name, value
+    /// and expression GUID, with the rest of the instance's struct, which for a time-varying one is the entry's own curve and timing if it has them
+    /// </summary>
+    internal static StructProperty Shape(StructProperty entry, ParameterKind kind, IEntry instance)
+    {
+        string structName = StructName(kind, IsTimeVarying(instance));
+        var shaped = GlobalUnrealObjectInfo.getDefaultStructValue(MEGame.LE3, structName, true, null) ??
+            throw new InvalidOperationException($"LE3 has no {structName} struct.");
+        shaped.RemoveAll(p => p is NoneProperty);
+        foreach (var field in shaped.ToArray())
+            if (entry.GetProp<Property>(field.Name) is { } own && own.GetType() == field.GetType() &&
+                (field is not StructProperty fieldStruct || own is StructProperty ownStruct && ownStruct.StructType == fieldStruct.StructType))
+                shaped.AddOrReplaceProp(own.DeepClone());
+        return new StructProperty(structName, shaped);
+    }
 
     internal static string DisplayName(ParameterKind kind) => kind switch
     {
@@ -154,7 +177,9 @@ internal static class MaterialInstanceParameters
                 }
             current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
         }
-        return result.Values.OrderBy(p => p.Kind).ThenBy(p => p.Name.Instanced, StringComparer.OrdinalIgnoreCase).ToArray();
+        // (an inherited one is what overriding it writes: as the instance's array holds one, which a parent of the other class's doesn't)
+        return result.Values.Select(p => p.IsStatic ? p : p with { Template = Shape(p.Template, p.Kind, source) })
+            .OrderBy(p => p.Kind).ThenBy(p => p.Name.Instanced, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     internal static void Set(PropertyCollection draft, Parameter parameter, string text, IMEPackage destination)
@@ -191,11 +216,25 @@ internal static class MaterialInstanceParameters
         var copy = value.DeepClone();
         copy.Name = "ParameterValue";
         updated.Properties.AddOrReplaceProp(copy);
+        SetEntry(draft, parameter, updated);
+    }
+
+    /// <summary>
+    /// Has the draft override the parameter with <paramref name="updated"/>, its whole entry: a time-varying one's curve and timing too. A new override of
+    /// a time-varying scalar or vector (an entry with a curve, keys or not) auto-activates, unless the edit set whether it does: the game doesn't play a
+    /// curve until it's activated, and one added later should play. Returns the entry written
+    /// </summary>
+    internal static StructProperty SetEntry(PropertyCollection draft, Parameter parameter, StructProperty updated)
+    {
         var array = draft.GetProp<ArrayProperty<StructProperty>>(parameter.ArrayName);
         if (array == null) draft.Add(array = new(parameter.ArrayName));
         int index = Array.FindIndex(array.ToArray(), p => p.GetProp<NameProperty>("ParameterName")?.Value == parameter.Name);
+        if (index < 0 && updated.GetProp<StructProperty>("ParameterValueCurve") != null &&
+            updated.GetProp<BoolProperty>("bAutoActivate") is { } activates && activates.Value == parameter.Template.GetProp<BoolProperty>("bAutoActivate")?.Value)
+            activates.Value = true;
         if (index < 0) array.Add(updated);
         else array[index] = updated;
+        return updated;
     }
 
     private static float Number(string text)

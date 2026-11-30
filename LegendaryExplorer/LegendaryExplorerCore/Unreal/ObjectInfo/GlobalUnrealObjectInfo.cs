@@ -620,8 +620,9 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
                 try
                 {
-                    PropertyCollection props = new();
-                    var infoStack = new Stack<ClassInfo>();
+                    PropertyCollection props = [];
+                    //apply from most to least derived, so that the most derived values override.
+                    var structDefaults = new List<List<Property>>();
                     while (info is not null)
                     {
                         foreach ((NameReference propName, PropertyInfo propInfo) in info.properties)
@@ -665,12 +666,12 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                             if (importPcc != null)
                             {
                                 // Use this one
-                                readDefaultProps(importPcc, props, packageCache: packageCache);
+                                readDefaultProps(importPcc, structDefaults, packageCache: packageCache);
                             }
                         }
                         else if (filepath != null && MEPackageHandler.TryGetPackageFromCache(filepath, out importPcc))
                         {
-                            readDefaultProps(importPcc, props, packageCache: packageCache);
+                            readDefaultProps(importPcc, structDefaults, packageCache: packageCache);
                         }
                         else if (File.Exists(info.pccPath))
                         {
@@ -709,12 +710,19 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
                             importPcc = MEPackageHandler.OpenMEPackageFromStream(loadStream, filepath,
                                 useSharedPackageCache: true);
-                            readDefaultProps(importPcc, props, packageCache);
+                            readDefaultProps(importPcc, structDefaults, packageCache);
                         }
 
                         structs.TryGetValue(info.baseClass, out info);
                     }
 
+                    for (int i = structDefaults.Count - 1; i >= 0; i--)
+                    {
+                        foreach (var prop in structDefaults[i])
+                        {
+                            props.TryReplaceProp(prop);
+                        }
+                    }
                     props.Add(new NoneProperty());
 
 
@@ -761,17 +769,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             }
             return null;
 
-            void readDefaultProps(IMEPackage impPackage, PropertyCollection defaultProps, PackageCache packageCache)
+            void readDefaultProps(IMEPackage impPackage, List<List<Property>> levels, PackageCache packageCache)
             {
                 var exportToRead = impPackage.GetUExport(info.exportIndex);
-                foreach (var prop in exportToRead.GetBinaryData<UScriptStruct>(packageCache).Defaults)
-                {
-                    if (prop is NoneProperty)
-                    {
-                        continue;
-                    }
-                    defaultProps.TryReplaceProp(prop);
-                }
+                levels.Add(exportToRead.GetBinaryData<UScriptStruct>(packageCache).Defaults.Where(prop => prop is not NoneProperty).ToList());
             }
         }
 

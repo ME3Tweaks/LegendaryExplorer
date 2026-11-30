@@ -132,6 +132,11 @@ public partial class MeshRenderContext : RenderContext
     }
 
     public float Time { get; private set; }
+    /// <summary>
+    /// When time-varying instances' curves start, in <see cref="Time"/>: they play as if activated then, so a material drawn again (an edit's preview)
+    /// carries on where it was. 0, the first frame, unless they're replayed
+    /// </summary>
+    public float TimeVaryingStart { get; set; }
     public uint NumFrames { get; private set; }
 
     private float FPS;

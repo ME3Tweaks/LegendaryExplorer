@@ -23,18 +23,25 @@ public partial class MaterialGraphEditor
     private bool updatingInstancePreview;
     private bool instancePreviewQueued;
     private MirrorPackage instancePreviewMirror;
+    // the curve editor the rows' curves share
+    private readonly MaterialCurveHost curveHost = new();
 
     private void RefreshInstanceParameters()
     {
+        // (the rows' curve editor lets go of the one it's below, before the grid does, and is below its curve's new row once it's made)
+        curveHost.Detach();
         InstanceParameters.ItemsSource = null;
         foreach (var row in instanceRows) row.Dispose();
         instanceRows.Clear();
+        ReplayCurves.Visibility = document is { IsInstance: true } && MaterialInstanceParameters.IsTimeVarying(material) ? Visibility.Visible : Visibility.Collapsed;
         if (document is not { IsInstance: true }) return;
         var parent = material.GetProperty<ObjectProperty>("Parent")?.ResolveToEntry(destination);
         InstanceParent.Text = $"Parent: {parent?.InstancedFullPath ?? "None"}";
         instanceRows.AddRange(MaterialInstanceParameters.Read(material, document.Draft.Root.Properties, instanceParents, document.Draft.InstanceStatics)
             .Select(CreateInstanceParameterRow));
         InstanceParameters.ItemsSource = instanceRows;
+        // (of the same instance: saving it reopens its document)
+        curveHost.Restore(instanceRows.SelectMany(row => row.Editors.OfType<MaterialCurveEditor>()), material);
     }
 
     private InstanceParameterRow CreateInstanceParameterRow(MaterialInstanceParameters.Parameter parameter)
@@ -52,23 +59,30 @@ public partial class MaterialGraphEditor
                 if (disposed || opening || document != openedDocument) return;
                 var before = document.Snapshot();
                 mutation();
-                Property value = parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask
-                    ? new StructProperty("StaticComponentMaskParameter", [..row.Node.Properties.OfType<BoolProperty>().Select(p => p.DeepClone())], "ParameterValue")
-                    : row.Node.Properties.GetProp<Property>("ParameterValue");
-                MaterialInstanceParameters.Set(parameter.IsStatic ? document.Draft.InstanceStatics : document.Draft.Root.Properties, parameter, value);
+                if (parameter.IsStatic)
+                {
+                    Property value = parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask
+                        ? new StructProperty("StaticComponentMaskParameter", [..row.Node.Properties.OfType<BoolProperty>().Select(p => p.DeepClone())], "ParameterValue")
+                        : row.Node.Properties.GetProp<Property>("ParameterValue");
+                    MaterialInstanceParameters.Set(document.Draft.InstanceStatics, parameter, value);
+                }
+                // (the whole entry: a time-varying one's curve and timing are edited here too. Overriding may auto-activate it, which the row then shows)
+                else if (MaterialInstanceParameters.SetEntry(document.Draft.Root.Properties, parameter,
+                             new StructProperty(parameter.Template.StructType, row.Node.Properties.DeepClone())).GetProp<BoolProperty>("bAutoActivate") is { } activates)
+                    row.Node.Properties.AddOrReplaceProp(activates.DeepClone());
                 if (parameter.IsStatic) document.Draft.InstanceStaticsChanged = true;
                 row.IsOverride = true;
                 row.RefreshAppearance();
                 RecordEdit(before, refresh: false, affectsShaders: document.Draft.InstanceStaticsChanged);
             }
         };
-        row = new InstanceParameterRow(parameter, context);
+        row = new InstanceParameterRow(parameter, context, curveHost);
         row.Initialize();
         return row;
     }
 
     // A property owner for the existing node editors, never added to the graph canvas.
-    private sealed class InstanceParameterRow(MaterialInstanceParameters.Parameter parameter, MaterialGraphNodeContext context)
+    private sealed class InstanceParameterRow(MaterialInstanceParameters.Parameter parameter, MaterialGraphNodeContext context, MaterialCurveHost curveHost)
         : MaterialGraphNode(new(0, 0, "MaterialInstanceParameter", parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask
             ? parameter.Template.GetProp<StructProperty>("ParameterValue").Properties.DeepClone() : parameter.Template.Properties.DeepClone()), context)
     {
@@ -79,15 +93,33 @@ public partial class MaterialGraphEditor
         public string Kind => MaterialInstanceParameters.DisplayName(parameter.Kind);
         public string Source => IsOverride ? "Override" : "Inherited";
         public MaterialGraphPropertyEditor ValueEditor { get; private set; }
+        /// <summary>Its value's editors: the value's, or a static component mask's channels'</summary>
+        public IReadOnlyList<MaterialGraphPropertyEditor> ValueEditors { get; private set; } = [];
+        /// <summary>A time-varying entry's curve, if it has one; null otherwise</summary>
+        public MaterialCurveEditor Curve { get; private set; }
+        /// <summary>How the curve plays, shown with its curve editor: its timing's editors, in groups that are kept together</summary>
+        public IReadOnlyList<IReadOnlyList<MaterialGraphPropertyEditor>> Playback { get; private set; } = [];
 
-        internal override string PropertyLabel(string name) => parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask ? name : Name;
+        internal override string PropertyLabel(string name) => parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask ? name :
+            TimingLabels.TryGetValue(name, out string label) ? label : "Value";
+
+        // A time-varying instance's scalar or vector entry's timing, in the groups it's shown in (UMaterialInstanceTimeVarying: once it's activated the curve
+        // plays from OffsetTime after that, or from OffsetTime before the end of the instance's Duration; CycleTime loops it, and normalizes its time to 0–1)
+        private static readonly (string Name, string Label)[][] Timing =
+        [
+            [("bAutoActivate", "Auto-activate")],
+            [("CycleTime", "Cycle time"), ("bLoop", "Loop"), ("bNormalizeTime", "Normalize time")],
+            [("OffsetTime", "Offset time"), ("bOffsetFromEnd", "From the end")]
+        ];
+        private static readonly Dictionary<string, string> TimingLabels =
+            Timing.SelectMany(group => group).Append((Name: "ParameterValueCurve", Label: "Curve")).ToDictionary(field => field.Name, field => field.Label);
 
         internal override IEnumerable<MaterialGraphPropertyEditor> CreateEditors()
         {
             if (parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask)
             {
-                foreach (var channel in Node.Properties.OfType<BoolProperty>()) yield return new MaterialBoolEditor(this, channel);
-                yield break;
+                ValueEditors = [..Node.Properties.OfType<BoolProperty>().Select(channel => new MaterialBoolEditor(this, channel))];
+                return ValueEditors;
             }
             var value = Node.Properties.GetProp<Property>("ParameterValue");
             ValueEditor = value switch
@@ -98,7 +130,18 @@ public partial class MaterialGraphEditor
                 ObjectProperty => new MaterialTextureEditor(this, value, parameter.Requirement),
                 _ => null
             };
-            if (ValueEditor != null) yield return ValueEditor;
+            if (ValueEditor != null) ValueEditors = [ValueEditor];
+            // (only an entry with a curve plays: a texture's has none, and the game uses its value whatever its timing says)
+            if (Node.Properties.GetProp<StructProperty>("ParameterValueCurve") is not { } curve) return ValueEditors;
+            Curve = new MaterialCurveEditor(this, curve, Name, $"{parameter.Kind}:{Name}", curveHost);
+            Playback = [..Timing.Select(group => (IReadOnlyList<MaterialGraphPropertyEditor>)[..group.Select(field => Node.Properties.GetProp<Property>(field.Name))
+                .Select<Property, MaterialGraphPropertyEditor>(timing => timing switch
+                {
+                    FloatProperty number => new MaterialFloatEditor(this, number),
+                    BoolProperty flag => new MaterialBoolEditor(this, flag),
+                    _ => null
+                }).OfType<MaterialGraphPropertyEditor>()])];
+            return [..ValueEditors, Curve, ..Playback.SelectMany(group => group)];
         }
 
         internal override void ReloadTexturePreview() => texturePreview?.Reload();
@@ -119,6 +162,18 @@ public partial class MaterialGraphEditor
             texturePreview?.Dispose();
             base.Dispose();
         }
+    }
+
+    private void ReplayCurves_Click(object sender, RoutedEventArgs e) => preview.Context.TimeVaryingStart = preview.Context.Time;
+
+    private void InstanceRow_PreviewGotKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) => ((ListBoxItem)sender).IsSelected = true;
+
+    // A click in a value's drop-down (a color picker's popup, which is another window) is the drop-down's: one it leaves unhandled (its tabs') would
+    // otherwise reach the row, which takes focus from the drop-down, closing it
+    private void InstanceRow_MouseButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && PresentationSource.FromDependencyObject(source) != PresentationSource.FromVisual((System.Windows.Media.Visual)sender))
+            e.Handled = true;
     }
 
     private void ResetInstanceParameter_Click(object sender, RoutedEventArgs e)

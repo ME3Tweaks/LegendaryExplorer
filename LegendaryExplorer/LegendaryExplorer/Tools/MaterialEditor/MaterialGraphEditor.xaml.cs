@@ -159,6 +159,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         assetPackages = new(preview.Context);
         InitializeComponent();
         Root.DataContext = this;
+        // The canvas pans while the mouse is captured within it and near its edge (a drag's). A node's drop-down (a color picker's) captures it from its
+        // popup, which counts as within: that's not a drag, so the canvas doesn't pan while it's open
+        Canvas.IsMouseCaptureWithinChanged += (_, _) => Canvas.DisableAutoPanning = Canvas.IsMouseCaptureWithin && Mouse.Captured is DependencyObject captured &&
+            PresentationSource.FromDependencyObject(captured) is { } source && source != PresentationSource.FromVisual(Canvas);
         // Nodify raises SelectionChanged before synchronizing the bound SelectedItems list.
         SelectedNodes.CollectionChanged += (_, _) =>
         {
@@ -221,6 +225,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         document?.Dispose();
         document = opened;
         material = source;
+        // (a time-varying instance's curves play from its opening)
+        preview.Context.TimeVaryingStart = preview.Context.Time;
         if (package != destination)
         {
             //(the nodes using its thumbnails go with RefreshNodes, below)
@@ -1124,6 +1130,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         //(it handles its own failures: RunBuildAsync)
         await runningBuild;
         ReleaseInstancePreviewMirror();
+        curveHost.Dispose();
         displayedBuild?.Dispose();
         foreach (var old in retiredBuilds) old.Dispose();
         document?.Dispose();

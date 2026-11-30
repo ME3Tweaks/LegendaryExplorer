@@ -26,24 +26,6 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
-            <Style x:Key="InspectorCell" TargetType="DataGridCell">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="Foreground" Value="{StaticResource EditorText}" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="DataGridCell">
-                            <Border Background="{TemplateBinding Background}" Padding="7,3">
-                                <ContentPresenter VerticalAlignment="Center" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-                <Style.Triggers>
-                    <Trigger Property="IsSelected" Value="True">
-                        <Setter Property="Background" Value="{StaticResource EditorAccent}" />
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
@@ -136,31 +118,100 @@
                     <TextBlock x:Name="InstanceParent" DockPanel.Dock="Top" Margin="9,0,9,9" TextWrapping="Wrap"
                                Foreground="{StaticResource EditorMuted}" />
                     <StackPanel DockPanel.Dock="Bottom" Margin="9">
-                        <Button Content="Reset selected override" Click="ResetInstanceParameter_Click" HorizontalAlignment="Left" />
-                        <TextBlock Text="Editing an inherited value creates an override. Static switches and masks recompile the instance shaders."
-                                   TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,7,0,0" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Reset selected override" Click="ResetInstanceParameter_Click" />
+                            <Button x:Name="ReplayCurves" Content="Replay curves" Click="ReplayCurves_Click" Margin="7,0,0,0" Visibility="Collapsed"
+                                    ToolTip="Play the instance's curves in the preview from the start, as if its parameters were activated now" />
+                        </StackPanel>
                     </StackPanel>
-                    <DataGrid x:Name="InstanceParameters" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                              IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
-                              Background="{StaticResource EditorPanel}" RowBackground="{StaticResource EditorInput}"
-                              AlternatingRowBackground="{StaticResource EditorPanel}" CellStyle="{StaticResource InspectorCell}"
-                              AutomationProperties.Name="Material instance parameters">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Parameter" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
-                            <DataGridTextColumn Header="Type" Binding="{Binding Kind}" IsReadOnly="True" Width="100" />
-                            <DataGridTextColumn Header="Source" Binding="{Binding Source}" IsReadOnly="True" Width="80" />
-                            <DataGridTemplateColumn Header="Value" Width="2*" MinWidth="260">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="3,4">
-                                            <ContentControl Content="{Binding Preview}" HorizontalAlignment="Left" />
-                                            <ItemsControl ItemsSource="{Binding Editors}" HorizontalAlignment="Left" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <!-- (scrolled by pixel, not by row: a row with its curve editor expanded is taller than the list) -->
+                    <ListBox x:Name="InstanceParameters" SelectionMode="Single" ScrollViewer.CanContentScroll="False"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="{StaticResource EditorPanel}"
+                             Foreground="{StaticResource EditorText}" BorderThickness="0,1,0,0" BorderBrush="{StaticResource EditorBorder}"
+                             AutomationProperties.Name="Material instance parameters">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="{StaticResource EditorBorder}">
+                                                <DockPanel>
+                                                    <Border x:Name="Marker" DockPanel.Dock="Left" Width="3" Background="Transparent" />
+                                                    <ContentPresenter />
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{StaticResource EditorRaised}" />
+                                                    <Setter TargetName="Marker" Property="Background" Value="{StaticResource EditorAccent}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <!-- (editing a row's value selects it, for Reset; it stays selected once focus moves to Reset) -->
+                                <EventSetter Event="PreviewGotKeyboardFocus" Handler="InstanceRow_PreviewGotKeyboardFocus" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="6,6,9,6" MouseLeftButtonDown="InstanceRow_MouseButtonDown" MouseRightButtonDown="InstanceRow_MouseButtonDown">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MinWidth="110" />
+                                        <ColumnDefinition Width="2*" MinWidth="240" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Margin="0,3,12,0">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                        <TextBlock FontSize="11" Foreground="{StaticResource EditorMuted}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Source, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <ContentControl Content="{Binding Preview}" HorizontalAlignment="Left" />
+                                        <ItemsControl ItemsSource="{Binding ValueEditors}" HorizontalAlignment="Left" Focusable="False" />
+                                        <ContentControl Content="{Binding Curve}" Focusable="False" />
+                                    </StackPanel>
+                                    <!-- The expanded curve's editor, and how it plays -->
+                                    <Border Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0" Padding="8,6,8,8" Background="{StaticResource EditorChrome}"
+                                            BorderThickness="1" BorderBrush="{StaticResource EditorBorder}" CornerRadius="3"
+                                            Visibility="{Binding Curve.IsExpanded, Converter={StaticResource BooleanVisibility}, FallbackValue=Collapsed}">
+                                        <DockPanel>
+                                            <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Playback}" Focusable="False" Margin="0,0,0,6">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <ItemsControl ItemsSource="{Binding}" Focusable="False" Margin="0,0,22,0">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <StackPanel Orientation="Horizontal" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemContainerStyle>
+                                                                <Style TargetType="ContentPresenter">
+                                                                    <Setter Property="Margin" Value="0,0,12,0" />
+                                                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                                                </Style>
+                                                            </ItemsControl.ItemContainerStyle>
+                                                        </ItemsControl>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ContentControl Content="{Binding Curve.CurveControl}" Focusable="False" />
+                                        </DockPanel>
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </DockPanel>
                 <Border x:Name="GraphPanel" Grid.Column="2" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1"
                         Background="#232529" ClipToBounds="True">

@@ -219,6 +219,20 @@
             </Expander>
         </StackPanel>
     </DataTemplate>
+    <!-- (what it expands, the instance's one curve editor, is shown by its row: below it, across its width) -->
+    <DataTemplate DataType="{x:Type local:MaterialCurveEditor}">
+        <Expander Margin="0,2" IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Foreground="#C6CBD4" ToolTip="{Binding Description}"
+                  HorizontalAlignment="Left" AutomationProperties.Name="{Binding Label}">
+            <Expander.Header>
+                <DockPanel>
+                    <TextBlock Text="{Binding Label}" Style="{StaticResource InlineLabel}" />
+                    <Button DockPanel.Dock="Right" Content="×" Command="{Binding ClearCommand}" Margin="6,0,0,0"
+                            IsEnabled="{Binding CanClear, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Remove the curve's keys" Padding="5,0" />
+                    <TextBlock Text="{Binding Value}" VerticalAlignment="Center" FontSize="11" />
+                </DockPanel>
+            </Expander.Header>
+        </Expander>
+    </DataTemplate>
     <DataTemplate DataType="{x:Type local:MaterialTextureEditor}">
         <StackPanel Margin="0,2" Width="230">
             <TextBlock Text="{Binding Label}" Foreground="#C6CBD4" FontSize="11" />
