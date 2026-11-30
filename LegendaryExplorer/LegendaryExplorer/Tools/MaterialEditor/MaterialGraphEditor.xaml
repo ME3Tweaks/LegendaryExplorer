@@ -117,12 +117,8 @@
                     <TextBlock DockPanel.Dock="Top" Text="Instance parameters" Style="{StaticResource PaneLabel}" />
                     <TextBlock x:Name="InstanceParent" DockPanel.Dock="Top" Margin="9,0,9,9" TextWrapping="Wrap"
                                Foreground="{StaticResource EditorMuted}" />
-                    <StackPanel DockPanel.Dock="Bottom" Margin="9">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Reset selected override" Click="ResetInstanceParameter_Click" />
-                            <Button x:Name="ReplayCurves" Content="Replay curves" Click="ReplayCurves_Click" Margin="7,0,0,0" Visibility="Collapsed"
-                                    ToolTip="Play the instance's curves in the preview from the start, as if its parameters were activated now" />
-                        </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="9" Orientation="Horizontal">
+                        <Button Content="Reset selected override" Click="ResetInstanceParameter_Click" />
                     </StackPanel>
                     <!-- (scrolled by pixel, not by row: a row with its curve editor expanded is taller than the list) -->
                     <ListBox x:Name="InstanceParameters" SelectionMode="Single" ScrollViewer.CanContentScroll="False"
@@ -309,6 +305,15 @@
                     </Grid.RowDefinitions>
                     <DockPanel>
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="0,2,5,2">
+                            <!-- (not for a time-varying instance: its timeline plays and pauses it) -->
+                            <StackPanel x:Name="MaterialTimeTools" Orientation="Horizontal">
+                                <ToggleButton x:Name="MaterialTimeToggle" Style="{StaticResource MaterialTimeToggle}" IsChecked="True"
+                                              Checked="MaterialTime_Changed" Unchecked="MaterialTime_Changed"
+                                              ToolTip="Toggle passage of time. Affects time expressions, panners, rotators, and flipbook textures.">
+                                    <fa:ImageAwesome Icon="Solid_Stopwatch" Width="11" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                                </ToggleButton>
+                                <Border Style="{StaticResource EditorToolbarSeparator}" />
+                            </StackPanel>
                             <RadioButton x:Name="SphereShape" GroupName="PreviewShape" Tag="{x:Static level:PreviewShape.Sphere}" Padding="6,4"
                                          Checked="PreviewShape_Changed" ToolTip="Sphere" AutomationProperties.Name="Sphere">
                                 <fa:ImageAwesome Icon="Solid_Circle" Width="10" />
@@ -341,6 +346,35 @@
                         </DockPanel>
                         <TextBlock x:Name="PreviewState" DockPanel.Dock="Bottom" Margin="9,6" FontSize="11"
                                    Foreground="{StaticResource EditorMuted}" />
+                        <!-- A time-varying instance's timeline: how long ago its parameters were activated. The preview's drawn at its time: the curves, and
+                             the material's other time-based effects -->
+                        <DockPanel x:Name="CurveTimelinePanel" DockPanel.Dock="Bottom" Margin="3,5,5,0" Visibility="Collapsed">
+                            <Button DockPanel.Dock="Left" Click="CurveTimelineReset_Click" Padding="6,4"ToolTip="Reset time to 0">
+                                <fa:ImageAwesome Icon="Solid_StepBackward" Width="10" />
+                            </Button>
+                            <Button x:Name="CurveTimelinePlay" DockPanel.Dock="Left" Click="CurveTimelinePlay_Click" Padding="6,4" ToolTip="Play or pause the preview">
+                                <fa:ImageAwesome Width="10">
+                                    <fa:ImageAwesome.Style>
+                                        <Style TargetType="fa:ImageAwesome" BasedOn="{StaticResource {x:Type fa:ImageAwesome}}">
+                                            <Setter Property="Icon" Value="Solid_Play" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                                    <Setter Property="Icon" Value="Solid_Pause" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </fa:ImageAwesome.Style>
+                                </fa:ImageAwesome>
+                            </Button>
+                            <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="92" TextAlignment="Right" FontSize="11"
+                                       Foreground="{StaticResource EditorMuted}">
+                                <Run Text="{Binding PositionText, Mode=OneWay}" Foreground="{StaticResource EditorText}" /><Run Text=" / " /><Run Text="{Binding LengthText, Mode=OneWay}" />
+                            </TextBlock>
+                            <!-- (as long as the longest curve, growing as it plays on past it) -->
+                            <Slider x:Name="CurveTimelineScrubber" Minimum="0" Maximum="{Binding Length, Mode=OneWay}" Value="{Binding Position}"
+                                    IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="6,0"
+                                    Thumb.DragStarted="CurveTimelineScrubber_DragStarted" Thumb.DragCompleted="CurveTimelineScrubber_DragCompleted"/>
+                        </DockPanel>
                         <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1">
                             <Grid>
                                 <scene:SceneRenderControl x:Name="PreviewViewer" />

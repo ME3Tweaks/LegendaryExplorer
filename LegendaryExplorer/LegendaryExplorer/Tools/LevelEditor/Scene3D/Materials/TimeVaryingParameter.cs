@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
@@ -28,7 +30,17 @@ internal sealed class TimeVaryingParameter<T>
         loop = entry.GetProp<BoolProperty>("bLoop")?.Value ?? false;
         normalizeTime = entry.GetProp<BoolProperty>("bNormalizeTime")?.Value ?? false;
         offsetFromEnd = entry.GetProp<BoolProperty>("bOffsetFromEnd")?.Value ?? false;
+        // (Evaluate's inverse: when it reaches its last key, or a loop's cycle wraps)
+        float end = curve.Points.Max(point => point.InVal);
+        if (cycleTime > 0 && loop) end = cycleTime;
+        else if (cycleTime > 0 && normalizeTime) end *= cycleTime;
+        EndTime = Math.Max(0, end + (offsetFromEnd ? -offsetTime : offsetTime));
     }
+
+    /// <summary>
+    /// How long after it's activated it has played through: to its last key, or to the end of its first cycle if it loops. 0 if it starts at its end
+    /// </summary>
+    public float EndTime { get; }
 
     /// <summary>The parameter <paramref name="entry"/> is, if it plays a curve; otherwise null: its value is used</summary>
     public static TimeVaryingParameter<T> Read(string name, StructProperty entry, MEGame game)

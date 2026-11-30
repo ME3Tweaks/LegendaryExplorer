@@ -170,6 +170,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         };
         PreviewViewer.Context = preview.Context;
         preview.Context.UpdateScene += Preview_UpdateScene;
+        CurveTimelinePanel.DataContext = curveTimeline;
         RefreshPalette();
         Loaded += (_, _) =>
         {
@@ -226,7 +227,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         document = opened;
         material = source;
         // (a time-varying instance's curves play from its opening)
-        preview.Context.TimeVaryingStart = preview.Context.Time;
+        curveTimeline.Reset();
         if (package != destination)
         {
             //(the nodes using its thumbnails go with RefreshNodes, below)
@@ -893,8 +894,18 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
     private void Preview_UpdateScene(object sender, float deltaTime)
     {
-        if (!disposed) RefreshPreviewState();
+        if (disposed) return;
+        // (before the frame's drawn: a time-varying instance's preview is drawn at its timeline's time, its curves and the rest of its material's
+        // time-based effects alike)
+        if (CurveTimelinePanel.Visibility == Visibility.Visible)
+        {
+            curveTimeline.Tick(deltaTime);
+            preview.Context.MaterialTime = curveTimeline.Position;
+        }
+        RefreshPreviewState();
     }
+
+    private void MaterialTime_Changed(object sender, RoutedEventArgs e) => preview.Context.MaterialTimeTicks = ((ToggleButton)sender).IsChecked == true;
 
     private void ShowPreview(bool preserveCamera = false)
     {

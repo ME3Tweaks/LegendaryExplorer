@@ -1002,12 +1002,12 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     {
         if (CurvesFrameNumber == context.NumFrames || ScalarCurves.Count + VectorCurves.Count == 0) return;
         CurvesFrameNumber = context.NumFrames;
-        // (as if activated at the context's TimeVaryingStart, as the game plays them once they auto-activate, or script starts them)
-        float activated = context.TimeVaryingStart;
-        foreach (var curve in ScalarCurves) ScalarParameterValues[curve.Name] = curve.Evaluate(context.Time - activated);
+        // (as if activated at 0, as the game plays them once they auto-activate, or script starts them)
+        float sinceActivated = context.MaterialTime;
+        foreach (var curve in ScalarCurves) ScalarParameterValues[curve.Name] = curve.Evaluate(sinceActivated);
         foreach (var curve in VectorCurves)
         {
-            var color = curve.Evaluate(context.Time - activated);
+            var color = curve.Evaluate(sinceActivated);
             // (a curve has no alpha: the game gives it 0)
             VectorParameterValues[curve.Name] = new LinearColor(color.X, color.Y, color.Z, 0);
         }
@@ -1023,7 +1023,7 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
 
         var uniformContext = new UniformExpressionRenderContext(
             ScalarParameterValues, VectorParameterValues,
-            context.Time, context.Time, GetFlipBookTextureOffset, GetFlipBookTextureScale);
+            context.MaterialTime, context.MaterialTime, GetFlipBookTextureOffset, GetFlipBookTextureScale);
 
         UpdateExpressions(uniformContext,
             ShaderMap.UniformVertexVectorExpressions, ShaderMap.UniformVertexScalarExpressions,
@@ -1042,7 +1042,7 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
 
         var uniformContext = new UniformExpressionRenderContext(
             ScalarParameterValues, VectorParameterValues,
-            context.Time, context.Time, GetFlipBookTextureOffset, GetFlipBookTextureScale);
+            context.MaterialTime, context.MaterialTime, GetFlipBookTextureOffset, GetFlipBookTextureScale);
 
         UpdateExpressions(uniformContext,
             ShaderMap.UniformPixelVectorExpressions, ShaderMap.UniformPixelScalarExpressions,

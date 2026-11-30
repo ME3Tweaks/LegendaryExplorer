@@ -4,8 +4,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using LegendaryExplorer.Tools.LevelEditor;
+using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialEditor.Expressions;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -25,6 +27,8 @@ public partial class MaterialGraphEditor
     private MirrorPackage instancePreviewMirror;
     // the curve editor the rows' curves share
     private readonly MaterialCurveHost curveHost = new();
+    // how long ago a time-varying instance's parameters were activated: its preview's material time
+    private readonly MaterialCurveTimeline curveTimeline = new();
 
     private void RefreshInstanceParameters()
     {
@@ -33,7 +37,10 @@ public partial class MaterialGraphEditor
         InstanceParameters.ItemsSource = null;
         foreach (var row in instanceRows) row.Dispose();
         instanceRows.Clear();
-        ReplayCurves.Visibility = document is { IsInstance: true } && MaterialInstanceParameters.IsTimeVarying(material) ? Visibility.Visible : Visibility.Collapsed;
+        // (a time-varying instance's preview time is its timeline's, which plays and pauses it, so it has no material time toggle)
+        bool timeVarying = document is { IsInstance: true } && MaterialInstanceParameters.IsTimeVarying(material);
+        CurveTimelinePanel.Visibility = timeVarying ? Visibility.Visible : Visibility.Collapsed;
+        MaterialTimeTools.Visibility = timeVarying ? Visibility.Collapsed : Visibility.Visible;
         if (document is not { IsInstance: true }) return;
         var parent = material.GetProperty<ObjectProperty>("Parent")?.ResolveToEntry(destination);
         InstanceParent.Text = $"Parent: {parent?.InstancedFullPath ?? "None"}";
@@ -42,7 +49,11 @@ public partial class MaterialGraphEditor
         InstanceParameters.ItemsSource = instanceRows;
         // (of the same instance: saving it reopens its document)
         curveHost.Restore(instanceRows.SelectMany(row => row.Editors.OfType<MaterialCurveEditor>()), material);
+        RefreshCurveTimelineLength();
     }
+
+    // (its parameters' curves, inherited ones too, which play as the instance's: the preview's)
+    private void RefreshCurveTimelineLength() => curveTimeline.SetCurvesLength(instanceRows.Select(row => row.CurveEndTime).DefaultIfEmpty().Max());
 
     private InstanceParameterRow CreateInstanceParameterRow(MaterialInstanceParameters.Parameter parameter)
     {
@@ -73,6 +84,7 @@ public partial class MaterialGraphEditor
                 if (parameter.IsStatic) document.Draft.InstanceStaticsChanged = true;
                 row.IsOverride = true;
                 row.RefreshAppearance();
+                if (row.Curve != null) RefreshCurveTimelineLength();
                 RecordEdit(before, refresh: false, affectsShaders: document.Draft.InstanceStaticsChanged);
             }
         };
@@ -99,6 +111,19 @@ public partial class MaterialGraphEditor
         public MaterialCurveEditor Curve { get; private set; }
         /// <summary>How the curve plays, shown with its curve editor: its timing's editors, in groups that are kept together</summary>
         public IReadOnlyList<IReadOnlyList<MaterialGraphPropertyEditor>> Playback { get; private set; } = [];
+
+        /// <summary>How long after it's activated its curve has played through, as the preview plays it; 0 if it has no curve, or no keys</summary>
+        public float CurveEndTime
+        {
+            get
+            {
+                if (Curve == null) return 0;
+                var entry = new StructProperty(parameter.Template.StructType, Node.Properties);
+                return (parameter.Kind == MaterialInstanceParameters.ParameterKind.Vector
+                    ? TimeVaryingParameter<System.Numerics.Vector3>.Read(Name, entry, MEGame.LE3)?.EndTime
+                    : TimeVaryingParameter<float>.Read(Name, entry, MEGame.LE3)?.EndTime) ?? 0;
+            }
+        }
 
         internal override string PropertyLabel(string name) => parameter.Kind == MaterialInstanceParameters.ParameterKind.StaticMask ? name :
             TimingLabels.TryGetValue(name, out string label) ? label : "Value";
@@ -164,7 +189,13 @@ public partial class MaterialGraphEditor
         }
     }
 
-    private void ReplayCurves_Click(object sender, RoutedEventArgs e) => preview.Context.TimeVaryingStart = preview.Context.Time;
+    private void CurveTimelineReset_Click(object sender, RoutedEventArgs e) => curveTimeline.Reset();
+
+    private void CurveTimelinePlay_Click(object sender, RoutedEventArgs e) => curveTimeline.IsPlaying = !curveTimeline.IsPlaying;
+
+    private void CurveTimelineScrubber_DragStarted(object sender, DragStartedEventArgs e) => curveTimeline.IsScrubbing = true;
+
+    private void CurveTimelineScrubber_DragCompleted(object sender, DragCompletedEventArgs e) => curveTimeline.IsScrubbing = false;
 
     private void InstanceRow_PreviewGotKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) => ((ListBoxItem)sender).IsSelected = true;
 

@@ -1133,6 +1133,18 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
     }
 
+    /// <summary>Whether time-based material effects move in the viewport (<see cref="Scene3D.MeshRenderContext.MaterialTimeTicks"/>)</summary>
+    public bool MaterialTimeTicks
+    {
+        get => RenderContext.MaterialTimeTicks;
+        set
+        {
+            if (RenderContext.MaterialTimeTicks == value) return;
+            RenderContext.MaterialTimeTicks = value;
+            OnPropertyChanged();
+        }
+    }
+
     private bool _isOrthographicView;
     public bool IsOrthographicView
     {
