@@ -57,7 +57,8 @@ public interface IMergeableUndoAction : IUndoAction
     /// <summary>
     /// Extends this action to include <paramref name="next"/>, which follows it directly. Returns false if they're separate edits
     /// </summary>
-    bool TryMerge(IUndoAction next);
+    /// <param name="continuous">Whether they're part of one continuous edit (<see cref="UndoHistory.ContinuousEdit"/>), however far apart they are</param>
+    bool TryMerge(IUndoAction next, bool continuous = false);
 }
 
 public class TransformAction : IUndoAction
@@ -111,12 +112,26 @@ public class UndoHistory : NotifyPropertyChangedBase
     /// <summary>Whether a step is being undone or redone</summary>
     public bool IsExecuting => _executing;
 
+    /// <summary>
+    /// The edit under way that's one step however long it takes, such as a color picker's while it's open; null while there's none. Its first step is
+    /// a new one, which the steps pushed after it while it's under way are merged into, if they can be (<see cref="IMergeableUndoAction"/>)
+    /// </summary>
+    public Func<object> ContinuousEdit { get; set; }
+
+    //the continuous edit that made the last step, if one did
+    private object _continuousEdit;
+    private IUndoAction _continuousStep;
+
     public void Push(IUndoAction action)
     {
         if (_executing) throw new InvalidOperationException("A step can't be recorded while another is being undone or redone.");
         // (dropped once the history is as it will be: see Drop)
         List<IUndoAction> dropped;
-        if (_undoStack.TryPeek(out IUndoAction previous) && previous is IMergeableUndoAction mergeable && mergeable.TryMerge(action))
+        // (a continuous edit's step is a new one: its first isn't merged into the one before it, nor are its later ones once it's undone)
+        object edit = ContinuousEdit?.Invoke();
+        bool continuing = edit != null && edit == _continuousEdit && _undoStack.TryPeek(out IUndoAction top) && top == _continuousStep;
+        if ((edit == null || continuing) && _undoStack.TryPeek(out IUndoAction previous) && previous is IMergeableUndoAction mergeable &&
+            mergeable.TryMerge(action, continuing))
         {
             dropped = [.. _redoStack];
             _redoStack.Clear();
@@ -139,6 +154,7 @@ public class UndoHistory : NotifyPropertyChangedBase
             dropped.AddRange(items[(MaxHistorySize / 2)..]);
         }
         _undoStack.Push(action);
+        (_continuousEdit, _continuousStep) = edit == null ? (null, null) : (edit, action);
         NotifyCanUndoRedoChanged();
         Drop(dropped);
     }

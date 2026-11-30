@@ -40,6 +40,11 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private readonly PackageCache loadedFiles = new();
     private readonly Stack<GraphEdit> undo = [];
     private readonly Stack<GraphEdit> redo = [];
+    //what's edited with a color picker while it's open is one step, which each of its edits after the first revises
+    private readonly ColorPickerEdits pickers;
+    //the picker's edit that made the last step, if one did, and that step
+    private object pickerEdit;
+    private GraphEdit pickerStep;
     private readonly IReadOnlyList<PaletteItem> paletteItems;
     private readonly HashSet<MEGame> declinedAssetDatabasePrompts = [];
     private MaterialGraphDocument.State moveStart;
@@ -168,6 +173,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         {
             if (!updatingGraph) RefreshInspector();
         };
+        pickers = new ColorPickerEdits(this);
         PreviewViewer.Context = preview.Context;
         preview.Context.UpdateScene += Preview_UpdateScene;
         CurveTimelinePanel.DataContext = curveTimeline;
@@ -592,7 +598,18 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void RecordEdit(MaterialGraphDocument.State before, int? selectedId = null, bool refresh = true,
         bool affectsShaders = true, bool persisted = true)
     {
-        undo.Push(new(before, affectsShaders, persisted));
+        // (an open picker's later edits revise its step, unless it's been undone: then they make another)
+        object edit = pickers.Current;
+        if (edit != null && edit == pickerEdit && undo.TryPeek(out var top) && ReferenceEquals(top, pickerStep))
+        {
+            undo.Pop();
+            undo.Push(pickerStep = top with { AffectsShaders = top.AffectsShaders || affectsShaders, Persisted = top.Persisted || persisted });
+        }
+        else
+        {
+            undo.Push(new(before, affectsShaders, persisted));
+            (pickerEdit, pickerStep) = edit == null ? (null, null) : (edit, undo.Peek());
+        }
         redo.Clear();
         ReleaseUnusedAssets();
         Changed(affectsShaders);

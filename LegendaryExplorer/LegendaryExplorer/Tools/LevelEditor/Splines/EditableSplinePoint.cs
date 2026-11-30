@@ -102,10 +102,10 @@ public sealed class SplineSettingsAction : IMergeableUndoAction
     public IReadOnlyCollection<ActorId> Subjects => [actor.Id];
     public void Undo() => Point.RestoreSettings(before);
     public void Redo() => Point.RestoreSettings(latest);
-    public bool TryMerge(IUndoAction next)
+    public bool TryMerge(IUndoAction next, bool continuous = false)
     {
         if (next is not SplineSettingsAction action || !action.actor.RefersTo(actor) || action.property != property
-            || action.time - time > TimeSpan.FromMilliseconds(500)) return false;
+            || !continuous && action.time - time > TimeSpan.FromMilliseconds(500)) return false;
         latest = action.latest; time = action.time; return true;
     }
 }

@@ -237,6 +237,9 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         UndoHistory.PropertyChanged += UndoHistory_PropertyChanged;
         //(an undone paste a dropped step held may have been the last user of its copied actor)
         UndoHistory.Dropped += ReleaseUnused;
+        // What's edited with a color picker while it's open is one step
+        var pickers = new ColorPickerEdits(this);
+        UndoHistory.ContinuousEdit = () => pickers.Current;
         assetPackages = new AssetPackages(RenderContext);
         // What this window has of the copied actors is its own. It shares the clipboard with the other windows from when it's shown until it has closed
         // (a window that's never shown never closes)

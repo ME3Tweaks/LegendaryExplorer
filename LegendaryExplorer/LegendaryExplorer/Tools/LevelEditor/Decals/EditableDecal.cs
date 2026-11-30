@@ -205,10 +205,10 @@ public sealed class DecalSettingsAction(DecalActorProxy actor, DecalSettings bef
     public IEnumerable<AssetReference> Assets => [before.Material, latest.Material];
     public void Undo() => ((DecalActorProxy)subject.View).Decal.Restore(before);
     public void Redo() => ((DecalActorProxy)subject.View).Decal.Restore(latest);
-    public bool TryMerge(IUndoAction next)
+    public bool TryMerge(IUndoAction next, bool continuous = false)
     {
         if (next is not DecalSettingsAction action || !action.subject.RefersTo(subject) || action.Property != property
-            || action.time - time > TimeSpan.FromMilliseconds(500)) return false;
+            || !continuous && action.time - time > TimeSpan.FromMilliseconds(500)) return false;
         latest = action.latest; time = action.time; return true;
     }
     private string Property => property;

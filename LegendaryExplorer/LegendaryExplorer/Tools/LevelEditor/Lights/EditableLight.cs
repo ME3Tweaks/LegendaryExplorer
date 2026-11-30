@@ -472,9 +472,9 @@ public class LightSettingsAction : IMergeableUndoAction
     public bool IsOrphaned => Owner.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [Owner.Id];
 
-    public bool TryMerge(IUndoAction next)
+    public bool TryMerge(IUndoAction next, bool continuous = false)
     {
-        if (next is not LightSettingsAction edit || !edit.Owner.RefersTo(Owner) || edit.Before != After || (edit.LastEdit - LastEdit).TotalSeconds > 1
+        if (next is not LightSettingsAction edit || !edit.Owner.RefersTo(Owner) || edit.Before != After || !continuous && (edit.LastEdit - LastEdit).TotalSeconds > 1
             || !edit.ChangedFields.SequenceEqual(ChangedFields))
             return false;
         After = edit.After;
