@@ -9,7 +9,8 @@
              xmlns:scene="clr-namespace:LegendaryExplorer.Tools.LevelEditor.Scene3D"
              xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
              Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
-             FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" PreviewKeyDown="Editor_PreviewKeyDown">
+             FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True"
+             PreviewKeyDown="Editor_PreviewKeyDown" PreviewMouseDown="Editor_PreviewMouseDown">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -25,6 +26,64 @@
                 <Setter Property="Margin" Value="9,7" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="SidewaysExpander" TargetType="Expander">
+                <Setter Property="Foreground" Value="{StaticResource EditorText}" />
+                <Setter Property="Background" Value="{StaticResource EditorPanel}" />
+                <Setter Property="BorderBrush" Value="{StaticResource EditorBorder}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="ExpandDirection" Value="Right" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Expander">
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <DockPanel>
+                                    <ToggleButton x:Name="HeaderToggle" DockPanel.Dock="Left"
+                                                  IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                                  Background="{StaticResource EditorRaised}" Padding="5,10"
+                                                  VerticalContentAlignment="Top" HorizontalContentAlignment="Center"
+                                                  ToolTip="Show or hide expression palette"
+                                                  AutomationProperties.Name="Toggle expression palette">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border x:Name="TabSurface" Background="{TemplateBinding Background}"
+                                                        BorderBrush="{StaticResource EditorBorder}" BorderThickness="0"
+                                                        Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="TabSurface" Property="Background" Value="{StaticResource EditorHover}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="TabSurface" Property="BorderThickness" Value="0,0,1,0" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="TabSurface" Property="Opacity" Value="0.45" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                                            <fa:ImageAwesome x:Name="Chevron" Icon="Solid_ChevronRight" Width="9" Height="9"
+                                                             Margin="0,0,0,8" Foreground="{StaticResource EditorMuted}" />
+                                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <ContentPresenter x:Name="Body" ContentSource="Content" Visibility="Collapsed" />
+                                </DockPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsExpanded" Value="True">
+                                    <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Chevron" Property="Icon" Value="Solid_ChevronLeft" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -79,7 +138,7 @@
                     BorderThickness="0,1,0,0" BorderBrush="{StaticResource EditorBorder}">
                 <DockPanel>
                     <TextBlock x:Name="GraphHint" DockPanel.Dock="Right" Margin="16,0,0,0" Foreground="{StaticResource EditorMuted}" FontSize="12"
-                               Text="Drag pins to connect · Alt+click or right-click to disconnect" />
+                               Text="Right-click to add · Drag pins or wires · Alt+drag to cut · Double-click wire to insert" />
                     <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto">
                         <TextBlock x:Name="Status" Foreground="{StaticResource EditorMuted}" FontSize="12" TextWrapping="Wrap" />
                     </ScrollViewer>
@@ -87,32 +146,46 @@
             </Border>
             <Grid Margin="4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="PaletteColumn" Width="205" MinWidth="145" />
-                    <ColumnDefinition x:Name="PaletteSplitterColumn" Width="5" />
+                    <ColumnDefinition x:Name="PaletteColumn" Width="Auto" MinWidth="0" />
+                    <ColumnDefinition x:Name="PaletteSplitterColumn" Width="4" />
                     <ColumnDefinition Width="*" MinWidth="320" />
                     <ColumnDefinition Width="5" />
                     <ColumnDefinition Width="360" MinWidth="280" />
                 </Grid.ColumnDefinitions>
-                <DockPanel x:Name="PalettePanel" Background="{StaticResource EditorPanel}">
-                    <TextBlock DockPanel.Dock="Top" Text="Expressions" Style="{StaticResource PaneLabel}" />
-                    <xctk:WatermarkTextBox x:Name="Search" DockPanel.Dock="Top" Watermark="Search expressions"
-                                           TextChanged="Search_TextChanged" Margin="7,2,7,6" AutomationProperties.Name="Search expressions" />
-                    <Button DockPanel.Dock="Bottom" Click="Add_Click" Margin="7" Background="{StaticResource EditorRaised}">
-                        <StackPanel Orientation="Horizontal">
-                            <fa:ImageAwesome Icon="Solid_Plus" Width="10" Margin="0,0,7,0" />
-                            <TextBlock Text="Add Expression" />
-                        </StackPanel>
-                    </Button>
-                    <ListBox x:Name="Palette" MouseDoubleClick="Add_Click" AutomationProperties.Name="Expression palette"
-                             VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </DockPanel>
-                <GridSplitter x:Name="PaletteSplitter" Grid.Column="1" HorizontalAlignment="Stretch" />
+                <Expander x:Name="PaletteExpander" Style="{StaticResource SidewaysExpander}" IsExpanded="False"
+                          Expanded="PaletteExpander_Changed" Collapsed="PaletteExpander_Changed">
+                    <Expander.Header>
+                        <TextBlock Text="Expressions" FontWeight="SemiBold" VerticalAlignment="Center">
+                            <TextBlock.LayoutTransform>
+                                <RotateTransform Angle="-90" />
+                            </TextBlock.LayoutTransform>
+                        </TextBlock>
+                    </Expander.Header>
+                    <DockPanel x:Name="PalettePanel" Background="{StaticResource EditorPanel}">
+                        <xctk:WatermarkTextBox x:Name="Search" DockPanel.Dock="Top" Watermark="Search expressions"
+                                               TextChanged="Search_TextChanged" Margin="7,7,7,6" AutomationProperties.Name="Search expressions" />
+                        <Button DockPanel.Dock="Bottom" Click="Add_Click" Margin="7" Background="{StaticResource EditorRaised}"
+                                ToolTip="Add the selected expression, or drag any item directly onto the canvas">
+                            <StackPanel Orientation="Horizontal">
+                                <fa:ImageAwesome Icon="Solid_Plus" Width="10" Margin="0,0,7,0" />
+                                <TextBlock Text="Add Expression" />
+                            </StackPanel>
+                        </Button>
+                        <ListBox x:Name="Palette" MouseDoubleClick="Add_Click"
+                                 PreviewMouseLeftButtonDown="Palette_PreviewMouseLeftButtonDown"
+                                 PreviewMouseMove="Palette_PreviewMouseMove"
+                                 PreviewMouseLeftButtonUp="Palette_PreviewMouseLeftButtonUp"
+                                 AutomationProperties.Name="Expression palette"
+                                 VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Expander>
+                <GridSplitter x:Name="PaletteSplitter" Grid.Column="1" HorizontalAlignment="Stretch" Visibility="Collapsed" />
                 <DockPanel x:Name="InstancePanel" Grid.Column="2" Visibility="Collapsed" Background="{StaticResource EditorPanel}">
                     <TextBlock DockPanel.Dock="Top" Text="Instance parameters" Style="{StaticResource PaneLabel}" />
                     <TextBlock x:Name="InstanceParent" DockPanel.Dock="Top" Margin="9,0,9,9" TextWrapping="Wrap"
@@ -219,22 +292,45 @@
                                                ConnectionCompletedCommand="{Binding ConnectCommand}"
                                                DisconnectConnectorCommand="{Binding DisconnectCommand}"
                                                RemoveConnectionCommand="{Binding RemoveConnectionCommand}"
+                                               CuttingStartedCommand="{Binding CuttingStartedCommand}"
+                                               CuttingCompletedCommand="{Binding CuttingCompletedCommand}"
                                                ItemsDragStartedCommand="{Binding MoveStartedCommand}"
                                                ItemsDragCompletedCommand="{Binding MoveCompletedCommand}"
+                                               HasCustomContextMenu="True" AllowDrop="True"
+                                               DragOver="Canvas_DragOver" Drop="Canvas_Drop"
+                                               PreviewMouseRightButtonDown="Canvas_PreviewMouseRightButtonDown"
+                                               MouseRightButtonUp="Canvas_MouseRightButtonUp"
+                                               nodify:BaseConnection.Split="Canvas_ConnectionSplit"
+                                               PreviewMouseLeftButtonDown="Canvas_PreviewMouseLeftButtonDown"
+                                               PreviewMouseMove="Canvas_PreviewMouseMove"
+                                               PreviewMouseLeftButtonUp="Canvas_PreviewMouseLeftButtonUp"
+                                               LostMouseCapture="Canvas_LostMouseCapture"
                                                Background="Transparent" Foreground="{StaticResource EditorText}" GridCellSize="5"
                                                MaxViewportZoom="1.5" AutomationProperties.Name="Material graph"
                                                PreviewKeyDown="Canvas_PreviewKeyDown">
+                            <nodify:NodifyEditor.CuttingLineStyle>
+                                <Style TargetType="nodify:CuttingLine">
+                                    <Setter Property="Stroke" Value="#F0524A" />
+                                    <Setter Property="StrokeThickness" Value="2" />
+                                    <Setter Property="StrokeDashArray" Value="4 3" />
+                                </Style>
+                            </nodify:NodifyEditor.CuttingLineStyle>
                             <nodify:NodifyEditor.ItemContainerStyle>
                                 <Style TargetType="nodify:ItemContainer">
                                     <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
                                     <Setter Property="BorderBrush" Value="Transparent" />
                                     <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
+                                    <EventSetter Event="ContextMenuOpening" Handler="NodeContainer_ContextMenuOpening" />
                                     <Setter Property="ContextMenu">
                                         <Setter.Value>
                                             <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                <MenuItem Header="Duplicate" Command="{Binding Tag.DuplicateNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                <MenuItem Header="Duplicate" InputGestureText="Ctrl+D" Command="{Binding Tag.DuplicateNodeCommand}" CommandParameter="{Binding DataContext}"
                                                           IsEnabled="{Binding DataContext.IsExpression, Converter={StaticResource BoolEnabledConverter}}" />
-                                                <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                <MenuItem Header="Delete" InputGestureText="Del" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                          IsEnabled="{Binding DataContext.IsExpression, Converter={StaticResource BoolEnabledConverter}}" />
+                                                <MenuItem Header="Copy" InputGestureText="Ctrl+C" Command="{Binding Tag.CopyNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                          IsEnabled="{Binding DataContext.IsExpression, Converter={StaticResource BoolEnabledConverter}}" />
+                                                <MenuItem Header="Cut" InputGestureText="Ctrl+X" Command="{Binding Tag.CutNodeCommand}" CommandParameter="{Binding DataContext}"
                                                           IsEnabled="{Binding DataContext.IsExpression, Converter={StaticResource BoolEnabledConverter}}" />
                                             </ContextMenu>
                                         </Setter.Value>
@@ -281,18 +377,77 @@
                             <nodify:NodifyEditor.ConnectionTemplate>
                                 <DataTemplate>
                                     <nodify:Connection Source="{Binding From.Anchor}" Target="{Binding To.Anchor}"
-                                                       Stroke="{Binding From.Color}" StrokeThickness="1.8"
-                                                       Tag="{Binding RemoveConnectionCommand, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
-                                                       ToolTip="Alt+click or right-click to break this connection.">
+                                                       Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
+                                                       ToolTip="Drag to reconnect · Double-click to insert · Alt+click to break">
+                                        <nodify:Connection.Style>
+                                            <Style TargetType="nodify:Connection">
+                                                <Setter Property="Stroke" Value="{Binding From.Color}" />
+                                                <Setter Property="StrokeThickness" Value="1.8" />
+                                                <Setter Property="OutlineBrush" Value="Transparent" />
+                                                <Setter Property="OutlineThickness" Value="6" />
+                                                <Setter Property="Cursor" Value="Hand" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="StrokeThickness" Value="2.6" />
+                                                    </Trigger>
+                                                    <Trigger Property="nodify:CuttingLine.IsOverElement" Value="True">
+                                                        <Setter Property="Stroke" Value="#F0524A" />
+                                                        <Setter Property="StrokeThickness" Value="2.6" />
+                                                        <Setter Property="StrokeDashArray" Value="4 2" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </nodify:Connection.Style>
                                         <nodify:Connection.ContextMenu>
                                             <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                <MenuItem Header="Break connection" Command="{Binding Tag}" CommandParameter="{Binding DataContext}" />
+                                                <MenuItem Header="Break connection" Command="{Binding Tag.RemoveConnectionCommand}" CommandParameter="{Binding DataContext}" />
+                                                <MenuItem Header="Insert expression…" Command="{Binding Tag.InsertExpressionOnWireCommand}" CommandParameter="{Binding DataContext}" />
                                             </ContextMenu>
                                         </nodify:Connection.ContextMenu>
                                     </nodify:Connection>
                                 </DataTemplate>
                             </nodify:NodifyEditor.ConnectionTemplate>
                         </nodify:NodifyEditor>
+                        <Popup x:Name="QuickAddPopup" PlacementTarget="{Binding ElementName=Canvas}" Placement="Relative"
+                               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+                               Opened="QuickAddPopup_Opened" Closed="QuickAddPopup_Closed">
+                            <Border Width="250" MaxHeight="360" Background="{StaticResource EditorPanel}"
+                                    BorderBrush="{StaticResource EditorBorder}" BorderThickness="1" CornerRadius="3" Padding="6"
+                                    PreviewKeyDown="QuickAddSearch_PreviewKeyDown">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="Black" BlurRadius="12" ShadowDepth="3" Opacity="0.55" />
+                                </Border.Effect>
+                                <DockPanel>
+                                    <TextBlock x:Name="QuickAddHeader" DockPanel.Dock="Top" FontWeight="SemiBold" FontSize="12"
+                                               Foreground="{StaticResource EditorMuted}" Margin="2,0,2,5"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Button x:Name="QuickAddPasteButton" DockPanel.Dock="Top" Click="QuickAddPaste_Click"
+                                            HorizontalContentAlignment="Left" Margin="0,0,0,5" Padding="7,4"
+                                            Background="{StaticResource EditorRaised}" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <fa:ImageAwesome Icon="Solid_Paste" Width="11" Margin="0,0,7,0" />
+                                            <TextBlock x:Name="QuickAddPasteLabel" Text="Paste (Ctrl+V)" />
+                                        </StackPanel>
+                                    </Button>
+                                    <xctk:WatermarkTextBox x:Name="QuickAddSearch" DockPanel.Dock="Top" Watermark="Search expressions…"
+                                                           Margin="0,0,0,5" TextChanged="QuickAddSearch_TextChanged"
+                                                           AutomationProperties.Name="Quick add expression search" />
+                                    <TextBlock x:Name="QuickAddEmpty" DockPanel.Dock="Top" Text="No matching expressions."
+                                               Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="4,4"
+                                               Visibility="Collapsed" />
+                                    <ListBox x:Name="QuickAddList" MaxHeight="240"
+                                             PreviewMouseLeftButtonUp="QuickAddList_PreviewMouseLeftButtonUp"
+                                             AutomationProperties.Name="Quick add expression list"
+                                             VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </DockPanel>
+                            </Border>
+                        </Popup>
                     </Grid>
                 </Border>
                 <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" />

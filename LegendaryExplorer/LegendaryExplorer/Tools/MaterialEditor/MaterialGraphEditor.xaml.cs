@@ -140,10 +140,16 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand RemoveConnectionCommand { get; }
+    public ICommand CuttingStartedCommand { get; }
+    public ICommand CuttingCompletedCommand { get; }
     public ICommand MoveStartedCommand { get; }
     public ICommand MoveCompletedCommand { get; }
     public ICommand DeleteNodeCommand { get; }
     public ICommand DuplicateNodeCommand { get; }
+    public ICommand CopyNodeCommand { get; }
+    public ICommand CutNodeCommand { get; }
+    public ICommand InsertExpressionOnWireCommand { get; }
+    public ICommand ConvertNodeCommand { get; }
 
     public MaterialGraphEditor()
     {
@@ -154,17 +160,24 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         AutoLayoutCommand = new GenericCommand(AutoLayout);
         ConnectCommand = new RelayCommand(Connect);
         DisconnectCommand = new RelayCommand(Disconnect);
-        RemoveConnectionCommand = new RelayCommand(wire => Disconnect(wire is MaterialGraphWire connection && Connections.Contains(connection) ? connection.To : null));
+        RemoveConnectionCommand = new RelayCommand(RemoveConnection);
+        CuttingStartedCommand = new GenericCommand(BeginCutting);
+        CuttingCompletedCommand = new GenericCommand(CompleteCutting);
         MoveStartedCommand = new GenericCommand(() => moveStart = document.Snapshot());
         MoveCompletedCommand = new GenericCommand(CompleteMove);
-        DeleteNodeCommand = new RelayCommand(value => DeleteNodes([value as MaterialGraphNode]));
-        DuplicateNodeCommand = new RelayCommand(value => DuplicateNodes([value as MaterialGraphNode]));
+        DeleteNodeCommand = new RelayCommand(value => DeleteNodes(TargetNodesFor(value)));
+        DuplicateNodeCommand = new RelayCommand(value => DuplicateNodes(TargetNodesFor(value)));
+        CopyNodeCommand = new RelayCommand(value => CopyNodes(TargetNodesFor(value)));
+        CutNodeCommand = new RelayCommand(value => CutNodes(TargetNodesFor(value)));
+        InsertExpressionOnWireCommand = new RelayCommand(OpenInsertOnWireFromMenu);
+        ConvertNodeCommand = new RelayCommand(ConvertNode);
 
         paletteItems = GlobalUnrealObjectInfo.GetNonAbstractDerivedClassesOf("MaterialExpression", MEGame.LE3)
             .Where(c => LE3MaterialShaderCompiler.HasExpressionTranslator(c.ClassName) && MaterialGraphNodeFactory.HasExpressionType(c.ClassName))
             .Select(c => new PaletteItem(c.ClassName, MaterialGraphNode.ShortName(c.ClassName))).OrderBy(c => c.Title).ToArray();
         assetPackages = new(preview.Context);
         InitializeComponent();
+        ConfigureCanvasGestures();
         Root.DataContext = this;
         // The canvas pans while the mouse is captured within it and near its edge (a drag's). A node's drop-down (a color picker's) captures it from its
         // popup, which counts as within: that's not a drag, so the canvas doesn't pan while it's open
@@ -265,17 +278,18 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         nodeErrors = [];
         arrangePending = document != null && !document.IsInstance;
 
+        CloseQuickAdd();
+        CancelWireDrag();
+        cuttingBatch = null;
         bool isOpen = document != null;
         Empty.Text = NothingOpenText;
         Root.Visibility = isOpen ? Visibility.Visible : Visibility.Collapsed;
         Empty.Visibility = isOpen ? Visibility.Collapsed : Visibility.Visible;
         bool instance = document?.IsInstance == true;
         InstancePanel.Visibility = instance ? Visibility.Visible : Visibility.Collapsed;
-        GraphPanel.Visibility = PalettePanel.Visibility = PaletteSplitter.Visibility = GraphTools.Visibility = GraphHint.Visibility =
+        GraphPanel.Visibility = GraphTools.Visibility = GraphHint.Visibility =
             instance ? Visibility.Collapsed : Visibility.Visible;
-        PaletteColumn.Width = instance ? new GridLength(0) : new GridLength(205);
-        PaletteColumn.MinWidth = instance ? 0 : 145;
-        PaletteSplitterColumn.Width = new GridLength(instance ? 0 : 5);
+        UpdatePaletteColumn();
         InspectorPanel.Visibility = instance ? Visibility.Collapsed : Visibility.Visible;
         InspectorSplitter.Visibility = instance ? Visibility.Collapsed : Visibility.Visible;
         InspectorRowDefinition.Height = instance ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
@@ -283,7 +297,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (isOpen)
         {
             ShowSaveTarget();
-            PalettePanel.IsEnabled = Canvas.IsEnabled = DetailsSections.IsEnabled = document.GraphAvailable;
+            PaletteExpander.IsEnabled = PalettePanel.IsEnabled = Canvas.IsEnabled = DetailsSections.IsEnabled = document.GraphAvailable;
         }
         RefreshNodes();
         RefreshActions();
@@ -396,9 +410,12 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         FrameGraph();
     }
 
-    private void RefreshNodes(int? selectedId = null)
+    private void RefreshNodes(int? selectedId = null) =>
+        RefreshNodes(selectedId.HasValue ? [selectedId.Value] : null);
+
+    private void RefreshNodes(IEnumerable<int> selectedIds)
     {
-        selectedId ??= SelectedNodes.FirstOrDefault()?.Node.Id;
+        var idsToSelect = selectedIds?.ToArray() ?? SelectedNodes.Select(n => n.Node.Id).ToArray();
         updatingGraph = true;
         Connections.Clear();
         foreach (var old in Nodes) old.Dispose();
@@ -444,8 +461,9 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
         foreach (var view in ordered) Nodes.Add(view);
         ShowNodeErrors();
-        if (selectedId.HasValue && views.TryGetValue(selectedId.Value, out var selected))
-            SelectedNodes.Add(selected);
+        foreach (int id in idsToSelect)
+            if (views.TryGetValue(id, out var selected))
+                SelectedNodes.Add(selected);
         updatingGraph = false;
         PropertyChanged?.Invoke(this, new(nameof(CanAutoLayout)));
         RefreshInspector();
@@ -484,23 +502,46 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void RefreshPalette()
     {
         if (Palette == null) return;
-        string query = Search.Text.Trim();
-        Palette.ItemsSource = paletteItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+        Palette.ItemsSource = FilterExpressionItems(Search.Text, null).ToArray();
     }
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
         if (Palette.SelectedItem is not PaletteItem item) return;
         var old = document.Snapshot();
-        var node = document.Add(item.ClassName, Canvas.ViewportLocation + new Vector(65, 55) / Canvas.ViewportZoom);
+        var node = document.Add(item.ClassName, Canvas.ViewportLocation + new Vector(65, 55) / Math.Max(Canvas.ViewportZoom, 0.01));
         RecordEdit(old, node.Id);
     }
 
     private void Connect(object value)
     {
         // Nodify 7.3 sends a ValueTuple, despite its XML documentation describing Tuple.
-        if (value is not ITuple { Length: 2 } pair || pair[0] is not MaterialGraphPin a || pair[1] is not MaterialGraphPin b ||
-            !IsCurrentPin(a) || !IsCurrentPin(b)) return;
+        if (value is not ITuple { Length: 2 } pair || pair[0] is not MaterialGraphPin a || !IsCurrentPin(a))
+            return;
+
+        // (a drag that grabbed a wire's end moves that end, rather than making a new wire)
+        if (wireReconnectActive is { } reconnect)
+        {
+            CompleteWireReconnect(reconnect, pair[1] as MaterialGraphPin);
+            return;
+        }
+
+        // (a pin dragged to nothing: the list of expressions to make there, wired to it)
+        if (pair[1] == null)
+        {
+            HandleEmptyCanvasConnection(a);
+            return;
+        }
+
+        if (pair[1] is not MaterialGraphPin b || !IsCurrentPin(b)) return;
+
+        // (an input's wire dragged from it onto another input moves there)
+        if (a.IsInput && b.IsInput && a != b && a.Input.Source != 0)
+        {
+            MoveInputConnection(a, b);
+            return;
+        }
+
         var input = a.Input != null ? a : b;
         var output = input == a ? b : a;
         if (input.Input == null || output.Input != null || output.Owner == input.Owner || WouldCycle(input.Owner, output.Owner))
@@ -564,26 +605,44 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
     private void Canvas_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (opening || disposed || MaterialGraphInlineEditing.IsEditing(e.OriginalSource as DependencyObject)) return;
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None)
+        if (opening || disposed || e.OriginalSource is TextBoxBase ||
+            MaterialGraphInlineEditing.IsEditing(e.OriginalSource as DependencyObject)) return;
+        if (e.Key == Key.Escape && (wireReconnectActive != null || wireDragPending != null))
+            CancelWireDrag();
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None)
             FrameGraph();
         else if (e.Key is Key.Delete or Key.Back && SelectedNodes.Any(n => CanEditNode(n)))
             DeleteNodes(SelectedNodes);
         else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control && SelectedNodes.Any(n => CanEditNode(n)))
             DuplicateNodes(SelectedNodes);
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && SelectedNodes.Any(n => CanEditNode(n)))
+            CopyNodes(SelectedNodes);
+        else if (e.Key == Key.X && Keyboard.Modifiers == ModifierKeys.Control && SelectedNodes.Any(n => CanEditNode(n)))
+            CutNodes(SelectedNodes);
+        else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && CanEditGraph && MaterialGraphClipboard.HasContent)
+            PasteNodes();
         else return;
         e.Handled = true;
     }
 
     private void Editor_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && IsQuickAddOpen)
+        {
+            CloseQuickAdd();
+            Canvas.Focus();
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers != ModifierKeys.Control || e.Key is not (Key.Z or Key.Y) ||
             e.OriginalSource is TextBoxBase || MaterialGraphInlineEditing.IsEditing(e.OriginalSource as DependencyObject)) return;
         // (one with nothing to undo or redo is left for the window)
         e.Handled = e.Key == Key.Z ? Undo() : Redo();
     }
 
-    private bool CanEditNode(object value) => document is { GraphAvailable: true } && !disposed && !opening && holds == 0 &&
+    private bool CanEditGraph => document is { GraphAvailable: true, IsInstance: false } && !disposed && !opening && holds == 0;
+
+    private bool CanEditNode(object value) => CanEditGraph &&
         value is MaterialGraphNode node && node.Node.Id != 0 && !node.IsDisposed && Nodes.Contains(node);
 
     private void DeleteNodes(IEnumerable<MaterialGraphNode> nodes)
@@ -600,11 +659,16 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         var selected = nodes.Where(n => CanEditNode(n)).ToArray();
         if (selected.Length == 0) return;
         var before = document.Snapshot();
-        var copies = selected.Select(n => document.Add(n.Node.ClassName, n.Location + new Vector(30, 30), n.Node)).ToArray();
-        RecordEdit(before, copies[0].Id);
+        var copies = document.AddCopies(selected.Select(n => n.Node), new Vector(30, 30));
+        if (copies.Count == 0) return;
+        RecordEdit(before, copies.Select(c => c.Id));
     }
 
     private void RecordEdit(MaterialGraphDocument.State before, int? selectedId = null, bool refresh = true,
+        bool affectsShaders = true, bool persisted = true) =>
+        RecordEdit(before, selectedId.HasValue ? [selectedId.Value] : null, refresh, affectsShaders, persisted);
+
+    private void RecordEdit(MaterialGraphDocument.State before, IEnumerable<int> selectedIds, bool refresh = true,
         bool affectsShaders = true, bool persisted = true)
     {
         // (an open picker's later edits revise its step, unless it's been undone: then they make another)
@@ -622,7 +686,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         redo.Clear();
         ReleaseUnusedAssets();
         Changed(affectsShaders);
-        if (refresh) RefreshNodes(selectedId);
+        if (refresh) RefreshNodes(selectedIds);
     }
 
     private bool CanChangeGraph => document != null && !disposed && !opening && holds == 0;
@@ -1158,6 +1222,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         if (disposed) return;
         disposed = true;
+        CloseQuickAdd();
+        CancelWireDrag();
         cancellation?.Cancel();
         pendingInstancePreview?.Abort();
         foreach (var node in Nodes) node.Dispose();

@@ -340,10 +340,14 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             return unresolvableImports;
         }
 
-        private static bool IsGlobalNonStartupFile(string sourcePath)
+        /// <summary>
+        /// Whether a file of this name (without extension) is a global file that isn't loaded at startup (BIOG, GUI_): one porting out of restructures,
+        /// for another file (<see cref="PrepareGlobalFileForPorting"/>)
+        /// </summary>
+        public static bool IsGlobalNonStartupFile(string fileName)
         {
-            if (sourcePath.StartsWith("BIOG")) return true;
-            if (sourcePath.StartsWith("GUI_")) return true;
+            if (fileName.StartsWith("BIOG")) return true;
+            if (fileName.StartsWith("GUI_")) return true;
 
             return false;
         }

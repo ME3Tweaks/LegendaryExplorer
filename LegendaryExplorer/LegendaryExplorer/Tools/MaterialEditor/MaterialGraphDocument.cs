@@ -238,25 +238,83 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     public State Snapshot() => Draft.Copy() with { NextId = nextId };
 
-    public Node Add(string className, Point location, Node duplicate = null)
+    public Node Add(string className, Point location)
     {
-        var properties = duplicate?.Properties.DeepClone() ?? new PropertyCollection();
-        var node = new Node(nextId++, duplicate?.SourceIndex ?? 0, className, properties) { Position = location };
-        if (duplicate != null)
-            foreach (var input in Inputs(node))
-                Connect(input, 0, 0, 0);
-        // Parameters are told apart by these: a texture or font parameter has one too, though it isn't a MaterialExpressionParameter.
-        if (GlobalUnrealObjectInfo.GetPropertyInfo(homePackage?.Game ?? MEGame.LE3, "ExpressionGUID", className) != null)
-            properties.AddOrReplaceProp(CommonStructs.GuidProp(Guid.NewGuid(), "ExpressionGUID"));
+        var properties = new PropertyCollection();
+        var node = new Node(nextId++, 0, className, properties) { Position = location };
+        AssignFreshGuid(className, properties);
         Draft.Nodes.Add(node);
         return node;
+    }
+
+    /// <summary>
+    /// Adds copies of <paramref name="nodes"/>, moved by <paramref name="offset"/>: each a new node, a parameter with a new GUID, written from the export
+    /// its original is (its SourceIndex, which only this material's nodes have: another material's, a paste's, have none). Their wires to each other are
+    /// to the copies; the rest are cut. The copies, in order
+    /// </summary>
+    public IReadOnlyList<Node> AddCopies(IEnumerable<Node> nodes, Vector offset)
+    {
+        var originals = nodes.Where(n => n != null && n.Id != 0).DistinctBy(n => n.Id).ToArray();
+        var copies = new List<Node>(originals.Length);
+        var copyOf = new Dictionary<int, int>(originals.Length);
+        foreach (var original in originals)
+        {
+            var properties = original.Properties.DeepClone();
+            var copy = new Node(nextId++, original.SourceIndex, original.ClassName, properties) { Position = original.Position + offset };
+            AssignFreshGuid(original.ClassName, properties);
+            copies.Add(copy);
+            copyOf[original.Id] = copy.Id;
+        }
+        foreach (var copy in copies)
+            RelinkWires(copy, source => copyOf.GetValueOrDefault(source));
+        Draft.Nodes.AddRange(copies);
+        return copies;
+    }
+
+    /// <summary>
+    /// Points each of <paramref name="node"/>'s wires at the node <paramref name="map"/> gives for its source's id, or cuts it where that's 0
+    /// </summary>
+    internal static void RelinkWires(Node node, Func<int, int> map)
+    {
+        foreach (var input in ExistingInputs(node, node.Properties, ""))
+        {
+            if (input.Source == 0) continue;
+            int source = map(input.Source);
+            if (source == 0) Connect(input, 0, 0, 0);
+            else input.Value.GetProp<ObjectProperty>("Expression").Value = source;
+        }
+    }
+
+    /// <summary>
+    /// Puts a new node of class <paramref name="className"/> with <paramref name="properties"/> in <paramref name="node"/>'s place and position, a
+    /// parameter with a new GUID, which its wires are moved to: for a class with the same outputs (MaterialGraphNodeConversion)
+    /// </summary>
+    /// <param name="sourceIndex">The export it's written from in place of a new one's, or 0</param>
+    internal Node Replace(Node node, string className, PropertyCollection properties, int sourceIndex)
+    {
+        int index = Draft.Nodes.IndexOf(node);
+        if (index < 0) throw new ArgumentException("The node isn't the draft's.", nameof(node));
+        var replacement = new Node(nextId++, sourceIndex, className, properties) { Position = node.Position };
+        AssignFreshGuid(className, properties);
+        Draft.Nodes[index] = replacement;
+        // (only an input that's set has a source)
+        foreach (var input in Draft.AllNodes.SelectMany(n => ExistingInputs(n, n.Properties, "")).Where(input => input.Source == node.Id))
+            input.Value.GetProp<ObjectProperty>("Expression").Value = replacement.Id;
+        return replacement;
+    }
+
+    //a new parameter's GUID, which parameters are told apart by: a texture or font parameter has one too, though it isn't a MaterialExpressionParameter
+    private void AssignFreshGuid(string className, PropertyCollection properties)
+    {
+        if (GlobalUnrealObjectInfo.GetPropertyInfo(homePackage?.Game ?? MEGame.LE3, "ExpressionGUID", className) != null)
+            properties.AddOrReplaceProp(CommonStructs.GuidProp(Guid.NewGuid(), "ExpressionGUID"));
     }
 
     public void Remove(IEnumerable<Node> nodes)
     {
         var removed = nodes.Where(n => n.Id != 0).Select(n => n.Id).ToHashSet();
         Draft.Nodes.RemoveAll(n => removed.Contains(n.Id));
-        foreach (var input in Draft.AllNodes.SelectMany(Inputs))
+        foreach (var input in Draft.AllNodes.SelectMany(n => ExistingInputs(n, n.Properties, "")))
             if (removed.Contains(input.Source))
                 input.Value.GetProp<ObjectProperty>("Expression").Value = 0;
     }
@@ -275,7 +333,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
     }
 
-    private static IEnumerable<Input> ExistingInputs(Node node, PropertyCollection properties, string prefix)
+    internal static IEnumerable<Input> ExistingInputs(Node node, PropertyCollection properties, string prefix)
     {
         foreach (var prop in properties)
         {
@@ -345,7 +403,7 @@ internal sealed class MaterialGraphDocument : IDisposable
     }
 
     public static int PackageReference(int uIndex) => uIndex == 0 ? 0 : -NewNodeStart + uIndex;
-    private static bool IsPackageReference(int value) => value < -NewNodeStart / 2;
+    internal static bool IsPackageReference(int value) => value < -NewNodeStart / 2;
     public int RegisterAsset(AssetReference asset, IMEPackage destination)
     {
         if (asset.Entry?.FileRef == destination) return PackageReference(asset.Entry.UIndex);
@@ -361,6 +419,32 @@ internal sealed class MaterialGraphDocument : IDisposable
         ? asset.Find(assetPreviews) : IsPackageReference(value)
         ? destination.GetEntry(value + NewNodeStart)
         : (node.Id == 0 || node.SourceIndex != 0 ? graphSource?.FileRef : destination)?.GetEntry(value);
+
+    /// <summary>
+    /// What <paramref name="value"/>, one of <paramref name="node"/>'s references (not a chosen asset: <see cref="State.Assets"/>), is to in
+    /// <paramref name="home"/>, the package the draft is written to: its entry there, or for a stock graph's reference into the archive, the entry
+    /// writing uses in its place (<see cref="EntryAtPath"/>), or the archive's own where home hasn't got one (an import writing adds). Null if it's missing
+    /// </summary>
+    internal IEntry HomeEntry(Node node, int value, IMEPackage home)
+    {
+        var entry = GetReference(node, value, home);
+        return entry != null && IsStock && entry.FileRef == archivedPackage ? EntryAtPath(home, MemoryPathOf(entry), entry.ClassName) ?? entry : entry;
+    }
+
+    /// <summary>The path the game has <paramref name="entry"/> at in memory</summary>
+    internal static string MemoryPathOf(IEntry entry) => entry is ExportEntry export ? export.MemoryFullPath : entry.InstancedFullPath;
+
+    /// <summary><paramref name="package"/>'s entry of class <paramref name="className"/> at <paramref name="memoryPath"/>, the path the game has it at, or null</summary>
+    internal static IEntry EntryAtPath(IMEPackage package, string memoryPath, string className)
+    {
+        // (one at the path in the package that isn't a forced export is at another in memory)
+        if (package.FindEntry(memoryPath, className) is { } entry && MemoryPathOf(entry).Equals(memoryPath, StringComparison.OrdinalIgnoreCase)) return entry;
+        // (an export that isn't a forced export is at its path in the package under the package's name, without its localization: ExportEntry.MemoryFullPath)
+        string name = package.FileNameNoExtension?.StripUnrealLocalization();
+        return name != null && memoryPath.Length > name.Length + 1 && memoryPath[name.Length] == '.' &&
+            memoryPath.StartsWith(name, StringComparison.OrdinalIgnoreCase) &&
+            package.FindExport(memoryPath[(name.Length + 1)..], className) is { IsForcedExport: false } export ? export : null;
+    }
 
     public ExportEntry WriteGraph(IMEPackage destination, State state, string newName) => WriteGraph(destination, state, newName, out _);
 
@@ -506,7 +590,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             ExportEntry entry;
             if (original != null && inPlace && node.Id == node.SourceIndex)
                 entry = original;
-            else if (original != null && !IsStock && target == home)
+            else if (original != null && !IsStock && target == home && original.ClassName == node.ClassName)
             {
                 entry = original.Clone(newParentUIndex: material.UIndex);
                 entry.ObjectName = UniqueChildName(material, original.ObjectName);
@@ -514,7 +598,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             }
             else
             {
-                var name = UniqueChildName(material, original?.ObjectName ?? new NameReference(node.ClassName));
+                var name = UniqueChildName(material, original != null && original.ClassName == node.ClassName ? original.ObjectName : new NameReference(node.ClassName));
                 entry = target.CreateExport(name, node.ClassName, material, indexed: false);
             }
             byNode.Add(node.Id, entry);
@@ -578,10 +662,8 @@ internal sealed class MaterialGraphDocument : IDisposable
                 ?? throw new InvalidDataException($"Package reference {index} is missing."));
             var entry = archivedPackage.GetEntry(index)
                 ?? throw new InvalidDataException($"Archived reference {index} is missing.");
-            string path = entry is ExportEntry export ? export.MemoryFullPath : entry.InstancedFullPath;
-            var match = home.FindEntry(path, entry.ClassName) ?? home.Exports.FirstOrDefault(e =>
-                e.ClassName == entry.ClassName && e.MemoryFullPath.Equals(path, StringComparison.OrdinalIgnoreCase));
-            if (match != null) return place(match);
+            string path = MemoryPathOf(entry);
+            if (EntryAtPath(home, path, entry.ClassName) is { } match) return place(match);
             if (entry is ImportEntry import) return addImport(import, path);
             throw new InvalidDataException($"The archive reference {path} is missing from the destination.");
         }
@@ -617,7 +699,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
     }
 
-    private static IEnumerable<ObjectProperty> ObjectReferences(IEnumerable<Property> properties)
+    internal static IEnumerable<ObjectProperty> ObjectReferences(IEnumerable<Property> properties)
     {
         foreach (var property in properties)
         {

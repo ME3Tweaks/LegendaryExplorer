@@ -41,17 +41,19 @@ public sealed class AssetPackage : IDisposable
         chosen is { IsExternal: true } && !EntryImporter.IsSafeToImportFrom(chosen.SourceFile, destination);
 
     /// <summary>
-    /// Copies <paramref name="chosen"/>, another file's asset, from its file on disk, as a commit would copy it, and has the editor's previews
+    /// Copies <paramref name="chosen"/>, another file's asset, from its file on disk (or temporary package), as a commit would copy it, and has the editor's previews
     /// (<paramref name="previews"/>) find the copy. If it can't be copied, the error says why, and nothing is left of the copy
     /// </summary>
     public static AssetPackage Make(MeshRenderContext previews, AssetReference chosen)
     {
         if (chosen is not { IsExternal: true }) throw new ArgumentException("Only another file's asset is copied into a package of its own.", nameof(chosen));
-        string file = Path.GetFileName(chosen.SourceFile);
+        string file = TemporaryPackages.FileName(chosen.SourceFile);
         // Its own cache, as a commit's: never another tool's copy of the file, which may have unsaved edits, and porting can change its source
-        // (EntryExporter.PrepareGlobalFileForPorting)
+        // (EntryExporter.PrepareGlobalFileForPorting). One of TemporaryPackages (the copied expressions': MaterialGraphClipboard) is read as it is, as a
+        // commit reads one (AssetPorting.Locate): it isn't a global file's, which porting changes
         using var sources = new PackageCache();
-        var source = sources.GetCachedPackage(chosen.SourceFile) ?? throw new InvalidOperationException($"{file} couldn't be opened to copy {chosen.SourcePath} from.");
+        var source = TemporaryPackages.Find(chosen.SourceFile) ?? sources.GetCachedPackage(chosen.SourceFile)
+            ?? throw new InvalidOperationException($"{file} couldn't be opened to copy {chosen.SourcePath} from.");
         if (source.FindExport(chosen.SourcePath) is not { } export)
             throw new InvalidOperationException($"{chosen.SourcePath} isn't in {file} any more. Choose it again, or another asset.");
         // (its path in memory, before porting can move it)
@@ -117,6 +119,9 @@ public sealed class AssetPackages(MeshRenderContext previews)
         packages.Add(package);
         return package.Asset;
     }
+
+    /// <summary>Whether <paramref name="asset"/> is one of its packages' copies (<see cref="Keep"/>'s), which refers to it as it is</summary>
+    public bool IsKept(AssetReference asset) => packages.Any(p => p.Asset == asset);
 
     /// <summary>Disposes the packages that none of <paramref name="references"/> is to (<see cref="AssetPackage.ReferencesIn"/>)</summary>
     public void ReleaseUnused(IEnumerable<AssetReference> references)
