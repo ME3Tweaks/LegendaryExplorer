@@ -25,6 +25,7 @@ namespace LegendaryExplorerCore.Tests;
 /// <summary>
 /// Opt-in offline parity harness: compares the LE3 offline material shader compiler with the shipping
 /// material shader maps from the detected LE3 installation, using the embedded base material graphs.
+/// Skipped unless LE3_PARITY=1.
 /// Set LE3_PARITY_INSTANCES=1 to sweep cooked material instances with their own static shader map.
 /// Env vars: LE3_PARITY_MAX_PACKAGES, LE3_PARITY_MAX_MATERIALS,
 /// LE3_PARITY_REPORT (report path), LE3_PARITY_GAME (…\Game\ME3 root), LE3_PARITY_THREADS (jobs per material),
@@ -163,9 +164,11 @@ public partial class LE3ShippingParityHarness
     [TestCategory("ShippingParity")]
     public void CompareOfflineCompilerWithShippingShaderMaps()
     {
-        using var archive = new MaterialGraphArchive(MEGame.LE3);
-
-        WithInstalledGame(gameRoot => CompareOfflineCompilerWithShippingShaderMaps(gameRoot, archive));
+        WithInstalledGame(gameRoot =>
+        {
+            using var archive = new MaterialGraphArchive(MEGame.LE3);
+            CompareOfflineCompilerWithShippingShaderMaps(gameRoot, archive);
+        });
     }
 
     private static void CompareOfflineCompilerWithShippingShaderMaps(string gameRoot, MaterialGraphArchive archive)

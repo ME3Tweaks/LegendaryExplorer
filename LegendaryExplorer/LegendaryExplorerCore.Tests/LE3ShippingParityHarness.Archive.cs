@@ -17,14 +17,18 @@ public partial class LE3ShippingParityHarness
         string gameRoot = Environment.GetEnvironmentVariable("LE3_PARITY_GAME");
         if (!string.IsNullOrWhiteSpace(gameRoot)) return Path.GetFullPath(gameRoot);
 
+        // Detection leaves the previous path when it finds nothing, which in a test run is the test mini-game.
+        LE3Directory.DefaultGamePath = null;
         LE3Directory.ReloadDefaultGamePath();
         gameRoot = LE3Directory.DefaultGamePath;
-        Assert.IsFalse(string.IsNullOrWhiteSpace(gameRoot), "LEX could not find an installed LE3 game.");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(gameRoot), "LEX could not find an installed LE3 game; set LE3_PARITY_GAME.");
         return gameRoot;
     }
 
     private static void WithInstalledGame(Action<string> run)
     {
+        if (Environment.GetEnvironmentVariable("LE3_PARITY") != "1")
+            Assert.Inconclusive("Set LE3_PARITY=1 to run the shipping parity harness.");
         string savedGameRoot = LE3Directory.DefaultGamePath;
         SynchronizationContext savedContext = SynchronizationContext.Current;
         try
