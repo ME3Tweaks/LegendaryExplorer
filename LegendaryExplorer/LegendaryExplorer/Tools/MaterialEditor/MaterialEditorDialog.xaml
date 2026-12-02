@@ -1,0 +1,29 @@
+<bases:TrackingNotifyPropertyChangedWindowBase x:Class="LegendaryExplorer.Tools.MaterialEditor.MaterialEditorDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
+        xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
+        Icon="pack://application:,,,/Tools/Icons/16x16/MaterialEditor_Icon_16.ico"
+        Width="1500" Height="860" MinWidth="1100" MinHeight="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,1,0,0" Padding="10,6">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Done" Click="Done_Click" MinWidth="80" Background="{StaticResource EditorRaised}"
+                        ToolTip="Close the Material Editor. What was saved stays uncommitted until the Level Editor commits." />
+                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,12,0"
+                           Text="Saving here changes nothing in the file: the Level Editor shows what's saved, and writes it to the level when it commits. In the Level Editor, one Undo takes back what this session saved; giving a new material to what it was opened for is a step of its own, undone first." />
+            </DockPanel>
+        </Border>
+        <local:MaterialGraphEditor x:Name="Editor" Margin="4,4,0,4" />
+    </DockPanel>
+</bases:TrackingNotifyPropertyChangedWindowBase>

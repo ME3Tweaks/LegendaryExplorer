@@ -214,11 +214,6 @@
                                       IsChecked="{Binding Path=(settings:Settings.Interpreter_Colorize)}"/>
                             <TextBlock>Properties: Colorize properties</TextBlock>
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,5">
-                            <CheckBox x:Name="Interpreter_ShowLinearColorWheel" Margin="5,0"
-                                      IsChecked="{Binding Path=(settings:Settings.Interpreter_ShowLinearColorWheel)}"/>
-                            <TextBlock>Properties: Show LinearColor picker</TextBlock>
-                        </StackPanel>
                                       </StackPanel>
             </TabItem>
 

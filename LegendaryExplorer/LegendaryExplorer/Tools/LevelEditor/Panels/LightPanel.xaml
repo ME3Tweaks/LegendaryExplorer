@@ -25,7 +25,7 @@
                 <TextBlock Text="Brightness" VerticalAlignment="Center"/>
                 <xctk:SingleUpDown Grid.Column="1" Value="{Binding Brightness}" Increment="0.1" FormatString="F3" VerticalAlignment="Center" AutomationProperties.Name="Light brightness"/>
                 <TextBlock Grid.Row="1" Text="Color" VerticalAlignment="Center"/>
-                <xctk:ColorPicker Grid.Row="1" Grid.Column="1" SelectedColor="{Binding Color}" UsingAlphaChannel="False" ShowDropDownButton="True" VerticalAlignment="Center" AutomationProperties.Name="Light color"/>
+                <xctk:ColorPicker Kind="Byte" Grid.Row="1" Grid.Column="1" SelectedColor="{Binding Color}" UsingAlphaChannel="False" ShowDropDownButton="True" VerticalAlignment="Center" AutomationProperties.Name="Light color"/>
             </Grid>
             <Grid Visibility="{Binding HasRadius, Converter={StaticResource BoolToVisibilityConverter}}">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>

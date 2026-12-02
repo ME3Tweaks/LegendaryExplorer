@@ -13,14 +13,14 @@ namespace LegendaryExplorer.SharedUI.Converters
         {
             if (value != null)
             {
-                return (Color)ColorConverter.ConvertFromString((string)value);
+                return (Color)new ColorConverter().ConvertFromString(null, CultureInfo.InvariantCulture, (string)value);
             }
             return Color.FromRgb(0, 0, 0);
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            return ((Color)value).ToString();
+            return ((Color)value).ToString(CultureInfo.InvariantCulture);
         }
     }
 }

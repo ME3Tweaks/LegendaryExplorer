@@ -17,7 +17,7 @@ internal readonly record struct GameLightingProfile(Vector4 WrapLightingParamete
     {
         MEGame.LE1 => new(new Vector4(0.35f, 0.20f, 0, 0), true, AllowBetterModulatedShadows: true),
         MEGame.LE2 => new(new Vector4(0.15f, 0.025f, 0, 0), true, CompositeDynamicLights: false),
-        MEGame.LE3 => new(new Vector4(0.33f, 0.05f, 0, 0), true, CompositeDynamicLights: false),
+        _ when game.IsLEGame3() => new(new Vector4(0.33f, 0.05f, 0, 0), true, CompositeDynamicLights: false),
         // Original-trilogy game shaders and light environments aren't supported by this renderer.
         _ => default,
     };

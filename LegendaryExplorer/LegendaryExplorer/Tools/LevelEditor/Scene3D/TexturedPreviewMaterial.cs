@@ -97,7 +97,7 @@ public class TexturedPreviewMaterial : ModelPreviewMaterial<WorldVertex>
             context.Wireframe ? null : diffTextureView);
     }
 
-    protected override MaterialInstanceConstantLevelEditor CreateMaterial(MeshRenderContext renderContext, ExportEntry export)
+    protected override MaterialInstanceConstantLevelEditor CreateMaterial(MeshRenderContext renderContext, ExportEntry export, IMEPackage level)
     {
         return new MaterialInstanceConstantLevelEditor(export, renderContext.PackageCache, true);
     }

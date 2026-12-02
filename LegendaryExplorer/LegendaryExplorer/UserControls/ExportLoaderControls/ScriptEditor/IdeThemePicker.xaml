@@ -16,7 +16,7 @@
         <DataTemplate DataType="{x:Type local:ColorBinding}">
             <StackPanel Orientation="Horizontal" Margin="0,2">
                 <TextBlock Text="{Binding Name, Mode=OneTime}" MinWidth="100" FontWeight="Bold" VerticalAlignment="Center"/>
-                <xctk:ColorPicker SelectedColor="{Binding Color}" Width="180"/>
+                <xctk:ColorPicker Kind="Byte" SelectedColor="{Binding Color}" Width="180"/>
             </StackPanel>
         </DataTemplate>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>

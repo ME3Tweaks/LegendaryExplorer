@@ -41,7 +41,7 @@
                                 <ToggleButton.Style>
                                     <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
                                         <Setter Property="ToolTip" Value="Read-only: prevent actor edits"/>
-                                        <Style.Triggers><DataTrigger Binding="{Binding Name.CanChangeReadOnly}" Value="False"><Setter Property="ToolTip" Value="Read-only is unavailable while the file has new or deleted actors to commit"/></DataTrigger></Style.Triggers>
+                                        <Style.Triggers><DataTrigger Binding="{Binding Name.CanChangeReadOnly}" Value="False"><Setter Property="ToolTip" Value="Read-only is unavailable while the file has new or deleted actors to commit"/></DataTrigger><DataTrigger Binding="{Binding Data.IsMaterialEditing, Source={StaticResource bindingProxy}}" Value="True"><Setter Property="ToolTip" Value="Every file is read-only while the Material Editor is open"/></DataTrigger></Style.Triggers>
                                     </Style>
                                 </ToggleButton.Style>
                                 <Grid Width="11" Height="12">
@@ -322,6 +322,10 @@
                                             <MenuItem Header="Selected Light's Reach" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowLightReach}" ToolTip="Tint and outline the meshes the selected light is eligible to light"/>
                                         </MenuItem>
                                     </Menu>
+                                    <ToggleButton Style="{StaticResource MaterialTimeToggle}" IsChecked="{Binding MaterialTimeTicks}" Margin="2,0,0,0"
+                                                  ToolTip="Toggle time-based rendering. This does not simulate the level, just certain material effects.">
+                                        <fa:ImageAwesome Icon="Solid_Stopwatch" Width="12" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                                    </ToggleButton>
                                     <StackPanel Orientation="Horizontal" Margin="8,0,0,0" ToolTip="How fast the camera flies, in units per second, with W A S D Q E. The scroll wheel and left or middle dragging scale with it. Hold Shift with the keys or the wheel to go ten times faster.">
                                         <TextBlock Text="Camera speed" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                         <xctk:SingleUpDown Width="80" Value="{Binding CameraSpeed}" Minimum="1" DefaultValue="500" DisplayDefaultValueOnEmptyText="True" Increment="250" FormatString="F0" VerticalAlignment="Center" AutomationProperties.Name="Camera speed"/>
@@ -345,7 +349,9 @@
                                     <TextBlock Text="{Binding SelectedActor.ExportLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageLabel}" FontWeight="SemiBold" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageReason}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,3,0,0"/>
-                                    <TextBlock Text="Read-only package" Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" Visibility="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                    <TextBlock Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="Read-only package"/><Style.Triggers><DataTrigger Binding="{Binding IsMaterialEditing}" Value="True"><Setter Property="Text" Value="Editing is disabled while the Material Editor is open"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                    </TextBlock>
                                 </StackPanel>
                                 <local:TransformPanel/>
                                 <local:MeshPanel/>

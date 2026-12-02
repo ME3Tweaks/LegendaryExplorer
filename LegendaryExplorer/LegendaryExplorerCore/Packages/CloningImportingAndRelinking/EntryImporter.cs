@@ -195,12 +195,15 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 var compatibleSources = rop.CrossPackageMap.Keys.OfType<ExportEntry>()
                     .Where(e => e.Game == destPcc.Game || (e.Game.IsLEGame3() && destPcc.Game.IsLEGame3()))
                     .GroupBy(e => e.FileRef).ToList();
-                foreach (var sources in compatibleSources)
+                if (rop.PortShaderMaps)
                 {
-                    var portingCache = ShaderCacheManipulator.GetLocalShadersForMaterials(sources.ToList(), rop.GamePathOverride);
-                    if (portingCache is not null)
+                    foreach (var sources in compatibleSources)
                     {
-                        ShaderCacheManipulator.AddShadersToFile(destPcc, portingCache);
+                        var portingCache = ShaderCacheManipulator.GetLocalShadersForMaterials(sources.ToList(), rop.GamePathOverride);
+                        if (portingCache is not null)
+                        {
+                            ShaderCacheManipulator.AddShadersToFile(destPcc, portingCache);
+                        }
                     }
                 }
                 bool allowedToPortShaders = destPcc.Game == sourcePcc.Game || (destPcc.Game.IsLEGame3() && sourcePcc.Game.IsLEGame3());

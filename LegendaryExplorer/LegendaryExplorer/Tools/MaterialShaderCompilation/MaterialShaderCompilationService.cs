@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using LegendaryExplorerCore.Packages;
@@ -46,6 +47,8 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         public bool Enabled { get; init; }
         /// <summary>Optional MaterialInstance resolver. Without one, instance requests are Unsupported.</summary>
         public IMaterialShaderInstanceResolver InstanceResolver { get; init; }
+        /// <summary>How many jobs compile at once. 1 compiles them in plan order, one after another.</summary>
+        public int MaxParallelJobs { get; init; } = Environment.ProcessorCount;
     }
 
     public sealed record MaterialShaderCompileRequest
@@ -70,10 +73,16 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         /// <summary>Authoritative metadata provider. It must not load texture payloads.</summary>
         public Func<IEntry, Compiler.TextureCompilationMetadata> GetTextureMetadata { get; init; }
         public Func<IEntry, IReadOnlyList<IEntry>> GetFontTexturePages { get; init; }
+        /// <summary>The base graph's package's entry for an object a class defaults an expression's reference to, by path and class; it may add an
+        /// import</summary>
+        public Func<string, string, IEntry> ResolveDefaultObject { get; init; }
         public bool ResourceForcesFloatUsage { get; init; }
         public Compiler.ShouldCacheEnvironmentContext EnvironmentContext { get; init; }
         /// <summary>Evidence-backed resource ShouldCache hook; null results mean unresolved.</summary>
         public Func<Compiler.ResolvedMaterialCompilationInput, Compiler.ShaderCompileTarget, bool?> MaterialResourceShouldCache { get; init; }
+        /// <summary>Optional: compiles only the planned jobs it selects (<see cref="Compiler.SelectJobs"/>), for a caller that
+        /// needs only some of the shaders, such as a preview. The result is then never a complete shader set.</summary>
+        public Func<Compiler.ShaderCompileTarget, bool> SelectJobs { get; init; }
     }
 
     public readonly record struct MaterialShaderCompileProgress(int CompletedJobs, int SelectedJobs, string CurrentTarget);
@@ -141,6 +150,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         MaterialShaderStepResult Plan();
         /// <summary>Selected job targets after a successful Plan.</summary>
         IReadOnlyList<string> PlannedTargets { get; }
+        /// <summary>Called for each job once, from up to <see cref="MaterialShaderCompilationOptions.MaxParallelJobs"/> threads at a time.</summary>
         MaterialShaderStepResult CompileJob(int jobIndex);
         MaterialShaderStepResult Assemble();
         bool IsCompleteShaderSet { get; }
@@ -179,7 +189,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                     Phase = MaterialShaderCompilePhase.Gate,
                     Errors = ["Offline LE3 material shader compilation is disabled."]
                 });
-            // One background task per request; jobs run sequentially inside it.
+            // One background task per request; its jobs run up to MaxParallelJobs at a time (CompileJobs).
             return Task.Run(() => Compile(request, progress, cancellationToken), CancellationToken.None);
         }
 
@@ -273,19 +283,19 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                 phase = MaterialShaderCompilePhase.Compilation;
                 var targets = session.PlannedTargets;
                 progress?.Report(new MaterialShaderCompileProgress(0, targets.Count, null));
-                for (int i = 0; i < targets.Count; i++)
+                var outcomes = CompileJobs(session, targets, progress, cancellationToken);
+                // Reports of every job that returned, in plan order. The first job, in plan order, that failed or threw decides the failure
+                jobs.AddRange(outcomes.Where(o => o.Report != null).Select(o => o.Report));
+                if (outcomes.Select((o, i) => (o, i)).FirstOrDefault(pair => pair.o.Exception != null || pair.o.Report is { Success: false })
+                    is ({ } failed, int failedIndex))
                 {
-                    if (cancellationToken.IsCancellationRequested) return Result(MaterialShaderCompileOutcome.Cancelled);
-                    currentTarget = targets[i];
-                    // An in-flight native compile cannot be cancelled; cancellation is honoured between jobs.
-                    step = session.CompileJob(i);
-                    jobs.Add(new MaterialShaderJobReport(i, targets[i], step.Success, step.Diagnostics));
-                    if (!step.Success)
-                        return Result(MaterialShaderCompileOutcome.Failed,
-                            step.Errors is { Count: > 0 } ? step.Errors : [$"Compilation failed for {targets[i]}."]);
-                    progress?.Report(new MaterialShaderCompileProgress(i + 1, targets.Count, targets[i]));
+                    currentTarget = targets[failedIndex];
+                    failed.Exception?.Throw();
+                    return Result(MaterialShaderCompileOutcome.Failed,
+                        failed.Errors is { Count: > 0 } ? failed.Errors : [$"Compilation failed for {targets[failedIndex]}."]);
                 }
-                currentTarget = null;
+                // An in-flight native compile cannot be cancelled; cancellation is honoured between jobs.
+                if (outcomes.Any(o => o.Report == null)) return Result(MaterialShaderCompileOutcome.Cancelled);
 
                 phase = MaterialShaderCompilePhase.Assembly;
                 if (cancellationToken.IsCancellationRequested) return Result(MaterialShaderCompileOutcome.Cancelled);
@@ -307,12 +317,62 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             }
         }
 
+        /// <summary>What became of one job: its report if it returned, or what it threw. Neither if it wasn't started</summary>
+        private sealed class JobOutcome
+        {
+            public MaterialShaderJobReport Report;
+            public IReadOnlyList<string> Errors;
+            public ExceptionDispatchInfo Exception;
+        }
+
+        // Starts jobs in plan order, up to MaxParallelJobs at a time, and none once a job has failed or thrown or the token is cancelled.
+        // D3DCompile is thread-safe, and nearly all of a material's compile time; one job per core is several times faster than one at a time
+        private JobOutcome[] CompileJobs(IMaterialShaderCompilerSession session, IReadOnlyList<string> targets,
+            IProgress<MaterialShaderCompileProgress> progress, CancellationToken cancellationToken)
+        {
+            var outcomes = targets.Select(_ => new JobOutcome()).ToArray();
+            int next = -1, completed = 0;
+            bool stop = false;
+            var progressLock = new Lock();
+            int workers = Math.Clamp(options.MaxParallelJobs, 1, Math.Max(1, targets.Count));
+            if (workers == 1) Work();
+            else Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, _ => Work());
+            return outcomes;
+
+            void Work()
+            {
+                while (!Volatile.Read(ref stop) && !cancellationToken.IsCancellationRequested)
+                {
+                    int i = Interlocked.Increment(ref next);
+                    if (i >= targets.Count) return;
+                    try
+                    {
+                        var step = session.CompileJob(i);
+                        outcomes[i].Errors = step.Errors;
+                        outcomes[i].Report = new MaterialShaderJobReport(i, targets[i], step.Success, step.Diagnostics);
+                        if (!step.Success)
+                        {
+                            Volatile.Write(ref stop, true);
+                            return;
+                        }
+                        lock (progressLock) progress?.Report(new MaterialShaderCompileProgress(++completed, targets.Count, targets[i]));
+                    }
+                    catch (Exception e)
+                    {
+                        outcomes[i].Exception = ExceptionDispatchInfo.Capture(e);
+                        Volatile.Write(ref stop, true);
+                        return;
+                    }
+                }
+            }
+        }
+
         /// <summary>Returns an unsupported reason, or sets <paramref name="invalid"/> for a malformed request.</summary>
         private static string ValidateRequest(MaterialShaderCompileRequest request, bool canResolveInstances, out string invalid)
         {
             invalid = null;
             if (request?.Material == null) { invalid = "A material export is required."; return null; }
-            if (request.Material.Game != MEGame.LE3) return $"Only LE3 materials are supported, not {request.Material.Game}.";
+            if (!request.Material.Game.IsLEGame3()) return $"Only LE3/LMP materials are supported, not {request.Material.Game}.";
             bool isInstance = request.Material.IsA("MaterialInstance");
             if (isInstance && !canResolveInstances)
                 return "MaterialInstance compilation requires an instance resolver, and none is configured.";
@@ -346,12 +406,13 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             LE3ShaderSourceSnapshot sources) : IMaterialShaderCompilerSession
         {
             private readonly Compiler compiler = new(input, getTextureMetadata: request.GetTextureMetadata,
-                getFontTexturePages: request.GetFontTexturePages);
-            private readonly List<Compiler.ShaderCompilationResult> compiled = [];
+                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject);
+            // by job index, so that jobs compiled at the same time are kept in plan order
+            private Compiler.ShaderCompilationResult[] compiled = [];
 
             public Compiler.TranslationResult Translation { get; private set; }
             public Compiler.ShaderCompilePlan CompilePlan { get; private set; }
-            public IReadOnlyList<Compiler.ShaderCompilationResult> CompiledShaders => compiled;
+            public IReadOnlyList<Compiler.ShaderCompilationResult> CompiledShaders => compiled.Where(result => result != null).ToArray();
             public Compiler.ShaderCacheFragmentResult Fragment { get; private set; }
             public IReadOnlyList<string> PlannedTargets { get; private set; }
             public bool IsCompleteShaderSet => Fragment?.IsCompleteShaderSet ?? false;
@@ -366,21 +427,26 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             {
                 CompilePlan = compiler.BuildKnownSubsetCompilePlan(Translation, request.Resource,
                     request.EnvironmentContext, request.MaterialResourceShouldCache);
-                if (CompilePlan.Success) PlannedTargets = CompilePlan.Jobs.Select(job => Describe(job.Target)).ToArray();
+                if (request.SelectJobs != null) CompilePlan = Compiler.SelectJobs(CompilePlan, request.SelectJobs);
+                if (CompilePlan.Success)
+                {
+                    PlannedTargets = CompilePlan.Jobs.Select(job => Describe(job.Target)).ToArray();
+                    compiled = new Compiler.ShaderCompilationResult[CompilePlan.Jobs.Count];
+                }
                 return new MaterialShaderStepResult(CompilePlan.Success, CompilePlan.Errors);
             }
 
             public MaterialShaderStepResult CompileJob(int jobIndex)
             {
                 var result = compiler.CompileShader(CompilePlan.Jobs[jobIndex], sources);
-                if (result.Success) compiled.Add(result);
+                if (result.Success) compiled[jobIndex] = result;
                 return new MaterialShaderStepResult(result.Success,
                     result.Success || string.IsNullOrEmpty(result.Diagnostics) ? [] : [result.Diagnostics], result.Diagnostics);
             }
 
             public MaterialShaderStepResult Assemble()
             {
-                Fragment = compiler.BuildShaderCacheFragment(Translation, CompilePlan, compiled,
+                Fragment = compiler.BuildShaderCacheFragment(Translation, CompilePlan, CompiledShaders,
                     request.ResourceId, request.FriendlyName, sources);
                 return new MaterialShaderStepResult(Fragment.Success, Fragment.Errors);
             }

@@ -33,6 +33,11 @@ public sealed partial class SplineActorProxy : ActorProxy
     public bool IsLoft { get; }
     public SplineLoftSettings Settings => settings;
     public EditableSplinePoint Point { get; private set; }
+    internal override void NotifyReadOnlyChanged()
+    {
+        base.NotifyReadOnlyChanged();
+        Point?.NotifyEditable();
+    }
     /// <summary>Picks this point from the marker the tangent gizmo draws over the scene. Registered by the render context with the actor</summary>
     public SplinePointHitProxy PointHitProxy { get; private set; }
     public override string Category => IsLoft ? "Spline meshes" : "Splines";

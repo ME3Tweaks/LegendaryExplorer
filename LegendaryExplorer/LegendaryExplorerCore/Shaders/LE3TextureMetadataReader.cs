@@ -80,8 +80,8 @@ public sealed class LE3TextureMetadataReader : IDisposable
         ArgumentNullException.ThrowIfNull(export);
         if (!ReferenceEquals(export.FileRef, package) || !package.TryGetUExport(export.UIndex, out var owned) || !ReferenceEquals(owned, export))
             throw new ArgumentException("The texture export must belong to this reader's package.", nameof(export));
-        if (!export.IsA("Texture2D") && !export.IsA("TextureCube"))
-            throw new ArgumentException("A Texture2D or TextureCube export is required.", nameof(export));
+        if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(export) is not { } dimension)
+            throw new ArgumentException("A texture export of a class a texture sample takes is required.", nameof(export));
         if (cache.TryGetValue(export.UIndex, out var metadata)) return metadata;
 
         using var data = package.OpenExportDataStream(export);
@@ -99,7 +99,7 @@ public sealed class LE3TextureMetadataReader : IDisposable
                 property.Name.Name is "UnpackMin" or "UnpackMax" && property is not FloatProperty)
                 throw new InvalidDataException($"Unexpected texture metadata property type: {export.InstancedFullPath}.{property.Name}");
         }
-        metadata = Metadata.FromProperties(export.IsA("TextureCube") ? Dimension.TextureCube : Dimension.Texture2D, properties);
+        metadata = Metadata.FromProperties(dimension, properties);
         cache.Add(export.UIndex, metadata);
         return metadata;
     }

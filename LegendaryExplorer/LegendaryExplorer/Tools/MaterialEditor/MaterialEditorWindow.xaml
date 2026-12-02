@@ -1,0 +1,157 @@
+<bases:WPFBase x:Class="LegendaryExplorer.Tools.MaterialEditor.MaterialEditorWindow"
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
+               xmlns:fa="http://schemas.fontawesome.com/icons/"
+               xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
+               xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
+               xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
+               xmlns:packages="clr-namespace:LegendaryExplorerCore.Packages;assembly=LegendaryExplorerCore"
+               xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
+               Icon="pack://application:,,,/Tools/Icons/16x16/MaterialEditor_Icon_16.ico"
+               DataContext="{Binding RelativeSource={RelativeSource Self}}"
+               AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop" Loaded="Window_Loaded"
+               Title="Material Editor" Width="1600" Height="900" MinWidth="1200" MinHeight="580"
+               Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+               FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <converters:NullEnabledConverter x:Key="NullEnabledConverter" />
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter" />
+            <SolidColorBrush x:Key="MaterialClassBrush" Color="#6FA8DC" />
+            <SolidColorBrush x:Key="DecalMaterialClassBrush" Color="#DE8AAE" />
+            <SolidColorBrush x:Key="InstanceConstantClassBrush" Color="#8BC47E" />
+            <SolidColorBrush x:Key="InstanceTimeVaryingClassBrush" Color="#B88FDB" />
+        </ResourceDictionary>
+    </Window.Resources>
+    <Window.InputBindings>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenFileCommand}" />
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveFileCommand}" />
+        <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveAsCommand}" />
+    </Window.InputBindings>
+    <DockPanel>
+        <Menu DockPanel.Dock="Top" Padding="4,0">
+            <MenuItem Header="_File">
+                <MenuItem Header="Open..." Command="{Binding OpenFileCommand}" InputGestureText="Ctrl+O" ToolTip="Open an LE3 or LMP package" />
+                <MenuItem Header="Save" Command="{Binding SaveFileCommand}" InputGestureText="Ctrl+S" ToolTip="Save the package in place"
+                          IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
+                <MenuItem Header="Save As..." Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S" ToolTip="Save the package to another location"
+                          IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
+                <Separator />
+                <MenuItem x:Name="Recents_MenuItem" Header="Recent" IsEnabled="False" />
+            </MenuItem>
+            <!-- What's for the material being edited is enabled, and the conversion shown, as it opens (MaterialMenu_SubmenuOpened) -->
+            <MenuItem Header="_Material" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" SubmenuOpened="MaterialMenu_SubmenuOpened">
+                <MenuItem Header="New Material" Command="{Binding NewMaterialCommand}" />
+                <MenuItem Header="New Decal Material" Command="{Binding NewDecalMaterialCommand}" />
+                <Separator />
+                <MenuItem x:Name="OpenInPackageEditorMenuItem" Header="Open in Package Editor" Command="{Binding OpenInPackageEditorCommand}"
+                          ToolTip="Opens the material being edited in Package Editor" />
+                <Separator />
+                <MenuItem x:Name="CloneMenuItem" Header="Clone" Command="{Binding CloneCommand}"
+                          ToolTip="Saves the material being edited, as it is in the package, as a new material or instance with another name" />
+                <MenuItem x:Name="CreateConstantInstanceMenuItem" Header="Create Constant Instance" Command="{Binding MakeConstantInstanceCommand}"
+                          ToolTip="Creates a MaterialInstanceConstant of the material being edited" />
+                <MenuItem x:Name="CreateTimeVaryingInstanceMenuItem" Header="Create Time Varying Instance" Command="{Binding MakeTimeVaryingInstanceCommand}"
+                          ToolTip="Creates a MaterialInstanceTimeVarying of the material being edited" />
+                <MenuItem x:Name="ConvertInstanceMenuItem" Command="{Binding ConvertInstanceCommand}" Visibility="Collapsed" />
+            </MenuItem>
+        </Menu>
+        <Grid Margin="4,4,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" MinWidth="160" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="*" MinWidth="900" />
+            </Grid.ColumnDefinitions>
+            <DockPanel Background="{StaticResource EditorPanel}">
+                <TextBlock DockPanel.Dock="Top" Text="Materials" FontWeight="SemiBold" Margin="9,7" />
+                <xctk:WatermarkTextBox x:Name="Search" DockPanel.Dock="Top" Watermark="Search materials" Margin="7,2,7,6"
+                                       TextChanged="Search_TextChanged" AutomationProperties.Name="Search materials" />
+                <ListBox x:Name="MaterialList" ItemsSource="{Binding Materials}" SelectionChanged="MaterialList_SelectionChanged"
+                         HorizontalContentAlignment="Stretch" AutomationProperties.Name="Materials"
+                         VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                            <EventSetter Event="PreviewMouseRightButtonDown" Handler="MaterialItem_PreviewMouseRightButtonDown" />
+                            <EventSetter Event="ContextMenuOpening" Handler="MaterialItem_ContextMenuOpening" />
+                            <Setter Property="ContextMenu">
+                                <Setter.Value>
+                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="Open in Package Editor" Command="{Binding Tag.OpenInPackageEditorCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Opens it in Package Editor" />
+                                        <Separator />
+                                        <MenuItem Header="Clone" Command="{Binding Tag.CloneCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Saves it as a new material or instance with another name" />
+                                        <MenuItem Header="Create Constant Instance" Command="{Binding Tag.MakeConstantInstanceCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Creates a MaterialInstanceConstant of it" />
+                                        <MenuItem Header="Create Time Varying Instance" Command="{Binding Tag.MakeTimeVaryingInstanceCommand}" CommandParameter="{Binding DataContext}"
+                                                  ToolTip="Creates a MaterialInstanceTimeVarying of it" />
+                                        <!-- Its header, and whether it's shown, are its class's (MaterialItem_ContextMenuOpening) -->
+                                        <MenuItem Command="{Binding Tag.ConvertInstanceCommand}" CommandParameter="{Binding DataContext}" Visibility="Collapsed"
+                                                  Tag="{x:Static local:MaterialEditorWindow.ConvertMenuItemMarker}" />
+                                    </ContextMenu>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type packages:ExportEntry}">
+                            <DockPanel Margin="2,1" ToolTip="{Binding InstancedFullPath}">
+                                <!-- Which of the four classes it is, at a glance: Material is the default -->
+                                <fa:ImageAwesome x:Name="ClassIcon" DockPanel.Dock="Left" Icon="Solid_Palette" Width="14" Height="14"
+                                                 Margin="1,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource MaterialClassBrush}"
+                                                 ToolTip="{Binding ClassName}" />
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding UIndex}" FontWeight="Bold" Margin="0,0,5,0" />
+                                        <TextBlock x:Name="ObjectNameText" Text="{Binding ObjectName.Instanced}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DetailText" Text="{Binding ParentFullPath}" Foreground="{StaticResource EditorMuted}"
+                                               FontSize="11" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ClassName}" Value="DecalMaterial">
+                                    <Setter TargetName="DetailText" Property="Text" Value="{Binding ParentFullPath, StringFormat='Decal · {0}'}" />
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_Stamp" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource DecalMaterialClassBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ClassName}" Value="MaterialInstanceConstant">
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_SlidersH" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceConstantClassBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ClassName}" Value="BioMaterialInstanceConstant">
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_SlidersH" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceConstantClassBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ClassName}" Value="MaterialInstanceTimeVarying">
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_Stopwatch" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceTimeVaryingClassBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EntryHasPendingChanges}" Value="True">
+                                    <Setter TargetName="ObjectNameText" Property="Foreground" Value="{StaticResource EditorDirty}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" />
+            <StackPanel Grid.Column="2" Margin="12" Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}">
+                <TextBlock Text="Material Editor" FontWeight="Bold" Margin="0,0,0,8" />
+                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,12">
+                    Material Editor lists the materials and decal materials in an LE3 or LMP package. Select one to edit its expression graph,
+                    with a preview of it on the right, or create a new one from the Material menu. Apply saves the graph into the material;
+                    save the package to keep it.
+                </TextBlock>
+                <sharedToolControls:RecentsControl x:Name="RecentsController" HorizontalAlignment="Left" />
+            </StackPanel>
+            <local:MaterialGraphEditor x:Name="Editor" Grid.Column="2"
+                                       Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, FallbackValue=Collapsed}" />
+        </Grid>
+    </DockPanel>
+</bases:WPFBase>

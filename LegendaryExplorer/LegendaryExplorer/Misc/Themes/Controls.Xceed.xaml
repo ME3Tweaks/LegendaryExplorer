@@ -139,8 +139,7 @@
     </Style>
 
     <!-- StaticResource requires these to be defined earlier in this same dictionary than their first use
-         below (WPF does not allow forward references for StaticResource), hence declared here rather than
-         alongside the rest of the converters further down with the ColorPicker section. -->
+         below (WPF does not allow forward references for StaticResource). -->
     <BooleanToVisibilityConverter x:Key="Theme.BooleanToVisibilityConverter"/>
     <xctk:InverseBoolConverter x:Key="Theme.InverseBoolConverter"/>
 
@@ -465,235 +464,27 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}"/>
     </Style>
 
-    <!-- ============================== ColorPicker (full template copy) ==============================
-         The fork's own Generic.xaml hardcodes Background="White" directly on internal elements and
-         references StaticResources local to that same file (ColorPickerDarkBorderBrush, PopupBackgroundBrush,
-         CheckerBrush, DownArrowGeometry from Common.xaml/Glyphs.xaml), which a plain Setter-level Style
-         override can't reach - so this is a full re-implementation of the control's ControlTemplate,
-         simplified (no checkerboard alpha swatch, no chrome-drawn button bevels) but visually complete. -->
-
-    <xctk:ColorToSolidColorBrushConverter x:Key="Theme.ColorToSolidColorBrushConverter"/>
-    <xctk:AdditionConverter x:Key="Theme.AdditionConverter"/>
-    <xctk:ColorModeToTabItemSelectedConverter x:Key="Theme.ColorModeToTabItemSelectedConverter"/>
-
-    <Style x:Key="Theme.ColorDisplayStyle" TargetType="ContentControl">
-        <Setter Property="Focusable" Value="False"/>
-        <Setter Property="ContentTemplate">
-            <Setter.Value>
-                <DataTemplate>
-                    <Border Background="{DynamicResource Theme.Background.Control}" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1">
-                        <Rectangle Fill="{Binding SelectedColor, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=xctk:ColorPicker}, Converter={StaticResource Theme.ColorToSolidColorBrushConverter}}"/>
-                    </Border>
-                </DataTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="Theme.ColorItemContainerStyle" TargetType="{x:Type ListBoxItem}">
-        <Setter Property="ToolTip" Value="{Binding Name}"/>
-        <Setter Property="Padding" Value="1"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type ListBoxItem}">
-                    <Border x:Name="Bd" BorderThickness="1" Background="Transparent" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.Foreground.Primary}"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <DataTemplate x:Key="Theme.ColorItemTemplate">
-        <Border Background="{DynamicResource Theme.Background.Control}" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1" Margin="2">
-            <Rectangle Width="14" Height="14" Fill="{Binding Color, Converter={StaticResource Theme.ColorToSolidColorBrushConverter}}"/>
-        </Border>
-    </DataTemplate>
-
-    <Style x:Key="Theme.ColorListStyle" TargetType="ListBox">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="MaxHeight" Value="500"/>
-        <Setter Property="Width" Value="{Binding MaxDropDownWidth, RelativeSource={RelativeSource AncestorType={x:Type xctk:ColorPicker}}, Converter={StaticResource Theme.AdditionConverter}, ConverterParameter=-18}"/>
-        <Setter Property="ItemsPanel">
-            <Setter.Value>
-                <ItemsPanelTemplate>
-                    <WrapPanel Width="{Binding ActualWidth, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=ListBox}, Converter={StaticResource Theme.AdditionConverter}, ConverterParameter=-4}"/>
-                </ItemsPanelTemplate>
-            </Setter.Value>
-        </Setter>
-        <Setter Property="ItemContainerStyle" Value="{StaticResource Theme.ColorItemContainerStyle}"/>
-        <Setter Property="ItemTemplate" Value="{StaticResource Theme.ColorItemTemplate}"/>
-        <Setter Property="SelectionMode" Value="Single"/>
-    </Style>
-
-    <Style x:Key="Theme.ColorPickerToggleButtonStyle" TargetType="ToggleButton">
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
-                    <Grid SnapsToDevicePixels="True">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.ColumnSpan="2" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-                            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
-                        </Border>
-                        <Border Grid.Column="1" Width="18"
-                                Visibility="{Binding ShowDropDownButton, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=xctk:ColorPicker}, Converter={StaticResource Theme.BooleanToVisibilityConverter}}"
-                                Background="{DynamicResource Theme.Background.ControlHover}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1,0,0,0">
-                            <Path Width="8" Height="4" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Theme.Foreground.Primary}" StrokeThickness="1.4"
-                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <ControlTemplate x:Key="Theme.ColorPickerTabItemTemplate" TargetType="{x:Type xctk:ColorPickerTabItem}">
-        <Border x:Name="mainBorder" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1,1,1,0" Background="{TemplateBinding Background}" Margin="0">
-            <ContentPresenter x:Name="contentPresenter" ContentSource="Header" Focusable="False" Margin="6,3" RecognizesAccessKey="True"/>
-        </Border>
-        <ControlTemplate.Triggers>
-            <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="mainBorder" Property="Background" Value="{DynamicResource Theme.Background.Overlay}"/>
-                <Setter TargetName="mainBorder" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
-            </Trigger>
-        </ControlTemplate.Triggers>
-    </ControlTemplate>
+    <!-- ============================== ColorPicker (Setter-only overrides) ==============================
+         The ColorPicker and ColorCanvas templates in DotNetProjects.Wpf.Extended.Toolkit draw their chrome from themeable brush
+         properties, so dark mode needs only these setters. The canvas in a picker's drop-down inherits the picker's brushes. -->
 
     <Style TargetType="{x:Type xctk:ColorPicker}">
         <Setter Property="Background" Value="{DynamicResource Theme.Background.Control}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Primary}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="ButtonStyle" Value="{StaticResource Theme.ColorPickerToggleButtonStyle}"/>
-        <Setter Property="IsTabStop" Value="False"/>
-        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="MaxDropDownWidth" Value="350"/>
+        <Setter Property="DropDownBackground" Value="{DynamicResource Theme.Background.Overlay}"/>
         <Setter Property="HeaderBackground" Value="{DynamicResource Theme.Background.Panel}"/>
         <Setter Property="HeaderForeground" Value="{DynamicResource Theme.Foreground.Secondary}"/>
-        <Setter Property="DropDownBackground" Value="{DynamicResource Theme.Background.Overlay}"/>
         <Setter Property="TabBackground" Value="{DynamicResource Theme.Background.Panel}"/>
         <Setter Property="TabForeground" Value="{DynamicResource Theme.Foreground.Primary}"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type xctk:ColorPicker}">
-                    <Grid>
-                        <ToggleButton x:Name="PART_ColorPickerToggleButton" IsTabStop="True" MinHeight="22"
-                                      Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                      Padding="{TemplateBinding Padding}"
-                                      IsChecked="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                                      IsHitTestVisible="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Theme.InverseBoolConverter}}"
-                                      Style="{TemplateBinding ButtonStyle}">
-                            <Grid Margin="2">
-                                <ContentControl x:Name="ColorOnly" Style="{StaticResource Theme.ColorDisplayStyle}"/>
-                                <Border x:Name="ColorAndName" Background="{DynamicResource Theme.Background.Control}" Visibility="Hidden">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ContentControl HorizontalAlignment="Left" Width="20" Margin="2,1,4,1" Style="{StaticResource Theme.ColorDisplayStyle}"/>
-                                        <TextBlock Text="{Binding SelectedColorText, RelativeSource={RelativeSource TemplatedParent}}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                        </ToggleButton>
-                        <Popup x:Name="PART_ColorPickerPalettePopup" VerticalAlignment="Bottom"
-                               IsOpen="{Binding ElementName=PART_ColorPickerToggleButton, Path=IsChecked}"
-                               StaysOpen="False" AllowsTransparency="True" Focusable="False"
-                               HorizontalOffset="1" VerticalOffset="1" PopupAnimation="Slide"
-                               Width="{TemplateBinding MaxDropDownWidth}">
-                            <Border BorderThickness="1" Background="{TemplateBinding DropDownBackground}" BorderBrush="{DynamicResource Theme.Border}" Padding="3">
-                                <TabControl x:Name="ColorPickerTabControl" Background="Transparent"
-                                            SelectedIndex="{Binding ColorMode, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Theme.ColorModeToTabItemSelectedConverter}}">
-                                    <xctk:ColorPickerTabItem x:Name="StandardTabItem" Header="{Binding StandardTabHeader, RelativeSource={RelativeSource TemplatedParent}}"
-                                                              Background="{TemplateBinding TabBackground}" Foreground="{TemplateBinding TabForeground}"
-                                                              Template="{StaticResource Theme.ColorPickerTabItemTemplate}">
-                                        <Grid Margin="4">
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto"/>
-                                                <RowDefinition Height="Auto"/>
-                                                <RowDefinition Height="Auto"/>
-                                            </Grid.RowDefinitions>
-                                            <Grid Grid.Row="0" Visibility="{TemplateBinding ShowAvailableColors, Converter={StaticResource Theme.BooleanToVisibilityConverter}}">
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition/>
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock Text="{TemplateBinding AvailableColorsHeader}" Background="{TemplateBinding HeaderBackground}"
-                                                               Foreground="{TemplateBinding HeaderForeground}" Padding="2" Margin="0,0,0,1"/>
-                                                    <ListBox x:Name="PART_AvailableColors" Grid.Row="1" ItemsSource="{Binding AvailableColors, RelativeSource={RelativeSource TemplatedParent}}"
-                                                             Style="{StaticResource Theme.ColorListStyle}"/>
-                                                </Grid>
-                                            </Grid>
-                                            <Grid Grid.Row="1" Visibility="{TemplateBinding ShowStandardColors, Converter={StaticResource Theme.BooleanToVisibilityConverter}}">
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock Text="{TemplateBinding StandardColorsHeader}" Background="{TemplateBinding HeaderBackground}"
-                                                               Foreground="{TemplateBinding HeaderForeground}" Padding="2" Margin="0,1,0,1"/>
-                                                    <ListBox x:Name="PART_StandardColors" Grid.Row="1" ItemsSource="{Binding StandardColors, RelativeSource={RelativeSource TemplatedParent}}"
-                                                             Style="{StaticResource Theme.ColorListStyle}"/>
-                                                </Grid>
-                                            </Grid>
-                                            <Grid Grid.Row="2" Margin="0,1,0,1" Visibility="{TemplateBinding ShowRecentColors, Converter={StaticResource Theme.BooleanToVisibilityConverter}}">
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="22"/>
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock Text="{TemplateBinding RecentColorsHeader}" Background="{TemplateBinding HeaderBackground}"
-                                                               Foreground="{TemplateBinding HeaderForeground}" Padding="2" Margin="0,1,0,1"/>
-                                                    <ListBox x:Name="PART_RecentColors" Grid.Row="1" ItemsSource="{Binding RecentColors, RelativeSource={RelativeSource TemplatedParent}}"
-                                                             Style="{StaticResource Theme.ColorListStyle}"/>
-                                                </Grid>
-                                            </Grid>
-                                        </Grid>
-                                    </xctk:ColorPickerTabItem>
-                                    <xctk:ColorPickerTabItem x:Name="AdvancedTabItem" Header="{Binding AdvancedTabHeader, RelativeSource={RelativeSource TemplatedParent}}"
-                                                              Background="{TemplateBinding TabBackground}" Foreground="{TemplateBinding TabForeground}"
-                                                              Template="{StaticResource Theme.ColorPickerTabItemTemplate}">
-                                        <Grid Width="{Binding MaxDropDownWidth, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Theme.AdditionConverter}, ConverterParameter=-18}">
-                                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Hidden">
-                                                <xctk:ColorCanvas Background="Transparent" BorderThickness="0"
-                                                                  Foreground="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"
-                                                                  UsingAlphaChannel="{Binding UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}}"
-                                                                  SelectedColor="{Binding SelectedColor, RelativeSource={RelativeSource TemplatedParent}}"/>
-                                            </ScrollViewer>
-                                        </Grid>
-                                    </xctk:ColorPickerTabItem>
-                                </TabControl>
-                            </Border>
-                        </Popup>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="DisplayColorAndName" Value="True">
-                            <Setter TargetName="ColorOnly" Property="Visibility" Value="Collapsed"/>
-                            <Setter TargetName="ColorAndName" Property="Visibility" Value="Visible"/>
-                        </Trigger>
-                        <Trigger Property="ShowTabHeaders" Value="False">
-                            <Setter Property="Visibility" Value="Collapsed" TargetName="StandardTabItem"/>
-                            <Setter Property="Visibility" Value="Collapsed" TargetName="AdvancedTabItem"/>
-                        </Trigger>
-                        <Trigger Property="ShowDropDownButton" Value="False">
-                            <Setter Property="BorderThickness" Value="1"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="ControlBackground" Value="{DynamicResource Theme.Background.Control}"/>
+        <Setter Property="ControlHoverBackground" Value="{DynamicResource Theme.Background.ControlHover}"/>
+        <Setter Property="ControlPressedBackground" Value="{DynamicResource Theme.Background.ControlPressed}"/>
+        <Setter Property="ControlBorderBrush" Value="{DynamicResource Theme.Border}"/>
+        <Setter Property="AccentBrush" Value="{DynamicResource Theme.Accent}"/>
+        <Setter Property="SecondaryForeground" Value="{DynamicResource Theme.Foreground.Secondary}"/>
+        <Setter Property="CheckerLightBrush" Value="{DynamicResource Theme.Checker.Light}"/>
+        <Setter Property="CheckerDarkBrush" Value="{DynamicResource Theme.Checker.Dark}"/>
     </Style>
 
 </ResourceDictionary>

@@ -136,7 +136,33 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor
                 return new StructProperty("VectorParameterValue", props);
             }
         }
-        public CFVector4 ParameterValue { get; set; }
+        private CFVector4 _parameterValue;
+        /// <summary>The LinearColor: W is R, X is G, Y is B, Z is A</summary>
+        public CFVector4 ParameterValue
+        {
+            get => _parameterValue;
+            set
+            {
+                if (_parameterValue != null) _parameterValue.PropertyChanged -= ParameterValue_PropertyChanged;
+                _parameterValue = value;
+                if (_parameterValue != null) _parameterValue.PropertyChanged += ParameterValue_PropertyChanged;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ParameterColor));
+            }
+        }
+
+        private void ParameterValue_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e) => OnPropertyChanged(nameof(ParameterColor));
+
+        /// <summary>The parameter as the linear color an HdrFloat color picker edits, null without a value</summary>
+        public System.Windows.Media.Color? ParameterColor
+        {
+            get => ParameterValue is { } v ? System.Windows.Media.Color.FromScRgb(v.Z, v.W, v.X, v.Y) : null;
+            set
+            {
+                if (value is { } color && ParameterValue is { } v)
+                    v.Set(color.ScR, color.ScG, color.ScB, color.ScA);
+            }
+        }
 
         /// <summary>
         /// SMAVectorParameter only

@@ -1157,6 +1157,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     case "LevelEditor":
                         new LevelEditor.LevelEditor(exp).Show();
                         break;
+                    case "MaterialEditor":
+                        if (MaterialEditor.MaterialGraphDocument.Supports(exp))
+                        {
+                            MaterialEditor.MaterialEditorWindow.Open(exp);
+                        }
+                        break;
                 }
             }
         }
@@ -1185,6 +1191,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
                         return exp.ClassName == "WwiseBank";
                     case "LevelEditor":
                         return exp.ClassName is "Level" or "World" || exp.IsA("Actor") || (exp.ClassName is "StaticMeshComponent" && exp.Parent?.ClassName is "StaticMeshCollectionActor");
+                    case "MaterialEditor":
+                        return MaterialEditor.MaterialGraphDocument.Supports(exp);
                 }
             }
 
@@ -3072,6 +3080,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             ExportLoaders[MeshRendererTab_MeshRenderer] = MeshRenderer_Tab;
             ExportLoaders[JPEXLauncherTab_JPEXLauncher] = JPEXLauncher_Tab;
             ExportLoaders[TlkEditorTab_TlkEditor] = TlkEditor_Tab;
+            ExportLoaders[MaterialGraphEditorTab_MaterialGraphLoader] = MaterialGraphEditor_Tab;
             ExportLoaders[MaterialEditorTab_MaterialEditorExportLoader] = MaterialEditor_Tab;
             ExportLoaders[MaterialViewerTab_MaterialExportLoader] = MaterialViewer_Tab;
             ExportLoaders[ScriptTab_UnrealScriptIDE] = Script_Tab;
@@ -3098,6 +3107,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="goToEntry"></param>
         public void LoadPackage(IMEPackage package, int goToIndex = 0, string goToEntry = null)
         {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
             var packageFilePath = package.FilePath;
             try
@@ -3129,6 +3139,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         public void LoadFile(string s, int goToIndex = 0, string goToEntry = null)
         {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
             try
             {
@@ -3465,6 +3476,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         public override void HandleUpdate(List<PackageUpdate> updates)
         {
+            MaterialGraphEditorTab_MaterialGraphLoader.PackageChanged(updates);
             List<PackageChange> changes = updates.ConvertAll(x => x.Change);
             if (changes.Any(x => x.HasFlag(PackageChange.Name)))
             {
@@ -3688,6 +3700,14 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="isRefresh">true if this is just a refresh of the currently-loaded export</param>
         private void Preview(bool isRefresh = false)
         {
+            // Leaving the material being edited drops its edits that haven't been applied: if the user doesn't agree, it's selected again
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(TryGetSelectedEntry(out IEntry next) ? next : null))
+            {
+                int material = MaterialGraphEditorTab_MaterialGraphLoader.EditedMaterial.UIndex;
+                Dispatcher.BeginInvoke(() => GoToNumber(material));
+                return;
+            }
+
             if (!TryGetSelectedEntry(out IEntry selectedEntry))
             {
                 foreach ((ExportLoaderControl exportLoader, TabItem tab) in ExportLoaders)
@@ -4452,6 +4472,18 @@ namespace LegendaryExplorer.Tools.PackageEditor
             LeftSide_ListView.Style = TryFindResource(typeof(ListBox)) as Style;
         }
 
+        // Before the Closing handlers: WPFBase's tears the window down once it lets it close
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null))
+            {
+                MainWindow.LEXMainWindow.IsAllowedToClose = false;
+                e.Cancel = true;
+                return;
+            }
+            base.OnClosing(e);
+        }
+
         private void PackageEditorWPF_Closing(object sender, CancelEventArgs e)
         {
             if (!e.Cancel)
@@ -4609,12 +4641,6 @@ namespace LegendaryExplorer.Tools.PackageEditor
             Task.Run(() => ShaderCacheManipulator.CompactSeekFreeShaderCaches(Pcc)).ContinueWithOnUIThread(_ => IsBusy = false);
         }
 
-        private void InterpreterWPF_LinearColorWheel_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            Settings.Interpreter_ShowLinearColorWheel =
-                !Settings.Interpreter_ShowLinearColorWheel;
-        }
-
         private void ShowExportMetadataInTree_Clicked(object sender, RoutedEventArgs e)
         {
             Settings.PackageEditor_ShowTreeEntrySubText =
@@ -4696,6 +4722,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         public void LoadFileFromStream(Stream packageStream, string associatedFilePath, int goToIndex = 0, string goToEntry = null)
         {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
             try
             {

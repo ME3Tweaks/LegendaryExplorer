@@ -189,6 +189,12 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         public bool ForceAllowMaterialPorting { get; set; }
 
         /// <summary>
+        /// Whether ported materials bring their shader maps from the source's local shader cache. Reading that cache parses all of it, so a port whose
+        /// materials will be recompiled anyway can set this to false.
+        /// </summary>
+        public bool PortShaderMaps { get; set; } = true;
+
+        /// <summary>
         /// Cache used to look up source-game packages during cross-game function relinking (see <see cref="IsCrossGame"/>
         /// and <see cref="Relinker.RelinkAll"/>). Lazily created by <see cref="GetOrCreateCrossGameFunctionSourceCache"/>
         /// on first use and reused for every relink call that shares this RelinkerOptionsPackage instance, instead of a

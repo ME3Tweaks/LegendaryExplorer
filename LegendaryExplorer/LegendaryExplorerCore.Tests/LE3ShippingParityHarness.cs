@@ -24,21 +24,21 @@ namespace LegendaryExplorerCore.Tests;
 
 /// <summary>
 /// Opt-in offline parity harness: compares the LE3 offline material shader compiler with the shipping
-/// RefShaderCache-PC-D3D-SM5.upk material shader maps. Skipped unless LE3_PARITY_DECOOKED is set.
-/// Read-only: opens decooked packages and the shipping cache for reading, never saves or launches anything.
-/// Env vars: LE3_PARITY_DECOOKED (folder of decooked LE3 .pcc), LE3_PARITY_MAX_PACKAGES, LE3_PARITY_MAX_MATERIALS,
+/// material shader maps from the detected LE3 installation, using the embedded base material graphs.
+/// Set LE3_PARITY_INSTANCES=1 to sweep cooked material instances with their own static shader map.
+/// Env vars: LE3_PARITY_MAX_PACKAGES, LE3_PARITY_MAX_MATERIALS,
 /// LE3_PARITY_REPORT (report path), LE3_PARITY_GAME (…\Game\ME3 root), LE3_PARITY_THREADS (jobs per material),
 /// LE3_PARITY_MAX_MINUTES (time budget, default 20), LE3_PARITY_DUMP_DIR (optional: dump a few differing pairs),
 /// LE3_PARITY_MATERIALS (optional ';'-separated full object paths), LE3_PARITY_INSPECT_DIR (optional diagnostics),
+/// LE3_PARITY_INSTANCE_LIST (one "object path @ package filename" per line),
+/// LE3_PARITY_SHIPPING_PAIR (instance filter in "vertex factory|shader type" form), LE3_PARITY_MEMBERSHIP_ONLY,
 /// LE3_PARITY_SKIP_PACKAGES (skip the first N packages).
 /// </summary>
 [TestClass]
-public class LE3ShippingParityHarness
+[DoNotParallelize]
+public partial class LE3ShippingParityHarness
 {
-    private const string DefaultGameRoot = @"S:\SteamLibrary\steamapps\common\Mass Effect Legendary Edition\Game\ME3";
     private static readonly string InspectionDirectory = Environment.GetEnvironmentVariable("LE3_PARITY_INSPECT_DIR");
-    // Base materials: the decooker does not keep the cooked SM3 resource, so compare against the cooked copy's.
-    private static readonly ConcurrentDictionary<ExportEntry, MaterialResource> CookedBaseResources = new();
     // Cooked resources index their own package; keep their textures as paths so they can be compared by identity.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MaterialResource, string[]> ShippingTexturePaths = new();
 
@@ -47,6 +47,8 @@ public class LE3ShippingParityHarness
             .Select(u => cookedPackage.GetEntry(u)?.InstancedFullPath ?? $"<missing {u}>").ToArray());
     // Stop after the resource-field comparison: no uniform compare, plan or compile.
     private static readonly bool ResourceOnly = Environment.GetEnvironmentVariable("LE3_PARITY_RESOURCE_ONLY") == "1";
+    private static readonly bool MembershipOnly = Environment.GetEnvironmentVariable("LE3_PARITY_MEMBERSHIP_ONLY") == "1";
+    private static readonly string[] ShippingPair = Environment.GetEnvironmentVariable("LE3_PARITY_SHIPPING_PAIR")?.Split('|', 2);
 
     private enum JobKind
     {
@@ -79,11 +81,10 @@ public class LE3ShippingParityHarness
     private sealed class Stats
     {
         public int Packages, PackagesFailedToOpen, Materials;
-        public int NoShippingMap, NoExactKeyButBaseIdPresent, WithShippingMap;
         public int TranslateFailed, PlanFailed, CompilePartial, FullyCompiled;
         public int MembershipMatch, MembershipMismatch, PlanSubsetOfShipping, UniformMatch, UniformMismatch, UniformNotComparable;
         public int MaterialsAllJobsMatchBytes, MaterialsAllJobsMatchDisasm, MaterialsWithAnyDifferent;
-        public int ResourceBinaryErrors, Exceptions;
+        public int Exceptions;
         public long MissingPermutations, UnexpectedPermutations;
         public int JobsTotal;
         public readonly Dictionary<JobKind, int> JobKinds = new();
@@ -97,10 +98,9 @@ public class LE3ShippingParityHarness
         public readonly List<string> MembershipExamples = new();
         public readonly List<string> UniformExamples = new();
         public readonly List<string> SkippedReasons = new();
-        public int EmptyResourceId;
         // lookup counters (used on the lookup Stats instance)
         public int ExactHit, NotInDb, CookedExportMissing, CookedIdEmpty, CookedKeyNoMap, CookedOpenErrors;
-        public int NameUnique, NameAmbiguousShipping, NameAmbiguousDecooked, NameNotInShipping;
+        public int InstanceParentMissing, InstanceGraphMissing, InstanceLocalMaps;
         public readonly Dictionary<string, List<string>> Samples = new();
         public void Sample(string kind, string text)
         {
@@ -118,18 +118,16 @@ public class LE3ShippingParityHarness
         public void Merge(Stats o)
         {
             Packages += o.Packages; PackagesFailedToOpen += o.PackagesFailedToOpen; Materials += o.Materials;
-            NoShippingMap += o.NoShippingMap; NoExactKeyButBaseIdPresent += o.NoExactKeyButBaseIdPresent; WithShippingMap += o.WithShippingMap;
             TranslateFailed += o.TranslateFailed; PlanFailed += o.PlanFailed; CompilePartial += o.CompilePartial; FullyCompiled += o.FullyCompiled;
             MembershipMatch += o.MembershipMatch; MembershipMismatch += o.MembershipMismatch; PlanSubsetOfShipping += o.PlanSubsetOfShipping;
             UniformMatch += o.UniformMatch; UniformMismatch += o.UniformMismatch; UniformNotComparable += o.UniformNotComparable;
             MaterialsAllJobsMatchBytes += o.MaterialsAllJobsMatchBytes; MaterialsAllJobsMatchDisasm += o.MaterialsAllJobsMatchDisasm;
-            MaterialsWithAnyDifferent += o.MaterialsWithAnyDifferent; ResourceBinaryErrors += o.ResourceBinaryErrors; Exceptions += o.Exceptions;
+            MaterialsWithAnyDifferent += o.MaterialsWithAnyDifferent; Exceptions += o.Exceptions;
             MissingPermutations += o.MissingPermutations; UnexpectedPermutations += o.UnexpectedPermutations; JobsTotal += o.JobsTotal;
             InstrEqual += o.InstrEqual; InstrOursLess += o.InstrOursLess; InstrOursMore += o.InstrOursMore; DiffSameOpcodes += o.DiffSameOpcodes;
-            EmptyResourceId += o.EmptyResourceId;
             ExactHit += o.ExactHit; NotInDb += o.NotInDb; CookedExportMissing += o.CookedExportMissing; CookedIdEmpty += o.CookedIdEmpty;
-            CookedKeyNoMap += o.CookedKeyNoMap; CookedOpenErrors += o.CookedOpenErrors; NameUnique += o.NameUnique;
-            NameAmbiguousShipping += o.NameAmbiguousShipping; NameAmbiguousDecooked += o.NameAmbiguousDecooked; NameNotInShipping += o.NameNotInShipping;
+            CookedKeyNoMap += o.CookedKeyNoMap; CookedOpenErrors += o.CookedOpenErrors;
+            InstanceParentMissing += o.InstanceParentMissing; InstanceGraphMissing += o.InstanceGraphMissing; InstanceLocalMaps += o.InstanceLocalMaps;
             foreach (var kv in o.Samples) foreach (var t in kv.Value) Sample(kv.Key, t);
             foreach (var p in o.JobKinds) JobKinds[p.Key] = JobKinds.GetValueOrDefault(p.Key) + p.Value;
             MergeGroups(Failures, o.Failures); MergeGroups(DiffPatterns, o.DiffPatterns); MergeGroups(UniformDiffPatterns, o.UniformDiffPatterns);
@@ -165,34 +163,29 @@ public class LE3ShippingParityHarness
     [TestCategory("ShippingParity")]
     public void CompareOfflineCompilerWithShippingShaderMaps()
     {
-        string decooked = Environment.GetEnvironmentVariable("LE3_PARITY_DECOOKED");
-        if (string.IsNullOrWhiteSpace(decooked))
-            Assert.Inconclusive("Set LE3_PARITY_DECOOKED to a folder of decooked LE3 packages to run the shipping parity harness.");
-        Assert.IsTrue(Directory.Exists(decooked), "LE3_PARITY_DECOOKED folder does not exist: " + decooked);
+        using var archive = new MaterialGraphArchive(MEGame.LE3);
 
+        WithInstalledGame(gameRoot => CompareOfflineCompilerWithShippingShaderMaps(gameRoot, archive));
+    }
+
+    private static void CompareOfflineCompilerWithShippingShaderMaps(string gameRoot, MaterialGraphArchive archive)
+    {
         int maxPackages = EnvInt("LE3_PARITY_MAX_PACKAGES", int.MaxValue);
         int maxMaterials = EnvInt("LE3_PARITY_MAX_MATERIALS", int.MaxValue);
         int skipPackages = EnvInt("LE3_PARITY_SKIP_PACKAGES", 0);
         int threads = EnvInt("LE3_PARITY_THREADS", 4); // parallel shader compiles within one material
         int packageThreads = EnvInt("LE3_PARITY_PACKAGE_THREADS", Math.Max(1, Environment.ProcessorCount / 2)); // packages processed concurrently
         double maxMinutes = EnvInt("LE3_PARITY_MAX_MINUTES", 20);
-        string gameRoot = Environment.GetEnvironmentVariable("LE3_PARITY_GAME");
-        if (string.IsNullOrWhiteSpace(gameRoot)) gameRoot = DefaultGameRoot;
         string reportPath = Environment.GetEnvironmentVariable("LE3_PARITY_REPORT");
         if (string.IsNullOrWhiteSpace(reportPath)) reportPath = Path.Combine(Path.GetTempPath(), "le3_parity_report.txt");
         string dumpDir = Environment.GetEnvironmentVariable("LE3_PARITY_DUMP_DIR");
 
-        GlobalTest.Init();
-        // The reader resolves the shader cache from the LE3 default game path; tests normally point that at the
-        // mini test game, so aim it at the real install for this opt-in run only.
-        LE3Directory.DefaultGamePath = gameRoot;
         string cachePath = RefShaderCacheReader.ShaderFilePath(MEGame.LE3);
         Assert.IsTrue(cachePath != null && File.Exists(cachePath), "Shipping shader cache not found: " + cachePath);
         string shaderDir = Path.Combine(gameRoot, "Engine", "Shaders");
         Assert.IsTrue(Directory.Exists(shaderDir), "Shader sources not found: " + shaderDir);
 
         var total = Stopwatch.StartNew();
-        var stats = new Stats();
         var snapshot = LE3ShaderSourceSnapshot.FromDirectory(shaderDir, 1252);
 
         // One pass over the shipping cache to learn which material shader maps exist.
@@ -201,18 +194,20 @@ public class LE3ShippingParityHarness
         var index = ShippingIndex.Build();
         long setupMs = sw.ElapsedMilliseconds;
 
-        // Census of the whole decooked set (object names + per-package material counts), used for unique-name fallback
-        // and to report how many materials the skipped EffectsMaterials packages hold.
-        var allPackagePaths = Directory.EnumerateFiles(decooked, "*.pcc", SearchOption.TopDirectoryOnly)
-            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        bool instanceMode = Environment.GetEnvironmentVariable("LE3_PARITY_INSTANCES") == "1";
+        using var cooked = new CookedResolver(gameRoot, archive);
+        var graphBlocks = archive.Blocks.ToDictionary(block => $"{block.Number}/{block.SourcePackage}.pcc",
+            StringComparer.OrdinalIgnoreCase);
+        IMEPackage OpenGraphs(string path) => archive.OpenGraphPackage(graphBlocks[path]);
+        IEnumerable<string> allPackagePaths = (instanceMode ? cooked.InstalledPackages : graphBlocks.Keys)
+            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.OrdinalIgnoreCase);
         sw.Restart();
-        var census = DecookedCensus.Build(allPackagePaths);
+        var census = instanceMode ? null : GraphCensus.Build(graphBlocks.Keys, OpenGraphs);
+        if (census != null)
+            Assert.AreEqual(archive.MaterialCount, census.TotalMaterials, "The graph blocks do not match the archive index.");
         long censusMs = sw.ElapsedMilliseconds;
-        using var cooked = new CookedResolver(gameRoot);
 
         bool includeEffects = Environment.GetEnvironmentVariable("LE3_PARITY_INCLUDE_EFFECTS") == "1";
-        // LE3_PARITY_INSTANCES=1: compare MaterialInstance static permutations (exact cooked key only) instead of base materials.
-        bool instanceMode = Environment.GetEnvironmentVariable("LE3_PARITY_INSTANCES") == "1";
         bool onlyEffects = Environment.GetEnvironmentVariable("LE3_PARITY_ONLY_EFFECTS") == "1";
         static bool IsEffects(string path) => Path.GetFileName(path).StartsWith("EffectsMaterials", StringComparison.OrdinalIgnoreCase);
         var skipped = new List<(string Name, int Materials)>();
@@ -220,7 +215,8 @@ public class LE3ShippingParityHarness
         if (onlyEffects) selected = selected.Where(IsEffects);
         else if (!includeEffects)
         {
-            skipped = allPackagePaths.Where(IsEffects).Select(x => (Path.GetFileName(x), census.MaterialsPerPackage.GetValueOrDefault(Path.GetFileName(x)))).ToList();
+            skipped = allPackagePaths.Where(IsEffects).Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(name => (name, census?.MaterialsPerPackage.GetValueOrDefault(name) ?? 0)).ToList();
             selected = selected.Where(x => !IsEffects(x));
         }
         // LE3_PARITY_PACKAGES: optional ';'-separated package file names (without folder) to run exclusively.
@@ -228,24 +224,47 @@ public class LE3ShippingParityHarness
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var onlyMaterials = Environment.GetEnvironmentVariable("LE3_PARITY_MATERIALS")?
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string instanceList = Environment.GetEnvironmentVariable("LE3_PARITY_INSTANCE_LIST");
+        Dictionary<string, HashSet<string>> instancesByPackage = null;
+        if (!string.IsNullOrWhiteSpace(instanceList))
+        {
+            Assert.IsTrue(instanceMode, "LE3_PARITY_INSTANCE_LIST requires instance mode.");
+            instancesByPackage = File.ReadLines(instanceList).Where(line => !string.IsNullOrWhiteSpace(line))
+                .Select(line => line.Split(" @ ", 2, StringSplitOptions.TrimEntries))
+                .GroupBy(parts => parts.Length == 2 && parts.All(part => part.Length != 0)
+                    ? parts[1] : throw new InvalidDataException("Expected an object path and package filename separated by ' @ '."),
+                    StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Select(parts => parts[0]).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                    StringComparer.OrdinalIgnoreCase);
+            Assert.IsTrue(instancesByPackage.Count > 0, "The instance list is empty.");
+            selected = selected.Where(path => instancesByPackage.ContainsKey(Path.GetFileName(path)));
+        }
+        if (ShippingPair != null)
+            Assert.IsTrue(instanceMode && ShippingPair.Length == 2 && ShippingPair.All(part => part.Length != 0),
+                "LE3_PARITY_SHIPPING_PAIR requires instance mode and a vertex factory and shader type separated by '|'.");
         if (onlyPackages is { Length: > 0 })
-            selected = allPackagePaths.Where(x => onlyPackages.Contains(Path.GetFileName(x), StringComparer.OrdinalIgnoreCase));
-        var packagePaths = selected.Skip(skipPackages).Take(maxPackages).ToList();
+            selected = selected.Where(x => onlyPackages.Contains(Path.GetFileName(x), StringComparer.OrdinalIgnoreCase));
+        var packagePaths = selected.GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+            .Skip(skipPackages).Take(maxPackages).SelectMany(group => group).ToList();
         string mode = (onlyEffects ? "ONLY EffectsMaterials*" : includeEffects ? "all packages (EffectsMaterials* included)" : "EffectsMaterials* skipped") +
-            (instanceMode ? "; INSTANCE PERMUTATIONS (exact cooked static key; group (a) = instances)" : "");
+            (instanceMode ? "; INSTANCE PERMUTATIONS (exact cooked static key)" : "") +
+            (MembershipOnly ? "; MEMBERSHIP ONLY" : "") +
+            (ShippingPair == null ? "" : $"; shipping pair {ShippingPair[1]}/{ShippingPair[0]}") +
+            (instancesByPackage == null ? "" : $"; {instancesByPackage.Values.Sum(names => names.Count)} listed instance exports");
 
         var firstShippingInfo = new FirstShaderInfo();
-        using var resolver = new TextureResolver(decooked, cooked.FindTextureDonorFiles);
+        var compileCache = instanceMode ? new InstanceCompileCache() : null;
+        using var resolver = new TextureResolver(gameRoot, cooked.FindTextureDonorFiles, findPrimaryFile: cooked.FindInstalledFile);
         string progressPath = reportPath + ".progress";
         bool budgetHit = false;
         int materialsStarted = 0, packagesDone = 0;
         var dump = new DumpCounter();
         var gate = new object();
         var lastReport = Stopwatch.StartNew();
-        var look = new Stats(); var statsA = new Stats(); var statsB = new Stats();
+        var look = new Stats(); var compared = new Stats();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
-        string Report(bool budget, bool partial) => BuildReport(look, statsA, statsB, firstShippingInfo, resolver, cooked, census, skipped, mode, packagePaths.Count,
-            total.Elapsed, setupMs + censusMs, index, budget, threads, decooked, gameRoot, partial);
+        string Report(bool budget, bool partial) => BuildReport(look, compared, firstShippingInfo, resolver, cooked, census, skipped, mode, packagePaths.Count,
+            total.Elapsed, setupMs + censusMs, index, budget, threads, gameRoot, partial, instanceMode, archive.MaterialCount);
 
         // Packages are independent (separate IMEPackage instances), so process several at once. Each worker keeps
         // local stats that are merged under a lock; a fresh compiler is created per material.
@@ -253,13 +272,14 @@ public class LE3ShippingParityHarness
         {
             if (Volatile.Read(ref materialsStarted) >= maxMaterials) { loopState.Stop(); return; }
             if (total.Elapsed.TotalMinutes >= maxMinutes) { budgetHit = true; loopState.Stop(); return; }
-            var l = new Stats(); var a = new Stats(); var b = new Stats();
+            var l = new Stats(); var a = new Stats();
             var psw = Stopwatch.StartNew();
-            IMEPackage package = null;
-            var opened = new Dictionary<string, IMEPackage>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                package = MEPackageHandler.OpenMEPackage(packagePath);
+                using IMEPackage package = instanceMode ? OpenInstancePackage(packagePath) : OpenGraphs(packagePath);
+                using var imports = instanceMode ? new PackageCache() : null;
+                var localCache = new Lazy<ShaderCache>(() => package.FindExport("SeekFreeShaderCache", "ShaderCache") is { } export
+                    ? ObjectBinary.From<ShaderCache>(export) : null);
                 if (package.Game != MEGame.LE3)
                 {
                     l.SkippedReasons.Add("not LE3: " + Path.GetFileName(packagePath));
@@ -268,34 +288,36 @@ public class LE3ShippingParityHarness
                 {
                     AddMs(l, "open", psw);
                     l.Packages++;
+                    var listed = instancesByPackage?.GetValueOrDefault(Path.GetFileName(packagePath));
                     var materials = package.Exports
                         .Where(e => !e.IsDefaultObject && (instanceMode
                                 ? e.IsA("MaterialInstance") && e.GetProperties().GetProp<BoolProperty>("bHasStaticPermutationResource")?.Value == true
                                 : e.ClassName == "Material" || e.ClassName == "DecalMaterial") &&
-                            (onlyMaterials is not { Length: > 0 } || onlyMaterials.Contains(e.InstancedFullPath, StringComparer.OrdinalIgnoreCase))).ToList();
+                            (onlyMaterials is not { Length: > 0 } || onlyMaterials.Contains(e.InstancedFullPath, StringComparer.OrdinalIgnoreCase)) &&
+                            (listed == null || listed.Contains(e.InstancedFullPath))).ToList();
                     foreach (var material in materials)
                     {
                         if (Interlocked.Increment(ref materialsStarted) > maxMaterials) break;
                         if (total.Elapsed.TotalMinutes >= maxMinutes) { budgetHit = true; break; }
                         if (instanceMode)
                         {
-                            ProcessInstance(material, decooked, opened, index, cooked, snapshot, resolver, l, a, firstShippingInfo, threads, dumpDir, dump);
+                            ProcessInstance(material, imports, localCache, archive, index, cooked, snapshot, resolver, l, a,
+                                firstShippingInfo, threads, dumpDir, dump, compileCache);
                             continue;
                         }
                         try
                         {
-                            var (grp, map) = ResolveMaterial(material, index, cooked, census, l);
-                            if (grp == LookupGroup.Excluded) continue;
-                            var target = grp == LookupGroup.ExactCooked ? a : b;
-                            target.Materials++;
+                            var (map, resource) = ResolveMaterial(material, index, cooked, l);
+                            if (map == null) continue;
+                            a.Materials++;
                             try
                             {
-                                ProcessMaterial(material, snapshot, map, resolver, target, firstShippingInfo, threads, dumpDir, dump);
+                                ProcessMaterial(material, snapshot, map, resource, resolver, a, firstShippingInfo, threads, dumpDir, dump);
                             }
                             catch (Exception e)
                             {
-                                target.Exceptions++;
-                                AddGroup(target.Failures, "harness-exception: " + Normalize(e.GetType().Name + " " + FirstLine(e.Message)), material.InstancedFullPath + " @ " + Path.GetFileName(packagePath));
+                                a.Exceptions++;
+                                AddGroup(a.Failures, "harness-exception: " + Normalize(e.GetType().Name + " " + FirstLine(e.Message)), material.InstancedFullPath + " @ " + Path.GetFileName(packagePath));
                             }
                         }
                         catch (Exception e)
@@ -311,22 +333,17 @@ public class LE3ShippingParityHarness
                 l.PackagesFailedToOpen++;
                 AddGroup(l.Failures, "open-package: " + Normalize(e.GetType().Name + " " + FirstLine(e.Message)), packagePath);
             }
-            finally
-            {
-                package?.Dispose();
-                foreach (var p in opened.Values) p?.Dispose();
-            }
             lock (gate)
             {
-                look.Merge(l); statsA.Merge(a); statsB.Merge(b);
+                look.Merge(l); compared.Merge(a);
                 packagesDone++;
                 try
                 {
-                    File.WriteAllText(progressPath, $"{DateTime.Now:T} packages {packagesDone}/{packagePaths.Count} materials {look.Materials} exact {statsA.Materials} unique-name {statsB.Materials} jobs {statsA.JobsTotal + statsB.JobsTotal} elapsed {total.Elapsed.TotalSeconds:F0}s");
+                    File.WriteAllText(progressPath, $"{DateTime.Now:T} packages {packagesDone}/{packagePaths.Count} materials {look.Materials} exact {compared.Materials} jobs {compared.JobsTotal} elapsed {total.Elapsed.TotalSeconds:F0}s");
                     if (lastReport.Elapsed.TotalSeconds > 90)
                     {
                         lastReport.Restart();
-                        File.WriteAllText(reportPath, Report(true, true));
+                        File.WriteAllText(reportPath, Report(false, true));
                     }
                 }
                 catch { }
@@ -341,110 +358,140 @@ public class LE3ShippingParityHarness
 
     private sealed class DumpCounter { public int N; }
 
-    /// <summary>Instance mode: the decooked base graph compiled with the cooked instance's exact static key.</summary>
-    private sealed record InstanceTarget(ExportEntry BaseMaterial, StaticParameterSet Key, MaterialResource Resource, IReadOnlyList<ExportEntry> Chain);
+    private static bool IsMaterialExport(ExportEntry export) =>
+        export.ClassName is "Material" or "DecalMaterial" || export.IsA("MaterialInstance");
 
-    /// <summary>Walks the decooked parent chain to its base Material. Imported parents are opened from the decooked
-    /// folder by package name (read-only, cached per worker); returns null with a reason when the chain is broken.</summary>
-    private static ExportEntry FindDecookedBase(ExportEntry instance, string decookedFolder, Dictionary<string, IMEPackage> opened, out string reason,
-        List<ExportEntry> chain = null)
+    private static IMEPackage OpenInstancePackage(string path) => MEPackageHandler.UnsafePartialLoad(path,
+        export => export.ClassName == "ShaderCache" || IsMaterialExport(export));
+
+    private sealed record InstanceTarget(ExportEntry BaseMaterial, StaticParameterSet Key, IReadOnlyList<ExportEntry> Chain,
+        ShaderCache LocalShaders, string CookedBaseFile);
+
+    private static ExportEntry FindCookedBase(ExportEntry instance, PackageCache imports, CookedResolver cooked,
+        List<ExportEntry> chain, out string reason)
     {
         reason = null;
         var current = instance;
         for (int depth = 0; depth < 32; depth++)
         {
-            if (current.IsA("Material")) return current;
-            chain?.Add(current);
+            if (current.ClassName is "Material" or "DecalMaterial") return current;
             if (!current.IsA("MaterialInstance")) { reason = $"chain reaches {current.ClassName}"; return null; }
+            chain.Add(current);
             int parentIndex = current.GetProperties().GetProp<ObjectProperty>("Parent")?.Value ?? 0;
-            if (parentIndex == 0 || !current.FileRef.TryGetEntry(parentIndex, out var parent) || parent == null) { reason = "no Parent"; return null; }
-            if (parent is ExportEntry local) { current = local; continue; }
-            string packageName = parent.InstancedFullPath.Split('.')[0];
-            string path = Path.Combine(decookedFolder, packageName + ".pcc");
-            if (!opened.TryGetValue(path, out var pkg))
-            {
-                pkg = File.Exists(path) ? MEPackageHandler.OpenMEPackage(path) : null; // read-only: never saved
-                opened[path] = pkg;
-            }
-            current = pkg?.FindExport(parent.InstancedFullPath);
-            if (current == null) { reason = "imported parent not in decooked folder"; return null; }
+            if (!current.FileRef.TryGetEntry(parentIndex, out var parent) || parent == null) { reason = "no Parent"; return null; }
+            current = parent as ExportEntry ?? cooked.ResolveParent((ImportEntry)parent, imports);
+            if (current == null) { reason = $"unresolved import {parent.InstancedFullPath}"; return null; }
         }
         reason = "parent chain too deep";
         return null;
     }
 
-    // ------------------------------------------------------------------------------------------------
-
-    private enum LookupGroup { ExactCooked, UniqueName, Excluded }
-
-    private static void ProcessInstance(ExportEntry instance, string decookedFolder, Dictionary<string, IMEPackage> opened, ShippingIndex index,
+    private static void ProcessInstance(ExportEntry instance, PackageCache imports, Lazy<ShaderCache> localCache,
+        MaterialGraphArchive archive, ShippingIndex index,
         CookedResolver cooked, LE3ShaderSourceSnapshot snapshot, TextureResolver resolver, Stats look, Stats target, FirstShaderInfo first,
-        int threads, string dumpDir, DumpCounter dump)
+        int threads, string dumpDir, DumpCounter dump, InstanceCompileCache compileCache)
     {
         string where = instance.InstancedFullPath + " @ " + Path.GetFileName(instance.FileRef.FilePath);
         look.Materials++;
+        var sw = Stopwatch.StartNew();
+        Stats failures = look;
         try
         {
-            var chain = new List<ExportEntry>();
-            var baseMaterial = FindDecookedBase(instance, decookedFolder, opened, out string reason, chain);
-            if (baseMaterial == null) { look.NameNotInShipping++; look.Sample("instance: decooked base unresolved (" + reason + ")", where); return; }
-            var sw = Stopwatch.StartNew();
-            var (outcome, map, key, resource, note) = cooked.ResolveInstance(instance, baseMaterial, index);
-            AddMs(look, "lookup", sw);
-            switch (outcome)
+            var binary = ObjectBinary.From<MaterialInstance>(instance);
+            StaticParameterSet key = binary.SM3StaticParameterSet;
+            MaterialResource resource = binary.SM3StaticPermutationResource;
+            if (key == null || resource == null || key.BaseMaterialId == Guid.Empty)
             {
-                case CookedOutcome.Hit: look.ExactHit++; look.Sample("exact", where + note); break;
-                case CookedOutcome.NoMap: look.CookedKeyNoMap++; look.Sample("cooked key has no shipping map", where + note); return;
-                case CookedOutcome.IdEmpty: look.CookedIdEmpty++; look.Sample("cooked copy has no static permutation", where + note); return;
-                case CookedOutcome.OpenError: look.CookedOpenErrors++; look.Sample("cooked open/read error", where + note); return;
-                case CookedOutcome.NotInDb: look.NotInDb++; look.Sample("instance not in object DB", where); return;
-                default: look.CookedExportMissing++; return;
+                look.CookedIdEmpty++;
+                look.Sample("instance has no valid static permutation key", where);
+                return;
             }
+            ShaderCache local = localCache.Value;
+            MaterialShaderMap map;
+            if (local?.MaterialShaderMaps.TryGetValue(key, out map) != true)
+            {
+                local = null;
+                if (!index.ByStaticKey.TryGetValue(key, out map))
+                {
+                    look.CookedKeyNoMap++;
+                    look.Sample("cooked key has no shipping map", $"{where} [{key.BaseMaterialId}]");
+                    return;
+                }
+            }
+
+            if (ShippingPair != null && !map.MeshShaderMaps.Any(mesh =>
+                    mesh?.VertexFactoryType.Instanced == ShippingPair[0] &&
+                    mesh.Shaders.Any(shader => shader.Key.Instanced == ShippingPair[1])))
+                return;
+
+            var chain = new List<ExportEntry>();
+            ExportEntry cookedBase = FindCookedBase(instance, imports, cooked, chain, out string reason);
+            if (cookedBase == null)
+            {
+                look.InstanceParentMissing++;
+                look.Sample("instance parent unresolved", $"{where} [{reason}]");
+                return;
+            }
+            using IMEPackage graphPackage = archive.OpenGraphPackage(cookedBase, out ExportEntry graph);
+            if (graph == null)
+            {
+                look.InstanceGraphMissing++;
+                look.Sample("base graph absent from archive", $"{where} → {cookedBase.MemoryFullPath}");
+                return;
+            }
+            cooked.PrepareGraph(cookedBase, graph, ObjectBinary.From<Material>(cookedBase).SM3MaterialResource);
+            RecordShippingTexturePaths(resource, instance.FileRef);
+            LE3ParityInspection.Write(InspectionDirectory, "cooked", instance, resource);
+            look.ExactHit++;
+            if (local != null) look.InstanceLocalMaps++;
+            look.Sample("exact", $"{where} → {cookedBase.MemoryFullPath} [{(local != null ? "seek-free" : "reference")}]");
             target.Materials++;
-            ProcessMaterial(instance, snapshot, map, resolver, target, first, threads, dumpDir, dump, new InstanceTarget(baseMaterial, key, resource, chain));
+            failures = target;
+            sw.Stop();
+            ProcessMaterial(instance, snapshot, map, resource, resolver, target, first, threads, dumpDir, dump,
+                new InstanceTarget(graph, key, chain, local, cookedBase.FileRef.FilePath), compileCache);
         }
         catch (Exception e)
         {
-            target.Exceptions++;
-            AddGroup(target.Failures, "harness-exception: " + Normalize(e.GetType().Name + " " + FirstLine(e.Message)), where);
+            failures.Exceptions++;
+            AddGroup(failures.Failures, "instance-exception: " + Normalize(e.GetType().Name + " " + FirstLine(e.Message)), where);
+        }
+        finally
+        {
+            AddMs(look, "lookup", sw);
         }
     }
 
-    private static (LookupGroup Group, MaterialShaderMap Map) ResolveMaterial(ExportEntry export, ShippingIndex index, CookedResolver cooked,
-        DecookedCensus census, Stats look)
+    private static (MaterialShaderMap Map, MaterialResource Resource) ResolveMaterial(ExportEntry export, ShippingIndex index,
+        CookedResolver cooked, Stats look)
     {
         string where = export.InstancedFullPath + " @ " + Path.GetFileName(export.FileRef.FilePath);
         look.Materials++;
         var sw = Stopwatch.StartNew();
-        var (outcome, map, note) = cooked.Resolve(export, index);
+        var (outcome, map, resource, note) = cooked.Resolve(export, index);
         AddMs(look, "lookup", sw);
         switch (outcome)
         {
             case CookedOutcome.Hit:
                 look.ExactHit++; look.Sample("exact", where + note);
-                return (LookupGroup.ExactCooked, map);
+                return (map, resource);
             case CookedOutcome.NoMap:
                 look.CookedKeyNoMap++; look.Sample("cooked key has no shipping map", where + note);
-                return (LookupGroup.Excluded, null);
+                break;
             case CookedOutcome.IdEmpty:
                 look.CookedIdEmpty++; look.Sample("cooked ID empty", where);
-                return (LookupGroup.Excluded, null);
+                break;
             case CookedOutcome.OpenError:
                 look.CookedOpenErrors++; look.Sample("cooked open/read error", where + note);
-                return (LookupGroup.Excluded, null);
-            case CookedOutcome.NotInDb: look.NotInDb++; break;
-            case CookedOutcome.ExportMissing: look.CookedExportMissing++; break;
+                break;
+            case CookedOutcome.NotInDb:
+                look.NotInDb++; look.Sample("no exact cooked export", where + note);
+                break;
+            case CookedOutcome.ExportMissing:
+                look.CookedExportMissing++; look.Sample("no exact cooked export", where + note);
+                break;
         }
-        // No cooked copy: unique-name fallback (the FriendlyName is only an object name, so it must be unique on both sides).
-        string name = export.ObjectName.Instanced;
-        int shipping = index.NameCount(name), decooked = census.NameCount(name);
-        if (shipping == 0) { look.NameNotInShipping++; look.Sample("no cooked copy, name not in shipping", where); return (LookupGroup.Excluded, null); }
-        if (shipping > 1) { look.NameAmbiguousShipping++; look.Sample("no cooked copy, name ambiguous in shipping", where + $" ({shipping} maps)"); return (LookupGroup.Excluded, null); }
-        if (decooked > 1) { look.NameAmbiguousDecooked++; look.Sample("no cooked copy, name ambiguous in decooked", where + $" ({decooked} materials)"); return (LookupGroup.Excluded, null); }
-        var byName = index.BaseMapByName(name);
-        if (byName == null) { look.NameNotInShipping++; look.Sample("no cooked copy, only shipping map is a static-param permutation", where); return (LookupGroup.Excluded, null); }
-        look.NameUnique++; look.Sample("unique-name", where);
-        return (LookupGroup.UniqueName, byName);
+        return (null, null);
     }
 
     // LE3_PARITY_MEMBERSHIP_LOG: one line per membership mismatch with the material's selection-relevant properties.
@@ -465,29 +512,17 @@ public class LE3ShippingParityHarness
     }
 
     private static void ProcessMaterial(ExportEntry export, LE3ShaderSourceSnapshot snapshot, MaterialShaderMap map,
-        TextureResolver resolver, Stats stats, FirstShaderInfo first, int threads, string dumpDir, DumpCounter dump,
-        InstanceTarget instance = null)
+        MaterialResource resource, TextureResolver resolver, Stats stats, FirstShaderInfo first, int threads,
+        string dumpDir, DumpCounter dump, InstanceTarget instance = null, InstanceCompileCache compileCache = null)
     {
         string where = export.InstancedFullPath + " @ " + Path.GetFileName(export.FileRef.FilePath);
-        var sw = Stopwatch.StartNew();
-
-        MaterialResource resource;
-        try
-        {
-            resource = instance?.Resource ?? ObjectBinary.From<Material>(export).SM3MaterialResource;
-        }
-        catch (Exception e)
-        {
-            stats.ResourceBinaryErrors++;
-            AddGroup(stats.Failures, "material-binary: " + Normalize(e.GetType().Name + " " + FirstLine(e.Message)), where);
-            return;
-        }
-        stats.WithShippingMap++;
-
         // ---- translate -------------------------------------------------------------------------
-        sw.Restart();
+        var sw = Stopwatch.StartNew();
+        var graphPackage = (instance?.BaseMaterial ?? export).FileRef;
         var compiler = new LE3MaterialShaderCompiler(instance == null ? new ResolvedMaterialCompilationInput(export)
-            : new ResolvedMaterialCompilationInput(instance.BaseMaterial, instance.Key, requestedMaterialInstance: export), null, resolver.Get, null);
+            : new ResolvedMaterialCompilationInput(instance.BaseMaterial, instance.Key, requestedMaterialInstance: export),
+            null, instance == null ? resolver.Get : texture => resolver.Get(texture, instance.CookedBaseFile, export.FileRef.FilePath), null,
+            (path, className) => graphPackage.GetEntryOrAddImport(path, className, "Engine"));
         TranslationResult translation;
         try
         {
@@ -508,11 +543,8 @@ public class LE3ShippingParityHarness
             return;
         }
 
-        LE3ParityInspection.Write(InspectionDirectory, "decooked", export, resource, translation, map);
-        var shippingResource = instance?.Resource ?? (CookedBaseResources.TryRemove(export, out var cookedResource) ? cookedResource : null);
-        if (shippingResource != null)
-            CompareResourceFields(stats, where, shippingResource, translation, instance?.Chain, map, instance != null);
-        else Bump(stats.ResourceFields, "no cooked resource to compare");
+        LE3ParityInspection.Write(InspectionDirectory, "graph", export, resource, translation, map);
+        CompareResourceFields(stats, where, resource, translation, instance?.Chain, map, instance != null);
         if (ResourceOnly) { stats.FullyCompiled++; return; }
 
         // ---- uniform arrays (independent of the plan) ------------------------------------------
@@ -580,13 +612,16 @@ public class LE3ShippingParityHarness
                 stats.MembershipExamples.Add($"{where}: planned {membership.PlannedPermutationCount} vs shipping {membership.ExpectedPermutationCount}; missing(from plan) {membership.MissingPermutations.Count} e.g. [{string.Join(", ", membership.MissingPermutations.Take(3).Select(Describe))}]; unexpected(plan-only) {membership.UnexpectedPermutations.Count} e.g. [{string.Join(", ", membership.UnexpectedPermutations.Take(3).Select(Describe))}]{(membership.Errors.Count > 0 ? "; errors: " + Trunc(membership.Errors[0], 160) : "")}");
         }
 
+        if (MembershipOnly) return;
+
         // ---- compile + per-job compare ---------------------------------------------------------
         sw.Restart();
         var lookup = BuildShippingLookup(map);
         var outcomes = new JobOutcome[plan.Jobs.Count];
+        var cachedJobs = compileCache?.ForMaterial(translation.MaterialHlsl);
         Parallel.For(0, plan.Jobs.Count, new ParallelOptions { MaxDegreeOfParallelism = threads }, i =>
         {
-            outcomes[i] = ProcessJob(compiler, plan.Jobs[i], snapshot, lookup, first);
+            outcomes[i] = ProcessJob(compiler, plan.Jobs[i], snapshot, lookup, first, instance?.LocalShaders, cachedJobs);
         });
         AddMs(stats, "compile+compare", sw);
 
@@ -642,15 +677,69 @@ public class LE3ShippingParityHarness
         }
     }
 
+    private readonly record struct CompiledShader(byte[] Bytecode, int InstructionCount, string Failure)
+    {
+        public static CompiledShader Compile(LE3MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
+        {
+            var result = compiler.CompileShader(job, snapshot);
+            return new CompiledShader(result.Bytecode, result.InstructionCount,
+                result.Success ? null : Normalize(FirstErrorLine(result.Diagnostics)));
+        }
+    }
+
+    // Cooked copies often compile identical inputs. Reuse only the D3D result, then compare each copy
+    // to its own shipping map. This cache belongs to one run and one immutable source snapshot.
+    private sealed class InstanceCompileCache
+    {
+        private const int MaterialCapacity = 192;
+        private readonly Dictionary<string, LinkedListNode<(string Hlsl, ShaderJobCache Jobs)>> materials = new(StringComparer.Ordinal);
+        private readonly LinkedList<(string Hlsl, ShaderJobCache Jobs)> order = new();
+
+        public ShaderJobCache ForMaterial(string hlsl)
+        {
+            lock (materials)
+            {
+                if (materials.TryGetValue(hlsl, out var node))
+                {
+                    order.Remove(node);
+                    order.AddLast(node);
+                    return node.Value.Jobs;
+                }
+                if (materials.Count == MaterialCapacity)
+                {
+                    materials.Remove(order.First.Value.Hlsl);
+                    order.RemoveFirst();
+                }
+                var jobs = new ShaderJobCache();
+                materials.Add(hlsl, order.AddLast((hlsl, jobs)));
+                return jobs;
+            }
+        }
+    }
+
+    private sealed class ShaderJobCache
+    {
+        private readonly ConcurrentDictionary<(ShaderCompileTarget Target, string Macros), CompiledShader> jobs = new();
+
+        public CompiledShader GetOrCompile(LE3MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
+        {
+            // Preserve macro order and distinguish null values, following the exact D3D input.
+            var macros = new StringBuilder();
+            foreach (var (name, value) in job.Macros)
+                macros.Append(name.Length).Append(':').Append(name).Append(value?.Length ?? -1).Append(':').Append(value);
+            return jobs.GetOrAdd((job.Target, macros.ToString()), _ => CompiledShader.Compile(compiler, job, snapshot));
+        }
+    }
+
     private static JobOutcome ProcessJob(LE3MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot,
-        Dictionary<string, ShippingShaderEntry> lookup, FirstShaderInfo first)
+        Dictionary<string, ShippingShaderEntry> lookup, FirstShaderInfo first, ShaderCache localShaders, ShaderJobCache cachedJobs)
     {
         string type = job.Target.ShaderTypeName, vf = job.Target.VertexFactoryTypeName;
         var outcome = new JobOutcome { ShaderType = type, VertexFactory = vf };
-        ShaderCompilationResult result;
+        CompiledShader result;
         try
         {
-            result = compiler.CompileShader(job, snapshot);
+            result = cachedJobs?.GetOrCompile(compiler, job, snapshot) ?? CompiledShader.Compile(compiler, job, snapshot);
         }
         catch (Exception e)
         {
@@ -658,10 +747,10 @@ public class LE3ShippingParityHarness
             outcome.Detail = "exception " + Normalize(e.GetType().Name + " " + FirstLine(e.Message));
             return outcome;
         }
-        if (!result.Success)
+        if (result.Failure != null)
         {
             outcome.Kind = JobKind.CompileFailed;
-            outcome.Detail = Normalize(FirstErrorLine(result.Diagnostics));
+            outcome.Detail = result.Failure;
             return outcome;
         }
         outcome.OursInstr = result.InstructionCount;
@@ -672,7 +761,8 @@ public class LE3ShippingParityHarness
             outcome.Kind = JobKind.NotInShippingMap;
             return outcome;
         }
-        byte[] theirs = RefShaderCacheReader.GetShaderBytecode(MEGame.LE3, shipping.Guid);
+        byte[] theirs = localShaders?.Shaders.TryGetValue(shipping.Guid, out var localShader) == true
+            ? localShader.ShaderByteCode : RefShaderCacheReader.GetShaderBytecode(MEGame.LE3, shipping.Guid);
         if (theirs == null || theirs.Length == 0)
         {
             outcome.Kind = JobKind.ShippingBytecodeMissing;
@@ -723,12 +813,7 @@ public class LE3ShippingParityHarness
         public int TotalMaps, BaseMaps, DuplicateIds;
         public readonly Dictionary<Guid, MaterialShaderMap> ById = new();
         public readonly Dictionary<StaticParameterSet, MaterialShaderMap> ByStaticKey = new();
-        private readonly Dictionary<string, int> nameCounts = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, MaterialShaderMap> baseByName = new(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> SampleNames = new();
-
-        public int NameCount(string name) => nameCounts.GetValueOrDefault(name);
-        public MaterialShaderMap BaseMapByName(string name) => baseByName.GetValueOrDefault(name);
 
         public static ShippingIndex Build()
         {
@@ -758,47 +843,42 @@ public class LE3ShippingParityHarness
                 bool isBase = (sps.StaticSwitchParameters?.Length ?? 0) == 0 && (sps.StaticComponentMaskParameters?.Length ?? 0) == 0 &&
                               (sps.NormalParameters?.Length ?? 0) == 0 && (sps.TerrainWeightParameters?.Length ?? 0) == 0;
                 string name = map.FriendlyName ?? "";
-                index.nameCounts[name] = index.nameCounts.GetValueOrDefault(name) + 1;
                 if (index.SampleNames.Count < 6) index.SampleNames.Add($"{name} (base={isBase})");
-                if (!isBase)
-                {
-                    // Instance permutations: the exact key is the whole StaticParameterSet (bOverride ignored by equality).
-                    if (!index.ByStaticKey.TryAdd(sps, map)) index.DuplicateIds++;
-                    continue;
-                }
+                // Some instances own a map with all parameter lists empty. Index every exact key.
+                if (!index.ByStaticKey.TryAdd(sps, map) && !isBase) index.DuplicateIds++;
+                if (!isBase) continue;
                 index.BaseMaps++;
                 // Exact key: StaticParameterSet with BaseMaterialId = id and empty parameter lists, same equality as the reader's lookup.
                 if (!index.ById.TryAdd(sps.BaseMaterialId, map)) index.DuplicateIds++;
-                index.baseByName[name] = map;
             }
             return index;
         }
     }
 
-    /// <summary>Object-name census of every decooked base material, plus per-package material counts.</summary>
-    private sealed class DecookedCensus
+    /// <summary>Counts archived material graphs by package.</summary>
+    private sealed class GraphCensus
     {
         public int TotalMaterials;
         public readonly Dictionary<string, int> Names = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, int> MaterialsPerPackage = new(StringComparer.OrdinalIgnoreCase);
-        public int NameCount(string name) => Names.GetValueOrDefault(name);
         public int UniqueNames => Names.Count(p => p.Value == 1);
 
-        public static DecookedCensus Build(IReadOnlyList<string> paths)
+        public static GraphCensus Build(IEnumerable<string> paths, Func<string, IMEPackage> openPackage)
         {
-            var census = new DecookedCensus();
+            var census = new GraphCensus();
             Parallel.ForEach(paths, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, path =>
             {
                 try
                 {
-                    using var package = MEPackageHandler.OpenMEPackage(path);
+                    using var package = openPackage(path);
                     if (package.Game != MEGame.LE3) return;
                     var names = package.Exports
                         .Where(e => !e.IsDefaultObject && (e.ClassName == "Material" || e.ClassName == "DecalMaterial"))
                         .Select(e => e.ObjectName.Instanced).ToList();
                     lock (census)
                     {
-                        census.MaterialsPerPackage[Path.GetFileName(path)] = names.Count;
+                        string fileName = Path.GetFileName(path);
+                        census.MaterialsPerPackage[fileName] = census.MaterialsPerPackage.GetValueOrDefault(fileName) + names.Count;
                         census.TotalMaterials += names.Count;
                         foreach (var n in names) census.Names[n] = census.Names.GetValueOrDefault(n) + 1;
                     }
@@ -812,180 +892,165 @@ public class LE3ShippingParityHarness
     private enum CookedOutcome { NotInDb = 0, ExportMissing = 1, OpenError = 2, IdEmpty = 3, NoMap = 4, Hit = 5 }
 
     /// <summary>
-    /// Finds the shipping copy of a decooked material through the prebuilt LE3 object DB and reads its real
+    /// Finds the shipping copy of an archived base material through the LE3 object DB and reads its
     /// MaterialResource.ID. Opened cooked packages are cached (small LRU) and disposed with the resolver.
     /// </summary>
     private sealed class CookedResolver : IDisposable
     {
         private readonly ObjectInstanceDB db;
         private readonly string gameRoot;
+        private readonly MaterialGraphArchive archive;
+        private readonly Dictionary<string, string> installedFiles;
+        private readonly HashSet<string> installedPaths;
         private readonly Dictionary<string, IMEPackage> cache = new(StringComparer.OrdinalIgnoreCase);
         private readonly Queue<string> order = new();
         public string SampleRelativePath;
         public int CandidateFilesTotal, MaterialsWithMultipleFiles, DistinctOpened;
-        // Usage flags overlaid from the cooked copy onto the in-memory decooked material (never saved).
+        // Usage flags overlaid from the cooked copy onto the in-memory graph.
         public int FlagOverlayMaterials, FlagOverlayCount;
         public readonly ConcurrentDictionary<string, int> FlagOverlayNames = new();
         private static readonly bool OverlayCookedFlags = Environment.GetEnvironmentVariable("LE3_PARITY_COOKED_FLAGS") != "0";
 
-        public CookedResolver(string gameRoot)
+        public CookedResolver(string gameRoot, MaterialGraphArchive archive)
         {
             this.gameRoot = gameRoot;
+            this.archive = archive;
             string dbPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LegendaryExplorer", "ObjectDatabases", "LE3.bin");
-            Assert.IsTrue(File.Exists(dbPath), "Object database not found: " + dbPath);
-            // Read fully into memory: Deserialize issues single Stream.Read calls that only MemoryStream satisfies reliably.
-            using var stream = new MemoryStream(File.ReadAllBytes(dbPath));
-            db = ObjectInstanceDB.Deserialize(MEGame.LE3, stream);
+            installedFiles = MELoadedFiles.GetFilesLoadedInGame(MEGame.LE3, gameRootOverride: gameRoot, includeModDLC: false)
+                .Where(pair => pair.Key.EndsWith(".pcc", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(pair => pair.Key, pair => Path.GetFullPath(pair.Value), StringComparer.OrdinalIgnoreCase);
+            installedPaths = installedFiles.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (File.Exists(dbPath))
+            {
+                // Deserialize's bulk reads require a stream that can return every requested byte.
+                using var stream = new MemoryStream(File.ReadAllBytes(dbPath));
+                db = ObjectInstanceDB.Deserialize(MEGame.LE3, stream);
+            }
+            else
+            {
+                db = ObjectInstanceDB.CreateEmpty(MEGame.LE3);
+                foreach (string path in installedPaths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+                {
+                    using IMEPackage package = MEPackageHandler.UnsafePartialLoad(path, _ => false);
+                    db.AddFileToDB(package, path, insertAtStart: false, objectsToAddPredicate: e =>
+                        e.ClassName is "Material" or "DecalMaterial" || e.IsA("Texture2D") || e.IsA("TextureCube"),
+                        gamePathOverride: gameRoot);
+                }
+            }
         }
+
+        public string FindInstalledFile(string fileName) => installedFiles.GetValueOrDefault(fileName);
+        public IEnumerable<string> InstalledPackages => installedPaths;
+
+        public ExportEntry ResolveParent(ImportEntry parent, PackageCache imports)
+        {
+            var export = EntryImporter.ResolveImport(parent, imports, unsafeLoad: true, localDirFiles: [],
+                unsafeLoadDelegate: IsMaterialExport, fileResolver: (fileName, cache) =>
+                    cache.GetCachedPackage(FindInstalledFile(fileName),
+                        openPackageMethod: path => MEPackageHandler.UnsafePartialLoad(path, IsMaterialExport)));
+            return export != null && installedPaths.Contains(export.FileRef.FilePath) ? export : null;
+        }
+
+        private IEnumerable<string> FindIndexedFiles(string objectPath) =>
+            (db.GetFilesContainingObject(objectPath) ?? [])
+            .Select(path => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(gameRoot, path)))
+            .Where(installedPaths.Contains);
 
         public IEnumerable<string> FindTextureDonorFiles(string objectPath)
         {
             lock (this)
-                return db.GetFilesContainingObject(objectPath)?
-                    .Select(path => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(gameRoot, path)))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? Array.Empty<string>();
+                return FindIndexedFiles(objectPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
-        public (CookedOutcome Outcome, MaterialShaderMap Map, string Note) Resolve(ExportEntry export, ShippingIndex index)
+        public (CookedOutcome Outcome, MaterialShaderMap Map, MaterialResource Resource, string Note) Resolve(ExportEntry export, ShippingIndex index)
         {
             lock (this)
             {
                 string ifp = export.InstancedFullPath;
-                var files = db.GetFilesContainingObject(ifp);
-                if (files == null || files.Count == 0) return (CookedOutcome.NotInDb, null, "");
+                string sourceFile = Path.GetFileName(export.FileRef.FilePath ?? "");
+                string qualifiedPath = $"{export.FileRef.FileNameNoExtension}.{ifp}";
+                var files = new[] { FindInstalledFile(sourceFile) }.Where(path => path != null).Concat(FindIndexedFiles(qualifiedPath))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (files.Count == 0) return (CookedOutcome.NotInDb, null, null, "");
                 SampleRelativePath ??= files[0];
                 CandidateFilesTotal += files.Count;
                 if (files.Count > 1) MaterialsWithMultipleFiles++;
-                string decookedFile = Path.GetFileName(export.FileRef.FilePath ?? "");
-                var ordered = files.OrderByDescending(f => string.Equals(Path.GetFileName(f), decookedFile, StringComparison.OrdinalIgnoreCase)).Take(4).ToList();
+                var ordered = files.OrderByDescending(f => string.Equals(Path.GetFileName(f), sourceFile, StringComparison.OrdinalIgnoreCase))
+                    .ThenBy(f => f, StringComparer.OrdinalIgnoreCase);
                 var best = CookedOutcome.ExportMissing;
                 string note = "";
-                foreach (string rel in ordered)
+                foreach (string full in ordered)
                 {
-                    string full = Path.IsPathRooted(rel) ? rel : Path.Combine(gameRoot, rel);
                     IMEPackage package;
                     try { package = Open(full); }
                     catch (Exception e)
                     {
                         best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.OpenError);
-                        note = $" [{Path.GetFileName(rel)}: {e.GetType().Name}]";
+                        note = $" [{Path.GetFileName(full)}: {e.GetType().Name}]";
                         continue;
                     }
-                    var cookedExport = package.FindExport(ifp);
+                    var cookedExport = package.FindExport(qualifiedPath, export.ClassName) ?? package.FindExport(ifp, export.ClassName);
                     if (cookedExport == null) continue;
-                    Guid id;
-                    try { id = ObjectBinary.From<Material>(cookedExport).SM3MaterialResource.ID; }
+                    if (!string.Equals(cookedExport.MemoryFullPath, qualifiedPath, StringComparison.OrdinalIgnoreCase)) continue;
+                    MaterialResource resource;
+                    try { resource = ObjectBinary.From<Material>(cookedExport).SM3MaterialResource; }
                     catch (Exception e)
                     {
                         best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.OpenError);
-                        note = $" [{Path.GetFileName(rel)} binary: {e.GetType().Name}]";
+                        note = $" [{Path.GetFileName(full)} binary: {e.GetType().Name}]";
                         continue;
                     }
-                    if (id == Guid.Empty) { best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.IdEmpty); continue; }
+                    if (resource == null || resource.ID == Guid.Empty) { best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.IdEmpty); continue; }
+                    Guid id = resource.ID;
                     if (index.ById.TryGetValue(id, out var map))
                     {
-                        var cookedResource = ObjectBinary.From<Material>(cookedExport).SM3MaterialResource;
-                        CookedBaseResources[export] = cookedResource;
-                        RecordShippingTexturePaths(cookedResource, cookedExport.FileRef);
-                        LE3ParityInspection.Write(InspectionDirectory, "cooked", cookedExport,
-                            ObjectBinary.From<Material>(cookedExport).SM3MaterialResource);
-                        if (OverlayCookedFlags) OverlayUsageFlags(cookedExport, export);
-                        return (CookedOutcome.Hit, map, $" [cooked {Path.GetFileName(rel)}, id {id}]");
+                        PrepareGraph(cookedExport, export, resource);
+                        RecordShippingTexturePaths(resource, cookedExport.FileRef);
+                        LE3ParityInspection.Write(InspectionDirectory, "cooked", cookedExport, resource);
+                        return (CookedOutcome.Hit, map, resource, $" [cooked {Path.GetFileName(full)}, id {id}]");
                     }
                     best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.NoMap);
-                    note = $" [cooked {Path.GetFileName(rel)}, id {id}]";
+                    note = $" [cooked {Path.GetFileName(full)}, id {id}]";
                 }
-                return (best, null, note);
+                return (best, null, null, note);
             }
         }
 
-        /// <summary>
-        /// Instance mode: the cooked copy's serialized static parameter set is the exact shipping key (the game never
-        /// recomputes it). Also overlays the base material's cooked usage flags, since selection reads the base.
-        /// </summary>
-        public (CookedOutcome Outcome, MaterialShaderMap Map, StaticParameterSet Key, MaterialResource Resource, string Note)
-            ResolveInstance(ExportEntry instance, ExportEntry decookedBase, ShippingIndex index)
+        public void PrepareGraph(ExportEntry cookedBase, ExportEntry graph, MaterialResource baseResource)
         {
-            lock (this)
-            {
-                string ifp = instance.InstancedFullPath;
-                var files = db.GetFilesContainingObject(ifp);
-                if (files == null || files.Count == 0) return (CookedOutcome.NotInDb, null, null, null, "");
-                SampleRelativePath ??= files[0];
-                var best = CookedOutcome.ExportMissing;
-                string note = "";
-                foreach (string rel in files.Take(4))
-                {
-                    string full = Path.IsPathRooted(rel) ? rel : Path.Combine(gameRoot, rel);
-                    ExportEntry cookedExport;
-                    MaterialInstance binary;
-                    try
-                    {
-                        cookedExport = Open(full).FindExport(ifp);
-                        if (cookedExport == null) continue;
-                        binary = ObjectBinary.From<MaterialInstance>(cookedExport);
-                    }
-                    catch (Exception e)
-                    {
-                        best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.OpenError);
-                        note = $" [{Path.GetFileName(rel)}: {e.GetType().Name}]";
-                        continue;
-                    }
-                    var key = binary?.SM3StaticParameterSet;
-                    if (key == null || binary.SM3StaticPermutationResource == null)
-                    {
-                        best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.IdEmpty);
-                        note = $" [cooked {Path.GetFileName(rel)} has no static permutation]";
-                        continue;
-                    }
-                    if (index.ByStaticKey.TryGetValue(key, out var map))
-                    {
-                        if (OverlayCookedFlags && decookedBase != null)
-                        {
-                            var cookedBase = db.GetFilesContainingObject(decookedBase.InstancedFullPath)?.Take(2)
-                                .Select(r => { try { return Open(Path.IsPathRooted(r) ? r : Path.Combine(gameRoot, r)).FindExport(decookedBase.InstancedFullPath); } catch { return null; } })
-                                .FirstOrDefault(e => e != null);
-                            if (cookedBase != null) OverlayUsageFlags(cookedBase, decookedBase);
-                        }
-                        RecordShippingTexturePaths(binary.SM3StaticPermutationResource, cookedExport.FileRef);
-                        return (CookedOutcome.Hit, map, key, binary.SM3StaticPermutationResource, $" [cooked {Path.GetFileName(rel)}]");
-                    }
-                    best = (CookedOutcome)Math.Max((int)best, (int)CookedOutcome.NoMap);
-                    note = $" [cooked {Path.GetFileName(rel)}, base id {key.BaseMaterialId}]";
-                }
-                return (best, null, null, null, note);
-            }
+            if (baseResource != null) archive.ResolveLocalTextureGroups(graph, cookedBase, baseResource);
+            if (OverlayCookedFlags) OverlayUsageFlags(cookedBase, graph);
         }
 
-        // The editor sets bUsedWith* automatically when a material is used, so decooked copies can lag the
+        // The editor sets bUsedWith* automatically when a material is used, so archived graphs can lag the
         // shipped state. Shader selection must use the shipped flags to compare like with like.
-        private void OverlayUsageFlags(ExportEntry cookedExport, ExportEntry decooked)
+        private void OverlayUsageFlags(ExportEntry cookedExport, ExportEntry graph)
         {
             static bool IsUsageFlag(string name) => name.StartsWith("bUsedWith", StringComparison.Ordinal) || name == "bUsedAsSpecialEngineMaterial";
             var cookedProps = cookedExport.GetProperties();
-            var decookedProps = decooked.GetProperties();
+            var graphProps = graph.GetProperties();
             var names = cookedProps.OfType<BoolProperty>().Select(p => p.Name.Name)
-                .Concat(decookedProps.OfType<BoolProperty>().Select(p => p.Name.Name)).Where(IsUsageFlag).Distinct().ToList();
+                .Concat(graphProps.OfType<BoolProperty>().Select(p => p.Name.Name)).Where(IsUsageFlag).Distinct().ToList();
             int changed = 0;
             foreach (string name in names)
             {
                 bool cookedValue = cookedProps.GetProp<BoolProperty>(name)?.Value == true;
-                bool decookedValue = decookedProps.GetProp<BoolProperty>(name)?.Value == true;
-                if (cookedValue == decookedValue) continue;
-                decookedProps.AddOrReplaceProp(new BoolProperty(cookedValue, name));
+                bool graphValue = graphProps.GetProp<BoolProperty>(name)?.Value == true;
+                if (cookedValue == graphValue) continue;
+                graphProps.AddOrReplaceProp(new BoolProperty(cookedValue, name));
                 FlagOverlayNames.AddOrUpdate($"{name}={cookedValue}", 1, (_, n) => n + 1);
                 changed++;
             }
             if (changed == 0) return;
-            decooked.WriteProperties(decookedProps);
-            FlagOverlayMaterials++;
-            FlagOverlayCount += changed;
+            graph.WriteProperties(graphProps);
+            Interlocked.Increment(ref FlagOverlayMaterials);
+            Interlocked.Add(ref FlagOverlayCount, changed);
         }
 
         private IMEPackage Open(string path)
         {
             if (cache.TryGetValue(path, out var p)) return p;
-            p = MEPackageHandler.OpenMEPackage(path); // read-only: never saved
+            p = MEPackageHandler.UnsafePartialLoad(path, e => e.ClassName is "Material" or "DecalMaterial");
             DistinctOpened++;
             cache[path] = p;
             order.Enqueue(path);
@@ -1120,6 +1185,7 @@ public class LE3ShippingParityHarness
     {
         private readonly string folder;
         private readonly Func<string, IEnumerable<string>> findDonorFiles;
+        private readonly Func<string, string> findPrimaryFile;
         private readonly Func<string, bool> fileExists;
         private readonly Func<string, LE3TextureMetadataReader> openReader;
         private readonly Dictionary<string, LE3TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
@@ -1130,10 +1196,12 @@ public class LE3ShippingParityHarness
         public readonly SortedSet<string> MissingMetadataRequests = new(StringComparer.OrdinalIgnoreCase);
 
         public TextureResolver(string folder, Func<string, IEnumerable<string>> findDonorFiles = null,
-            Func<string, bool> fileExists = null, Func<string, LE3TextureMetadataReader> openReader = null)
+            Func<string, bool> fileExists = null, Func<string, LE3TextureMetadataReader> openReader = null,
+            Func<string, string> findPrimaryFile = null)
         {
             this.folder = Path.GetFullPath(folder);
             this.findDonorFiles = findDonorFiles;
+            this.findPrimaryFile = findPrimaryFile ?? (name => Path.Combine(this.folder, name));
             this.fileExists = fileExists ?? File.Exists;
             this.openReader = openReader ?? LE3TextureMetadataReader.Open;
         }
@@ -1148,24 +1216,26 @@ public class LE3ShippingParityHarness
             .Select(pair => pair.Split('=', 2, StringSplitOptions.TrimEntries)).Where(kv => kv.Length == 2)
             .ToDictionary(kv => kv[0], kv => kv[1], StringComparer.OrdinalIgnoreCase);
 
-        public TextureCompilationMetadata Get(IEntry texture)
+        public TextureCompilationMetadata Get(IEntry texture) => Get(texture, null, null);
+
+        public TextureCompilationMetadata Get(IEntry texture, string cookedBaseFile, string cookedInstanceFile)
         {
             TextureCompilationMetadata meta;
-            lock (this) meta = GetCore(texture);
+            lock (this) meta = GetCore(texture, cookedBaseFile, cookedInstanceFile);
             if (meta == null || !CompressionOverrides.TryGetValue(texture.InstancedFullPath, out string compression)) return meta;
             lock (this) Count("compression override (guess) applied");
             return new TextureCompilationMetadata(meta.Dimension, compression, meta.UnpackMin, meta.UnpackMax, meta.FlipBookScale);
         }
 
-        private TextureCompilationMetadata GetCore(IEntry texture)
+        private TextureCompilationMetadata GetCore(IEntry texture, string cookedBaseFile, string cookedInstanceFile)
         {
             try
             {
-                bool cube = texture.IsA("TextureCube");
+                bool cube = LE3MaterialShaderCompiler.GetMaterialTextureDimension(texture) == TextureDimension.TextureCube;
                 var defaultMeta = new TextureCompilationMetadata(cube ? TextureDimension.TextureCube : TextureDimension.Texture2D);
                 if (texture is ExportEntry local)
                 {
-                    if (local.IsA("Texture2D") || cube)
+                    if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(local) != null)
                     {
                         Count("local export read");
                         return WithFlipBookScale(TextureCompilationMetadata.FromExport(local), local);
@@ -1179,10 +1249,19 @@ public class LE3ShippingParityHarness
                 string package = top.ObjectName.Instanced;
                 string full = import.InstancedFullPath;
                 string inner = full.StartsWith(package + ".", StringComparison.OrdinalIgnoreCase) ? full[(package.Length + 1)..] : full;
-                string primaryPath = Path.Combine(folder, package + ".pcc");
-                var primary = ReadImportCandidate(primaryPath, full, inner, cube, primary: true);
+                string primaryPath = findPrimaryFile(package + ".pcc");
+                var primary = primaryPath == null ? null : ReadImportCandidate(primaryPath, full, inner, cube, primary: true);
                 if (primary != null) { Count("import read ok"); return primary; }
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { primaryPath };
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (primaryPath != null) seen.Add(primaryPath);
+                foreach (string path in new[] { cookedBaseFile, cookedInstanceFile })
+                {
+                    if (path == null || !seen.Add(path)) continue;
+                    var metadata = ReadImportCandidate(path, full, inner, cube, primary: false);
+                    if (metadata == null) continue;
+                    Count("import read ok (instance or base package)");
+                    return metadata;
+                }
                 foreach (string donorPath in findDonorFiles?.Invoke(full) ?? Array.Empty<string>())
                 {
                     string candidatePath = Path.GetFullPath(donorPath);
@@ -1208,12 +1287,12 @@ public class LE3ShippingParityHarness
         private TextureCompilationMetadata ReadImportCandidate(string path, string full, string inner, bool cube, bool primary)
         {
             var reader = GetReader(path);
-            if (reader == null) { Count(primary ? "import: package not in decooked folder" : "donor: unavailable package"); return null; }
-            // A cooked container may hold thousands of unrelated objects. Only the original
-            // full path is authoritative there; stripped paths are for decooked packages only.
+            if (reader == null) { Count(primary ? "import: source package unavailable" : "donor: unavailable package"); return null; }
+            // Forced exports in cooked containers keep the original package-qualified path.
+            // A texture in its own source file may instead have a package-relative export path.
             var export = reader.Package.FindExport(full) ?? (primary ? reader.Package.FindExport(inner) : null);
             if (export == null) { Count("import: export not found in package"); return null; }
-            if (cube ? !export.IsA("TextureCube") : !export.IsA("Texture2D") || export.IsA("TextureCube"))
+            if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(export) != (cube ? TextureDimension.TextureCube : TextureDimension.Texture2D))
             { Count("import: incompatible texture class " + export.ClassName); return null; }
             try
             {
@@ -1284,31 +1363,39 @@ public class LE3ShippingParityHarness
 
     // ---- reporting ------------------------------------------------------------------------------
 
-    private static string BuildReport(Stats look, Stats a, Stats b, FirstShaderInfo first, TextureResolver resolver, CookedResolver cooked,
-        DecookedCensus census, List<(string Name, int Materials)> skipped, string mode, int packagesPlanned, TimeSpan elapsed, long setupMs,
-        ShippingIndex index, bool budgetHit, int threads, string decooked, string gameRoot, bool partial = false)
+    private static string BuildReport(Stats look, Stats compared, FirstShaderInfo first, TextureResolver resolver, CookedResolver cooked,
+        GraphCensus census, List<(string Name, int Materials)> skipped, string mode, int packagesPlanned, TimeSpan elapsed, long setupMs,
+        ShippingIndex index, bool budgetHit, int threads, string gameRoot, bool partial, bool instanceMode, int archiveMaterialCount)
     {
         var sb = new StringBuilder();
         sb.AppendLine("LE3 OFFLINE COMPILER vs SHIPPING SHADER MAPS - PARITY REPORT" + (partial ? "  [PARTIAL SNAPSHOT - run still in progress]" : ""));
-        sb.AppendLine($"Decooked: {decooked}  Game: {gameRoot}  compile threads/material: {threads}  scope: {mode}");
+        sb.AppendLine($"Game: {gameRoot}  compile threads/material: {threads}  scope: {mode}");
         sb.AppendLine($"Elapsed {elapsed.TotalMinutes:F1} min (setup+census {setupMs} ms){(budgetHit ? "  [STOPPED: time budget reached before all packages]" : "")}");
-        sb.AppendLine($"Shipping maps: {index.TotalMaps} ({index.BaseMaps} base/empty static params; duplicate base IDs {index.DuplicateIds}). Decooked base materials: {census.TotalMaterials} ({census.UniqueNames} unique object names).");
+        sb.AppendLine($"Reference shader maps: {index.TotalMaps} ({index.BaseMaps} with empty static parameter lists; duplicate keys {index.DuplicateIds}). Embedded base graphs: {archiveMaterialCount}." +
+            (census == null ? "" : $" Unique object names: {census.UniqueNames}."));
         if (skipped.Count > 0)
-            sb.AppendLine($"SKIPPED packages ({skipped.Sum(x => x.Materials)} materials; opt in with LE3_PARITY_INCLUDE_EFFECTS=1 or LE3_PARITY_ONLY_EFFECTS=1): " +
-                          string.Join(", ", skipped.Select(x => $"{x.Name} ({x.Materials})")));
+            sb.AppendLine("SKIPPED packages (opt in with LE3_PARITY_INCLUDE_EFFECTS=1 or LE3_PARITY_ONLY_EFFECTS=1): " +
+                          string.Join(", ", skipped.Select(x => instanceMode ? x.Name : $"{x.Name} ({x.Materials})")));
         var phases = new Dictionary<string, long>();
-        foreach (var st in new[] { look, a, b }) foreach (var p in st.PhaseMs) phases[p.Key] = phases.GetValueOrDefault(p.Key) + p.Value;
-        sb.AppendLine($"Packages processed {look.Packages}/{packagesPlanned} (open failures {look.PackagesFailedToOpen}); phase ms (summed over threads): " +
+        foreach (var st in new[] { look, compared }) foreach (var p in st.PhaseMs) phases[p.Key] = phases.GetValueOrDefault(p.Key) + p.Value;
+        sb.AppendLine($"{(instanceMode ? "Cooked packages" : "Graph blocks")} processed {look.Packages}/{packagesPlanned} (open failures {look.PackagesFailedToOpen}); phase ms (summed over threads): " +
                       string.Join(", ", phases.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value}")));
         sb.AppendLine();
 
-        sb.AppendLine("== MATERIAL LOOKUP (how each decooked base material was matched to a shipping map) ==");
-        sb.AppendLine($"Materials examined: {look.Materials}   (a) exact key via cooked copy: {a.Materials}   (b) unique-name match: {b.Materials}   (c) excluded: {look.Materials - a.Materials - b.Materials}");
-        sb.AppendLine($"  cooked-copy path: exact-key hit {look.ExactHit}; object not in DB {look.NotInDb}; cooked export missing {look.CookedExportMissing}; cooked ID empty {look.CookedIdEmpty}; cooked key with no shipping map {look.CookedKeyNoMap}; cooked open/read errors {look.CookedOpenErrors}");
-        sb.AppendLine($"  no-cooked-copy fallback ({look.NotInDb + look.CookedExportMissing}): unique-name match {look.NameUnique}; excluded: name ambiguous in shipping {look.NameAmbiguousShipping}, ambiguous in decooked {look.NameAmbiguousDecooked}, no/only-permutation shipping map {look.NameNotInShipping}");
+        sb.AppendLine("== MATERIAL LOOKUP ==");
+        sb.AppendLine($"{(instanceMode ? "Static instances" : "Materials")} examined: {look.Materials}   exact key and graph: {compared.Materials}   excluded: {look.Materials - compared.Materials}");
+        if (instanceMode)
+        {
+            sb.AppendLine($"  shader maps compared: seek-free {look.InstanceLocalMaps}; reference {look.ExactHit - look.InstanceLocalMaps}");
+            sb.AppendLine($"  exclusions: no shipping map {look.CookedKeyNoMap}; invalid static key {look.CookedIdEmpty}; parent unresolved {look.InstanceParentMissing}; base graph absent {look.InstanceGraphMissing}; lookup errors {look.Exceptions}");
+        }
+        else
+        {
+            sb.AppendLine($"  cooked-copy path: exact-key hit {look.ExactHit}; object not in DB {look.NotInDb}; cooked export missing {look.CookedExportMissing}; cooked ID empty {look.CookedIdEmpty}; cooked key with no shipping map {look.CookedKeyNoMap}; cooked open/read errors {look.CookedOpenErrors}");
+            sb.AppendLine($"  object DB: sample relative path \"{cooked.SampleRelativePath}\"; materials in >1 cooked file {cooked.MaterialsWithMultipleFiles}; distinct cooked packages opened {cooked.DistinctOpened}");
+        }
         sb.AppendLine($"  cooked usage-flag overlay: {cooked.FlagOverlayMaterials} materials, {cooked.FlagOverlayCount} flags; top: " +
             string.Join(", ", cooked.FlagOverlayNames.OrderByDescending(x => x.Value).Take(8).Select(x => $"{x.Key} x{x.Value}")));
-        sb.AppendLine($"  object DB: sample relative path \"{cooked.SampleRelativePath}\"; materials in >1 cooked file {cooked.MaterialsWithMultipleFiles}; distinct cooked packages opened {cooked.DistinctOpened}");
         foreach (var kv in look.Samples.OrderBy(k => k.Key)) foreach (var t in kv.Value.Take(1)) sb.AppendLine($"    sample [{kv.Key}]: {Trunc(t, 170)}");
         foreach (var g in look.Failures) sb.AppendLine($"  lookup/harness failure x{g.Value.Count}: {g.Key} e.g. {Trunc(g.Value.Example, 120)}");
         sb.AppendLine("  Texture metadata resolution: " + string.Join("; ", resolver.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value}")));
@@ -1316,15 +1403,12 @@ public class LE3ShippingParityHarness
         foreach (string request in resolver.MissingMetadataRequests) sb.AppendLine("    unresolved texture: " + request);
         sb.AppendLine();
 
-        AppendGroup(sb, "(a) EXACT KEY VIA COOKED COPY", a, 10, 5);
-        AppendGroup(sb, "(b) UNIQUE-NAME MATCH, UNSHIPPED MATERIALS (less trusted)", b, 5, 3);
+        AppendGroup(sb, "EXACT COOKED KEY", compared, 10, 5);
 
         sb.AppendLine("== COMPLETE DIFFERING-MATERIAL INVENTORY (not truncated examples) ==");
-        foreach (var row in a.DifferentMaterialInventory.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) sb.AppendLine("  exact: " + row);
-        foreach (var row in b.DifferentMaterialInventory.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) sb.AppendLine("  unique-name: " + row);
+        foreach (var row in compared.DifferentMaterialInventory.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) sb.AppendLine("  exact: " + row);
         sb.AppendLine("== COMPLETE ORDERED-UNIFORM DIFFERENCE INVENTORY (one reason per mismatching root) ==");
-        foreach (var row in a.UniformDifferenceInventory.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) sb.AppendLine("  exact: " + row);
-        foreach (var row in b.UniformDifferenceInventory.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) sb.AppendLine("  unique-name: " + row);
+        foreach (var row in compared.UniformDifferenceInventory.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) sb.AppendLine("  exact: " + row);
 
         sb.AppendLine("== SHIPPING SHADER DXBC CHUNKS (first shipping shader compared) ==");
         if (first.Shipping != null)
@@ -1340,7 +1424,7 @@ public class LE3ShippingParityHarness
     private static void AppendGroup(StringBuilder sb, string title, Stats s, int topFailures, int topDiffs)
     {
         sb.AppendLine($"=========== {title} ===========");
-        sb.AppendLine($"Materials: {s.Materials}; harness exceptions {s.Exceptions}; material-binary errors {s.ResourceBinaryErrors}");
+        sb.AppendLine($"Materials: {s.Materials}; harness exceptions {s.Exceptions}");
         sb.AppendLine($"  translate failed: {s.TranslateFailed}; plan failed: {s.PlanFailed}; planned & compiled: {s.FullyCompiled + s.CompilePartial} (all jobs compiled {s.FullyCompiled}, some job failed {s.CompilePartial})");
         sb.AppendLine($"  uniform arrays: match {s.UniformMatch}, mismatch {s.UniformMismatch}, not comparable {s.UniformNotComparable}");
         sb.AppendLine($"  required set present (plan subset of shipping): {s.PlanSubsetOfShipping}; plan-only permutations {s.UnexpectedPermutations}");
@@ -1422,7 +1506,7 @@ public class LE3ShippingParityHarness
         Check("TextureDependencyLengthMap empty", true, (shipping.TextureDependencyLengthMap?.Count ?? 0) == 0);
         Check("DroppedFallbackComponents", built.DummyDroppedFallbackComponents, shipping.DummyDroppedFallbackComponents);
 
-        // Textures by identity: the decooked and cooked packages share instanced paths.
+        // Compare texture identities across the archived graph and the cooked resource.
         var ours = LE3MaterialResourceBuilder.GetUniformExpressionTexturePaths(t).Select(p => p.ToLowerInvariant()).ToArray();
         if (!ShippingTexturePaths.TryGetValue(shipping, out var shippingPaths)) { Bump(stats.ResourceFields, "UniformExpressionTextures: shipping paths unknown"); return; }
         // A cooked forced export drops its package root, so a shipping path may be a suffix of ours.

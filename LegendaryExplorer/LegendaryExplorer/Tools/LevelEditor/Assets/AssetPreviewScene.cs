@@ -26,17 +26,22 @@ public enum PreviewShape
 public sealed class AssetPreviewScene : IDisposable
 {
     public MeshRenderContext Context { get; } = new() { UseGameShaders = true, BackgroundColor = System.Windows.Media.Color.FromRgb(58, 58, 58) };
+    internal bool IsUpdatingPreview => hasPending || loadingShaders;
     private ModelPreview<LEVertex> model;
     //the radius the camera frames, or 0 for the model's bounds'
     private float framedRadius, pendingFramedRadius;
+    private Func<Matrix4x4> pendingTransform;
     //what to show next, made when the device exists (UpdateScene), since the control creates it once it's loaded
     private Func<ModelPreview<LEVertex>> pending;
+    private Action beforeNextModel;
     private bool hasPending;
+    private bool preserveCameraOnReplace;
     private bool loadingShaders;
     private bool disposed;
 
-    public AssetPreviewScene()
+    public AssetPreviewScene(bool gameShadersOnly = false)
     {
+        Context.RequireGameShaders = gameShadersOnly;
         Context.Camera.FirstPerson = false;
         Context.UpdateScene += OnUpdateScene;
         Context.RenderScene += OnRenderScene;
@@ -49,8 +54,16 @@ public sealed class AssetPreviewScene : IDisposable
         return mesh.LODModels.Length == 0 ? null : new ModelPreview<LEVertex>(Context, mesh, 0);
     }, 0);
 
+    /// <summary>Shows existing geometry with selected material substitutions, without changing its package.</summary>
+    internal void ShowMesh(Func<MeshRenderContext, ModelPreview<LEVertex>> create, Func<Matrix4x4> transform,
+        Action beforeReplace = null, bool preserveCamera = false) =>
+        Show(() => create(Context), 0, beforeReplace, preserveCamera, transform);
+
+    /// <summary>Shows nothing, as of the next frame. <paramref name="beforeReplace"/> runs then, once what's shown now has been let go</summary>
+    public void ShowNothing(Action beforeReplace = null) => Show(null, 0, beforeReplace);
+
     /// <summary>Shows a material on a shape</summary>
-    public void ShowMaterial(IEntry material, PreviewShape shape) => Show(() =>
+    public void ShowMaterial(IEntry material, PreviewShape shape, Action beforeReplace = null, bool preserveCamera = false) => Show(() =>
     {
         var (vertices, triangles) = Geometry(shape);
         return ModelPreview<LEVertex>.CreateSurface(Context, new Mesh<LEVertex>(Context.Device, triangles, vertices), material, null);
@@ -60,7 +73,7 @@ public sealed class AssetPreviewScene : IDisposable
         //a square of side 200; its tilted bounding box's sphere is far larger
         PreviewShape.Plane => Radius * MathF.Sqrt(2),
         _ => 0
-    });
+    }, beforeReplace, preserveCamera);
 
     /// <summary>
     /// Shows nothing, at once. Then, if the context holds more than <paramref name="maxPackages"/> packages (an asset's file, and those its imports
@@ -69,6 +82,8 @@ public sealed class AssetPreviewScene : IDisposable
     public void Clear(int maxPackages)
     {
         pending = null;
+        pendingTransform = null;
+        beforeNextModel = null;
         hasPending = false;
         model?.Dispose();
         model = null;
@@ -101,34 +116,44 @@ public sealed class AssetPreviewScene : IDisposable
     }
 
     //a bounding box's sphere is larger than a sphere or plane in it, so they're framed by their own size
-    private void Show(Func<ModelPreview<LEVertex>> make, float radius)
+    private void Show(Func<ModelPreview<LEVertex>> make, float radius, Action beforeReplace = null, bool preserveCamera = false, Func<Matrix4x4> transform = null)
     {
+        // Keep a queued initial/shape framing request even if a material refresh replaces it before the next frame.
+        preserveCameraOnReplace = preserveCamera && (hasPending ? preserveCameraOnReplace : model != null);
         pending = make;
+        beforeNextModel = beforeReplace;
         pendingFramedRadius = radius;
+        pendingTransform = transform;
         hasPending = true;
     }
 
     private void OnUpdateScene(object sender, float deltaTime)
     {
-        if (!hasPending || Context.Device is null) return;
+        if (!hasPending || Context.Device is null || (Context.RequireGameShaders && loadingShaders)) return;
         hasPending = false;
         var make = pending;
+        var beforeReplace = beforeNextModel;
+        var transform = pendingTransform;
         pending = null;
+        pendingTransform = null;
+        beforeNextModel = null;
         framedRadius = pendingFramedRadius;
         model?.Dispose();
         model = null;
         Context.ErrorText = null;
         try
         {
+            beforeReplace?.Invoke();
+            var localToWorld = transform?.Invoke() ?? Matrix4x4.Identity;
             model = make?.Invoke();
+            model?.UpdateLocalToWorld(localToWorld);
         }
         catch (Exception e)
         {
             Context.ErrorText = $"Couldn't preview it: {e.Message}";
         }
         if (model is null) return;
-        model.UpdateLocalToWorld(Matrix4x4.Identity);
-        Frame(model.LODs[0].Mesh.TransformedBounds);
+        if (!preserveCameraOnReplace) Frame(model.LODs[0].Mesh.TransformedBounds);
         LoadShaders();
     }
 

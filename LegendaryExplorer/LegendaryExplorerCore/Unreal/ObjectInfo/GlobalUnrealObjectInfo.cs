@@ -262,35 +262,14 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             {
                 try
                 {
+                    // (none without the game's path, which is where the packages declaring classes are)
+                    if (MEDirectories.GetBioGamePath(game) == null) return null;
                     PropertyCollection props = new();
                     while (info != null && info.ClassName != notIncludingClass)
                     {
-                        Stream loadStream = null;
-                        string filepathTL = Path.Combine(MEDirectories.GetBioGamePath(game), info.pccPath);
-                        if (File.Exists(info.pccPath))
+                        using IMEPackage importPcc = OpenClassPackage(game, info);
+                        if (importPcc != null)
                         {
-                            loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(info.pccPath);
-                        }
-                        else if (info.pccPath == Me3ExplorerCustomNativeAdditionsName)
-                        {
-                            loadStream = LegendaryExplorerCoreUtilities.GetCustomAppResourceStream(game);
-                        }
-                        else if (File.Exists(filepathTL))
-                        {
-                            loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
-                        }
-
-                        if (game == MEGame.ME1 && !File.Exists(filepathTL))
-                        {
-                            filepathTL = Path.Combine(ME1Directory.DefaultGamePath, info.pccPath); //for files from ME1 DLC
-                            if (File.Exists(filepathTL))
-                            {
-                                loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
-                            }
-                        }
-                        if (loadStream != null)
-                        {
-                            using IMEPackage importPcc = MEPackageHandler.OpenMEPackageFromStream(loadStream);
                             ExportEntry classExport = importPcc.GetUExport(info.exportIndex);
                             var classBin = ObjectBinary.From<UClass>(classExport);
                             ExportEntry defaults = importPcc.GetUExport(classBin.Defaults);
@@ -314,6 +293,124 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 }
             }
             return null;
+        }
+
+        /// <summary>What the engine's editor edits on a class, read from the packages declaring it and its base classes: see <see cref="GetEditableClassInfo"/></summary>
+        /// <param name="Properties">
+        /// Those the editor shows (declared var(), so <see cref="UnrealFlags.EPropertyFlags.Editable"/>), with the category each is declared in: the base
+        /// classes' first, each class's in the order its compiler linked them, which groups them by type
+        /// </param>
+        /// <param name="Defaults">The class's defaults, a class's own over its base classes', with their references into the declaring packages' tables</param>
+        /// <param name="DefaultReferences">The objects the defaults reference, by property: each one's instanced full path and class, or null for None</param>
+        /// <param name="StructFields">The editable fields of the struct types of the editable properties, by struct type, as <paramref name="Properties"/></param>
+        public sealed record EditableClassInfo(
+            IReadOnlyList<(NameReference Name, string Category)> Properties,
+            PropertyCollection Defaults,
+            IReadOnlyDictionary<NameReference, (string Path, string ClassName)?> DefaultReferences,
+            IReadOnlyDictionary<string, IReadOnlyList<(NameReference Name, string Category)>> StructFields);
+
+        /// <summary>
+        /// Reads what the engine's editor edits on <paramref name="className"/> and its base classes, stopping at <paramref name="notIncludingClass"/>,
+        /// opening each package declaring them once for this read. Null when a class or struct isn't in the game's database, or its package isn't found
+        /// </summary>
+        public static EditableClassInfo GetEditableClassInfo(MEGame game, string className, string notIncludingClass = null)
+        {
+            using var packages = new ClassPackages(game);
+            var defaults = new PropertyCollection();
+            var references = new Dictionary<NameReference, (string Path, string ClassName)?>();
+            var properties = EditableProperties(packages, GetClasses(game), className, notIncludingClass, (package, classExport) =>
+            {
+                foreach (var property in package.GetUExport(ObjectBinary.From<UClass>(classExport).Defaults).GetProperties())
+                {
+                    if (!defaults.ContainsNamedProp(property.Name, property.StaticArrayIndex)) defaults.Add(property);
+                    if (property is ObjectProperty reference)
+                        references.TryAdd(reference.Name, reference.ResolveToEntry(package) is { } entry ? (entry.InstancedFullPath, entry.ClassName) : null);
+                }
+            });
+            if (properties == null) return null;
+            var fields = new Dictionary<string, IReadOnlyList<(NameReference, string)>>();
+            foreach (string structType in properties.Select(p => p.StructType).OfType<string>().Distinct())
+            {
+                if (EditableProperties(packages, GetStructs(game), structType, null, null) is not { } structFields) return null;
+                fields.Add(structType, [..structFields.Select(f => (f.Name, f.Category))]);
+            }
+            return new([..properties.Select(p => (p.Name, p.Category))], defaults, references, fields);
+        }
+
+        //the editable properties declared by a class or struct and its bases, the bases' first, with each struct property's struct type; each class's
+        //export is also given to readClass. Null when one isn't in the table or its package isn't found
+        private static List<(NameReference Name, string Category, string StructType)> EditableProperties(ClassPackages packages,
+            Dictionary<string, ClassInfo> table, string name, string notIncludingClass, Action<IMEPackage, ExportEntry> readClass)
+        {
+            var chain = new List<List<(NameReference, string, string)>>();
+            // (the database gives a root class or struct the base class Class)
+            for (; name != notIncludingClass && name != "Class"; name = table[name].baseClass)
+            {
+                if (name == null || !table.TryGetValue(name, out ClassInfo info) || packages.For(info) is not { } package) return null;
+                ExportEntry export = package.GetUExport(info.exportIndex);
+                readClass?.Invoke(package, export);
+                var declared = new List<(NameReference, string, string)>();
+                var visited = new HashSet<int>();
+                for (int child = ((UStruct)ObjectBinary.From(export)).Children; child > 0 && visited.Add(child);)
+                {
+                    if (ObjectBinary.From(package.GetUExport(child)) is not UField field) break;
+                    if (field is UProperty property && property.PropertyFlags.Has(UnrealFlags.EPropertyFlags.Editable))
+                        declared.Add((property.Export.ObjectName, property.Category.Instanced,
+                            property is UStructProperty structProperty ? package.GetEntry(structProperty.Struct)?.ObjectName.Instanced : null));
+                    child = field.Next;
+                }
+                chain.Add(declared);
+            }
+            return chain.AsEnumerable().Reverse().SelectMany(declared => declared).ToList();
+        }
+
+        //the packages declaring the classes of one walk up a class chain, each opened once
+        private sealed class ClassPackages(MEGame game) : IDisposable
+        {
+            private readonly Dictionary<string, IMEPackage> opened = new(StringComparer.OrdinalIgnoreCase);
+
+            //null when it isn't found
+            public IMEPackage For(ClassInfo info)
+            {
+                if (!opened.TryGetValue(info.pccPath, out IMEPackage package))
+                    opened.Add(info.pccPath, package = OpenClassPackage(game, info));
+                return package;
+            }
+
+            public void Dispose()
+            {
+                foreach (IMEPackage package in opened.Values) package?.Dispose();
+            }
+        }
+
+        //null when it isn't found
+        private static IMEPackage OpenClassPackage(MEGame game, ClassInfo info)
+        {
+            Stream loadStream = null;
+            // (no path while the game isn't installed or configured)
+            string filepathTL = MEDirectories.GetBioGamePath(game) is { } bioGame ? Path.Combine(bioGame, info.pccPath) : null;
+            if (File.Exists(info.pccPath))
+            {
+                loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(info.pccPath);
+            }
+            else if (info.pccPath == Me3ExplorerCustomNativeAdditionsName)
+            {
+                loadStream = LegendaryExplorerCoreUtilities.GetCustomAppResourceStream(game);
+            }
+            else if (File.Exists(filepathTL))
+            {
+                loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
+            }
+
+            if (game == MEGame.ME1 && !File.Exists(filepathTL) && ME1Directory.DefaultGamePath != null)
+            {
+                filepathTL = Path.Combine(ME1Directory.DefaultGamePath, info.pccPath); //for files from ME1 DLC
+                if (File.Exists(filepathTL))
+                {
+                    loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
+                }
+            }
+            return loadStream == null ? null : MEPackageHandler.OpenMEPackageFromStream(loadStream);
         }
 
         /// <summary>
@@ -523,8 +620,9 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
                 try
                 {
-                    PropertyCollection props = new();
-                    var infoStack = new Stack<ClassInfo>();
+                    PropertyCollection props = [];
+                    //apply from most to least derived, so that the most derived values override.
+                    var structDefaults = new List<List<Property>>();
                     while (info is not null)
                     {
                         foreach ((NameReference propName, PropertyInfo propInfo) in info.properties)
@@ -568,12 +666,12 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                             if (importPcc != null)
                             {
                                 // Use this one
-                                readDefaultProps(importPcc, props, packageCache: packageCache);
+                                readDefaultProps(importPcc, structDefaults, packageCache: packageCache);
                             }
                         }
                         else if (filepath != null && MEPackageHandler.TryGetPackageFromCache(filepath, out importPcc))
                         {
-                            readDefaultProps(importPcc, props, packageCache: packageCache);
+                            readDefaultProps(importPcc, structDefaults, packageCache: packageCache);
                         }
                         else if (File.Exists(info.pccPath))
                         {
@@ -612,12 +710,19 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
                             importPcc = MEPackageHandler.OpenMEPackageFromStream(loadStream, filepath,
                                 useSharedPackageCache: true);
-                            readDefaultProps(importPcc, props, packageCache);
+                            readDefaultProps(importPcc, structDefaults, packageCache);
                         }
 
                         structs.TryGetValue(info.baseClass, out info);
                     }
 
+                    for (int i = structDefaults.Count - 1; i >= 0; i--)
+                    {
+                        foreach (var prop in structDefaults[i])
+                        {
+                            props.TryReplaceProp(prop);
+                        }
+                    }
                     props.Add(new NoneProperty());
 
 
@@ -664,17 +769,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             }
             return null;
 
-            void readDefaultProps(IMEPackage impPackage, PropertyCollection defaultProps, PackageCache packageCache)
+            void readDefaultProps(IMEPackage impPackage, List<List<Property>> levels, PackageCache packageCache)
             {
                 var exportToRead = impPackage.GetUExport(info.exportIndex);
-                foreach (var prop in exportToRead.GetBinaryData<UScriptStruct>(packageCache).Defaults)
-                {
-                    if (prop is NoneProperty)
-                    {
-                        continue;
-                    }
-                    defaultProps.TryReplaceProp(prop);
-                }
+                levels.Add(exportToRead.GetBinaryData<UScriptStruct>(packageCache).Defaults.Where(prop => prop is not NoneProperty).ToList());
             }
         }
 

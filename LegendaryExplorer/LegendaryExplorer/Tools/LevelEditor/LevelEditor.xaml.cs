@@ -143,10 +143,20 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     /// <summary>
     /// Nothing else is changing the scene or reading it in the background: no preview refresh, file load or save (which read packages and the scene
-    /// on other threads while the window stays responsive), history step or scene edit is in progress. Undo, redo and commit wait for this
+    /// on other threads while the window stays responsive), history step or scene edit is in progress, and the material editor isn't open (its session is
+    /// one undo step, once it closes), nor is what it saved still to be given to what it was opened for. Undo, redo and commit wait for this
     /// </summary>
-    private bool CanMutateScene => CanEditScene && !IsBusy && !PreviewRefreshInProgress && !loadingBakePreview && !_isApplyingUndoRedo
+    private bool CanMutateScene => SceneIsIdle && !IsMaterialEditing;
+
+    //nothing is changing the scene or reading it in the background: what giving what the material editor saved waits for (GiveChosenMaterial), and copying
+    //an actor, which only reads the level
+    private bool SceneIsIdle => CanEditScene && !IsBusy && !PreviewRefreshInProgress && !loadingBakePreview && !_isApplyingUndoRedo
         && !UndoHistory.IsExecuting && !RenderContext.IsEditingScene;
+
+    /// <summary>Why the scene can't be changed now (<see cref="CanMutateScene"/>), for an edit that's refused; null if it can</summary>
+    private string SceneMutationRefusal => CanMutateScene ? null
+        : IsMaterialEditing ? MaterialEditingRefusal
+        : "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again.";
     private bool loadingBakePreview;
 
     public LevelEditor() : this(false) { }
@@ -227,7 +237,10 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         UndoHistory.PropertyChanged += UndoHistory_PropertyChanged;
         //(an undone paste a dropped step held may have been the last user of its copied actor)
         UndoHistory.Dropped += ReleaseUnused;
-        assetPackages = new AssetPackages(this);
+        // What's edited with a color picker while it's open is one step
+        var pickers = new ColorPickerEdits(this);
+        UndoHistory.ContinuousEdit = () => pickers.Current;
+        assetPackages = new AssetPackages(RenderContext);
         // What this window has of the copied actors is its own. It shares the clipboard with the other windows from when it's shown until it has closed
         // (a window that's never shown never closes)
         copiedActors = new CopiedActors(this);
@@ -314,7 +327,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         {
             int hitID = actor.HitID;
             RenderContext.CurrentHitTestId = new Vector3((hitID & 0xFF) / 255f, ((hitID >> 8) & 0xFF) / 255f, ((hitID >> 16) & 0xFF) / 255f);
-            if (actor == selectedActor)
+            //(not while the material editor is open: the selection is often what its edits are seen on)
+            if (actor == selectedActor && !IsMaterialEditing)
             {
                 RenderContext.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Selected;
             }
@@ -908,6 +922,12 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     private void OpenInLightmassBaker_Click(object sender, RoutedEventArgs e)
     {
         if (OpenFiles.Count is 0) return;
+        //(it's told which files it may write, which none are meanwhile)
+        if (IsMaterialEditing)
+        {
+            MessageBox.Show(this, MaterialEditingRefusal, "Bake Lighting");
+            return;
+        }
         if (IsDirty || OpenFiles.Any(f => !f.IsReadOnly && f.Package.IsModified))
         {
             if (MessageBox.Show(this, "The Lightmass Baker bakes the files as saved on disk, so uncommitted and unsaved changes here aren't part of the bake, " +
@@ -1116,6 +1136,18 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
     }
 
+    /// <summary>Whether time-based material effects move in the viewport (<see cref="Scene3D.MeshRenderContext.MaterialTimeTicks"/>)</summary>
+    public bool MaterialTimeTicks
+    {
+        get => RenderContext.MaterialTimeTicks;
+        set
+        {
+            if (RenderContext.MaterialTimeTicks == value) return;
+            RenderContext.MaterialTimeTicks = value;
+            OnPropertyChanged();
+        }
+    }
+
     private bool _isOrthographicView;
     public bool IsOrthographicView
     {
@@ -1147,10 +1179,17 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void ResetUncommittedChanges_Click(object sender, RoutedEventArgs e)
     {
+        if (IsMaterialEditing)
+        {
+            MessageBox.Show(this, MaterialEditingRefusal, "Reset confirmation");
+            return;
+        }
         if (IsDirty && MessageBox.Show("Are you sure you want to reset uncommitted changes?", "Reset confirmation", MessageBoxButton.YesNo) is MessageBoxResult.Yes)
         {
             foreach (var file in OpenFiles)
             {
+                //(first, so what's reloaded is drawn without them; its material sessions' undo steps are orphaned with them)
+                DiscardMaterialsOf(file);
                 ReloadFile(file);
             }
             UndoHistory.RemoveOrphaned();
@@ -1207,6 +1246,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     {
         if (_busyCount > 0) _busyCount--;
         UpdateIsBusy();
+        //(once what ended it has finished)
+        if (pendingMaterialChoice is not null) Dispatcher.InvokeAsync(GiveChosenMaterial);
     }
 
     // Files whose packages are being saved. Tracked by file rather than counted, so that a save whose end is never reported

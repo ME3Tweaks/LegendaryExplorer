@@ -215,7 +215,7 @@ public class LE3ResourceForceCastTests
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
-        CollectionAssert.Contains(result.Errors.ToArray(), "Material.Append AppendVector produces 5 components; only 2-4 are supported.");
+        CollectionAssert.Contains(result.Errors.ToArray(), "Append AppendVector produces 5 components; only 2-4 are supported.");
     }
 
     [TestMethod]

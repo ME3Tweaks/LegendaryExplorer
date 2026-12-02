@@ -118,6 +118,6 @@ public static class MaterialUsage
     /// (GEngine->DefaultDecalMaterial), as EngineMaterials.Name. Null where the game isn't installed
     /// </summary>
     public static ExportEntry EngineMaterial(MEGame game, string name, PackageCache cache) =>
-        game.IsLEGame() && MELoadedFiles.GetFilesLoadedInGame(game).TryGetValue(game is MEGame.LE3 ? "Startup.pcc" : "Startup_INT.pcc", out string path)
+        game.IsLEGame() && MELoadedFiles.GetFilesLoadedInGame(game).TryGetValue(game.IsLEGame3() ? "Startup.pcc" : "Startup_INT.pcc", out string path)
             ? cache.GetCachedPackage(path)?.FindExport($"EngineMaterials.{name}") : null;
 }

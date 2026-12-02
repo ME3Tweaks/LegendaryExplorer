@@ -131,6 +131,17 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor
         public float Y { get => _y; set => SetProperty(ref _y, value); }
         public float Z { get => _z; set => SetProperty(ref _z, value); }
 
+        /// <summary>Sets all four before notifying of any, so nothing sees some of them set and the rest not</summary>
+        public void Set(float w, float x, float y, float z)
+        {
+            bool wChanged = !_w.Equals(w), xChanged = !_x.Equals(x), yChanged = !_y.Equals(y), zChanged = !_z.Equals(z);
+            (_w, _x, _y, _z) = (w, x, y, z);
+            if (wChanged) OnPropertyChanged(nameof(W));
+            if (xChanged) OnPropertyChanged(nameof(X));
+            if (yChanged) OnPropertyChanged(nameof(Y));
+            if (zChanged) OnPropertyChanged(nameof(Z));
+        }
+
         public static CFVector4 FromStructProperty(StructProperty sp, string wKey, string xKey, string yKey, string zKey)
         {
             return new CFVector4()

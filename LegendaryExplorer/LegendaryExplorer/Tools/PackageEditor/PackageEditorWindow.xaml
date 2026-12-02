@@ -21,6 +21,7 @@
         xmlns:packageEditor="clr-namespace:LegendaryExplorer.Tools.PackageEditor"
         xmlns:fa5="http://schemas.fontawesome.com/icons/"
         xmlns:materialEditor="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor"
+        xmlns:materialGraph="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
         mc:Ignorable="d"
         xmlns:global="clr-namespace:LegendaryExplorer"
         Icon="pack://application:,,,/Tools/Icons/16x16/PackageEditor_Icon_16.ico"
@@ -63,6 +64,7 @@
             <MenuItem Header="Open in Pathfinding Editor" Command="{Binding OpenExportInCommand}" CommandParameter="PathfindingEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in WwiseEditor" Command="{Binding OpenExportInCommand}" CommandParameter="WwiseEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in Level Editor" Command="{Binding OpenExportInCommand}" CommandParameter="LevelEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
+            <MenuItem Header="Open in Material Editor" Command="{Binding OpenExportInCommand}" CommandParameter="MaterialEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
 
             <MenuItem Header="{Binding Path=(packageEditor:PackageEditorWindow.FindReferencesMenuText), Mode=OneTime}"
                       ToolTip="Finds objects that reference this one" Command="{Binding FindReferencesCommand}" SharedUI:Bindings.VisibilityToEnabled="True"/>
@@ -246,7 +248,6 @@
                     <MenuItem Header="Properties">
                         <MenuItem Name="InterpreterWPF_AdvancedMode_MenuItem" Header="Advanced Mode" Click="InterpreterWPF_AdvancedMode_Click" StaysOpenOnClick="True" IsChecked="{Binding Path=(appsettings:Settings.Interpreter_AdvancedDisplay)}" ToolTip="Displays data types, array sizes for each property in Properties tab. Turning this off will condense the interface"/>
                         <MenuItem Name="InterpreterWPF_Colorize_MenuItem" Header="Colorize property types" Click="InterpreterWPF_Colorize_MenuItem_Click" StaysOpenOnClick="True" IsChecked="{Binding Path=(appsettings:Settings.Interpreter_Colorize)}" ToolTip="Changes the background color for different property types. Makes it easier to quickly identify different types of data."/>
-                        <MenuItem Name="InterpreterWPF_LinearColorWheel_MenuItem" Header="Show color wheel for LinearColor structs" Click="InterpreterWPF_LinearColorWheel_MenuItem_Click" StaysOpenOnClick="True" IsChecked="{Binding Path=(appsettings:Settings.Interpreter_ShowLinearColorWheel)}" ToolTip="Shows the color wheel picker for LinearColor structs. LinearColor structs do not represent R G B values, so this option is off by default."/>
                         <MenuItem Name="InterpreterWPF_ArrayPropertyLimit_MenuItem" Header="Limit ArrayProperties to 1000 items for performance" Click="InterpreterWPF_ArrayPropertySizeLimit_MenuItem_Click" StaysOpenOnClick="True" IsChecked="{Binding Path=(appsettings:Settings.Interpreter_LimitArrayPropertySize)}" ToolTip="Enables or disables the 1000 item limit of ArrayProperty when displaying properties.&#10;Some ArrayProperties are huge and will stall the program while it generates thousands of UI nodes."/>
                     </MenuItem>
                     <MenuItem Header="Texture Viewer">
@@ -578,11 +579,18 @@
                         </TabItem.Header>
                         <exportLoaderControls:TLKEditorExportLoader x:Name="TlkEditorTab_TlkEditor"/>
                     </TabItem>
+                    <!-- At most one of the two Material Editor tabs is shown: the graph editor's for what it edits (LE3), the other's for the rest -->
+                    <TabItem Name="MaterialGraphEditor_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                        <TabItem.Header>
+                            <TextBlock Text="Material Editor" ToolTip="Edit this material's expression graph, or this instance's parameters"/>
+                        </TabItem.Header>
+                        <materialGraph:MaterialGraphExportLoader x:Name="MaterialGraphEditorTab_MaterialGraphLoader"/>
+                    </TabItem>
                     <TabItem Name="MaterialEditor_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                         <TabItem.Header>
                             <TextBlock Text="Material Editor" ToolTip="View and edit material inputs"/>
                         </TabItem.Header>
-                        <materialEditor:MaterialEditorExportLoader x:Name="MaterialEditorTab_MaterialEditorExportLoader"/>
+                        <materialEditor:MaterialEditorExportLoader x:Name="MaterialEditorTab_MaterialEditorExportLoader" ExcludeGraphEditorMaterials="True"/>
                     </TabItem>
                     <TabItem Name="MaterialViewer_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                         <TabItem.Header>

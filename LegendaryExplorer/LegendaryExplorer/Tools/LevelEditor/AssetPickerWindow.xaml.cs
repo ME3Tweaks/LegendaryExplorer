@@ -6,9 +6,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.Tools.AssetDatabase;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 
@@ -40,6 +42,9 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     private readonly ISet<MEGame> declinedDatabasePrompts;
     private readonly Func<AssetReference, AssetReference> keep;
     private readonly AssetPreviewScene preview = new();
+    private readonly MaterialGraphTexturePreviews texturePreviews;
+    private ImageSource textureImage;
+    public ImageSource TextureImage { get => textureImage; private set => SetProperty(ref textureImage, value); }
     private readonly DispatcherTimer searchTimer;
     private List<AssetChoice> choices = [];
     //the export previewed, to show again on another shape
@@ -52,6 +57,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     private AssetPickerWindow(AssetPickRequest request, ISet<MEGame> declinedDatabasePrompts, Func<AssetReference, AssetReference> keep) : base("Asset Picker", false, followAppTheme: false)
     {
         this.request = request;
+        texturePreviews = new(request.Destination, 256);
         this.declinedDatabasePrompts = declinedDatabasePrompts;
         this.keep = keep;
         PickTitle = request.Title;
@@ -239,7 +245,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     {
         searchTimer.Stop();
         var current = selected;
-        VisibleChoices = AssetPicking.Search(choices, query).ToList();
+        VisibleChoices = AssetPicking.Search(choices, query).Where(choice => request.Filter?.Invoke(choice) ?? true).ToList();
         //a search narrowed to a few is shown with its folders open
         FolderRoots = showFolders ? AssetFolder.Build(VisibleChoices, expanded: query.Trim().Length > 0 && VisibleChoices.Count <= 200) : [];
         //a choice remade when the catalog loaded is the same asset
@@ -254,6 +260,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         CanUse = false;
         usable = null;
         HasPreview = false;
+        TextureImage = null;
         previewed = null;
         preview.Clear(MaxCachedPackages);
         SelectedName = choice?.Name;
@@ -293,6 +300,15 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         }
         switch (request.Kind)
         {
+            case AssetKind.Texture:
+                var loading = texturePreviews.GetAsync(export);
+                // Keep the source package alive until the queued thumbnail read finishes.
+                var bitmap = await preview.ReadPackages(_ => loading.GetAwaiter().GetResult());
+                if (cancellation.IsCancellationRequested || closed) return;
+                TextureImage = bitmap;
+                HasPreview = bitmap != null;
+                if (bitmap == null) PreviewNote = "No texture preview is available.";
+                break;
             case AssetKind.StaticMesh:
                 preview.ShowMesh(export);
                 HasPreview = true;
@@ -325,8 +341,8 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         if (choice.Entry is null)
         {
             lines.Add(AssetPackage.IsNeeded(AssetReference.InFile(choice.Indexed.Source.File.FilePath, choice.InstancedFullPath), request.Destination)
-                ? $"Copied when it's first chosen (choosing it again uses that copy), and into {fileName}, with what it uses, when the change is committed. Until then, nothing is added to it."
-                : $"Imported by {fileName} from its file when the change is committed, since the game has that file loaded with it. Until then, nothing is added to it.");
+                ? $"Copied into {fileName} on commit."
+                : $"Added as an import to {fileName} on commit.");
         }
         if (choice.Indexed is { } indexed)
         {
@@ -399,6 +415,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         searchTimer.Stop();
         selectionCancellation?.Cancel();
         //before the viewport disposes itself and its device, which it does as the window closes
+        texturePreviews.Dispose();
         preview.Dispose();
         base.OnClosing(e);
     }

@@ -31,13 +31,28 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
     {
         private readonly MEGame game;
         private readonly CurveType curveType;
-        private readonly EInterpMethodType interpMethod = EInterpMethodType.IMT_UseFixedTangentEvalAndNewAutoTangents;
+        private readonly EInterpMethodType interpMethod;
 
         public string Name { get; set; }
         public ObservableCollectionExtended<Curve> Curves { get; set; }
-        public CurveEdInterpCurve(IMEPackage pcc, StructProperty prop)
+        public CurveEdInterpCurve(IMEPackage pcc, StructProperty prop) : this(pcc.Game, prop) { }
+
+        /// <param name="curveNames"> defaults to X, Y and Z</param>
+        public CurveEdInterpCurve(MEGame game, StructProperty prop, IReadOnlyList<string> curveNames = null)
         {
-            game = pcc.Game;
+            this.game = game;
+            if (prop.GetProp<EnumProperty>("InterpMethod") is { } method && Enum.TryParse(method.Value.Name, out EInterpMethodType own))
+            {
+                interpMethod = own;
+            }
+            else if (game is MEGame.ME1 or MEGame.ME2)
+            {
+                interpMethod = EInterpMethodType.IMT_UseFixedTangentEval;
+            }
+            else
+            {
+                interpMethod = EInterpMethodType.IMT_UseFixedTangentEvalAndNewAutoTangents;
+            }
 
             Curves = new ObservableCollectionExtended<Curve>();
             Name = prop.Name;
@@ -45,7 +60,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
 
             float inVal = 0f;
             var interpMode = EInterpCurveMode.CIM_Linear;
-            var points = prop.Properties.GetProp<ArrayProperty<StructProperty>>("Points");
+            var points = prop.Properties.GetOrMakeArrayOf<StructProperty>("Points");
             LinkedList<CurvePoint> x;
             LinkedList<CurvePoint> y;
             switch (curveType)
@@ -80,7 +95,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
                         }
                         vals.AddLast(new CurvePoint(inVal, outVal, arriveTangent, leaveTangent, interpMode));
                     }
-                    Curves.Add(new Curve("X", vals));
+                    Curves.Add(new Curve(curveNames?.ElementAtOrDefault(0) ?? "X", vals));
                     break;
                 case CurveType.InterpCurveVector:
                     var outValVec = new Vector3(0, 0, 0);
@@ -124,9 +139,9 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
                     }
                     else
                     {
-                        Curves.Add(new Curve("X", x));
-                        Curves.Add(new Curve("Y", y));
-                        Curves.Add(new Curve("Z", z));
+                        Curves.Add(new Curve(curveNames?.ElementAtOrDefault(0) ?? "X", x));
+                        Curves.Add(new Curve(curveNames?.ElementAtOrDefault(1) ?? "Y", y));
+                        Curves.Add(new Curve(curveNames?.ElementAtOrDefault(2) ?? "Z", z));
                     }
                     break;
                 case CurveType.InterpCurveVector2D:
@@ -198,7 +213,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
                         CurvePoint p = c.CurvePoints.ElementAt(index);
                         if (index == 0)
                         {
-                            curve.CurvePoints.AddFirst(new CurvePoint(p.InVal, Enumerable.First(curve.CurvePoints).OutVal, 0, 0, p.InterpMode));
+                            curve.AddPoint(new CurvePoint(p.InVal, curve.CurvePoints.First?.Value.OutVal ?? 0, 0, 0, p.InterpMode), null, notify: false);
                         }
                         else
                         {
@@ -208,7 +223,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
                             {
                                 outVal += (prevNode.Next.Value.OutVal - outVal) / 2;
                             }
-                            curve.CurvePoints.AddAfter(prevNode, new CurvePoint(p.InVal, outVal, 0, 0, p.InterpMode));
+                            curve.AddPoint(new CurvePoint(p.InVal, outVal, 0, 0, p.InterpMode), prevNode, before: false, notify: false);
                         }
                     }
                 }

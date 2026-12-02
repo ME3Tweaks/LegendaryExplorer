@@ -98,7 +98,7 @@ public class LE3LightmapPolicyTests
     [DataRow("FSimpleVertexLightMapPolicy", "LinearHalfspace", "SIMPLE_VERTEX_LIGHTMAP", 1)]
     [DataRow("FSimpleVertexLightMapPolicy", "Sphere", "SIMPLE_VERTEX_LIGHTMAP", 1)]
     [DataRow("FSimpleVertexLightMapPolicy", "Constant", "SIMPLE_VERTEX_LIGHTMAP", 1)]
-    public void FoggedBasePassGatesComposeNativeFogAndLightmapPredicates(string policy, string density, string extra, int coefficients)
+    public void FoggedBasePassGatesComposeFogAndLightmapPredicates(string policy, string density, string extra, int coefficients)
     {
         string name = "TBasePassVertexShader" + policy + "F" + density + "DensityPolicy";
         foreach (var factory in GetKnownVertexFactoryRegistrations())
@@ -146,7 +146,7 @@ public class LE3LightmapPolicyTests
             bool expected = density != "Cone" && blend is EBlendMode.BLEND_Translucent or EBlendMode.BLEND_Additive or EBlendMode.BLEND_AlphaComposite &&
                 (fog || vfName == "FLocalVertexFactory");
             if (policy is "FDirectionalLightLightMapPolicy" or "FSHLightLightMapPolicy")
-                expected &= Bit(9) && !Bit(0) && !Bit(5);
+                expected &= Bit(9) && !Bit(0);
             else if (policy.StartsWith("FCustom", StringComparison.Ordinal))
             {
                 bool texture = policy.EndsWith("TexturePolicy", StringComparison.Ordinal);
@@ -248,7 +248,7 @@ public class LE3LightmapPolicyTests
     [DataRow("SHLightLightMap", "Vertex", false)]
     [DataRow("SHLightLightMap", "Pixel", false)]
     [DataRow("SHLightLightMap", "Pixel", true)]
-    public void DynamicLightmapGateRequiresKnownDynamicCapabilityLitNonDecalButNotOpaqueBlend(string policy, string stage, bool sky)
+    public void DynamicLightmapGateRequiresKnownDynamicCapabilityAndLitMaterialIncludingDecals(string policy, string stage, bool sky)
     {
         string name = $"TBasePass{stage}ShaderF{policy}Policy" + (stage == "Vertex" ? "FNoDensityPolicy" : sky ? "SkyLight" : "NoSkyLight");
         for (int flags = 0; flags < 64; flags++)
@@ -261,7 +261,7 @@ public class LE3LightmapPolicyTests
             {
                 var vf = new ShouldCacheVertexFactoryContext(staticLighting, SupportsDynamicLighting: Bit(5));
                 Assert.IsTrue(TryEvaluateKnownShaderTypeShouldCache(name, context, "FLocalVertexFactory", vf, out bool actual));
-                Assert.AreEqual(!Bit(0) && !Bit(1) && Bit(5), actual, name + "/" + flags + "/" + blend);
+                Assert.AreEqual(!Bit(0) && Bit(5), actual, name + "/" + flags + "/" + blend);
             }
         }
         Assert.IsFalse(TryEvaluateKnownShaderTypeShouldCache(name, BaseContext(), "FLocalVertexFactory", null, out _));

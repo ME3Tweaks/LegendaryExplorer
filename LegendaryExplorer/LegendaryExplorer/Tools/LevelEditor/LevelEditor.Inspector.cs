@@ -107,6 +107,11 @@ public partial class LevelEditor
         var values = slot.Point.DeformMeshMaterials.ToList();
         switch (operation)
         {
+            //the material editor's: edit its material, a new material, a new instance of its material
+            case "Edit" or "New" or "Instance":
+                //(why it can't be, if it can't, is the tool's to say)
+                UseMaterialTool(TargetOf(slot), operation);
+                return;
             case "Choose":
                 UsePick(SplineMaterialRequest($"Material override for slot {slot.Index} of {slot.Point.ActorName}", slot.Point), material =>
                 {
@@ -170,7 +175,7 @@ public partial class LevelEditor
     //says why a mesh component's edit can't be made now, if it can't (refusal: the component's own reason), titled caption
     private bool MeshEditRefused(string refusal, string caption)
     {
-        if (!CanMutateScene) refusal = "Wait for the current operation (such as a preview refresh) to finish, then try again.";
+        refusal = SceneMutationRefusal ?? refusal;
         if (refusal is not null) MessageBox.Show(this, refusal, caption);
         return refusal is not null;
     }

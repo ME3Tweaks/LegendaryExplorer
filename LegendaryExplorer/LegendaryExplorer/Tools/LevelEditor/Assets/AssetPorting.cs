@@ -89,20 +89,14 @@ internal static class AssetPorting
     }
 
     /// <summary>The entry of <paramref name="package"/> that is <paramref name="asset"/>: one it has at its path that's the same object, or a new copy</summary>
-    internal static IEntry Copy(AssetReference asset, IMEPackage package, PackageCache sources, Func<string, IMEPackage> inMemory = null)
+    internal static IEntry Copy(AssetReference asset, IMEPackage package, PackageCache sources, Func<string, IMEPackage> inMemory = null) =>
+        Copy(asset, Locate(asset, package, sources, inMemory), package, sources);
+
+    /// <summary><see cref="Copy(AssetReference, IMEPackage, PackageCache, Func{string, IMEPackage})"/> of <paramref name="asset"/>, found where <paramref name="located"/> (its <see cref="Locate"/> for a package of <paramref name="package"/>'s path) says</summary>
+    internal static IEntry Copy(AssetReference asset, (ExportEntry Source, string Path, bool Imported) located, IMEPackage package, PackageCache sources)
     {
         string file = TemporaryPackages.FileName(asset.SourceFile), destination = TemporaryPackages.FileName(package.FilePath);
-        // A temporary package (a chosen asset's, or a copied actor's level) is read as it is: nothing changes it, and it's in memory only
-        var sourcePackage = inMemory?.Invoke(asset.SourceFile) ?? TemporaryPackages.Find(asset.SourceFile) ?? sources.GetCachedPackage(asset.SourceFile) ?? throw new InvalidOperationException($"{file} couldn't be opened to copy {asset.SourcePath} from.");
-        if (sourcePackage.Game != package.Game)
-            throw new InvalidOperationException($"{asset.SourcePath} is in {file}, a {sourcePackage.Game} file, so it can't be used in {destination}, a {package.Game} file.");
-        if (sourcePackage.FindExport(asset.SourcePath) is not { } source)
-            throw new InvalidOperationException($"{asset.SourcePath} isn't in {file} any more. Choose it again, or another asset.");
-
-        // One of a file the game has loaded whenever it has this package loaded (Startup_INT's, say) is used from there, as the game's own levels use them:
-        // an import, at the path it has in memory
-        bool imported = EntryImporter.IsSafeToImportFrom(sourcePackage.FilePath, package);
-        string path = imported ? source.MemoryFullPath : source.InstancedFullPath;
+        var (source, path, imported) = located;
         if (package.FindEntry(path) is { } existing)
         {
             if (existing.ClassName != source.ClassName)
@@ -115,14 +109,43 @@ internal static class AssetPorting
     }
 
     /// <summary>
+    /// Where <see cref="Copy"/> finds <paramref name="asset"/> for <paramref name="package"/>: its export, the path it has there (where an entry the
+    /// package already has is used instead), and whether it's imported there rather than copied. Throws if it can't be read
+    /// </summary>
+    internal static (ExportEntry Source, string Path, bool Imported) Locate(AssetReference asset, IMEPackage package, PackageCache sources,
+        Func<string, IMEPackage> inMemory = null)
+    {
+        string file = TemporaryPackages.FileName(asset.SourceFile), destination = TemporaryPackages.FileName(package.FilePath);
+        // A temporary package (a chosen asset's, or a copied actor's level) is read as it is: nothing changes it, and it's in memory only
+        var sourcePackage = inMemory?.Invoke(asset.SourceFile) ?? TemporaryPackages.Find(asset.SourceFile) ?? sources.GetCachedPackage(asset.SourceFile) ?? throw new InvalidOperationException($"{file} couldn't be opened to copy {asset.SourcePath} from.");
+        if (sourcePackage.Game != package.Game)
+            throw new InvalidOperationException($"{asset.SourcePath} is in {file}, a {sourcePackage.Game} file, so it can't be used in {destination}, a {package.Game} file.");
+        if (sourcePackage.FindExport(asset.SourcePath) is not { } source)
+            throw new InvalidOperationException($"{asset.SourcePath} isn't in {file} any more. Choose it again, or another asset.");
+
+        // One of a file the game has loaded whenever it has this package loaded (Startup_INT's, say) is used from there, as the game's own levels use them:
+        // an import, at the path it has in memory
+        bool imported = EntryImporter.IsSafeToImportFrom(sourcePackage.FilePath, package);
+        return (source, imported ? source.MemoryFullPath : source.InstancedFullPath, imported);
+    }
+
+    /// <summary>
     /// A copy of <paramref name="source"/> in <paramref name="package"/>, another package, with what it uses that the package doesn't have, as
     /// <see cref="EntryExporter"/> ports an export: at its own path, or under <paramref name="parent"/>, one of the package's entries
     /// </summary>
-    internal static ExportEntry Port(ExportEntry source, IMEPackage package, PackageCache sources, IEntry parent = null)
+    /// <param name="keepImports">
+    /// Whether what the source imports stays imported, as it is, rather than found and ported from a level file it's in: for a copy in a package that
+    /// imports what its source's does (<see cref="MirrorPackage"/>)
+    /// </param>
+    /// <param name="shaderMaps">Whether a material copied brings its shader maps, which only drawing it, not recompiling it, needs</param>
+    internal static ExportEntry Port(ExportEntry source, IMEPackage package, PackageCache sources, IEntry parent = null, bool keepImports = false,
+        bool shaderMaps = true)
     {
         string file = TemporaryPackages.FileName(source.FileRef.FilePath), destination = TemporaryPackages.FileName(package.FilePath);
         int exportsBefore = package.ExportCount, importsBefore = package.ImportCount;
-        var issues = EntryExporter.ExportExportToPackage(source, package, out var copy, sources, targetParent: parent);
+        var options = !keepImports && shaderMaps ? null
+            : new RelinkerOptionsPackage(sources) { CheckImportsWhenExportingToPackage = !keepImports, PortShaderMaps = shaderMaps };
+        var issues = EntryExporter.ExportExportToPackage(source, package, out var copy, sources, options, targetParent: parent);
         if (issues.Count > 0)
             throw new InvalidOperationException($"{source.InstancedFullPath} couldn't be copied from {file}: " +
                 string.Join("; ", issues.Take(5).Select(i => i.Message)) + (issues.Count > 5 ? $"; and {issues.Count - 5} more" : ""));

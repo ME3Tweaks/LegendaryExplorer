@@ -227,8 +227,8 @@ namespace LegendaryExplorer.UserControls.SharedToolControls
             graph.Children.Clear();
             Anchors.Clear();
 
-            // Set size and scale of graph
-            if (recomputeView && loadedCurves.SelectMany(curve => curve.CurvePoints).Any())
+            // Set size and scale of graph: at its size, as it's drawn (not its canvas's, which is bound to it, and is sized a layout pass after it), once it has one
+            if (recomputeView && ActualWidth > 0 && ActualHeight > 0 && loadedCurves.SelectMany(curve => curve.CurvePoints).Any())
             {
                 (float minTime, float maxTime, float minVal, float maxVal) = loadedCurves.SelectMany(curve => curve.CurvePoints)
                     .Aggregate((float.MaxValue, float.MinValue, float.MaxValue, float.MinValue), (tuple, point) => (
@@ -250,7 +250,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls
                     {
                         hSpan += 1;
                     }
-                    HorizontalScale = graph.ActualWidth / hSpan;
+                    HorizontalScale = ActualWidth / hSpan;
                     if (HorizontalOffset >= minTime - (hSpan / 10))
                     {
                         HorizontalOffset = minTime - (hSpan / 10);
@@ -269,7 +269,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls
                 {
                     vSpan += 1;
                 }
-                VerticalScale = graph.ActualHeight / vSpan;
+                VerticalScale = ActualHeight / vSpan;
             }
 
             // Render grid
@@ -735,7 +735,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls
                 {
                     diff = 0.1f; //No super tiny values!
                 }
-                HorizontalScale = graph.ActualWidth / diff;
+                HorizontalScale = ActualWidth / diff;
             }
         }
 

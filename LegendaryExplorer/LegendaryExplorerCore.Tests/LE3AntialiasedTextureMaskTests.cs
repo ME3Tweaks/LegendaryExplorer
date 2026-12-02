@@ -143,6 +143,8 @@ public class LE3AntialiasedTextureMaskTests
     public void MissingTextureFailsBeforeCoordinatesAndMetadata()
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Node(package, material);
+        // (set to None: an unset texture is its class's default)
+        node.WriteProperty(new ObjectProperty(0, "Texture"));
         node.WriteProperty(Input("Coordinates", package.CreateExport("Time", "MaterialExpressionTime", material, indexed: false))); material.WriteProperty(Input("EmissiveColor", node));
         var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => throw new InvalidOperationException("No metadata expected.")).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsFalse(result.UsesTime); Assert.AreEqual(0u, result.NumUserTexCoords);

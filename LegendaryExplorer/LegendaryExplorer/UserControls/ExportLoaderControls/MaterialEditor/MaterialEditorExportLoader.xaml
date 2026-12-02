@@ -75,7 +75,7 @@
                 <xctk:SingleUpDown Value="{Binding ParameterValue.Y, Mode=TwoWay}" ValueChanged="VectorB_Changed" Width="100"/>
                 <TextBlock Text="A:" Margin="5,0,2,0" VerticalAlignment="Center" FontWeight="Bold"/>
                 <xctk:SingleUpDown Value="{Binding ParameterValue.Z, Mode=TwoWay}" ValueChanged="VectorA_Changed" Width="100"/>
-                <xctk:ColorPicker SelectedColorChanged="VectorColorChanged"/>
+                <xctk:ColorPicker Kind="HdrFloat" SelectedColor="{Binding ParameterColor, Mode=TwoWay, UpdateSourceTrigger=Explicit}" SelectedColorChanged="VectorColorChanged"/>
 
                 <TextBlock Text="Default expression value" Margin="5,0" 
                        FontStyle="Italic"

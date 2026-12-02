@@ -154,6 +154,12 @@
     <Style TargetType="ToggleButton" BasedOn="{StaticResource EditorButtonBase}">
         <Style.Triggers><Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{StaticResource EditorAccent}"/></Trigger></Style.Triggers>
     </Style>
+    <!-- Whether time-based material effects move (MeshRenderContext.MaterialTimeTicks): its stopwatch is lit while they do, and dimmed while they hold still -->
+    <Style x:Key="MaterialTimeToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+        <Setter Property="Padding" Value="7,4"/>
+        <Setter Property="AutomationProperties.Name" Value="Material time"/>
+        <Style.Triggers><Trigger Property="IsChecked" Value="False"><Setter Property="Foreground" Value="{StaticResource EditorMuted}"/></Trigger></Style.Triggers>
+    </Style>
     <Style TargetType="RadioButton" BasedOn="{StaticResource EditorButtonBase}">
         <Style.Triggers><Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{StaticResource EditorAccent}"/></Trigger></Style.Triggers>
     </Style>

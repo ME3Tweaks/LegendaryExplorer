@@ -117,6 +117,8 @@ public class LE3ParticleSubUVTests
     public void ParameterSubUVMissingTextureUsesNativeError()
     {
         var f = Fixture("MaterialExpressionTextureSampleParameterSubUV", includeTexture: false); f.Material.WriteProperty(Input("Opacity", f.Node));
+        // (set to None: an unset texture is its class's default)
+        f.Node.WriteProperty(new ObjectProperty(0, "Texture"));
         Failed(Compile(f.Material, _ => throw new AssertFailedException("No metadata expected.")), "ParameterSubUV> Requires a valid Texture2D");
     }
 

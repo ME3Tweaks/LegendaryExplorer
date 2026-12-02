@@ -35,7 +35,6 @@ public partial class LevelEditor
     ];
 
     private readonly TerrainSculptMode sculptMode = new();
-    private const string WaitToSculpt = "Wait for the current operation to finish, then sculpt again.";
     private SculptOption sculpting;
 
     //(the Terrain tab's boxes keep these at 0 or more)
@@ -94,7 +93,7 @@ public partial class LevelEditor
 
     private void InitTerrainSculpting()
     {
-        sculptMode.Refusal = terrain => !CanMutateScene ? WaitToSculpt
+        sculptMode.Refusal = terrain => SceneMutationRefusal is { } busy ? busy
             : terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so it can't be sculpted."
             : null;
         sculptMode.OnRefused = refusal => SculptStatus = refusal;
@@ -110,7 +109,7 @@ public partial class LevelEditor
     {
         if (!CanMutateScene)
         {
-            SculptStatus = WaitToSculpt;
+            SculptStatus = SceneMutationRefusal;
             return;
         }
         CancelViewportDrag();

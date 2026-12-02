@@ -23,6 +23,16 @@
                            ToolTip="The game draws the engine's DefaultDecalMaterial in its place, as the preview does."/>
                 <Button Content="Choose material…" Click="DecalMaterial_Click" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Left" Margin="0,4,0,0"
                         ToolTip="Only materials the game can draw on a decal: a DecalMaterial, or one whose base material is marked bUsedWithDecals."/>
+                <WrapPanel Visibility="{Binding CanUseMaterialEditor, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,4,0,0">
+                    <Button Content="Edit material…" Tag="Edit" Click="DecalMaterialTool_Click" Margin="0,0,4,0"
+                            IsEnabled="{Binding CanEditMaterial, Converter={StaticResource BoolEnabledConverter}}" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Edit the decal's material in the Material Editor, which shows the edits in the level as they're made. A stock material's edits are saved as a copy, which the decal then uses."/>
+                    <Button Content="New material…" Tag="New" Click="DecalMaterialTool_Click" Margin="0,0,4,0" IsEnabled="{Binding IsEditable, Converter={StaticResource BoolEnabledConverter}}"
+                            ToolTip="Make a new DecalMaterial for the decal in the Material Editor. The decal uses it once it's saved."/>
+                    <Button Content="New instance…" Tag="Instance" Click="DecalMaterialTool_Click"
+                            IsEnabled="{Binding CanEditMaterial, Converter={StaticResource BoolEnabledConverter}}" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Make a material instance of the decal's material, local to the decal or in one of the level's packages, for the decal to use, and edit it in the Material Editor."/>
+                </WrapPanel>
             </StackPanel>
             <Grid DataContext="{Binding SelectedDecal}" IsEnabled="{Binding IsEditable}">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="140"/></Grid.ColumnDefinitions>

@@ -59,7 +59,7 @@ public sealed class BspElementProxy : PrimitiveComponentProxy
             lighting.IsInScene = () => true;
             lighting.IsShown = () => context.IsComponentVisible(this);
         }
-        Preview = ModelPreview<LEVertex>.CreateSurface(context, mesh, material, lighting);
+        Preview = ModelPreview<LEVertex>.CreateSurface(context, mesh, material, lighting, componentExport.FileRef);
         Preview.UpdateLocalToWorld(Matrix4x4.Identity);
     }
 

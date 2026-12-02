@@ -1378,6 +1378,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             _classes["SequenceObject"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("ObjName", new PropertyInfo(PropertyType.StrProperty))); // Useful for readability
             _classes["SequenceFrame"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("SizeX", new PropertyInfo(PropertyType.IntProperty))); // Useful for organization
             _classes["SequenceFrame"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("SizeY", new PropertyInfo(PropertyType.IntProperty))); // Useful for organization
+
+            // Useful additions
+            _classes["Material"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("EditorComments", new PropertyInfo(PropertyType.ArrayProperty, "MaterialExpressionComment"))); // Useful for metadata
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("Desc", new PropertyInfo(PropertyType.StrProperty)));
         }
 
     }
@@ -1439,6 +1443,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                     new KeyValuePair<NameReference, PropertyInfo>("LODMaxRange", new PropertyInfo(PropertyType.FloatProperty)),
                 }
             };
+
+            // Useful additions
+            _classes["Material"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("EditorComments", new PropertyInfo(PropertyType.ArrayProperty, "MaterialExpressionComment"))); // Useful for metadata
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("Desc", new PropertyInfo(PropertyType.StrProperty)));
         }
     }
 
@@ -1952,6 +1960,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
             // Useful additions
             _classes["Material"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("EditorComments", new PropertyInfo(PropertyType.ArrayProperty, "MaterialExpressionComment"))); // Useful for metadata
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("Desc", new PropertyInfo(PropertyType.StrProperty)));
         }
     }
 
@@ -2035,6 +2044,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
             // Useful additions
             _classes["Material"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("EditorComments", new PropertyInfo(PropertyType.ArrayProperty, "MaterialExpressionComment"))); // Useful for metadata
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("Desc", new PropertyInfo(PropertyType.StrProperty)));
         }
     }
 

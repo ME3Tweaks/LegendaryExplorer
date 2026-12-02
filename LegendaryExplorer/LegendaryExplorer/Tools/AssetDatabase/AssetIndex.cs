@@ -19,7 +19,8 @@ public enum AssetKind
     /// <summary>Any material, for a mesh</summary>
     Material,
     /// <summary>A material the game draws on a decal</summary>
-    DecalMaterial
+    DecalMaterial,
+    Texture
 }
 
 /// <summary>Where a copy of an asset is: the file being edited, or a game file of the base game, an official DLC, or a mod</summary>
@@ -46,7 +47,7 @@ public sealed class IndexedAsset
 {
     public string Name { get; init; }
     public string InstancedFullPath { get; init; }
-    /// <summary>Its class, where the database records it: a material's. Null for a mesh or a particle system, whose kind is their class</summary>
+    /// <summary>Its class, where the database records it: materials and textures. Null for a mesh or particle system, whose kind is their class</summary>
     public string ClassName { get; init; }
     /// <summary>A line about it, such as a particle system's emitter count, or null</summary>
     public string Details { get; init; }
@@ -58,7 +59,7 @@ public sealed class IndexedAsset
 }
 
 /// <summary>
-/// The assets of a game that its asset database lists, by kind, with where each is. Built from <see cref="AssetDB"/>'s mesh, material and particle
+/// The assets of a game that its asset database lists, by kind, with where each is. Built from <see cref="AssetDB"/>'s mesh, material, texture and particle
 /// system records, which are keyed by instanced full path: every export with that path in any file is one asset
 /// </summary>
 public sealed class AssetCatalog
@@ -108,6 +109,9 @@ public sealed class AssetCatalog
             Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)AssetKind.StaticMesh, null, null);
         foreach (var effect in db.Particles.Where(p => p.VFXType is ParticleSysRecord.VFXClass.ParticleSystem))
             Add(effect.InstancedFullPath, effect.Usages, 1 << (int)AssetKind.ParticleSystem, null, effect.EffectCount == 1 ? "1 emitter" : $"{effect.EffectCount} emitters");
+        foreach (var texture in db.Textures)
+            Add(texture.InstancedFullPath, texture.Usages, 1 << (int)AssetKind.Texture, texture.ClassName,
+                $"{texture.SizeX} × {texture.SizeY} · {texture.CFormat}");
         var materials = db.Materials.Where(m => !string.IsNullOrEmpty(m.InstancedFullPath)).DistinctBy(m => m.InstancedFullPath, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(m => m.InstancedFullPath, StringComparer.OrdinalIgnoreCase);
         foreach (var material in materials.Values)

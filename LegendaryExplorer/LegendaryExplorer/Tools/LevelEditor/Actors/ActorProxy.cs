@@ -643,6 +643,18 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     public bool IsReadOnly => !CanEditTransform || ((OwningFile is null || OwningFile.IsReadOnly)
                            && !(Editor?.IsApplyingUndoRedo ?? false));
 
+    /// <summary>Whether its file is read-only (<see cref="OpenLevelFile.IsReadOnly"/>) changed: says so to its details, which can't be edited while it is</summary>
+    internal virtual void NotifyReadOnlyChanged()
+    {
+        OnPropertyChanged(nameof(IsReadOnly));
+        foreach (var mesh in Components.OfType<MeshComponentProxy>())
+        {
+            mesh.ExistingLighting?.NotifyReadOnlyChanged();
+            //(a read-only file's meshes and materials can't be chosen)
+            if (mesh is StaticMeshComponentProxy staticMesh) staticMesh.NotifyCanChange();
+        }
+    }
+
     public virtual ActorCoverage Coverage
     {
         get

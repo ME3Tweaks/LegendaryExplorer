@@ -43,4 +43,8 @@
     <!-- Matches the literal "Yellow" used app-wide for the "modified/pending changes" row highlight. -->
     <SolidColorBrush x:Key="Theme.Background.Modified" Color="Yellow"/>
 
+    <!-- Checkerboard behind colors with alpha (color pickers) -->
+    <SolidColorBrush x:Key="Theme.Checker.Light" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Theme.Checker.Dark" Color="#FFCCCCCC"/>
+
 </ResourceDictionary>

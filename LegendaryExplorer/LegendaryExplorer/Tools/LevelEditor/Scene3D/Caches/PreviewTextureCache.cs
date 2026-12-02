@@ -8,6 +8,7 @@ using LegendaryExplorerCore.Unreal.BinaryConverters;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -32,7 +33,7 @@ public class PreviewTextureCache : IDisposable
         /// </summary>
         //public ExportEntry TextureExport { get; set; }
         public string InstanceFullPath { get; }
-        public ExportEntry Export { get; }
+        public ExportEntry Export { get; private set; }
 
         /// <summary>
         /// What's resident, reading raw texel values. This requests no detail, so draws of a texture that can stream use <see cref="GetView"/>.
@@ -182,6 +183,13 @@ public class PreviewTextureCache : IDisposable
         {
             Dispose();
             Load(renderContext);
+        }
+
+        /// <summary>Reads it from <paramref name="export"/>, the same texture in another package, from now on (<see cref="Reload"/>). Call between frames</summary>
+        internal void Rehome(MeshRenderContext renderContext, ExportEntry export)
+        {
+            Export = export;
+            Reload(renderContext);
         }
 
         private static TextureAddressMode GetAddressMode(EnumProperty textureAddress) => textureAddress?.Value.Name switch
@@ -628,6 +636,36 @@ public class PreviewTextureCache : IDisposable
             }
         }
         return changed;
+    }
+
+    /// <summary>
+    /// <paramref name="package"/> (a copy of a level's uncommitted materials, which has its path) is let go of: the textures first read from it, which
+    /// others share (they're cached by path), are read from the first of <paramref name="homes"/> that has them from now on (the level, or the copy that
+    /// replaces it); one none has is disposed, and read afresh the next time it's asked for. Call between frames, before the package is disposed
+    /// </summary>
+    public void Forget(IMEPackage package, IReadOnlyList<IMEPackage> homes)
+    {
+        lock (textureLoadLock)
+        {
+            foreach (var (key, entry) in AssetCache.Where(e => e.Value.Export?.FileRef == package).ToList())
+            {
+                if (homes.Select(home => home.FindEntry(entry.Export.InstancedFullPath, entry.Export.ClassName)).OfType<ExportEntry>().FirstOrDefault() is { } home)
+                {
+                    try
+                    {
+                        entry.Rehome(RenderContext, home);
+                        continue;
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.WriteLine($"Could not reload texture {entry.InstanceFullPath} from {home.FileRef.FilePath}: {e.Message}");
+                    }
+                }
+                //(its streaming stops: it reads from the package; what holds it draws it as missing until it's made again)
+                entry.Dispose();
+                AssetCache.Remove(key);
+            }
+        }
     }
 
     /// <summary>

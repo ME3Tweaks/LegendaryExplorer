@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
@@ -12,25 +13,37 @@ namespace LegendaryExplorerCore.Unreal.Classes
         public MEGame Game;
         public string InstancedFullPath;
         public readonly HashSet<IEntry> Textures = [];
+        //what's read in place of each material of the chain (an editor's preview of an edit of it), given the instance it's the parent of (null for the
+        //first), or null to read them as they are
+        private readonly Func<ExportEntry, ExportEntry, ExportEntry> substitute;
 
-
-        public MaterialInstanceConstantLevelEditor(ExportEntry export, PackageCache assetCache = null, bool resolveImports = true)
+        /// <param name="substitute">
+        /// What to read in place of each material of the chain, the export's own included, given the instance it's the parent of (null for the export):
+        /// the material, or another drawn in its place. Null to read them as they are. <see cref="InstancedFullPath"/> is the export's own either way
+        /// </param>
+        public MaterialInstanceConstantLevelEditor(ExportEntry export, PackageCache assetCache = null, bool resolveImports = true,
+            Func<ExportEntry, ExportEntry, ExportEntry> substitute = null)
         {
+            this.substitute = substitute;
             Game = export.Game;
             InstancedFullPath = export.InstancedFullPath;
             ReadMaterial(export, assetCache, resolveImports);
         }
 
         /// <summary>For a material that isn't read from a single material export. It reads its parts with <see cref="ReadMaterial"/></summary>
-        protected MaterialInstanceConstantLevelEditor(MEGame game, string instancedFullPath)
+        protected MaterialInstanceConstantLevelEditor(MEGame game, string instancedFullPath, Func<ExportEntry, ExportEntry, ExportEntry> substitute = null)
         {
+            this.substitute = substitute;
             Game = game;
             InstancedFullPath = instancedFullPath;
         }
 
         /// <summary>Reads a material and the chain of materials it inherits from, most derived first</summary>
-        protected void ReadMaterial(ExportEntry export, PackageCache assetCache, bool resolveImports)
+        /// <param name="child">The instance it's read as the parent of, as it is in its package (not what's read in its place); null for the first</param>
+        protected void ReadMaterial(ExportEntry export, PackageCache assetCache, bool resolveImports, ExportEntry child = null)
         {
+            var own = export;
+            if (substitute is not null) export = substitute(export, child);
             if (export.ClassName is "Material" or "DecalMaterial")
             {
                 var parsedMaterial = ObjectBinary.From<Material>(export);
@@ -45,7 +58,7 @@ namespace LegendaryExplorerCore.Unreal.Classes
                     if (baseProp.Value > 0)
                     {
                         // Local export
-                        ReadMaterial(export.FileRef.GetUExport(baseProp.Value), assetCache, resolveImports);
+                        ReadMaterial(export.FileRef.GetUExport(baseProp.Value), assetCache, resolveImports, own);
                     }
                     else
                     {
@@ -55,7 +68,7 @@ namespace LegendaryExplorerCore.Unreal.Classes
                             var externalEntry = EntryImporter.ResolveImport(ie, assetCache);
                             if (externalEntry != null)
                             {
-                                ReadMaterial(externalEntry, assetCache, resolveImports);
+                                ReadMaterial(externalEntry, assetCache, resolveImports, own);
                             }
                         }
                         else
@@ -65,7 +78,9 @@ namespace LegendaryExplorerCore.Unreal.Classes
                     }
                 }
             }
-            else if (export.IsA("MaterialInstanceConstant"))
+            // Constant and time-varying instances are siblings. Both supply parameters and
+            // optional static permutation resources before the parent material is read.
+            else if (export.IsA("MaterialInstance"))
             {
                 var props = export.GetProperties(packageCache: assetCache);
 
@@ -79,7 +94,7 @@ namespace LegendaryExplorerCore.Unreal.Classes
                     if (parentObjProp.Value > 0)
                     {
                         // Local export
-                        ReadMaterial(export.FileRef.GetUExport(parentObjProp.Value), assetCache, resolveImports);
+                        ReadMaterial(export.FileRef.GetUExport(parentObjProp.Value), assetCache, resolveImports, own);
                     }
                     else
                     {
@@ -89,7 +104,7 @@ namespace LegendaryExplorerCore.Unreal.Classes
                             var externalEntry = EntryImporter.ResolveImport(ie, assetCache);
                             if (externalEntry != null)
                             {
-                                ReadMaterial(externalEntry, assetCache, resolveImports);
+                                ReadMaterial(externalEntry, assetCache, resolveImports, own);
                             }
                         }
                         else

@@ -149,7 +149,7 @@ public partial class LevelEditor
         // A save or preview refresh reads the packages on another thread, and a scene edit or history step would be cut in two
         if (!CanMutateScene)
         {
-            MessageBox.Show(this, "Wait for the current operation (such as saving or refreshing the preview) to finish, then commit again.", "Commit Changes");
+            MessageBox.Show(this, SceneMutationRefusal, "Commit Changes");
             return false;
         }
         CancelViewportDrag();
@@ -197,6 +197,7 @@ public partial class LevelEditor
                 MessageBox.Show(this, $"Nothing was committed: {failure.Message}", "Commit Changes");
                 return false;
             }
+            ClearCommittedMaterials(OpenFiles.Where(files.Contains));
             var selectedMove = migration.Moves.FirstOrDefault(m => m.Actor == SelectedActor);
             foreach (var move in migration.Moves)
             {
@@ -231,6 +232,12 @@ public partial class LevelEditor
 
     private async void SaveAllFiles()
     {
+        //(every file is read-only meanwhile, which a save would skip)
+        if (IsMaterialEditing)
+        {
+            MessageBox.Show(this, MaterialEditingRefusal, "Save All");
+            return;
+        }
         if (IsDirty)
         {
             switch (MessageBox.Show("Do you want to commit your Level Editor changes before saving all files?", "Uncommitted changes", MessageBoxButton.YesNoCancel))
@@ -260,7 +267,13 @@ public partial class LevelEditor
     private async void SaveSingleFileExecute(object parameter)
     {
         OpenLevelFile file = ResolveFileParameter(parameter);
-        if (file is null || file.IsReadOnly) return;
+        if (file is null) return;
+        if (IsMaterialEditing)
+        {
+            MessageBox.Show(this, MaterialEditingRefusal, $"Save {file.FileName}");
+            return;
+        }
+        if (file.IsReadOnly) return;
 
         if (file.IsDirty)
         {

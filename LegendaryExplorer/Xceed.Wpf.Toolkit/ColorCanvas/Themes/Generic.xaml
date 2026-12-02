@@ -19,107 +19,170 @@
                     xmlns:local="clr-namespace:Xceed.Wpf.Toolkit"
                     xmlns:conv="clr-namespace:Xceed.Wpf.Toolkit.Core.Converters">
 
-  <ResourceDictionary.MergedDictionaries>
-    <ResourceDictionary Source="..\..\Themes\Generic\Common.xaml" />
-  </ResourceDictionary.MergedDictionaries>
-
   <conv:ColorToSolidColorBrushConverter x:Key="ColorToSolidColorBrushConverter" />
-  <conv:DivisionConverter x:Key="DivisionConverter"/>
+  <conv:EnumEqualityConverter x:Key="EnumEqualityConverter" />
   <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
 
-  <LinearGradientBrush x:Key="ColorPickerDarkBorderBrush"
-                       EndPoint="0.5,1"
-                       StartPoint="0.5,0">
-    <GradientStop Color="#FFA3AEB9"
-                  Offset="0" />
-    <GradientStop Color="#FF8399A9"
-                  Offset="0.375" />
-    <GradientStop Color="#FF718597"
-                  Offset="0.375" />
-    <GradientStop Color="#FF617584"
-                  Offset="1" />
-  </LinearGradientBrush>
-
-  <LinearGradientBrush x:Key="ColorCanvasBackgroundBrush"
-                       StartPoint="0,0"
-                       EndPoint="0,1">
-    <LinearGradientBrush.GradientStops>
-      <GradientStopCollection>
-        <GradientStop Offset="0"
-                      Color="#FFffffff" />
-        <GradientStop Offset="1"
-                      Color="#FFE8EBED" />
-      </GradientStopCollection>
-    </LinearGradientBrush.GradientStops>
-  </LinearGradientBrush>
-
-  <SolidColorBrush x:Key="HorizontalSliderTrackNormalBackground"
-                   Color="#FFE7EAEA" />
-
-  <LinearGradientBrush x:Key="HorizontalSliderTrackNormalBorder"
-                       EndPoint="0,1"
-                       StartPoint="0,0">
-    <GradientStop Color="#FFAEB1AF"
-                  Offset="0.1" />
-    <GradientStop Color="White"
-                  Offset=".9" />
-  </LinearGradientBrush>
-
-  <LinearGradientBrush x:Key="ThumbStroke"
-                       EndPoint="0.5,1"
-                       StartPoint="0.5,0">
-    <GradientStop Color="#FFA3AEB9"
-                  Offset="0" />
-    <GradientStop Color="#FF8399A9"
-                  Offset="0.375" />
-    <GradientStop Color="#FF718597"
-                  Offset="0.375" />
-    <GradientStop Color="#FF617584"
-                  Offset="1" />
-  </LinearGradientBrush>
-
-  <LinearGradientBrush x:Key="ThumbFill"
-                       StartPoint="0,0"
-                       EndPoint="0,1">
-    <LinearGradientBrush.GradientStops>
-      <GradientStopCollection>
-        <GradientStop Offset="0"
-                      Color="#FFfefefe" />
-        <GradientStop Offset="0.5"
-                      Color="#FFeff1f2" />
-        <GradientStop Offset="1"
-                      Color="#FFd0d6db" />
-      </GradientStopCollection>
-    </LinearGradientBrush.GradientStops>
-  </LinearGradientBrush>
-
-  <SolidColorBrush x:Key="ThumbMouseOver"
-                   Color="#FFE5F2F6" />
-
-  <Style x:Key="ColorCanvasTextBoxStyle"
-         TargetType="TextBox"
-         BasedOn="{StaticResource {x:Type TextBox}}">
-    <Setter Property="Background"
-            Value="Transparent" />
-    <Style.Triggers>
-      <Trigger Property="IsFocused"
-               Value="False">
-        <Setter Property="BorderBrush"
-                Value="Transparent" />
-      </Trigger>
-    </Style.Triggers>
+  <!-- Subtle icon/action button style driven by parent ColorCanvas theme brushes -->
+  <Style x:Key="ColorCanvasIconButtonStyle" TargetType="Button">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="3"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlHoverBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlPressedBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
-  <Style x:Key="SliderRepeatButtonStyle"
-         TargetType="{x:Type RepeatButton}">
-    <Setter Property="OverridesDefaultStyle"
-            Value="true" />
-    <Setter Property="IsTabStop"
-            Value="false" />
-    <Setter Property="Focusable"
-            Value="false" />
-    <Setter Property="Background"
-            Value="Transparent" />
+  <Style x:Key="ColorCanvasToggleIconStyle" TargetType="ToggleButton">
+    <Setter Property="MinWidth" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Bd"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="3"
+                  Padding="{TemplateBinding Padding}"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlHoverBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlPressedBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter Property="Foreground" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="ColorCanvasCompactPillButtonStyle" TargetType="Button" BasedOn="{StaticResource ColorCanvasIconButtonStyle}">
+    <Setter Property="Width" Value="Auto" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="FontSize" Value="10" />
+  </Style>
+
+  <Style x:Key="ColorCanvasModeRadioStyle" TargetType="RadioButton">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="Foreground" Value="{Binding SecondaryForeground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Bd"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="3"
+                  Padding="{TemplateBinding Padding}"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlHoverBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlPressedBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="ColorCanvasHexTextBoxStyle" TargetType="TextBox">
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="CaretBrush" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="5,2" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="FontFamily" Value="Consolas" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Bd"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="3"
+                  SnapsToDevicePixels="True">
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="SliderRepeatButtonStyle" TargetType="{x:Type RepeatButton}">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type RepeatButton}">
@@ -129,26 +192,31 @@
     </Setter>
   </Style>
 
-  <Style x:Key="CustomThumbForSlider"
-         TargetType="{x:Type Thumb}">
-    <Setter Property="OverridesDefaultStyle"
-            Value="True" />
+  <!-- High-contrast slider thumb legible over any gradient or theme -->
+  <Style x:Key="GradientSliderThumbStyle" TargetType="{x:Type Thumb}">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type Thumb}">
-          <Rectangle x:Name="_thumb"
-                     Fill="{StaticResource ThumbFill}"
-                     Stroke="{StaticResource ThumbStroke}"
-                     Height="14"
-                     Width="8"
-                     RadiusX="1"
-                     RadiusY="1" />
+          <Grid Width="10" Height="16" Background="Transparent">
+            <Border x:Name="Outer"
+                    Width="8"
+                    Height="14"
+                    CornerRadius="2"
+                    Background="White"
+                    BorderBrush="#FF1A1A1A"
+                    BorderThickness="1.25"
+                    SnapsToDevicePixels="True" />
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver"
-                     Value="True">
-              <Setter TargetName="_thumb"
-                      Property="Rectangle.Fill"
-                      Value="{StaticResource ThumbMouseOver}" />
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Outer" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter TargetName="Outer" Property="BorderThickness" Value="1.75" />
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="Outer" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+              <Setter TargetName="Outer" Property="BorderThickness" Value="2" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -156,401 +224,546 @@
     </Setter>
   </Style>
 
-  <Style x:Key="VerticalSlideThumbStyle"
-         TargetType="{x:Type Thumb}">
-    <Setter Property="Focusable"
-            Value="false" />
-    <Setter Property="OverridesDefaultStyle"
-            Value="true" />
-    <Setter Property="Height"
-            Value="12" />
-    <Setter Property="Width"
-            Value="15" />
-    <Setter Property="Foreground"
-            Value="Gray" />
+  <!-- Vertical hue bar thumb: dual-stroke horizontal bar legible in both light & dark themes -->
+  <Style x:Key="VerticalSpectrumThumbStyle" TargetType="{x:Type Thumb}">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="Width" Value="22" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type Thumb}">
-          <Canvas SnapsToDevicePixels="true"
-                  Background="Transparent">
-            <Path x:Name="LeftArrow"
-                  Stretch="Fill"
-                  StrokeLineJoin="Round"
-                  Stroke="#FF000000"
-                  Fill="#FF000000"
-                  Data="F1 M 276.761,316L 262.619,307.835L 262.619,324.165L 276.761,316 Z "
-                  RenderTransformOrigin="0.5,0.5"
-                  Width="6"
-                  Height="8">
-              <Path.RenderTransform>
-                <TransformGroup>
-                  <TranslateTransform Y="6" />
-                </TransformGroup>
-              </Path.RenderTransform>
-            </Path>
-            <Path x:Name="RightArrow"
-                  Stretch="Fill"
-                  StrokeLineJoin="Round"
-                  Stroke="#FF000000"
-                  Fill="#FF000000"
-                  Data="F1 M 276.761,316L 262.619,307.835L 262.619,324.165L 276.761,316 Z "
-                  RenderTransformOrigin="0.5,0.5"
-                  Width="6"
-                  Height="8">
-              <Path.RenderTransform>
-                <TransformGroup>
-                  <RotateTransform Angle="-180" />
-                  <TranslateTransform Y="6"
-                                      X="9" />
-                </TransformGroup>
-              </Path.RenderTransform>
-            </Path>
-          </Canvas>
+          <Grid Background="Transparent">
+            <Border Height="6"
+                    CornerRadius="2"
+                    Background="Transparent"
+                    BorderBrush="#FF141414"
+                    BorderThickness="2"
+                    SnapsToDevicePixels="True">
+              <Border CornerRadius="1"
+                      BorderBrush="White"
+                      BorderThickness="1.25"
+                      Background="Transparent" />
+            </Border>
+          </Grid>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
   </Style>
 
-  <Style x:Key="ColorCanvasSliderStyle"
-         TargetType="{x:Type Slider}">
+  <!-- Gradient-backed horizontal channel slider (uses Background as the gradient brush, Tag optionally as CheckerBrush) -->
+  <Style x:Key="GradientChannelSliderStyle" TargetType="{x:Type Slider}">
+    <Setter Property="IsMoveToPointEnabled" Value="True" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type Slider}">
-          <Border BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  Background="{TemplateBinding Background}"
-                  SnapsToDevicePixels="true">
-            <Grid>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto"
-                               MinHeight="{TemplateBinding MinHeight}" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-              <TickBar x:Name="TopTick"
-                       Fill="{TemplateBinding Foreground}"
-                       Height="4"
-                       Placement="Top"
-                       Grid.Row="0"
-                       Visibility="Collapsed" />
-              <TickBar x:Name="BottomTick"
-                       Fill="{TemplateBinding Foreground}"
-                       Height="4"
-                       Placement="Bottom"
-                       Grid.Row="2"
-                       Visibility="Collapsed" />
-              <Border x:Name="TrackBackground"
-                      BorderBrush="{StaticResource HorizontalSliderTrackNormalBorder}"
-                      BorderThickness="1"
-                      Background="{StaticResource HorizontalSliderTrackNormalBackground}"
-                      CornerRadius="1"
-                      Height="4.0"
-                      Margin="5,0"
-                      Grid.Row="1"
-                      VerticalAlignment="center">
-                <Canvas Margin="-6,-1">
-                  <Rectangle x:Name="PART_SelectionRange"
-                             Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"
-                             Height="4.0"
-                             Stroke="{DynamicResource {x:Static SystemColors.ControlDarkDarkBrushKey}}"
-                             StrokeThickness="1.0"
-                             Visibility="Hidden" />
-                </Canvas>
-              </Border>
-              <Track x:Name="PART_Track"
-                     Grid.Row="1">
-                <Track.DecreaseRepeatButton>
-                  <RepeatButton Command="{x:Static Slider.DecreaseLarge}"
-                                Style="{StaticResource SliderRepeatButtonStyle}" >
-                  </RepeatButton>
-                </Track.DecreaseRepeatButton>
-                <Track.IncreaseRepeatButton>
-                  <RepeatButton Command="{x:Static Slider.IncreaseLarge}"
-                                Style="{StaticResource SliderRepeatButtonStyle}" >
-                  </RepeatButton>
-                </Track.IncreaseRepeatButton>
-                <Track.Thumb>
-                  <Thumb x:Name="Thumb"
-                         Style="{StaticResource CustomThumbForSlider}" >
-                  </Thumb>
-                </Track.Thumb>
-              </Track>
-            </Grid>
-          </Border>
+          <Grid SnapsToDevicePixels="True" Background="Transparent">
+            <Border Height="10"
+                    Margin="4,0"
+                    CornerRadius="3"
+                    BorderBrush="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}"
+                    BorderThickness="1"
+                    Background="{TemplateBinding Tag}"
+                    ClipToBounds="True">
+              <Rectangle Fill="{TemplateBinding Background}" />
+            </Border>
+            <Track x:Name="PART_Track">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Style="{StaticResource SliderRepeatButtonStyle}" />
+              </Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Style="{StaticResource SliderRepeatButtonStyle}" />
+              </Track.IncreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb x:Name="Thumb" Style="{StaticResource GradientSliderThumbStyle}" />
+              </Track.Thumb>
+            </Track>
+          </Grid>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
   </Style>
 
+  <!-- Plain neutral slider for Exposure (EV) -->
+  <Style x:Key="NeutralChannelSliderStyle" TargetType="{x:Type Slider}">
+    <Setter Property="IsMoveToPointEnabled" Value="True" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type Slider}">
+          <Grid SnapsToDevicePixels="True" Background="Transparent">
+            <Border Height="6"
+                    Margin="4,0"
+                    CornerRadius="3"
+                    BorderBrush="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}"
+                    BorderThickness="1"
+                    Background="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+            <Track x:Name="PART_Track">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Style="{StaticResource SliderRepeatButtonStyle}" />
+              </Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Style="{StaticResource SliderRepeatButtonStyle}" />
+              </Track.IncreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb x:Name="Thumb" Style="{StaticResource GradientSliderThumbStyle}" />
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Compact numeric UpDown styling inheriting ColorCanvas theme brushes -->
+  <Style x:Key="ColorCanvasByteUpDownStyle" TargetType="{x:Type local:ByteUpDown}">
+    <Setter Property="Height" Value="22" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+  </Style>
+
+  <Style x:Key="ColorCanvasSingleUpDownStyle" TargetType="{x:Type local:SingleUpDown}">
+    <Setter Property="Height" Value="22" />
+    <Setter Property="FontSize" Value="11" />
+    <!-- No FormatString: the boxes show each float exactly, so leaving one without editing it doesn't round the channel -->
+    <Setter Property="Increment" Value="0.01" />
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+  </Style>
+
+  <Style x:Key="ColorCanvasDoubleUpDownStyle" TargetType="{x:Type local:DoubleUpDown}">
+    <Setter Property="Height" Value="22" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FormatString" Value="0.#" />
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}" />
+  </Style>
+
+  <!-- =============================================================================== -->
+  <!-- ColorCanvas                                                                     -->
+  <!-- =============================================================================== -->
+
   <Style TargetType="{x:Type local:ColorCanvas}">
-    <Setter Property="Background"
-            Value="{StaticResource ColorCanvasBackgroundBrush}" />
-    <Setter Property="BorderBrush"
-            Value="{StaticResource ColorPickerDarkBorderBrush}" />
-    <Setter Property="BorderThickness"
-            Value="1" />
+    <Setter Property="Background" Value="#FFF8F9FA" />
+    <Setter Property="Foreground" Value="#FF1E1E1E" />
+    <Setter Property="BorderBrush" Value="#FFC2C8CE" />
+    <Setter Property="BorderThickness" Value="1" />
+    <!-- The theme brushes (ControlBackground and so on) aren't set here: they're inherited, from a ColorPicker when in its drop-down -->
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type local:ColorCanvas}">
           <Border Background="{TemplateBinding Background}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   BorderBrush="{TemplateBinding BorderBrush}"
-                  Padding="3">
-            <Grid Margin="2">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
+                  Padding="6">
+            <StackPanel>
+              <!-- 1. SV Saturation/Value Canvas + Vertical Hue Spectrum Slider -->
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
 
                 <Border BorderThickness="1"
-                        BorderBrush="DarkGray"
+                        BorderBrush="{TemplateBinding ControlBorderBrush}"
+                        CornerRadius="3"
                         ClipToBounds="True"
-                        Background="{StaticResource CheckerBrush}">
+                        Background="{TemplateBinding CheckerBrush}">
                   <Canvas x:Name="PART_ColorShadingCanvas"
-                          Height="{Binding ElementName=PART_ColorShadingCanvas, Path=ActualWidth, Converter={StaticResource DivisionConverter}, ConverterParameter=2}"
-                          HorizontalAlignment="Stretch"
-                          VerticalAlignment="Top">
+                          Height="164"
+                          Focusable="True"
+                          Cursor="Cross"
+                          ToolTip="Drag to select · Shift: Fine · Ctrl: Lock axis · Arrows: Nudge">
                     <Rectangle x:Name="ColorShadingRectangle"
-                               Height="{Binding ElementName=PART_ColorShadingCanvas, Path=ActualHeight}"
-                               Width="{Binding ElementName=PART_ColorShadingCanvas, Path=ActualWidth}"
+                               Height="{Binding ActualHeight, ElementName=PART_ColorShadingCanvas}"
+                               Width="{Binding ActualWidth, ElementName=PART_ColorShadingCanvas}"
                                Fill="{Binding SelectedColor, ElementName=PART_SpectrumSlider, Converter={StaticResource ColorToSolidColorBrushConverter}}" />
-                    <Rectangle x:Name="WhiteGradient"
-                               Width="{Binding ElementName=PART_ColorShadingCanvas,Path=ActualWidth}"
-                               Height="{Binding ElementName=PART_ColorShadingCanvas,Path=ActualHeight}">
+                    <Rectangle Width="{Binding ActualWidth, ElementName=PART_ColorShadingCanvas}"
+                               Height="{Binding ActualHeight, ElementName=PART_ColorShadingCanvas}">
                       <Rectangle.Fill>
-                        <LinearGradientBrush StartPoint="0,0"
-                                             EndPoint="1,0">
-                          <GradientStop Offset="0"
-                                        Color="#ffffffff" />
-                          <GradientStop Offset="1"
-                                        Color="Transparent" />
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                          <GradientStop Offset="0" Color="#FFFFFFFF" />
+                          <GradientStop Offset="1" Color="#00FFFFFF" />
                         </LinearGradientBrush>
                       </Rectangle.Fill>
                     </Rectangle>
-                    <Rectangle x:Name="BlackGradient"
-                               Width="{Binding ElementName=PART_ColorShadingCanvas,Path=ActualWidth}"
-                               Height="{Binding ElementName=PART_ColorShadingCanvas,Path=ActualHeight}">
+                    <Rectangle Width="{Binding ActualWidth, ElementName=PART_ColorShadingCanvas}"
+                               Height="{Binding ActualHeight, ElementName=PART_ColorShadingCanvas}">
                       <Rectangle.Fill>
-                        <LinearGradientBrush StartPoint="0,1"
-                                             EndPoint="0, 0">
-                          <GradientStop Offset="0"
-                                        Color="#ff000000" />
-                          <GradientStop Offset="1"
-                                        Color="#00000000" />
+                        <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                          <GradientStop Offset="0" Color="#FF000000" />
+                          <GradientStop Offset="1" Color="#00000000" />
                         </LinearGradientBrush>
                       </Rectangle.Fill>
                     </Rectangle>
                     <Canvas x:Name="PART_ColorShadeSelector"
-                            Width="10"
-                            Height="10"
+                            Width="12"
+                            Height="12"
                             IsHitTestVisible="False">
-                      <Ellipse Width="10"
-                               Height="10"
-                               StrokeThickness="3"
-                               Stroke="#FFFFFFFF"
-                               IsHitTestVisible="False" />
-                      <Ellipse Width="10"
-                               Height="10"
-                               StrokeThickness="1"
-                               Stroke="#FF000000"
-                               IsHitTestVisible="False" />
+                      <Ellipse Width="12" Height="12" StrokeThickness="2.5" Stroke="#FF000000" IsHitTestVisible="False" />
+                      <Ellipse Width="10" Height="10" Canvas.Left="1" Canvas.Top="1" StrokeThickness="1.5" Stroke="#FFFFFFFF" IsHitTestVisible="False" />
                     </Canvas>
                   </Canvas>
                 </Border>
 
-                <Border Grid.Row="1"
-                        Margin="0,5,0,0">
+                <local:ColorSpectrumSlider x:Name="PART_SpectrumSlider"
+                                           Grid.Column="1"
+                                           Margin="7,0,0,0"
+                                           Height="166"
+                                           BorderBrush="{TemplateBinding ControlBorderBrush}"
+                                           VerticalAlignment="Stretch"
+                                           ToolTip="Hue (Mouse wheel to nudge)" />
+              </Grid>
+
+              <!-- 2. Old/New Comparison Swatch + Hex/Color Code + Action Toolbar -->
+              <Grid Margin="0,7,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Old | New swatch, and for HdrFloat (with a tonemapper) the new color tonemapped -->
+                <Border x:Name="SelectedColorBorder"
+                        Grid.Column="0"
+                        Height="24"
+                        CornerRadius="3"
+                        BorderThickness="1"
+                        BorderBrush="{TemplateBinding ControlBorderBrush}"
+                        Background="{TemplateBinding CheckerBrush}"
+                        ClipToBounds="True"
+                        Margin="0,0,6,0">
                   <Grid>
                     <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="38" />
+                      <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="SelectedColorBorder"
-                            Background="{StaticResource CheckerBrush}"
-                            Height="22"
-                            Margin="2,0,2,0"
-                            BorderThickness="1"
-                            BorderBrush="#FFC9CACA">
-                      <Rectangle x:Name="SelectedColor"
-                                 Fill="{Binding SelectedColor, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource ColorToSolidColorBrushConverter}}" />
-                    </Border>
-                    <TextBox x:Name="PART_HexadecimalTextBox"
-                             Grid.Column="1"
-                             Margin="2,0,2,0"
-                             VerticalAlignment="Center"
-                             Foreground="{TemplateBinding Foreground}"
-                             Style="{StaticResource ColorCanvasTextBoxStyle}" >
-                    </TextBox>
+
+                    <!-- Original color (click to revert) -->
+                    <Button x:Name="PART_OriginalSwatchButton"
+                            Grid.Column="0"
+                            Width="24"
+                            Padding="0"
+                            BorderThickness="0,0,1,0"
+                            BorderBrush="#66000000"
+                            Cursor="Hand"
+                            Focusable="False"
+                            ToolTip="Original color (click to revert)">
+                      <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                          <Border Background="{Binding OriginalColorBrush, RelativeSource={RelativeSource AncestorType=local:ColorCanvas}}"
+                                  BorderBrush="{TemplateBinding BorderBrush}"
+                                  BorderThickness="{TemplateBinding BorderThickness}" />
+                        </ControlTemplate>
+                      </Button.Template>
+                    </Button>
+
+                    <!-- Current color, as the canvas and channels show it (clamped), with a badge when a channel is outside [0, 1] -->
+                    <Grid Grid.Column="1">
+                      <Rectangle Fill="{TemplateBinding PreviewColorBrush}" />
+                      <Border Background="#B8000000"
+                              CornerRadius="2"
+                              Padding="2,0"
+                              HorizontalAlignment="Right"
+                              VerticalAlignment="Center"
+                              Margin="2"
+                              Visibility="{Binding IsCurrentColorHdr, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                              ToolTip="A channel is outside [0, 1]; it's shown clamped">
+                        <TextBlock Text="HDR" Foreground="White" FontSize="7.5" FontWeight="Bold" />
+                      </Border>
+                    </Grid>
+
+                    <Rectangle x:Name="TonemappedSwatch"
+                               Grid.Column="2"
+                               Width="24"
+                               Fill="{TemplateBinding TonemappedColorBrush}"
+                               ToolTip="The color after HDR tonemapping, as the viewport shows a lit scene color" />
                   </Grid>
                 </Border>
 
-                <Border Grid.Column="1"
-                        Grid.RowSpan="2"
-                        Margin="4,-8,0,0"
-                        ClipToBounds="False">
-                  <local:ColorSpectrumSlider x:Name="PART_SpectrumSlider"
-                                             VerticalAlignment="Stretch" >
-                  </local:ColorSpectrumSlider>
-                </Border>
+                <!-- Flexible Color Code Input -->
+                <TextBox x:Name="PART_HexadecimalTextBox"
+                         Grid.Column="1"
+                         Style="{StaticResource ColorCanvasHexTextBoxStyle}"
+                         ToolTip="#RRGGBB, #AARRGGBB, sc#a, r, g, b (linear), rgb(r, g, b), (R=…, G=…, B=…, A=…), r, g, b, or a color name. Plain numbers are bytes, or linear floats for an HDR color." />
+
+                <!-- Action Icons: Eyedropper, Copy, Paste -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="5,0,0,0">
+                  <Button x:Name="PART_EyedropperButton"
+                          Style="{StaticResource ColorCanvasIconButtonStyle}"
+                          Margin="0,0,3,0"
+                          Visibility="{TemplateBinding ShowEyedropper, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          ToolTip="Pick color from screen (Wheel: 1×1/3×3/5×5, Esc: Cancel)">
+                    <Path Width="13" Height="13" Stretch="Uniform"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          Data="M19.35,2.65C18.48,1.78 17.07,1.78 16.2,2.65L13.4,5.45L12,4.05L10.59,5.46L12.01,6.88L3,15.89V20H7.11L16.12,10.99L17.54,12.41L18.95,11L17.55,9.6L20.35,6.8C21.22,5.93 21.22,4.52 20.35,3.65L19.35,2.65M6.28,18H5V16.72L13.41,8.31L14.69,9.59L6.28,18Z" />
+                  </Button>
+
+                  <Button x:Name="PART_CopyButton"
+                          Style="{StaticResource ColorCanvasIconButtonStyle}"
+                          Margin="0,0,3,0"
+                          ToolTip="Copy color code">
+                    <Path Width="12" Height="12" Stretch="Uniform"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          Data="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z" />
+                  </Button>
+
+                  <Button x:Name="PART_PasteButton"
+                          Style="{StaticResource ColorCanvasIconButtonStyle}"
+                          ToolTip="Paste color from clipboard">
+                    <Path Width="12" Height="12" Stretch="Uniform"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          Data="M19,20H5V4H7V7H17V4H19M12,2A1,1 0 0,1 13,3A1,1 0 0,1 12,4A1,1 0 0,1 11,3A1,1 0 0,1 12,2M19,2H14.82C14.4,0.84 13.3,0 12,0C10.7,0 9.6,0.84 9.18,2H5A2,2 0 0,0 3,4V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V4A2,2 0 0,0 19,2Z" />
+                  </Button>
+                </StackPanel>
               </Grid>
 
-              <Border x:Name="RGBBorder"
-                      MinWidth="180"
-                      Grid.Row="1"
-                      BorderThickness="1"
-                      ClipToBounds="True"
-                      Margin="0,10,0,0">
-                <Grid>
+              <!-- 3. Input Mode Switcher (RGB: bytes or floats by Kind | HSV) + sRGB Preview Toggle (HdrFloat) -->
+              <DockPanel Margin="0,7,0,4">
+                <ToggleButton x:Name="PART_SrgbToggle"
+                              DockPanel.Dock="Right"
+                              Height="20"
+                              FontSize="10"
+                              Style="{StaticResource ColorCanvasToggleIconStyle}"
+                              IsChecked="{Binding UseSrgbPreview, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                              Content="sRGB"
+                              ToolTip="Checked: the linear color is shown and edited in sRGB. Unchecked: its raw linear values are shown and edited as they are" />
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Content="RGB"
+                               Margin="0,0,3,0"
+                               Style="{StaticResource ColorCanvasModeRadioStyle}"
+                               IsChecked="{Binding InputMode, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource EnumEqualityConverter}, ConverterParameter={x:Static local:ColorInputMode.Rgb}}" />
+                  <RadioButton Content="HSV"
+                               Style="{StaticResource ColorCanvasModeRadioStyle}"
+                               IsChecked="{Binding InputMode, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource EnumEqualityConverter}, ConverterParameter={x:Static local:ColorInputMode.Hsv}}" />
+                </StackPanel>
+              </DockPanel>
+
+              <!-- 5. Channel Sliders Host; the template's triggers show one of the channel grids, and the kind's alpha -->
+              <Grid x:Name="RGBBorder">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <!-- 5a. RGB Byte (0-255) -->
+                <Grid x:Name="RgbByteChannels" Visibility="Collapsed">
                   <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="24" />
+                    <RowDefinition Height="24" />
+                    <RowDefinition Height="24" />
                   </Grid.RowDefinitions>
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="16" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="44" />
+                    <ColumnDefinition Width="58" />
                   </Grid.ColumnDefinitions>
 
-                  <TextBlock Grid.Row="0"
-                             Grid.Column="0"
-                             Text="R"
-                             Foreground="{TemplateBinding Foreground}"
-                             VerticalAlignment="Center" >
-                  </TextBlock>
-                  <Slider x:Name="PART_RSlider"
-                          Maximum="255"
-                          SmallChange="1"
-                          LargeChange="10"
-                          TickFrequency="1"
-                          Grid.Row="0"
-                          Grid.Column="1"
-                          Margin="4,6,4,6"
-                          Style="{StaticResource ColorCanvasSliderStyle}"
-                          Value="{Binding R, RelativeSource={RelativeSource TemplatedParent}}"
-                          VerticalAlignment="Center" >
-                  </Slider>
-                  <local:ByteUpDown Grid.Row="0"
-                                    Grid.Column="2"
-                                    Value="{Binding Value, ElementName=PART_RSlider}"
-                                    VerticalAlignment="Center"
-                                    Background="Transparent"
-                                    Foreground="{TemplateBinding Foreground}">
-                  </local:ByteUpDown>
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="R" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_RSlider" Grid.Row="0" Grid.Column="1" Margin="4,0" Maximum="255" SmallChange="1" LargeChange="16" TickFrequency="1"
+                          Background="{TemplateBinding RSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                          Value="{Binding R, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                  <local:ByteUpDown Grid.Row="0" Grid.Column="2" Value="{Binding R, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasByteUpDownStyle}" />
 
-                  <TextBlock Grid.Row="1"
-                             Grid.Column="0"
-                             Text="G"
-                             Foreground="{TemplateBinding Foreground}"
-                             VerticalAlignment="Center" >
-                  </TextBlock>
-                  <Slider x:Name="PART_GSlider"
-                          Maximum="255"
-                          SmallChange="1"
-                          LargeChange="10"
-                          TickFrequency="1"
-                          Grid.Row="1"
-                          Grid.Column="1"
-                          Margin="4,6,4,6"
-                          Style="{StaticResource ColorCanvasSliderStyle}"
-                          Value="{Binding G, RelativeSource={RelativeSource TemplatedParent}}"
-                          VerticalAlignment="Center" >
-                  </Slider>
-                  <local:ByteUpDown Grid.Row="1"
-                                    Grid.Column="2"
-                                    Value="{Binding Value, ElementName=PART_GSlider}"
-                                    VerticalAlignment="Center"
-                                    Background="Transparent"
-                                    Foreground="{TemplateBinding Foreground}">
-                  </local:ByteUpDown>
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="G" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_GSlider" Grid.Row="1" Grid.Column="1" Margin="4,0" Maximum="255" SmallChange="1" LargeChange="16" TickFrequency="1"
+                          Background="{TemplateBinding GSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                          Value="{Binding G, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                  <local:ByteUpDown Grid.Row="1" Grid.Column="2" Value="{Binding G, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasByteUpDownStyle}" />
 
-                  <TextBlock Grid.Row="2"
-                             Grid.Column="0"
-                             Text="B"
-                             Foreground="{TemplateBinding Foreground}"
-                             VerticalAlignment="Center" >
-                  </TextBlock>
-                  <Slider x:Name="PART_BSlider"
-                          Maximum="255"
-                          SmallChange="1"
-                          LargeChange="10"
-                          TickFrequency="1"
-                          Grid.Row="2"
-                          Grid.Column="1"
-                          Margin="4,6,4,6"
-                          Style="{StaticResource ColorCanvasSliderStyle}"
-                          Value="{Binding B, RelativeSource={RelativeSource TemplatedParent}}"
-                          VerticalAlignment="Center" >
-                  </Slider>
-                  <local:ByteUpDown Grid.Row="2"
-                                    Grid.Column="3"
-                                    Value="{Binding Value, ElementName=PART_BSlider}"
-                                    VerticalAlignment="Center"
-                                    Background="Transparent"
-                                    Foreground="{TemplateBinding Foreground}">
-                  </local:ByteUpDown>
-
-                  <TextBlock Grid.Row="3"
-                             Grid.Column="0"
-                             Text="A"
-                             Foreground="{TemplateBinding Foreground}"
-                             VerticalAlignment="Center"
-                             Visibility="{Binding Path=UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BooleanToVisibilityConverter}}" >
-                  </TextBlock>
-                  <Slider x:Name="PART_OpacitySlider"
-                          Grid.Row="3"
-                          Grid.Column="1"
-                          Maximum="255"
-                          SmallChange="1"
-                          LargeChange="10"
-                          Margin="4,6,4,6"
-                          Style="{StaticResource ColorCanvasSliderStyle}"
-                          Value="{Binding Path=A, RelativeSource={RelativeSource TemplatedParent}}"
-                          VerticalAlignment="Center"
-                          Visibility="{Binding Path=UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BooleanToVisibilityConverter}}" >
-                  </Slider>
-                  <local:ByteUpDown Grid.Row="3"
-                                    Grid.Column="3"
-                                    Value="{Binding Value, ElementName=PART_OpacitySlider}"
-                                    VerticalAlignment="Center"
-                                    Background="Transparent"
-                                    Foreground="{TemplateBinding Foreground}"
-                                    Visibility="{Binding Path=UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BooleanToVisibilityConverter}}" >
-                  </local:ByteUpDown>
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="B" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_BSlider" Grid.Row="2" Grid.Column="1" Margin="4,0" Maximum="255" SmallChange="1" LargeChange="16" TickFrequency="1"
+                          Background="{TemplateBinding BSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                          Value="{Binding B, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                  <local:ByteUpDown Grid.Row="2" Grid.Column="2" Value="{Binding B, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasByteUpDownStyle}" />
                 </Grid>
+
+                <!-- 5b. RGB Float (linear, unbounded) -->
+                <Grid x:Name="RgbFloatChannels" Visibility="Collapsed">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="24" />
+                    <RowDefinition Height="24" />
+                    <RowDefinition Height="24" />
+                  </Grid.RowDefinitions>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="64" />
+                  </Grid.ColumnDefinitions>
+
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="R" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_ScRSlider" Grid.Row="0" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                          Background="{TemplateBinding RSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}" />
+                  <local:SingleUpDown Grid.Row="0" Grid.Column="2" Value="{Binding ScR, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasSingleUpDownStyle}" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="G" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_ScGSlider" Grid.Row="1" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                          Background="{TemplateBinding GSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}" />
+                  <local:SingleUpDown Grid.Row="1" Grid.Column="2" Value="{Binding ScG, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasSingleUpDownStyle}" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="B" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_ScBSlider" Grid.Row="2" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                          Background="{TemplateBinding BSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}" />
+                  <local:SingleUpDown Grid.Row="2" Grid.Column="2" Value="{Binding ScB, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasSingleUpDownStyle}" />
+                </Grid>
+
+                <!-- 5c. HSV -->
+                <Grid x:Name="HsvChannels" Visibility="Collapsed">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="24" />
+                    <RowDefinition Height="24" />
+                    <RowDefinition Height="24" />
+                  </Grid.RowDefinitions>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="58" />
+                  </Grid.ColumnDefinitions>
+
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="H" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_HSlider" Grid.Row="0" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="360" SmallChange="1" LargeChange="15"
+                          Background="{TemplateBinding HSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                          Value="{Binding Hue, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                  <local:DoubleUpDown Grid.Row="0" Grid.Column="2" Minimum="0" Maximum="360" Increment="1" Value="{Binding Hue, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasDoubleUpDownStyle}" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="S" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_SSlider" Grid.Row="1" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                          Background="{TemplateBinding SSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                          Value="{Binding Saturation, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                  <local:DoubleUpDown Grid.Row="1" Grid.Column="2" Minimum="0" Maximum="100" Increment="1" Value="{Binding Saturation, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasDoubleUpDownStyle}" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="V" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                  <Slider x:Name="PART_VSlider" Grid.Row="2" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                          Background="{TemplateBinding VSliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                          Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                  <local:DoubleUpDown Grid.Row="2" Grid.Column="2" Minimum="0" Maximum="100" Increment="1" Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasDoubleUpDownStyle}" />
+                </Grid>
+
+                <!-- 5d. Alpha, on both tabs: a byte for Byte, an unbounded float for HdrFloat -->
+                <Grid Grid.Row="1" Visibility="{TemplateBinding UsingAlphaChannel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                  <Grid x:Name="ByteAlpha" Height="24">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="16" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="58" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="A" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                    <Slider x:Name="PART_OpacitySlider" Grid.Column="1" Margin="4,0" Maximum="255" SmallChange="1" LargeChange="16"
+                            Tag="{TemplateBinding CheckerBrush}" Background="{TemplateBinding ASliderBrush}" Style="{StaticResource GradientChannelSliderStyle}"
+                            Value="{Binding A, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                    <local:ByteUpDown Grid.Column="2" Value="{Binding A, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasByteUpDownStyle}" />
+                  </Grid>
+                  <Grid x:Name="FloatAlpha" Height="24" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="16" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="64" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="A" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center" />
+                    <Slider x:Name="PART_ScASlider" Grid.Column="1" Margin="4,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                            Tag="{TemplateBinding CheckerBrush}" Background="{TemplateBinding ASliderBrush}" Style="{StaticResource GradientChannelSliderStyle}" />
+                    <local:SingleUpDown Grid.Column="2" Value="{Binding ScA, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Style="{StaticResource ColorCanvasSingleUpDownStyle}" />
+                  </Grid>
+                </Grid>
+              </Grid>
+
+              <!-- 6. HDR Intensity / Exposure (EV) Bar (HdrFloat) -->
+              <Border x:Name="ExposureBar"
+                      Margin="0,6,0,0"
+                      Padding="5,4"
+                      CornerRadius="3"
+                      BorderThickness="1"
+                      BorderBrush="{TemplateBinding ControlBorderBrush}"
+                      Background="{TemplateBinding ControlBackground}">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="22" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="58" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="EV" FontSize="10.5" FontWeight="SemiBold" Foreground="{TemplateBinding SecondaryForeground}" VerticalAlignment="Center"
+                               ToolTip="HDR Exposure (2^EV intensity multiplier)" />
+                    <Slider x:Name="PART_ExposureSlider"
+                            Grid.Column="1"
+                            Margin="4,0"
+                            Minimum="-4"
+                            Maximum="8"
+                            SmallChange="0.1"
+                            LargeChange="1"
+                            Style="{StaticResource NeutralChannelSliderStyle}" />
+                    <local:DoubleUpDown Grid.Column="2"
+                                        FormatString="0.###"
+                                        Increment="0.1"
+                                        Value="{Binding Exposure, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                        Style="{StaticResource ColorCanvasDoubleUpDownStyle}" />
+                  </Grid>
+                  <UniformGrid Columns="5" Margin="0,4,0,0">
+                    <Button x:Name="PART_EvMinus2Button" Content="-2" Margin="0,0,2,0" Style="{StaticResource ColorCanvasCompactPillButtonStyle}" ToolTip="Decrease exposure by 2 stops (0.25×)" />
+                    <Button x:Name="PART_EvMinus1Button" Content="-1" Margin="1,0" Style="{StaticResource ColorCanvasCompactPillButtonStyle}" ToolTip="Decrease exposure by 1 stop (0.5×)" />
+                    <Button x:Name="PART_EvResetButton" Content="0 EV" Margin="1,0" Style="{StaticResource ColorCanvasCompactPillButtonStyle}" ToolTip="Reset exposure to 0 EV (1×)" />
+                    <Button x:Name="PART_EvPlus1Button" Content="+1" Margin="1,0" Style="{StaticResource ColorCanvasCompactPillButtonStyle}" ToolTip="Increase exposure by 1 stop (2×)" />
+                    <Button x:Name="PART_EvPlus2Button" Content="+2" Margin="2,0,0,0" Style="{StaticResource ColorCanvasCompactPillButtonStyle}" ToolTip="Increase exposure by 2 stops (4×)" />
+                  </UniformGrid>
+                </StackPanel>
               </Border>
-            </Grid>
+            </StackPanel>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsEnabled"
-                     Value="False">
-              <Setter Property="Foreground"
-                      Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.55" />
             </Trigger>
-            <Trigger Property="SelectedColor"
-                     Value="{x:Null}">
-              <Setter Property="Visibility"
-                      Value="Collapsed"
-                      TargetName="PART_ColorShadeSelector" />
-              <Setter Property="Background"
-                      Value="Transparent"
-                      TargetName="SelectedColorBorder" />
-              <Setter Property="IsEnabled"
-                      Value="False"
-                      TargetName="RGBBorder" />
-              <Setter Property="TextElement.Foreground"
-                      Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                      TargetName="RGBBorder" />
+            <!-- With no color, the controls that change one have nothing to change -->
+            <Trigger Property="SelectedColor" Value="{x:Null}">
+              <Setter Property="Visibility" Value="Collapsed" TargetName="PART_ColorShadeSelector" />
+              <Setter Property="IsEnabled" Value="False" TargetName="PART_ColorShadingCanvas" />
+              <Setter Property="IsEnabled" Value="False" TargetName="PART_SpectrumSlider" />
+              <Setter Property="IsEnabled" Value="False" TargetName="RGBBorder" />
+              <Setter Property="IsEnabled" Value="False" TargetName="ExposureBar" />
+            </Trigger>
+            <Trigger Property="OriginalColor" Value="{x:Null}">
+              <Setter TargetName="PART_OriginalSwatchButton" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsCurrentColorHdr" Value="True">
+              <Setter TargetName="SelectedColorBorder" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+            </Trigger>
+            <Trigger Property="TonemappedColorBrush" Value="{x:Null}">
+              <Setter TargetName="TonemappedSwatch" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Kind" Value="Byte">
+              <Setter TargetName="PART_SrgbToggle" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="ExposureBar" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Kind" Value="HdrFloat">
+              <Setter TargetName="ByteAlpha" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="FloatAlpha" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="InputMode" Value="Rgb" />
+                <Condition Property="Kind" Value="Byte" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="RgbByteChannels" Property="Visibility" Value="Visible" />
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="InputMode" Value="Rgb" />
+                <Condition Property="Kind" Value="HdrFloat" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="RgbFloatChannels" Property="Visibility" Value="Visible" />
+            </MultiTrigger>
+            <Trigger Property="InputMode" Value="Hsv">
+              <Setter TargetName="HsvChannels" Property="Visibility" Value="Visible" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -558,59 +771,43 @@
     </Setter>
   </Style>
 
+  <!-- =============================================================================== -->
+  <!-- ColorSpectrumSlider                                                             -->
+  <!-- =============================================================================== -->
+
   <Style TargetType="{x:Type local:ColorSpectrumSlider}">
-    <Setter Property="BorderBrush"
-            Value="DarkGray" />
-    <Setter Property="BorderThickness"
-            Value="1" />
-    <Setter Property="SmallChange"
-            Value="10" />
-    <Setter Property="Orientation"
-            Value="Vertical" />
-    <Setter Property="Background"
-            Value="Transparent" />
-    <Setter Property="Foreground"
-            Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}" />
-    <Setter Property="Minimum"
-            Value="0" />
-    <Setter Property="Maximum"
-            Value="360" />
-    <Setter Property="TickFrequency"
-            Value="0.001" />
-    <Setter Property="IsSnapToTickEnabled"
-            Value="True" />
-    <Setter Property="IsDirectionReversed"
-            Value="False" />
-    <Setter Property="IsMoveToPointEnabled"
-            Value="True" />
-    <Setter Property="Value"
-            Value="0" />
+    <Setter Property="BorderBrush" Value="#FFB8C0C8" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="SmallChange" Value="5" />
+    <Setter Property="LargeChange" Value="30" />
+    <Setter Property="Orientation" Value="Vertical" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Minimum" Value="0" />
+    <Setter Property="Maximum" Value="360" />
+    <Setter Property="IsDirectionReversed" Value="False" />
+    <Setter Property="IsMoveToPointEnabled" Value="True" />
+    <Setter Property="Value" Value="0" />
+    <Setter Property="Width" Value="22" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type local:ColorSpectrumSlider}">
-          <Grid>
+          <Grid Background="Transparent" SnapsToDevicePixels="True">
             <Border BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    Margin="0,8,0,0">
-              <Border x:Name="PART_TrackBackground"
-                      Width="15">
-                <Rectangle x:Name="PART_SpectrumDisplay"
-                           Stretch="Fill"
-                           VerticalAlignment="Stretch" />
-              </Border>
+                    CornerRadius="3"
+                    Margin="2,0"
+                    ClipToBounds="True">
+              <Rectangle x:Name="PART_SpectrumDisplay" Stretch="Fill" VerticalAlignment="Stretch" />
             </Border>
-
-            <Track Name="PART_Track">
+            <Track x:Name="PART_Track">
               <Track.DecreaseRepeatButton>
-                <RepeatButton Style="{StaticResource SliderRepeatButtonStyle}"
-                              Command="Slider.DecreaseLarge" />
+                <RepeatButton Style="{StaticResource SliderRepeatButtonStyle}" Command="Slider.DecreaseLarge" />
               </Track.DecreaseRepeatButton>
               <Track.IncreaseRepeatButton>
-                <RepeatButton Style="{StaticResource SliderRepeatButtonStyle}"
-                              Command="Slider.IncreaseLarge" />
+                <RepeatButton Style="{StaticResource SliderRepeatButtonStyle}" Command="Slider.IncreaseLarge" />
               </Track.IncreaseRepeatButton>
               <Track.Thumb>
-                <Thumb Style="{StaticResource VerticalSlideThumbStyle}" />
+                <Thumb Style="{StaticResource VerticalSpectrumThumbStyle}" />
               </Track.Thumb>
             </Track>
           </Grid>

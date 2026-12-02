@@ -198,6 +198,7 @@
     <BitmapImage x:Key="iconMemoryAnalyzer" UriSource="Tools/Icons/memoryanalyzer_256x256.ico"/>
     <BitmapImage x:Key="iconFileHexAnalyzer" UriSource="Tools/Icons/filehexanalyzer_256x256.ico"/>
     <BitmapImage x:Key="iconMeshplorer" UriSource="Tools/Icons/meshplorer_256x256.ico"/>
+    <BitmapImage x:Key="iconMaterialEditor" UriSource="Tools/Icons/materialeditor_256x256.ico"/>
     <BitmapImage x:Key="iconMountEditor" UriSource="Tools/Icons/mounteditor_256x256.ico"/>
     <BitmapImage x:Key="iconPackageEditor" UriSource="Tools/Icons/packageeditorwpf_256x256.ico"/>
     <BitmapImage x:Key="iconDialogueDumper" UriSource="Tools/Icons/dialoguedumper_256x256.ico"/>
@@ -242,6 +243,7 @@
     <BitmapImage x:Key="iconDialogueEditor16" UriSource="Tools/Icons/16x16/DialogueEditor_Icon_16.ico"/>
     <BitmapImage x:Key="iconFaceFXEditor16" UriSource="Tools/Icons/16x16/FaceFXEditor_Icon_16.ico"/>
     <BitmapImage x:Key="iconMeshplorer16" UriSource="Tools/Icons/16x16/MeshExplorer_Icon_16.ico"/>
+    <BitmapImage x:Key="iconMaterialEditor16" UriSource="Tools/Icons/16x16/MaterialEditor_Icon_16.ico"/>
     <BitmapImage x:Key="iconMountEditor16" UriSource="Tools/Icons/16x16/MountEditor_Icon_16.ico"/>
     <BitmapImage x:Key="iconPackageEditor16" UriSource="Tools/Icons/16x16/PackageEditor_Icon_16.ico"/>
     <BitmapImage x:Key="iconDialogueDumper16" UriSource="Tools/Icons/16x16/DialogueDumper_Icon_16.ico"/>

@@ -33,6 +33,21 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     /// <summary>The new actors a commit creates: the drafts in the scene (not those that undo took out of it, which history keeps)</summary>
     public IEnumerable<ActorProxy> PendingCreations => Actors.Where(a => a.IsDraft);
     public IReadOnlyList<PendingActorDeletion> PendingDeletions => pendingDeletions.AsReadOnly();
+
+    /// <summary>Its uncommitted materials, made when the material editor is first opened for it; null until then</summary>
+    internal MaterialWorkspace Materials { get; private set; }
+
+    /// <summary><see cref="Materials"/>, made if it hasn't been</summary>
+    internal MaterialWorkspace GetOrCreateMaterials() => Materials ??= new MaterialWorkspace(Package);
+
+    /// <summary>Drops its uncommitted materials (its pending changes are reset), handing them to the caller to let go of; null if it had none</summary>
+    internal MaterialWorkspace DiscardMaterials()
+    {
+        var discarded = Materials;
+        Materials = null;
+        RecalculateDirty();
+        return discarded;
+    }
     public bool HasPendingLifecycleChanges => pendingDeletions.Count != 0 || PendingCreations.Any()
         || Actors.Any(member => member.UpgradePending);
 
@@ -205,17 +220,25 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     /// </summary>
     public void RecalculateDirty()
     {
-        IsDirty = pendingDeletions.Count != 0 || Actors.Any(a => a.IsDraft || a.IsDirty);
+        IsDirty = pendingDeletions.Count != 0 || Materials?.HasChanges == true || Actors.Any(a => a.IsDraft || a.IsDirty);
         OnPropertyChanged(nameof(CanChangeReadOnly));
     }
 
-    /// <summary>Whether <see cref="IsReadOnly"/> can be changed now: not made read-only while the file has new or deleted actors</summary>
-    public bool CanChangeReadOnly => IsReadOnly || !HasPendingLifecycleChanges;
+    /// <summary>
+    /// Whether <see cref="IsReadOnly"/> can be changed now: not made read-only while the file has new or deleted actors, nor changed while the window makes
+    /// every file read-only
+    /// </summary>
+    public bool CanChangeReadOnly => !IsReadOnlyForWindow && (IsReadOnly || !HasPendingLifecycleChanges);
+
+    //every file of a bake preview is, and of a window with the material editor open (whose session is one undo step, once it closes)
+    private bool IsReadOnlyForWindow => Owner is { IsBakePreview: true } or { IsMaterialEditing: true };
 
     private bool isReadOnly;
+    /// <summary>Whether it was made read-only itself, whatever the window says (<see cref="IsReadOnly"/>): what a recent set remembers</summary>
+    public bool IsMarkedReadOnly => isReadOnly;
     public bool IsReadOnly
     {
-        get => Owner?.IsBakePreview == true || isReadOnly;
+        get => IsReadOnlyForWindow || isReadOnly;
         set
         {
             // Not while it has new or deleted actors: a commit leaves a read-only file's out, but clears the history, which holds a pending deletion's
@@ -226,14 +249,27 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
                 OnPropertyChanged();
                 return;
             }
-            if (Owner?.IsBakePreview != true && SetProperty(ref isReadOnly, value))
-            {
-                OnPropertyChanged(nameof(CanChangeReadOnly));
-                Owner?.UpdatePlacementOptions();
-                //(a read-only file's meshes and materials can't be chosen)
-                foreach (var mesh in Actors.SelectMany(a => a.Components).OfType<StaticMeshComponentProxy>()) mesh.NotifyCanChange();
-            }
+            //(kept while the window makes it read-only anyway, as opening a recent set does)
+            if (isReadOnly == value) return;
+            isReadOnly = value;
+            NotifyReadOnlyChanged();
+            Owner?.UpdatePlacementOptions();
         }
+    }
+
+    /// <summary>Why <paramref name="file"/>'s actors can't be edited, when it's read-only (<see cref="IsReadOnly"/>) or there's none</summary>
+    internal static string ReadOnlyRefusalOf(OpenLevelFile file) =>
+        file?.Owner is { IsMaterialEditing: true } ? LevelEditor.MaterialEditingRefusal : "Its file is read-only.";
+
+    /// <summary>
+    /// Whether it's read-only (<see cref="IsReadOnly"/>) changed, for it or for the window: says so to what can be edited only when it isn't. (Where actors
+    /// can be placed is its caller's to update, once for all the files that changed)
+    /// </summary>
+    internal void NotifyReadOnlyChanged()
+    {
+        OnPropertyChanged(nameof(IsReadOnly));
+        OnPropertyChanged(nameof(CanChangeReadOnly));
+        foreach (var actor in Actors) actor.NotifyReadOnlyChanged();
     }
 
     public OpenLevelFile(LevelEditor owner, IMEPackage package, ExportEntry levelExport)
@@ -278,6 +314,8 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
             actor.Dispose();
         }
         Actors.Clear();
+        Materials?.Dispose();
+        Materials = null;
         // The registered close callback releases this tool's package reference exactly once.
         _closedHandler?.Invoke();
         _closedHandler = null;

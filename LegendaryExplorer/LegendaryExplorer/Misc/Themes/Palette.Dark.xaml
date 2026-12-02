@@ -46,4 +46,8 @@
          fighting it, while staying recognizably the same hue as light mode's full-strength version. -->
     <SolidColorBrush x:Key="Theme.Background.Modified" Color="#8DFFD700"/>
 
+    <!-- Checkerboard behind colors with alpha (color pickers) -->
+    <SolidColorBrush x:Key="Theme.Checker.Light" Color="#FF58585C"/>
+    <SolidColorBrush x:Key="Theme.Checker.Dark" Color="#FF38383C"/>
+
 </ResourceDictionary>

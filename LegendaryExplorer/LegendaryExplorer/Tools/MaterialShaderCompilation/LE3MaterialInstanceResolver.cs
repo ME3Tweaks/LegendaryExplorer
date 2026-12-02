@@ -62,7 +62,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             };
 
             if (materialInstance == null) return Fail("A MaterialInstance export is required.", false);
-            if (materialInstance.Game != MEGame.LE3) return Fail($"Only LE3 material instances are supported, not {materialInstance.Game}.", true);
+            if (!materialInstance.Game.IsLEGame3()) return Fail($"Only LE3/LMP material instances are supported, not {materialInstance.Game}.", true);
             if (!materialInstance.IsA("MaterialInstance")) return Fail($"{materialInstance.ClassName} is not a MaterialInstance.", true);
 
             var chain = new List<ExportEntry>();
@@ -91,7 +91,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                     var resolved = resolveImport?.Invoke(import);
                     if (resolved == null)
                         return Fail($"{current.InstancedFullPath} has imported Parent {import.InstancedFullPath}, which was not resolved.", true, chain);
-                    if (resolved.Game != MEGame.LE3 || !string.Equals(resolved.InstancedFullPath, import.InstancedFullPath, StringComparison.OrdinalIgnoreCase))
+                    if (!resolved.Game.IsLEGame3() || !string.Equals(resolved.InstancedFullPath, import.InstancedFullPath, StringComparison.OrdinalIgnoreCase))
                         return Fail($"Imported Parent {import.InstancedFullPath} resolved to an unrelated export {resolved.InstancedFullPath}.", false, chain);
                     current = resolved;
                 }
