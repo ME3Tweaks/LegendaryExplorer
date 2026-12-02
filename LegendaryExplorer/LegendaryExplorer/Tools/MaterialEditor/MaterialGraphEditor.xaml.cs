@@ -48,6 +48,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private readonly IReadOnlyList<PaletteItem> paletteItems;
     private readonly HashSet<MEGame> declinedAssetDatabasePrompts = [];
     private MaterialGraphDocument.State moveStart;
+    private MaterialGraphDocument.State resizeStart;
     private MaterialGraphBuild displayedBuild;
     private readonly List<MaterialGraphBuild> retiredBuilds = [];
     private CancellationTokenSource cancellation;
@@ -173,7 +174,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         ConvertNodeCommand = new RelayCommand(ConvertNode);
 
         paletteItems = GlobalUnrealObjectInfo.GetNonAbstractDerivedClassesOf("MaterialExpression", MEGame.LE3)
-            .Where(c => LE3MaterialShaderCompiler.HasExpressionTranslator(c.ClassName) && MaterialGraphNodeFactory.HasExpressionType(c.ClassName))
+            .Where(c => (LE3MaterialShaderCompiler.HasExpressionTranslator(c.ClassName) || c.ClassName == MaterialGraphDocument.CommentClassName) &&
+                        MaterialGraphNodeFactory.HasExpressionType(c.ClassName))
             .Select(c => new PaletteItem(c.ClassName, MaterialGraphNode.ShortName(c.ClassName))).OrderBy(c => c.Title).ToArray();
         assetPackages = new(preview.Context);
         InitializeComponent();
@@ -269,6 +271,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         loadedFiles.ReleasePackages();
         ReleaseInstancePreviewMirror();
         moveStart = null;
+        resizeStart = null;
         revision++;
         shaderRevision++;
         //a new material has nothing to show until it's compiled
@@ -510,7 +513,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (Palette.SelectedItem is not PaletteItem item) return;
         var old = document.Snapshot();
         var node = document.Add(item.ClassName, Canvas.ViewportLocation + new Vector(65, 55) / Math.Max(Canvas.ViewportZoom, 0.01));
-        RecordEdit(old, node.Id);
+        RecordEdit(old, node.Id, affectsShaders: !node.IsComment);
+        if (node.IsComment) BeginRenaming(node);
     }
 
     private void Connect(object value)
@@ -611,6 +615,11 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             CancelWireDrag();
         else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None)
             FrameGraph();
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.None && CanEditGraph)
+            AddCommentAround(SelectedNodes);
+        else if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None && CanEditGraph &&
+                 SelectedNodes.Count == 1 && SelectedNodes[0].CanEditInlineComment)
+            SelectedNodes[0].IsEditingInline = true;
         else if (e.Key is Key.Delete or Key.Back && SelectedNodes.Any(n => CanEditNode(n)))
             DeleteNodes(SelectedNodes);
         else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control && SelectedNodes.Any(n => CanEditNode(n)))
@@ -634,6 +643,13 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             e.Handled = true;
             return;
         }
+        if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.None && Canvas.IsSelecting && CanEditGraph &&
+            e.OriginalSource is not TextBoxBase && !MaterialGraphInlineEditing.IsEditing(e.OriginalSource as DependencyObject))
+        {
+            AddCommentFromSelectionArea();
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers != ModifierKeys.Control || e.Key is not (Key.Z or Key.Y) ||
             e.OriginalSource is TextBoxBase || MaterialGraphInlineEditing.IsEditing(e.OriginalSource as DependencyObject)) return;
         // (one with nothing to undo or redo is left for the window)
@@ -651,7 +667,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (selected.Length == 0) return;
         var before = document.Snapshot();
         document.Remove(selected.Select(n => n.Node));
-        RecordEdit(before);
+        RecordEdit(before, affectsShaders: selected.Any(n => !n.IsComment));
     }
 
     private void DuplicateNodes(IEnumerable<MaterialGraphNode> nodes)
@@ -661,7 +677,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         var before = document.Snapshot();
         var copies = document.AddCopies(selected.Select(n => n.Node), new Vector(30, 30));
         if (copies.Count == 0) return;
-        RecordEdit(before, copies.Select(c => c.Id));
+        RecordEdit(before, copies.Select(c => c.Id), affectsShaders: selected.Any(n => !n.IsComment));
     }
 
     private void RecordEdit(MaterialGraphDocument.State before, int? selectedId = null, bool refresh = true,
@@ -885,23 +901,65 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             instancePreview != null ? "Instance preview" : displayedBuild != null ? "Compiled preview" : "Cooked preview";
     }
 
-    private Dictionary<MaterialGraphNode, Size> MeasureNodes()
+    /// <summary>
+    /// What each node draws, relative to its Location: its container, and above it any Desc bubble, which is drawn outside the node's layout
+    /// </summary>
+    private Dictionary<MaterialGraphNode, Rect> MeasureNodes()
     {
         Canvas.UpdateLayout();
         return Nodes.Select((node, index) => (node, index)).ToDictionary(item => item.node, item =>
-            ((Nodify.ItemContainer)Canvas.ItemContainerGenerator.ContainerFromIndex(item.index)).ActualSize);
+        {
+            var container = (Nodify.ItemContainer)Canvas.ItemContainerGenerator.ContainerFromIndex(item.index);
+            var drawn = new Rect(container.ActualSize);
+            drawn.Union(System.Windows.Media.VisualTreeHelper.GetDescendantBounds(container));
+            return drawn;
+        });
     }
+
+    /// <summary>Where <paramref name="node"/> draws in the graph (<see cref="MeasureNodes"/>)</summary>
+    private static Rect Extent(MaterialGraphNode node, IReadOnlyDictionary<MaterialGraphNode, Rect> measured) =>
+        Rect.Offset(measured[node], (Vector)node.Location);
 
     private void ArrangeGraph()
     {
         var measured = MeasureNodes();
-        var sizes = Nodes.Select(node => measured[node]).ToArray();
-        var indices = Nodes.Select((node, index) => (node, index)).ToDictionary(item => item.node, item => item.index);
+        var comments = Nodes.OfType<Expressions.MaterialExpressionComment>().ToArray();
+        // (comments have no pins, so no wire is a comment's)
+        var laidOut = Nodes.Where(node => !node.IsComment).ToArray();
+
+        // The expressions each comment frames, which it wraps again after layout: those wholly inside it
+        var members = comments.ToDictionary(comment => comment, comment =>
+        {
+            var frame = Extent(comment, measured);
+            return laidOut.Where(node => node.IsExpression && frame.Contains(Extent(node, measured))).ToArray();
+        });
+
+        var sizes = laidOut.Select(node => measured[node].Size).ToArray();
+        var indices = laidOut.Select((node, index) => (node, index)).ToDictionary(item => item.node, item => item.index);
         var links = Connections.Select(wire => new MaterialGraphLayout.Link(indices[wire.From.Owner], indices[wire.To.Owner],
-            wire.From.Anchor.Y - wire.From.Owner.Location.Y, wire.To.Anchor.Y - wire.To.Owner.Location.Y)).ToArray();
+            wire.From.Anchor.Y - Extent(wire.From.Owner, measured).Y, wire.To.Anchor.Y - Extent(wire.To.Owner, measured).Y)).ToArray();
         var positions = MaterialGraphLayout.Arrange(sizes, links);
         for (int i = 0; i < positions.Length; i++)
-            Nodes[i].Location = positions[i];
+            laidOut[i].Location = positions[i] - (Vector)measured[laidOut[i]].TopLeft;
+
+        // Then each comment wraps its expressions again; one framing none goes in a row below the graph
+        double bottom = laidOut.Max(node => Extent(node, measured).Bottom);
+        double emptyX = laidOut.Min(node => Extent(node, measured).Left);
+        foreach (var comment in comments)
+        {
+            if (members[comment].Length > 0)
+            {
+                var bounds = CommentBoundsFor(members[comment].Select(node => Extent(node, measured)));
+                comment.Location = bounds.TopLeft;
+                comment.CommentSize = bounds.Size;
+                bottom = Math.Max(bottom, bounds.Bottom);
+            }
+            else
+            {
+                comment.Location = new Point(emptyX, bottom + MaterialGraphLayout.ColumnGap);
+                emptyX += comment.CommentSize.Width + MaterialGraphLayout.ColumnGap;
+            }
+        }
     }
 
     private void PositionAuthoredOutput()
@@ -909,7 +967,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (Nodes.Count < 2) return;
         var measured = MeasureNodes();
         var output = Nodes[0];
-        double x = Nodes.Skip(1).Max(node => node.Location.X + measured[node].Width) + MaterialGraphLayout.ColumnGap;
+        double x = Nodes.Skip(1).Max(node => Extent(node, measured).Right) + MaterialGraphLayout.ColumnGap;
         double y = Connections.Where(wire => wire.To.Owner == output)
             .Select(wire => wire.From.Anchor.Y - (wire.To.Anchor.Y - output.Location.Y))
             .DefaultIfEmpty(Nodes.Skip(1).Min(node => node.Location.Y)).Average();
@@ -922,16 +980,21 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         var before = document.Snapshot();
         ArrangeGraph();
         // As a move: the output node's position isn't saved (CompleteMove)
-        if (!before.AllNodes.Select(node => node.Position).SequenceEqual(document.Draft.AllNodes.Select(node => node.Position)))
+        bool commentSizesChanged = !before.Nodes.Where(n => n.IsComment).Select(n => n.Size)
+            .SequenceEqual(document.Draft.Nodes.Where(n => n.IsComment).Select(n => n.Size));
+        if (!before.AllNodes.Select(node => node.Position).SequenceEqual(document.Draft.AllNodes.Select(node => node.Position)) || commentSizesChanged)
             RecordEdit(before, refresh: false, affectsShaders: false,
-                persisted: !before.Nodes.Select(node => node.Position).SequenceEqual(document.Draft.Nodes.Select(node => node.Position)));
+                persisted: !before.Nodes.Select(node => node.Position).SequenceEqual(document.Draft.Nodes.Select(node => node.Position)) || commentSizesChanged);
         FrameGraph();
     }
 
+    // (around what the nodes draw, with their Desc bubbles, which the canvas's own extent leaves out)
     private void FrameGraph()
     {
-        Canvas.UpdateLayout();
-        Canvas.FitToScreen();
+        var measured = MeasureNodes();
+        var drawn = Rect.Empty;
+        foreach (var node in Nodes) drawn.Union(Extent(node, measured));
+        Canvas.FitToScreen(drawn.IsEmpty ? null : drawn);
     }
 
     private void Frame_Click(object sender, RoutedEventArgs e) => FrameGraph();

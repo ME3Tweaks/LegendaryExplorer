@@ -7,6 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LegendaryExplorer.SharedUI;
+using LegendaryExplorer.Tools.MaterialEditor.Expressions;
 using Nodify;
 using Nodify.Events;
 using Nodify.Interactivity;
@@ -20,7 +22,8 @@ public partial class MaterialGraphEditor
     private const double MinExpandedPaletteWidth = 170;
     private const double WireDragThreshold = 5;
 
-    private static readonly object ConversionMenuTag = new();
+    // Marks the context menu items made for the node it opens on (comment and conversion items), removed each time it opens
+    private static readonly object PerNodeMenuItemTag = new();
 
     private static readonly IReadOnlyDictionary<string, string[]> SearchAliases =
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -52,7 +55,8 @@ public partial class MaterialGraphEditor
             ["MaterialExpressionCosine"] = ["cos"],
             ["MaterialExpressionClamp"] = ["saturate", "sat"],
             ["MaterialExpressionStaticSwitchParameter"] = ["switch", "branch", "bool"],
-            ["MaterialExpressionVertexColor"] = ["vcol"]
+            ["MaterialExpressionVertexColor"] = ["vcol"],
+            ["MaterialExpressionComment"] = ["comment", "group", "box", "frame", "note"]
         };
 
     private enum QuickAddMode { EmptyCanvas, FromPin, InsertOnWire }
@@ -209,7 +213,8 @@ public partial class MaterialGraphEditor
         if (!CanEditGraph) return;
         var before = document.Snapshot();
         var node = document.Add(className, graphLocation);
-        RecordEdit(before, node.Id);
+        RecordEdit(before, node.Id, affectsShaders: !node.IsComment);
+        if (node.IsComment) BeginRenaming(node);
     }
 
     internal bool IsQuickAddOpen => QuickAddPopup?.IsOpen == true || quickAddSession != null;
@@ -350,6 +355,9 @@ public partial class MaterialGraphEditor
 
     private void Editor_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (Keyboard.FocusedElement is TextBox tb && MaterialGraphInlineEditing.IsInlineCommentBox(tb) &&
+            (e.OriginalSource is not DependencyObject focusSource || !AncestorsOf(focusSource).Contains(tb)))
+            Canvas.Focus();
         if (!IsQuickAddOpen) return;
         // (by its logical parent where it isn't a Visual: a Run of text)
         if (e.OriginalSource is DependencyObject source && QuickAddPopup.Child is { } child && AncestorsOf(source).Contains(child))
@@ -832,7 +840,7 @@ public partial class MaterialGraphEditor
     {
         var selected = nodes.Where(n => CanEditNode(n)).ToArray();
         if (selected.Length == 0) return false;
-        string what = selected.Length == 1 ? "1 expression" : $"{selected.Length} expressions";
+        string what = Describe(selected.Select(n => n.Node));
         bool copied;
         IReadOnlyList<string> issues;
         try
@@ -862,7 +870,7 @@ public partial class MaterialGraphEditor
         if (selected.Length == 0 || !Copy(selected, cut: true)) return;
         var before = document.Snapshot();
         document.Remove(selected.Select(n => n.Node));
-        RecordEdit(before);
+        RecordEdit(before, affectsShaders: selected.Any(n => !n.IsComment));
     }
 
     /// <summary>
@@ -902,9 +910,91 @@ public partial class MaterialGraphEditor
             return;
         }
         if (pasted.Count == 0) return;
-        RecordEdit(before, pasted.Select(n => n.Id));
-        string what = pasted.Count == 1 ? "1 expression" : $"{pasted.Count} expressions";
+        RecordEdit(before, pasted.Select(n => n.Id), affectsShaders: pasted.Any(n => !n.IsComment));
+        string what = Describe(pasted);
         Status.Text = issues.Count == 0 ? $"Pasted {what}." : $"Pasted {what}, without what they refer to that couldn't be pasted:\n{string.Join("\n", issues)}";
+    }
+
+    /// <summary>"2 expressions and 1 comment": what a status says was copied or pasted</summary>
+    private static string Describe(IEnumerable<MaterialGraphDocument.Node> nodes)
+    {
+        var counts = nodes.GroupBy(node => node.IsComment).ToDictionary(group => group.Key, group => group.Count());
+        return string.Join(" and ", new[] { (Count: counts.GetValueOrDefault(false), Word: "expression"), (Count: counts.GetValueOrDefault(true), Word: "comment") }
+            .Where(part => part.Count > 0).Select(part => $"{part.Count} {part.Word}{(part.Count == 1 ? "" : "s")}"));
+    }
+
+    private void Canvas_CommentResizeStarted(object sender, ResizeEventArgs e)
+    {
+        if (CanEditGraph) resizeStart = document.Snapshot();
+    }
+
+    private void Canvas_CommentResizeCompleted(object sender, ResizeEventArgs e)
+    {
+        var before = resizeStart;
+        resizeStart = null;
+        // (the frame's binding has written the size as it was dragged: this records it as one edit)
+        if (!CanEditGraph || before == null) return;
+        if (!before.Nodes.Where(n => n.IsComment).Select(n => n.Size)
+                .SequenceEqual(document.Draft.Nodes.Where(n => n.IsComment).Select(n => n.Size)))
+            RecordEdit(before, refresh: false, affectsShaders: false, persisted: true);
+    }
+
+    internal void AddCommentFromSelectionArea()
+    {
+        if (!CanEditGraph || !Canvas.IsSelecting) return;
+        Rect area = Canvas.SelectedArea;
+        // (cancelled first: releasing the capture could end the selection, selecting what's in the area)
+        Canvas.CancelSelecting();
+        if (Mouse.Captured is DependencyObject captured && AncestorsOf(captured).Contains(Canvas))
+            Mouse.Capture(null);
+
+        CreateComment(area);
+    }
+
+    internal void AddCommentAround(IEnumerable<MaterialGraphNode> nodes)
+    {
+        if (!CanEditGraph) return;
+        var targets = nodes.Where(n => n != null && !n.IsDisposed && Nodes.Contains(n)).Distinct().ToArray();
+        Rect bounds;
+        if (targets.Length > 0)
+        {
+            var measured = MeasureNodes();
+            bounds = CommentBoundsFor(targets.Select(node => Extent(node, measured)));
+        }
+        else
+        {
+            Point origin = Canvas.IsMouseOver
+                ? Canvas.MouseLocation
+                : Canvas.ViewportLocation + new Vector(65, 55) / Math.Max(Canvas.ViewportZoom, 0.01);
+            bounds = new Rect(origin, new Size(MaterialGraphDocument.DefaultCommentWidth, MaterialGraphDocument.DefaultCommentHeight));
+        }
+        CreateComment(bounds);
+    }
+
+    private void CreateComment(Rect bounds)
+    {
+        var before = document.Snapshot();
+        var created = document.AddComment(bounds);
+        RecordEdit(before, created.Id, affectsShaders: false);
+        BeginRenaming(created);
+    }
+
+    // (a new comment, however it was added, opens for its text)
+    private void BeginRenaming(MaterialGraphDocument.Node comment)
+    {
+        if (Nodes.FirstOrDefault(n => n.Node.Id == comment.Id) is { } view)
+            view.IsEditingInline = true;
+    }
+
+    /// <summary>A comment frame around what nodes draw (<see cref="Extent"/>), with room for a one-line header above them</summary>
+    private static Rect CommentBoundsFor(IEnumerable<Rect> extents)
+    {
+        const double padding = 24;
+        const double headerHeight = 30;
+        var framed = Rect.Empty;
+        foreach (var extent in extents) framed.Union(extent);
+        // (a comment's size keeps to its minimum)
+        return new Rect(framed.X - padding, framed.Y - padding - headerHeight, framed.Width + padding * 2, framed.Height + headerHeight + padding * 2);
     }
 
     private void NodeContainer_ContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -912,15 +1002,36 @@ public partial class MaterialGraphEditor
         if (sender is not ItemContainer { ContextMenu: { } menu } container) return;
         for (int i = menu.Items.Count - 1; i >= 0; i--)
         {
-            if (menu.Items[i] is FrameworkElement element && ReferenceEquals(element.Tag, ConversionMenuTag))
+            if (menu.Items[i] is FrameworkElement element && ReferenceEquals(element.Tag, PerNodeMenuItemTag))
                 menu.Items.RemoveAt(i);
         }
 
         if (container.DataContext is not MaterialGraphNode node || !CanEditNode(node)) return;
+
+        menu.Items.Add(new Separator { Tag = PerNodeMenuItemTag });
+        menu.Items.Add(new MenuItem
+        {
+            Header = node.IsComment ? "Rename comment" : node.HasDesc ? "Edit description" : "Add description",
+            InputGestureText = "F2",
+            Command = new GenericCommand(() => node.IsEditingInline = true),
+            Tag = PerNodeMenuItemTag
+        });
+        if (!node.IsComment)
+        {
+            var wrapTargets = TargetNodesFor(node).ToArray();
+            menu.Items.Add(new MenuItem
+            {
+                Header = "Wrap in comment box",
+                InputGestureText = "C",
+                Command = new GenericCommand(() => AddCommentAround(wrapTargets)),
+                Tag = PerNodeMenuItemTag
+            });
+        }
+
         var options = MaterialGraphNodeConversion.GetOptions(document, node.Node, destination);
         if (options.Count == 0) return;
 
-        menu.Items.Add(new Separator { Tag = ConversionMenuTag });
+        menu.Items.Add(new Separator { Tag = PerNodeMenuItemTag });
         foreach (var option in options)
         {
             menu.Items.Add(new MenuItem
@@ -930,7 +1041,7 @@ public partial class MaterialGraphEditor
                 CommandParameter = new NodeConversionRequest(node, option.TargetClassName),
                 IsEnabled = option.IsEnabled,
                 ToolTip = option.ToolTip,
-                Tag = ConversionMenuTag
+                Tag = PerNodeMenuItemTag
             });
         }
     }

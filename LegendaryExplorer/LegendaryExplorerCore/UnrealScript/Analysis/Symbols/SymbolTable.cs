@@ -745,7 +745,7 @@ namespace LegendaryExplorerCore.UnrealScript.Analysis.Symbols
                     }
                     if (matClass.VariableDeclarations.All(varDecl => varDecl.Name != "EditorComments"))
                     {
-                        matClass.VariableDeclarations.Add(new VariableDeclaration(new DynamicArrayType(StringType), EPropertyFlags.BioNonShip | EPropertyFlags.EditorOnly, "EditorComments") { IsSynthetic = true });
+                        matClass.VariableDeclarations.Add(new VariableDeclaration(new DynamicArrayType(new VariableType("MaterialExpressionComment")), EPropertyFlags.BioNonShip | EPropertyFlags.EditorOnly, "EditorComments") { IsSynthetic = true });
                     }
                     break;
                 }
@@ -760,6 +760,10 @@ namespace LegendaryExplorerCore.UnrealScript.Analysis.Symbols
                     if (exprClass.VariableDeclarations.All(varDecl => varDecl.Name != "MaterialExpressionEditorY"))
                     {
                         exprClass.VariableDeclarations.Add(new VariableDeclaration(IntType, EPropertyFlags.BioNonShip | EPropertyFlags.EditorOnly, "MaterialExpressionEditorY") { IsSynthetic = true });
+                    }
+                    if (exprClass.VariableDeclarations.All(varDecl => varDecl.Name != "Desc"))
+                    {
+                        exprClass.VariableDeclarations.Add(new VariableDeclaration(StringType, EPropertyFlags.BioNonShip | EPropertyFlags.EditorOnly, "Desc") { IsSynthetic = true });
                     }
                     break;
                 }

@@ -98,6 +98,74 @@
         </StackPanel>
     </DataTemplate>
 
+    <!-- Resizable comment backdrop frame for MaterialExpressionComment / EditorComments. -->
+    <DataTemplate DataType="{x:Type expressions:MaterialExpressionComment}">
+        <nodify:GroupingNode Header="{Binding}" ActualSize="{Binding CommentSize, Mode=TwoWay}"
+                             CanResize="True" MovementMode="Group" IsContentHitTestVisible="False"
+                             MinWidth="{Binding MinFrameWidth, Mode=OneTime}" MinHeight="{Binding MinFrameHeight, Mode=OneTime}"
+                             HeaderBrush="#CC394456" Background="#28394456"
+                             BorderBrush="#995A6A82" BorderThickness="1"
+                             Foreground="#ECEEF2" Padding="10,6">
+            <nodify:GroupingNode.ResizeThumbTemplate>
+                <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent" Width="16" Height="16" Cursor="SizeNWSE" ToolTip="Drag to resize comment">
+                        <Path Data="M 13,5 L 5,13 M 13,9 L 9,13 M 13,13 L 13,13"
+                              Stroke="#9AA6B8" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    </Border>
+                </ControlTemplate>
+            </nodify:GroupingNode.ResizeThumbTemplate>
+            <nodify:GroupingNode.HeaderTemplate>
+                <DataTemplate>
+                    <Grid Background="Transparent"
+                          ToolTip="Drag to move group · Shift+drag to move frame only · Double-click or F2 to rename"
+                          local:MaterialGraphInlineEditing.ActivateOnDoubleClick="True">
+                        <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" FontSize="16">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="{Binding Text}" />
+                                    <Setter Property="Foreground" Value="#F2F4F8" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasText}" Value="False">
+                                            <Setter Property="Text" Value="Comment" />
+                                            <Setter Property="Foreground" Value="#A7B0BF" />
+                                            <Setter Property="FontStyle" Value="Italic" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsEditingInline}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <!-- (made only while editing: each node would otherwise carry a hidden text box and its edit session) -->
+                        <ContentControl Focusable="False">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsEditingInline}" Value="True">
+                                            <Setter Property="Content" Value="{Binding}" />
+                                            <Setter Property="ContentTemplate">
+                                                <Setter.Value>
+                                                    <DataTemplate>
+                                                        <TextBox local:MaterialGraphInlineEditing.IsEditor="True"
+                                                                 local:MaterialGraphInlineEditing.InlineEdit="{Binding}"
+                                                                 FontWeight="SemiBold" FontSize="16" Padding="3,1"
+                                                                 TextWrapping="Wrap" MinWidth="110"
+                                                                 AutomationProperties.Name="Comment text" />
+                                                    </DataTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentControl.Style>
+                        </ContentControl>
+                    </Grid>
+                </DataTemplate>
+            </nodify:GroupingNode.HeaderTemplate>
+        </nodify:GroupingNode>
+    </DataTemplate>
+
     <!-- The shell supplies chrome only. The expression chooses its body layout. -->
     <DataTemplate DataType="{x:Type local:MaterialGraphNode}">
         <nodify:Node Header="{Binding}" Content="{Binding}" MinWidth="125"
@@ -105,32 +173,89 @@
                      BorderBrush="#4D5058" BorderThickness="1" Foreground="#ECEEF2">
             <nodify:Node.Template>
                 <ControlTemplate TargetType="nodify:Node">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
-                        <StackPanel>
-                            <Border Background="{TemplateBinding HeaderBrush}" CornerRadius="3,3,0,0">
-                                <DockPanel>
-                                    <Border DockPanel.Dock="Left" Width="4" Background="{Binding Accent}" CornerRadius="3,0,0,0" />
-                                    <StackPanel Margin="7,5,8,5">
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" MaxWidth="280" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding Caption}" Foreground="#C6CBD4" FontSize="11" MaxWidth="280"
-                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Caption}" Value="{x:Null}">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </StackPanel>
-                                </DockPanel>
+                    <Grid>
+                        <!-- The Desc bubble sits above the node outside its layout (a zero-height Canvas), so the node's
+                             saved position stays the top of its body whether or not it has a Desc. -->
+                        <Canvas Height="0" VerticalAlignment="Top">
+                            <Border Canvas.Bottom="3" Background="#2D3442" BorderBrush="#6E788B" BorderThickness="1" CornerRadius="3"
+                                    Padding="7,4" MaxWidth="320"
+                                    ToolTip="Description (Desc) · Double-click or press F2 to edit"
+                                    local:MaterialGraphInlineEditing.ActivateOnDoubleClick="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShowDescBubble}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <TextBlock Text="{Binding Desc}" Foreground="#ECEEF2" FontSize="13"
+                                               FontWeight="SemiBold" TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEditingInline}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <!-- (made only while editing: each node would otherwise carry a hidden text box and its edit session) -->
+                                    <ContentControl Focusable="False">
+                                        <ContentControl.Style>
+                                            <Style TargetType="ContentControl">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEditingInline}" Value="True">
+                                                        <Setter Property="Content" Value="{Binding}" />
+                                                        <Setter Property="ContentTemplate">
+                                                            <Setter.Value>
+                                                                <DataTemplate>
+                                                                    <TextBox local:MaterialGraphInlineEditing.IsEditor="True"
+                                                                             local:MaterialGraphInlineEditing.InlineEdit="{Binding}"
+                                                                             FontSize="13" FontWeight="SemiBold" Padding="3,1" MinWidth="120" TextWrapping="Wrap"
+                                                                             AutomationProperties.Name="Description (Desc)" />
+                                                                </DataTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ContentControl.Style>
+                                    </ContentControl>
+                                </Grid>
                             </Border>
-                            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplateSelector="{StaticResource ExpressionBodySelector}" />
-                        </StackPanel>
-                    </Border>
+                        </Canvas>
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
+                            <StackPanel>
+                                <Border Background="{TemplateBinding HeaderBrush}" CornerRadius="3,3,0,0">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Width="4" Background="{Binding Accent}" CornerRadius="3,0,0,0" />
+                                        <StackPanel Margin="7,5,8,5">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" MaxWidth="280" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Caption}" Foreground="#C6CBD4" FontSize="11" MaxWidth="280"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Caption}" Value="{x:Null}">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <ContentPresenter Content="{TemplateBinding Content}" ContentTemplateSelector="{StaticResource ExpressionBodySelector}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
                 </ControlTemplate>
             </nodify:Node.Template>
         </nodify:Node>

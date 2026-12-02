@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Media;
 using LegendaryExplorerCore.Unreal;
 
@@ -263,38 +265,46 @@ internal sealed class MaterialExpressionClamp(MaterialGraphDocument.Node node, M
 
 internal sealed class MaterialExpressionComment(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
 {
+    protected override void CreateOutputs() { }
+
     public string Text
     {
         get => Editor<MaterialTextEditor>(nameof(Text)).Value;
         set => Editor<MaterialTextEditor>(nameof(Text)).Value = value;
     }
 
-    public int PosX
+    public bool HasText => !string.IsNullOrEmpty(Text);
+
+    /// <summary>
+    /// The frame's size (<see cref="MaterialGraphDocument.Node.Size"/>, which keeps it at least the minimum). The frame's binding writes it as it's resized, which
+    /// the editor records as one edit when resizing completes; its only other writers are edits (layout, wrapping) that record themselves.
+    /// </summary>
+    public Size CommentSize
     {
-        get => Editor<MaterialIntegerEditor>(nameof(PosX)).Value ?? 0;
-        set => Editor<MaterialIntegerEditor>(nameof(PosX)).Value = value;
+        get => Node.Size;
+        set
+        {
+            var before = Node.Size;
+            Node.Size = value;
+            if (Node.Size == before) return;
+            Notify(nameof(CommentSize));
+            Notify(nameof(ZIndex));
+        }
     }
 
-    public int PosY
-    {
-        get => Editor<MaterialIntegerEditor>(nameof(PosY)).Value ?? 0;
-        set => Editor<MaterialIntegerEditor>(nameof(PosY)).Value = value;
-    }
+    // (the frame's minimum size, which the size keeps to)
+    public double MinFrameWidth => MaterialGraphDocument.MinCommentWidth;
+    public double MinFrameHeight => MaterialGraphDocument.MinCommentHeight;
 
-    public int SizeX
-    {
-        get => Editor<MaterialIntegerEditor>(nameof(SizeX)).Value ?? 0;
-        set => Editor<MaterialIntegerEditor>(nameof(SizeX)).Value = value;
-    }
+    // Comment frames stay behind regular expressions; smaller frames render above larger enclosing ones.
+    public override int ZIndex => -1 - (int)Math.Min(100_000, (CommentSize.Width * CommentSize.Height) / 1000);
 
-    public int SizeY
-    {
-        get => Editor<MaterialIntegerEditor>(nameof(SizeY)).Value ?? 0;
-        set => Editor<MaterialIntegerEditor>(nameof(SizeY)).Value = value;
-    }
+    internal override string InlineCommentText => Text;
 
-    internal override IEnumerable<MaterialGraphPropertyEditor> CreateEditors() =>
-        [..base.CreateEditors(), TextField(nameof(Text)), IntegerField(nameof(PosX)), IntegerField(nameof(PosY)), IntegerField(nameof(SizeX)), IntegerField(nameof(SizeY))];
+    internal override void CommitInlineComment(string value) => Text = value ?? "";
+
+    // (only Text's: the frame shows no body editors, and the base's would make Text's a second time)
+    internal override IEnumerable<MaterialGraphPropertyEditor> CreateEditors() => [TextField(nameof(Text))];
 }
 
 internal sealed class MaterialExpressionComponentMask(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)

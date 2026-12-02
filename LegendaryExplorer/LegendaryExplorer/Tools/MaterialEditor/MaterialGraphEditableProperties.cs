@@ -44,12 +44,14 @@ internal static class MaterialGraphEditableProperties
     /// physical-material, preview and Lightmass settings, and an expression's description, which only the editor shows
     /// </summary>
     internal static bool AffectsShaders(MaterialGraphDocument.Node node, NameReference property) =>
-        node.Id == 0 ? !MaterialNotCompiled.Contains(property.Name) : property.Name != "Desc";
+        node.Id == 0 ? !MaterialNotCompiled.Contains(property.Name)
+            : !node.IsComment && property.Name != "Desc";
 
     // The output node edits a Material, not an expression; retain its material settings, excluding Object.
     internal static string BaseClass(MaterialGraphDocument.Node node) => node.Id == 0 ? "Object" : "MaterialExpression";
 
-    internal static IReadOnlyList<Editable> For(MaterialGraphDocument.Node node) => Read(node)?.Properties ?? [];
+    internal static IReadOnlyList<Editable> For(MaterialGraphDocument.Node node) =>
+        Read(node)?.Properties ?? FallbackProperties(node);
 
     /// <summary>The editable fields of the struct type of one of a node's editable properties</summary>
     internal static IReadOnlyList<Editable> Fields(string structType) => ByStruct.GetValueOrDefault(structType, []);
@@ -84,10 +86,31 @@ internal static class MaterialGraphEditableProperties
              GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LMP, node.ClassName, BaseClass(node))) is not { } info) return null;
         foreach (var (structType, fields) in info.StructFields) ByStruct.TryAdd(structType, Editables(fields, structType));
         ClearReferences(info.Defaults);
-        var properties = Editables(info.Properties, node.ClassName);
+        var properties = WithEditorOnlyProperties(node, Editables(info.Properties, node.ClassName));
         return ByClass[node.ClassName] = new ClassRead(node.Id == 0 ? [..properties.Where(UsedByMassEffect)] : properties, info.Defaults,
             info.DefaultReferences);
     }
+
+    // Adds what this editor edits that GetEditableClassInfo may not list: an expression's Desc, which the shipping game strips
+    // (Engine.pcc has none, and the game ignores it at load), and a comment's Text.
+    private static Editable[] WithEditorOnlyProperties(MaterialGraphDocument.Node node, Editable[] properties)
+    {
+        if (node.Id == 0) return properties;
+        if (node.IsComment)
+        {
+            if (properties.Any(p => p.Name == "Text")) return properties;
+            return GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "Text", node.ClassName) is { } textInfo
+                ? [..properties, new Editable("Text", "MaterialExpressionComment", textInfo)]
+                : properties;
+        }
+        if (properties.Any(p => p.Name == "Desc")) return properties;
+        return GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, "Desc", "MaterialExpression") is { } descInfo
+            ? [..properties, new Editable("Desc", "MaterialExpression", descInfo)]
+            : properties;
+    }
+
+    private static IReadOnlyList<Editable> FallbackProperties(MaterialGraphDocument.Node node) =>
+        node.Id == 0 ? [] : WithEditorOnlyProperties(node, []);
 
     private static Editable[] Editables(IEnumerable<(NameReference Name, string Category)> declared, string container) =>
         [..declared.Select(p => GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, p.Name, container) is { } info ? new Editable(p.Name, p.Category, info) : null)

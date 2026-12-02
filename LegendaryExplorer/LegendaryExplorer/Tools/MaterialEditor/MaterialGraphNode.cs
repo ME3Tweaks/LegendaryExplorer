@@ -52,6 +52,44 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
     public bool HasError => error != null;
     /// <summary>Whether it's one of the graph's expressions, which can be duplicated or deleted: not its output</summary>
     public bool IsExpression => Node.Id != 0;
+    public bool IsComment => Node.IsComment;
+    public virtual int ZIndex => 0;
+
+    /// <summary>The expression's Desc comment property, shown above non-comment expression nodes when set</summary>
+    public string Desc => IsExpression && !IsComment ? Node.Properties.GetProp<StrProperty>("Desc")?.Value ?? "" : "";
+    public bool HasDesc => !string.IsNullOrEmpty(Desc);
+    public bool CanEditInlineComment => IsExpression;
+    public bool ShowDescBubble => IsExpression && !IsComment && (HasDesc || IsEditingInline);
+
+    private bool isEditingInline;
+    public bool IsEditingInline
+    {
+        get => isEditingInline;
+        set
+        {
+            if (value == isEditingInline || (value && !CanEditInlineComment)) return;
+            isEditingInline = value;
+            Notify(nameof(IsEditingInline));
+            Notify(nameof(ShowDescBubble));
+        }
+    }
+
+    internal virtual string InlineCommentText => Desc;
+
+    internal virtual void CommitInlineComment(string value) => SetDesc(value);
+
+    /// <summary>Sets the expression's Desc, removing it when cleared; the bubble and the details pane both edit it here</summary>
+    internal void SetDesc(string value)
+    {
+        if (!IsExpression || IsComment) return;
+        string normalized = value ?? "";
+        if (normalized == Desc) return;
+        Edit(() =>
+        {
+            if (normalized.Length == 0) Node.Properties.RemoveNamedProperty("Desc");
+            else Node.Properties.AddOrReplaceProp(new StrProperty(normalized, "Desc"));
+        }, affectsShaders: false);
+    }
 
     public Point Location
     {
@@ -139,7 +177,11 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
 
     protected void Notify(string name) => PropertyChanged?.Invoke(this, new(name));
     public event PropertyChangedEventHandler PropertyChanged;
-    public virtual void Dispose() => IsDisposed = true;
+    public virtual void Dispose()
+    {
+        isEditingInline = false;
+        IsDisposed = true;
+    }
 }
 
 internal static class MaterialGraphBrushes

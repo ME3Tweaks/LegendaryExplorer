@@ -81,8 +81,8 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
     internal static IEnumerable<MaterialGraphPropertyEditor> Create(MaterialGraphNode owner) =>
         MaterialGraphEditableProperties.For(owner.Node).Where(ShownInline).SelectMany(editable => For(owner, editable));
 
-    // (decided before making them: For makes a struct's, other than a color's, for its fields)
-    private static bool ShownInline(MaterialGraphEditableProperties.Editable editable) => editable.Info.Type switch
+    // (decided before making them: For makes a struct's, other than a color's, for its fields; Desc has its own bubble above the node)
+    private static bool ShownInline(MaterialGraphEditableProperties.Editable editable) => editable.Name != "Desc" && editable.Info.Type switch
     {
         PropertyType.StructProperty => editable.Info.Reference == "LinearColor",
         PropertyType.ObjectProperty => editable.Info.Reference is { } declared && GlobalUnrealObjectInfo.IsA(declared, "Texture", MEGame.LE3),
@@ -247,10 +247,16 @@ internal sealed class MaterialTextEditor(MaterialGraphNode owner, Property templ
         get => Current is NameProperty n ? n.Value.Instanced : ((StrProperty)Current).Value;
         set
         {
-            if (value == Value) return;
+            string normalized = value ?? (Current is NameProperty ? "None" : "");
+            if (normalized == Value) return;
+            if (Name == "Desc" && !Struct.HasValue)
+            {
+                Owner.SetDesc(normalized);
+                return;
+            }
             var updated = Current.DeepClone();
-            if (updated is NameProperty n) n.Value = NameReference.FromInstancedString(value ?? "None");
-            else ((StrProperty)updated).Value = value ?? "";
+            if (updated is NameProperty n) n.Value = NameReference.FromInstancedString(normalized);
+            else ((StrProperty)updated).Value = normalized;
             Commit(updated);
         }
     }

@@ -138,7 +138,7 @@
                     BorderThickness="0,1,0,0" BorderBrush="{StaticResource EditorBorder}">
                 <DockPanel>
                     <TextBlock x:Name="GraphHint" DockPanel.Dock="Right" Margin="16,0,0,0" Foreground="{StaticResource EditorMuted}" FontSize="12"
-                               Text="Right-click to add · Drag pins or wires · Alt+drag to cut · Double-click wire to insert" />
+                               Text="Right-click to add · Drag pins or wires · C to comment · Alt+drag to cut · Double-click wire to insert" />
                     <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto">
                         <TextBlock x:Name="Status" Foreground="{StaticResource EditorMuted}" FontSize="12" TextWrapping="Wrap" />
                     </ScrollViewer>
@@ -301,6 +301,8 @@
                                                PreviewMouseRightButtonDown="Canvas_PreviewMouseRightButtonDown"
                                                MouseRightButtonUp="Canvas_MouseRightButtonUp"
                                                nodify:BaseConnection.Split="Canvas_ConnectionSplit"
+                                               nodify:GroupingNode.ResizeStarted="Canvas_CommentResizeStarted"
+                                               nodify:GroupingNode.ResizeCompleted="Canvas_CommentResizeCompleted"
                                                PreviewMouseLeftButtonDown="Canvas_PreviewMouseLeftButtonDown"
                                                PreviewMouseMove="Canvas_PreviewMouseMove"
                                                PreviewMouseLeftButtonUp="Canvas_PreviewMouseLeftButtonUp"
@@ -318,6 +320,7 @@
                             <nodify:NodifyEditor.ItemContainerStyle>
                                 <Style TargetType="nodify:ItemContainer">
                                     <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+                                    <Setter Property="Panel.ZIndex" Value="{Binding ZIndex}" />
                                     <Setter Property="BorderBrush" Value="Transparent" />
                                     <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
                                     <EventSetter Event="ContextMenuOpening" Handler="NodeContainer_ContextMenuOpening" />

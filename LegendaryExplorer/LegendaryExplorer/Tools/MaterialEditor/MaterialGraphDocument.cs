@@ -21,6 +21,15 @@ internal sealed class MaterialGraphDocument : IDisposable
     private const int NewNodeStart = 1_000_000_000;
     private const string PositionX = "MaterialExpressionEditorX";
     private const string PositionY = "MaterialExpressionEditorY";
+    internal const string CommentClassName = "MaterialExpressionComment";
+    private const string CommentPosX = "PosX";
+    private const string CommentPosY = "PosY";
+    private const string CommentSizeX = "SizeX";
+    private const string CommentSizeY = "SizeY";
+    internal const double DefaultCommentWidth = 320;
+    internal const double DefaultCommentHeight = 200;
+    internal const double MinCommentWidth = 150;
+    internal const double MinCommentHeight = 60;
     private static readonly Lazy<MaterialGraphArchive> Archive = new(() => new(MEGame.LE3));
     private static readonly Lazy<Task> ArchivePreload = new(() => Task.Run(() => Archive.Value.Preload()));
 
@@ -28,16 +37,48 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     internal sealed record Node(int Id, int SourceIndex, string ClassName, PropertyCollection Properties)
     {
+        // (exactly the class, as loading EditorComments requires: a subclass would be an expression)
+        public bool IsComment => ClassName == CommentClassName;
+
         public Node Copy() => this with { Properties = Properties.DeepClone() };
+
+        /// <summary>Whether it has a saved position: a comment's PosX, or, as an expression's, MaterialExpressionEditorX (which Position falls back to)</summary>
+        public bool HasPosition => Properties.GetProp<IntProperty>(PositionX) != null || IsComment && Properties.GetProp<IntProperty>(CommentPosX) != null;
 
         public Point Position
         {
-            get => new(Properties.GetProp<IntProperty>(PositionX)?.Value ?? 0,
-                       Properties.GetProp<IntProperty>(PositionY)?.Value ?? 0);
+            get => IsComment
+                ? new(Properties.GetProp<IntProperty>(CommentPosX)?.Value ?? Properties.GetProp<IntProperty>(PositionX)?.Value ?? 0,
+                      Properties.GetProp<IntProperty>(CommentPosY)?.Value ?? Properties.GetProp<IntProperty>(PositionY)?.Value ?? 0)
+                : new(Properties.GetProp<IntProperty>(PositionX)?.Value ?? 0,
+                      Properties.GetProp<IntProperty>(PositionY)?.Value ?? 0);
             set
             {
-                Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(value.X), PositionX));
-                Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(value.Y), PositionY));
+                if (IsComment)
+                {
+                    Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(value.X), CommentPosX));
+                    Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(value.Y), CommentPosY));
+                    Properties.RemoveNamedProperty(PositionX);
+                    Properties.RemoveNamedProperty(PositionY);
+                }
+                else
+                {
+                    Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(value.X), PositionX));
+                    Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(value.Y), PositionY));
+                }
+            }
+        }
+
+        /// <summary>A comment's frame size (only comments have one)</summary>
+        public Size Size
+        {
+            get => new(
+                Properties.GetProp<IntProperty>(CommentSizeX) is { Value: > 0 } sx ? Math.Max(MinCommentWidth, sx.Value) : DefaultCommentWidth,
+                Properties.GetProp<IntProperty>(CommentSizeY) is { Value: > 0 } sy ? Math.Max(MinCommentHeight, sy.Value) : DefaultCommentHeight);
+            set
+            {
+                Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(Math.Max(MinCommentWidth, value.Width)), CommentSizeX));
+                Properties.AddOrReplaceProp(new IntProperty((int)Math.Round(Math.Max(MinCommentHeight, value.Height)), CommentSizeY));
             }
         }
     }
@@ -146,7 +187,7 @@ internal sealed class MaterialGraphDocument : IDisposable
                          name != "Expressions" && name != "EditorComments").Distinct().ToArray())
                 props.RemoveNamedProperty(name);
             var cooked = source.GetProperties().DeepClone();
-            foreach (var property in cooked.Where(p => !inputs.Contains(p.Name) && p.Name != "Expressions"))
+            foreach (var property in cooked.Where(p => !inputs.Contains(p.Name) && p.Name != "Expressions" && p.Name != "EditorComments"))
             {
                 foreach (var reference in ObjectReferences([property]))
                     reference.Value = PackageReference(reference.Value);
@@ -173,7 +214,32 @@ internal sealed class MaterialGraphDocument : IDisposable
                 }
                 var node = new Node(reference.Value, reference.Value, expression.ClassName, expression.GetProperties().DeepClone());
                 // Preserve authored positions. The editor arranges archived graphs after measuring their nodes.
-                if (!IsStock && node.Properties.GetProp<IntProperty>(PositionX) == null)
+                if (!IsStock && !node.HasPosition)
+                    node.Position = new((nodes.Count / 9) * 290, (nodes.Count % 9) * 155);
+                nodes.Add(node);
+            }
+        }
+
+        var commentsProperty = props.GetProp<Property>("EditorComments");
+        var editorComments = commentsProperty as ArrayProperty<ObjectProperty>;
+        if (commentsProperty != null && editorComments == null)
+            errors.Add("The material's EditorComments property has an invalid array type.");
+        if (editorComments != null)
+        {
+            var commentIndices = new HashSet<int>();
+            foreach (var reference in editorComments)
+            {
+                if (graphSource.FileRef.GetEntry(reference.Value) is not ExportEntry comment ||
+                    comment.idxLink != graphSource.UIndex || comment.ClassName != CommentClassName ||
+                    !commentIndices.Add(reference.Value))
+                {
+                    errors.Add($"EditorComments contains an invalid, duplicate or unowned reference ({reference.Value}).");
+                    continue;
+                }
+                if (!indices.Add(reference.Value))
+                    continue;
+                var node = new Node(reference.Value, reference.Value, comment.ClassName, comment.GetProperties().DeepClone());
+                if (!IsStock && !node.HasPosition)
                     node.Position = new((nodes.Count / 9) * 290, (nodes.Count % 9) * 155);
                 nodes.Add(node);
             }
@@ -183,13 +249,14 @@ internal sealed class MaterialGraphDocument : IDisposable
         bool looksStripped = nodes.Count > 0 && !hasWiring &&
             nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(source.Game, "ParameterName", n.ClassName) != null &&
                 graphSource.FileRef.GetUExport(n.SourceIndex).GetProperty<IntProperty>(PositionX) == null);
-        GraphAvailable = IsStock || ((expressions != null || hasWiring) && !looksStripped);
+        GraphAvailable = IsStock || ((expressions != null || editorComments != null || hasWiring) && !looksStripped);
         Draft = new(new(0, 0, ClassName, props), nodes, nextId, errors);
     }
 
     /// <summary>The source and the expressions it owns: what writing a draft in place replaces</summary>
     private static IEnumerable<ExportEntry> SourceExports(ExportEntry source) =>
         (source.GetProperty<ArrayProperty<ObjectProperty>>("Expressions") ?? Enumerable.Empty<ObjectProperty>())
+        .Concat(source.GetProperty<ArrayProperty<ObjectProperty>>("EditorComments") ?? Enumerable.Empty<ObjectProperty>())
         .Select(reference => source.FileRef.GetEntry(reference.Value)).OfType<ExportEntry>()
         .Where(expression => expression.idxLink == source.UIndex).Distinct().Prepend(source);
 
@@ -240,9 +307,19 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     public Node Add(string className, Point location)
     {
+        if (className == CommentClassName)
+            return AddComment(new(location, new Size(DefaultCommentWidth, DefaultCommentHeight)));
         var properties = new PropertyCollection();
         var node = new Node(nextId++, 0, className, properties) { Position = location };
         AssignFreshGuid(className, properties);
+        Draft.Nodes.Add(node);
+        return node;
+    }
+
+    public Node AddComment(Rect bounds)
+    {
+        var properties = new PropertyCollection { new StrProperty("Comment", "Text") };
+        var node = new Node(nextId++, 0, CommentClassName, properties) { Position = bounds.TopLeft, Size = bounds.Size };
         Draft.Nodes.Add(node);
         return node;
     }
@@ -615,11 +692,16 @@ internal sealed class MaterialGraphDocument : IDisposable
 
         var authored = state.Root.Properties.DeepClone();
         authored.RemoveNamedProperty("Expressions");
+        authored.RemoveNamedProperty("EditorComments");
         authored.RemoveNamedProperty(PositionX);
         authored.RemoveNamedProperty(PositionY);
         Relink(authored, state.Root, graphSource);
+        var commentNodes = state.Nodes.Where(node => node.IsComment).ToList();
         authored.AddOrReplaceProp(new ArrayProperty<ObjectProperty>(
-            state.Nodes.Select(node => new ObjectProperty(byNode[node.Id].UIndex)), "Expressions"));
+            state.Nodes.Where(node => !node.IsComment).Select(node => new ObjectProperty(byNode[node.Id].UIndex)), "Expressions"));
+        if (commentNodes.Count > 0)
+            authored.AddOrReplaceProp(new ArrayProperty<ObjectProperty>(
+                commentNodes.Select(node => new ObjectProperty(byNode[node.Id].UIndex)), "EditorComments"));
         DeriveFlags(authored);
         material.WriteProperties(authored);
         return byNode;
