@@ -53,6 +53,7 @@
 		<InternalsVisibleTo Include="LegendaryExplorer.Tests" />
 		<None Remove="Resources\HLSL.xshd" />
 		<None Remove="Resources\Images\bink.jpg" />
+		<None Remove="Resources\Images\MaterialPreviewBackdrop.jpg" />
 		<None Remove="Resources\Images\GameIcons\UDK_48.ico" />
 		<Compile Remove="Resources\exec\**" />
 		<Compile Remove="Resources\FileAssocIcons\**" />
@@ -211,6 +212,7 @@
 		<EmbeddedResource Include="Resources\TextureShader.hlsl" />
 		<EmbeddedResource Include="Resources\LevelEditorShader.hlsl" />
 		<EmbeddedResource Include="Resources\HLSL.xshd" />
+		<EmbeddedResource Include="Resources\Images\MaterialPreviewBackdrop.jpg" />
 	</ItemGroup>
 
 	<ItemGroup>

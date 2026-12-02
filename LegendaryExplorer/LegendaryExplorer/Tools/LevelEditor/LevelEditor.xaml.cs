@@ -302,21 +302,16 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             ? [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent, RenderPass.Collision]
             : [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent];
 
-        foreach (RenderPass pass in passes)
-        {
-            DoRenderPass(pass);
-            if (pass is RenderPass.Lighting)
-            {
-                //draws the queued light passes, then light environments' shadows, which darken the lit scene but not translucency
-                RenderContext.EndLightingPass();
-            }
-        }
+        //(after the Lighting pass, the queued light passes are drawn, then light environments' shadows, which darken the lit scene but not translucency)
+        RenderContext.RenderPasses(passes, doRenderPass ??= DoRenderPass);
 
         RenderContext.DrawUI();
     }
 
     //the frame's actors, which every render pass goes through
     private readonly List<ActorProxy> visibleActors = [];
+    //(DoRenderPass, made once rather than each frame)
+    private Action<RenderPass> doRenderPass;
 
     void DoRenderPass(RenderPass pass)
     {

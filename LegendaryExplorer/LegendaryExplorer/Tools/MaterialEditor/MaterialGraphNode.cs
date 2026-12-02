@@ -124,7 +124,10 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
     /// list, from one selection to the next
     /// </summary>
     internal IReadOnlyList<MaterialGraphPropertyEditor> PaneEditors(MaterialGraphEditableProperties.Editable editable) =>
-        paneEditors.TryGetValue(editable.Name, out var made) ? made : paneEditors[editable.Name] = [..MaterialGraphPropertyEditor.For(this, editable)];
+        paneEditors.TryGetValue(editable.Name, out var made) ? made : paneEditors[editable.Name] = [..CreatePaneEditors(editable)];
+
+    internal virtual IEnumerable<MaterialGraphPropertyEditor> CreatePaneEditors(MaterialGraphEditableProperties.Editable editable) =>
+        MaterialGraphPropertyEditor.For(this, editable);
 
     /// <summary>The details pane's editors made for it so far (<see cref="PaneEditors"/>)</summary>
     internal IEnumerable<MaterialGraphPropertyEditor> MadePaneEditors => paneEditors.Values.SelectMany(made => made);
@@ -139,6 +142,12 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
             mutation();
             RefreshAppearance();
         }
+    }
+
+    /// <summary>Edits a node in a way that changes its pins or connections (such as custom inputs), rebuilding the graph view.</summary>
+    internal void EditStructure(Action mutation, bool affectsShaders = true)
+    {
+        if (!IsDisposed) Context.EditStructure?.Invoke(this, mutation, affectsShaders);
     }
 
     protected virtual void CreatePins() { }
@@ -222,7 +231,19 @@ public sealed class MaterialGraphPin : INotifyPropertyChanged
     internal MaterialGraphDocument.Input Input { get; }
     internal int Index { get; }
     internal int Mask { get; }
-    public string Title { get; }
+
+    private string title;
+    public string Title
+    {
+        get => title;
+        internal set
+        {
+            if (title == value) return;
+            title = value;
+            PropertyChanged?.Invoke(this, new(nameof(Title)));
+        }
+    }
+
     public bool IsInput => Input != null;
     public bool IsConnected { get; internal set; }
     public Brush Color => Mask switch { 1 => Red, 2 => Green, 4 => Blue, 8 => Alpha, _ => Neutral };

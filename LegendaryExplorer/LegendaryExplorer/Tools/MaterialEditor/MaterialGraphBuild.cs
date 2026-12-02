@@ -124,7 +124,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         }
     }
 
-    private static string FindShaderDirectory(MEGame game)
+    internal static string FindShaderDirectory(MEGame game)
     {
         static string ShadersOf(MEGame candidate) =>
             MEDirectories.GetDefaultGamePath(candidate) is { } root && Directory.Exists(Path.Combine(root, "Engine", "Shaders"))

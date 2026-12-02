@@ -248,6 +248,7 @@ Texture2D<float4> ResolveSceneColor : register(t0);
 Texture2D<float4> ResolveHitTest : register(t1);
 #define LOAD_SAMPLE(texture, pixel, sampleIndex) texture.Load(int3(pixel, 0))
 #endif
+Texture2D<float4> ResolveBackdrop : register(t2);
 
 struct PS_OUT_RESOLVE {
     float4 color : SV_TARGET0;
@@ -255,7 +256,9 @@ struct PS_OUT_RESOLVE {
 };
 
 cbuffer ResolveConstants : register(b4) {
-    int OutlinedHitID; //MeshRenderContext.OutlinedHitID: the hit proxy whose pixels are outlined, -1 for none
+    int OutlinedHitID;         //MeshRenderContext.OutlinedHitID: the hit proxy whose pixels are outlined, -1 for none
+    int ScreenPreview;         //1 for a Screen preview (MeshRenderContext.BeginScreenPreview): SceneColor holds display-encoded sRGB [0, 1]
+    int ScreenSplitX;          //Screen preview: pixels left of this X show the backdrop (SceneColorTexture's copy); <= 0 for none
 };
 
 //LevelEditorRenderContext.HighlightColor
@@ -308,24 +311,38 @@ bool IsOnOutline(int2 pixel) {
 PS_OUT_RESOLVE PSMainResolve(float4 pos : SV_POSITION) {
     PS_OUT_RESOLVE result;
     int2 pixel = int2(pos.xy);
-    //Each sample is tonemapped before averaging. Averaging HDR values first would let one very bright sample dominate the pixel, leaving aliased edges
-    float3 sum = 0;
-    [unroll]
-    for (int i = 0; i < MSAA_SAMPLES; i++) {
-        float4 sceneColor = LOAD_SAMPLE(ResolveSceneColor, pixel, i);
-        float3 color = sceneColor.rgb;
-        if (sceneColor.a > GAME_SHADER_PIXEL_ALPHA - 0.5) {
-            //Approximates LE3's FSFXUberPostProcessBlendPixelShader with filmic tonemapping on (the default), and default color grading.
-            //LE3 looks up sceneColor * 0.0616082214 in a LUT generated from the filmic curve, so the LUT spans [0, 16.23].
-            //Normalizing so that the top of that range maps to white is an assumption; the LUT's generation hasn't been reverse engineered.
-            //(LE3 also multiplies by (1.01036298, 1.00000572, 1.16309249) after gamma correction. That's left out: in game it's combined with
-            //per-level color grading, and on its own it gives everything a purple cast)
-            const float WhitePoint = 1 / 0.0616082214;
-            color = FilmicCurve(clamp(color, 0, WhitePoint)) / FilmicCurve(WhitePoint);
-        }
-        sum += saturate(color);
+    if (ScreenSplitX > 0 && pixel.x < ScreenSplitX) {
+        result.color = float4(saturate(ResolveBackdrop.Load(int3(pixel, 0)).rgb), 1);
     }
-    result.color = float4(pow(sum / MSAA_SAMPLES, 1 / GAMMA), 1);
+    else if (ScreenPreview != 0) {
+        //Previewed as a post-tonemap (bMergePostUber) effect: SceneColor already holds display-encoded sRGB [0, 1].
+        float3 sum = 0;
+        [unroll]
+        for (int i = 0; i < MSAA_SAMPLES; i++) {
+            sum += saturate(LOAD_SAMPLE(ResolveSceneColor, pixel, i).rgb);
+        }
+        result.color = float4(sum / MSAA_SAMPLES, 1);
+    }
+    else {
+        //Each sample is tonemapped before averaging. Averaging HDR values first would let one very bright sample dominate the pixel, leaving aliased edges
+        float3 sum = 0;
+        [unroll]
+        for (int i = 0; i < MSAA_SAMPLES; i++) {
+            float4 sceneColor = LOAD_SAMPLE(ResolveSceneColor, pixel, i);
+            float3 color = sceneColor.rgb;
+            if (sceneColor.a > GAME_SHADER_PIXEL_ALPHA - 0.5) {
+                //Approximates LE3's FSFXUberPostProcessBlendPixelShader with filmic tonemapping on (the default), and default color grading.
+                //LE3 looks up sceneColor * 0.0616082214 in a LUT generated from the filmic curve, so the LUT spans [0, 16.23].
+                //Normalizing so that the top of that range maps to white is an assumption; the LUT's generation hasn't been reverse engineered.
+                //(LE3 also multiplies by (1.01036298, 1.00000572, 1.16309249) after gamma correction. That's left out: in game it's combined with
+                //per-level color grading, and on its own it gives everything a purple cast)
+                const float WhitePoint = 1 / 0.0616082214;
+                color = FilmicCurve(clamp(color, 0, WhitePoint)) / FilmicCurve(WhitePoint);
+            }
+            sum += saturate(color);
+        }
+        result.color = float4(pow(sum / MSAA_SAMPLES, 1 / GAMMA), 1);
+    }
     if (IsOnOutline(pixel)) result.color.rgb = OUTLINE_COLOR;
     //IDs can't be averaged, so one sample is copied
     result.hitTestID = LOAD_SAMPLE(ResolveHitTest, pixel, 0);
@@ -350,4 +367,27 @@ PS_OUT_HITPROXY PSMainHitProxy() {
     result.color = float4(0, 0, 0, GAME_SHADER_PIXEL_ALPHA);
     result.hitTestID = float4(HitProxyID, 1.0f);
 	return result;
+}
+
+//MeshRenderContext.CopySceneColor: SceneColor, single-sampled, for materials' SceneColorTexture. Its alpha is LEX's GAME_SHADER_PIXEL_ALPHA marker, not
+//what the game stores there, so the copy's is 0. (Compiled with MSAA_SAMPLES, as PSMainResolve is)
+float4 PSMainSceneColorCopy(float4 pos : SV_POSITION) : SV_TARGET0 {
+    int2 pixel = int2(pos.xy);
+    float3 sum = 0;
+    [unroll]
+    for (int i = 0; i < MSAA_SAMPLES; i++) {
+        sum += LOAD_SAMPLE(ResolveSceneColor, pixel, i).rgb;
+    }
+    return float4(sum / MSAA_SAMPLES, 0);
+}
+
+//The Screen preview's backdrop image, drawn into SceneColor over VSMainResolve's fullscreen triangle
+cbuffer BackdropConstants : register(b5) {
+    float2 BackdropUvPerPixel; //the image's UV span across the viewport, divided by the viewport's size in pixels
+    float2 BackdropUvOffset;
+};
+
+float4 PSMainBackdrop(float4 pos : SV_POSITION) : SV_TARGET0 {
+    //(alpha 0, as the background is cleared to)
+    return float4(tex.Sample(samstate, pos.xy * BackdropUvPerPixel + BackdropUvOffset).rgb, 0);
 }

@@ -54,6 +54,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private CancellationTokenSource cancellation;
     private ExportEntry previewMaterial;
     private PreviewShape previewShape;
+    private bool draggingScreenSplit;
+    private double screenSplitGrabOffset;
     private int revision;
     private int shaderRevision;
     private int previewRevision;
@@ -307,7 +309,9 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         ShowGraphStatus();
         initialPreviewPending = isOpen;
         ResetPackagePreview();
-        var shape = document?.IsDecal == true ? PlaneShape : SphereShape;
+        var shape = document?.IsMaterialEffect == true ? ScreenShape
+            : document?.IsDecal == true ? PlaneShape
+            : SphereShape;
         shape.IsChecked = true;
         if (isOpen)
         {
@@ -436,6 +440,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             texturePreviews.GetAsync, Dispatcher)
         {
             Edit = EditNode,
+            EditStructure = EditNodeStructure,
+            EditCustomCode = OpenCustomCodeDialog,
+            ResolveInputHlslType = input => MaterialGraphInputTypes.InferHlslType(document.Draft, input,
+                (node, reference) => document.GetReference(node, reference, destination)),
             PickAsset = PickTexture,
             RegisterAsset = asset => document.RegisterAsset(asset, destination),
             Package = destination
@@ -806,6 +814,20 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (details?.View == view) RefreshInspector();
     }
 
+    private void EditNodeStructure(MaterialGraphNode view, Action mutation, bool affectsShaders)
+    {
+        var before = document.Snapshot();
+        mutation();
+        RecordEdit(before, selectedId: view.Node.Id, refresh: true, affectsShaders: affectsShaders);
+    }
+
+    private string OpenCustomCodeDialog(Expressions.MaterialExpressionCustom custom)
+    {
+        var inputs = custom.InputSignatures;
+        return MaterialCustomCodeDialog.Edit(Window.GetWindow(this), custom.Title, custom.FunctionSignature(inputs), custom.Code,
+            inputs, MaterialGraphBuild.FindShaderDirectory(destination?.Game ?? MEGame.LE3));
+    }
+
     private AssetReference PickTexture(string label, MaterialReferenceRequirement requirement) =>
         AssetPickerWindow.Pick(Window.GetWindow(this), declinedAssetDatabasePrompts, new($"Choose {label}", destination, AssetKind.Texture)
         {
@@ -829,6 +851,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             ? SelectedNodes.FirstOrDefault() ?? Nodes.FirstOrDefault(node => !node.IsExpression) : null;
         if (view != null && details?.View == view)
         {
+            DetailsTitle.Text = view.IsExpression ? view.Title : material?.ObjectName.Instanced ?? "New material";
             details.Refresh();
             return;
         }
@@ -845,6 +868,15 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     }
 
     private void DetailsFilter_Changed(object sender, RoutedEventArgs e) => FilterDetails();
+
+    private void CustomInputName_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is TextBox box)
+        {
+            box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            e.Handled = true;
+        }
+    }
 
     private void FilterDetails()
     {
@@ -1057,7 +1089,70 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (PackagePreviewTargets == null) return;
         PackagePreviewControls.Visibility = PackageShape.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (PackageShape.IsChecked == true) FindPackagePreviewTargets();
+        UpdateScreenSplitOverlay();
         if (!initialPreviewPending && !opening) ShowPreview();
+    }
+
+    private void PreviewHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateScreenSplitOverlay();
+
+    private void UpdateScreenSplitOverlay()
+    {
+        if (ScreenSplitOverlay == null) return;
+        bool show = ScreenShape.IsChecked == true && previewMaterial != null;
+        ScreenSplitOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            if (draggingScreenSplit)
+            {
+                draggingScreenSplit = false;
+                ScreenSplitHandle.ReleaseMouseCapture();
+            }
+            return;
+        }
+        double width = ScreenSplitOverlay.ActualWidth;
+        if (width > 0)
+            System.Windows.Controls.Canvas.SetLeft(ScreenSplitHandle, preview.ScreenSplit * width - ScreenSplitHandle.Width * 0.5);
+    }
+
+    private void ScreenSplitHandle_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            preview.ScreenSplit = preview.ScreenSplit > 0.01f ? 0f : 0.5f;
+            UpdateScreenSplitOverlay();
+            e.Handled = true;
+            return;
+        }
+        //(the divider keeps its offset from the pointer, so pressing doesn't move it: the first click of a double-click leaves it where it was)
+        screenSplitGrabOffset = e.GetPosition(ScreenSplitOverlay).X - preview.ScreenSplit * ScreenSplitOverlay.ActualWidth;
+        draggingScreenSplit = true;
+        ScreenSplitHandle.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void ScreenSplitHandle_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!draggingScreenSplit) return;
+        UpdateScreenSplitFromMouse(e);
+        e.Handled = true;
+    }
+
+    private void ScreenSplitHandle_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!draggingScreenSplit) return;
+        draggingScreenSplit = false;
+        ScreenSplitHandle.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private void ScreenSplitHandle_LostMouseCapture(object sender, MouseEventArgs e) => draggingScreenSplit = false;
+
+    private void UpdateScreenSplitFromMouse(MouseEventArgs e)
+    {
+        double width = ScreenSplitOverlay.ActualWidth;
+        if (width <= 0) return;
+        preview.ScreenSplit = (float)((e.GetPosition(ScreenSplitOverlay).X - screenSplitGrabOffset) / width);
+        UpdateScreenSplitOverlay();
     }
 
     private void Preview_UpdateScene(object sender, float deltaTime)
@@ -1090,6 +1185,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (previewMaterial != null && PackageShape.IsChecked == true) ShowPackagePreview(release, preserveCamera);
         else if (previewMaterial != null) preview.ShowMaterial(previewMaterial, previewShape, release, preserveCamera: preserveCamera);
         else preview.ShowNothing(release);
+        UpdateScreenSplitOverlay();
         RaisePreviewChanged();
     }
 

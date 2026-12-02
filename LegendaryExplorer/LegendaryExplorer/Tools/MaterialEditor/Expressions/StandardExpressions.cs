@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using LegendaryExplorerCore.Unreal;
@@ -389,19 +390,29 @@ internal sealed class MaterialExpressionCrossProduct(MaterialGraphDocument.Node 
     }
 }
 
-internal sealed class MaterialExpressionCustom(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpression(node, context)
+internal sealed class MaterialExpressionCustom : MaterialExpression
 {
-    public string Code
+    public MaterialExpressionCustom(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : base(node, context)
     {
-        get => Editor<MaterialTextEditor>(nameof(Code)).Value;
-        set => Editor<MaterialTextEditor>(nameof(Code)).Value = value;
+        EditCodeCommand = new LegendaryExplorer.SharedUI.GenericCommand(OpenCodeDialog);
     }
 
-    public string Description
+    public override string Title => !string.IsNullOrWhiteSpace(Description) ? Description : "Custom";
+    public override string BodyTemplateKey => "CustomExpressionBody";
+
+    public string Code
     {
-        get => Editor<MaterialTextEditor>(nameof(Description)).Value;
-        set => Editor<MaterialTextEditor>(nameof(Description)).Value = value;
+        get => Node.Properties.GetProp<StrProperty>("Code")?.Value ?? "";
+        set
+        {
+            string normalized = value ?? "";
+            if (normalized == Code) return;
+            Edit(() => Node.Properties.AddOrReplaceProp(new StrProperty(normalized, "Code")));
+        }
     }
+
+    //(edited in the Details pane, by the generic editor)
+    public string Description => Node.Properties.GetProp<StrProperty>("Description")?.Value ?? "Custom";
 
     public string OutputType
     {
@@ -409,8 +420,80 @@ internal sealed class MaterialExpressionCustom(MaterialGraphDocument.Node node, 
         set => Editor<MaterialEnumEditor>(nameof(OutputType)).Value = value;
     }
 
+    //(read from the property, not the enum editor: a byte-valued OutputType mustn't throw while the node is built)
+    public string OutputHlslType => MaterialGraphInputTypes.CustomOutputHlslType(Node.Properties);
+
+    internal IReadOnlyList<MaterialCustomShaderContext.InputInfo> InputSignatures
+    {
+        get
+        {
+            var inputs = Node.Properties.GetProp<ArrayProperty<StructProperty>>("Inputs");
+            if (inputs == null || inputs.Count == 0) return [];
+            var list = new List<MaterialCustomShaderContext.InputInfo>(inputs.Count);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                string name = inputs[i].GetProp<StrProperty>("InputName")?.Value;
+                if (string.IsNullOrEmpty(name)) continue;
+                var pin = i < Inputs.Count ? Inputs[i] : null;
+                var type = (pin?.Input != null ? Context.ResolveInputHlslType?.Invoke(pin.Input) : null) ?? new("?");
+                //(each named input is a parameter of the generated function)
+                string nameError = MaterialCustomShaderContext.InputNameError(name)
+                    ?? (!names.Add(name) ? $"Another input is also named \"{name}\": each needs its own name." : null);
+                list.Add(new MaterialCustomShaderContext.InputInfo(name, type.Name, pin?.IsConnected ?? false, type.Error ?? nameError));
+            }
+            return list;
+        }
+    }
+
+    internal string FunctionSignature(IReadOnlyList<MaterialCustomShaderContext.InputInfo> inputs) =>
+        $"{OutputHlslType} CustomExpression({string.Join(", ", inputs.Select(p => $"{p.Type} {p.Name}"))})";
+
+    /// <summary>The code's lines, without its leading and trailing blank space: none when it's empty</summary>
+    internal string[] CodeLines
+    {
+        get
+        {
+            string code = Code.Trim();
+            return code.Length == 0 ? [] : code.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        }
+    }
+
+    public string CodePreview
+    {
+        get
+        {
+            string[] lines = CodeLines;
+            if (lines.Length == 0) return null;
+            const int maxLines = 6;
+            return lines.Length <= maxLines
+                ? string.Join("\n", lines)
+                : string.Join("\n", lines.Take(maxLines)) + $"\n… (+{lines.Length - maxLines} more lines)";
+        }
+    }
+
+    public bool HasCodePreview => CodePreview != null;
+    public System.Windows.Input.ICommand EditCodeCommand { get; }
+
+    internal void OpenCodeDialog()
+    {
+        if (Context.EditCustomCode == null) return;
+        if (Context.EditCustomCode(this) is { } updated) Code = updated;
+    }
+
+    protected override string GetCaption() => OutputHlslType;
+
+    // Keep only OutputType inline; Description, Inputs, and multiline HLSL Code are edited in the Details pane and HLSL dialog.
     internal override IEnumerable<MaterialGraphPropertyEditor> CreateEditors() =>
-        [..base.CreateEditors(), TextField(nameof(Code)), TextField(nameof(Description)), EnumField(nameof(OutputType))];
+        [..base.CreateEditors(), EnumField(nameof(OutputType))];
+
+    internal override IEnumerable<MaterialGraphPropertyEditor> CreatePaneEditors(MaterialGraphEditableProperties.Editable editable) =>
+        editable.Name.Name switch
+        {
+            "Code" => [new MaterialCodeEditor(this, MaterialGraphPropertyEditor.Template(this, "Code"))],
+            "Inputs" => [new MaterialCustomInputsEditor(this, MaterialGraphPropertyEditor.Template(this, "Inputs"))],
+            _ => base.CreatePaneEditors(editable)
+        };
 
     protected override void CreatePins() => MaterialGraphPinDiscovery.AddInputs(this);
 }

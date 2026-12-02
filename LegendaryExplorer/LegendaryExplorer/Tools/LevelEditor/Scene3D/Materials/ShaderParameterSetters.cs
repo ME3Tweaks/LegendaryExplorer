@@ -601,13 +601,16 @@ internal static class ShaderParameterSetters
 
     public static void WriteValues(this ref FSceneTextureShaderParameters p, Span<byte> buffer, MeshRenderContext context, IShaderPrimitive mesh, MaterialRenderProxy mat)
     {
+        //(scene color is copied before translucency, after the decals: MeshRenderContext.CaptureSceneColor)
         if (mesh?.Decal is not null && (p.SceneColorTexture.IsBound() || p.SceneDepthTexture.IsBound()))
             throw new NotSupportedException("This decal needs scene color/depth textures, which the preview does not yet supply.");
-        //TODO: SceneColor and SceneDepth aren't available to materials yet. Unbound textures sample as 0
         if (p.SceneColorTexture.IsBound())
         {
-            context.LEEffect.PixelShaderResources.Set(p.SceneColorTexture.BaseIndex, null);
+            context.LEEffect.PixelShaderResources.Set(p.SceneColorTexture.BaseIndex, context.GetSceneColorTexture());
+            context.LEEffect.PixelShaderResources.SetSampler(p.SceneColorTexture.SamplerIndex,
+                context.GetSamplerState(TextureAddressMode.Clamp, TextureAddressMode.Clamp));
         }
+        //TODO: SceneDepth isn't available to materials yet. Unbound textures sample as 0
         if (p.SceneDepthTexture.IsBound())
         {
             context.LEEffect.PixelShaderResources.Set(p.SceneDepthTexture.BaseIndex, null);

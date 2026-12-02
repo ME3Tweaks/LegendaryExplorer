@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:nodify="https://miroiu.github.io/nodify"
+                    xmlns:fa="http://schemas.fontawesome.com/icons/"
                     xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
                     xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
                     xmlns:expressions="clr-namespace:LegendaryExplorer.Tools.MaterialEditor.Expressions"
@@ -94,6 +95,70 @@
                 </StackPanel>
                 <ItemsControl Grid.Column="1" ItemsSource="{Binding Outputs}" ItemTemplate="{StaticResource ExpressionOutput}" />
             </Grid>
+            <ItemsControl Style="{StaticResource ExpressionFields}" />
+        </StackPanel>
+    </DataTemplate>
+    <Style x:Key="EditCodeButton" TargetType="Button">
+        <Setter Property="Foreground" Value="#F0F5FA" />
+        <Setter Property="Background" Value="#2B4B6B" />
+        <Setter Property="BorderBrush" Value="#4E83B8" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="3" SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#36628D" />
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="#6FA6DC" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#203B56" />
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="#4E83B8" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="#E2E2E2" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Surface" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <DataTemplate x:Key="CustomExpressionBody">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ItemsControl ItemsSource="{Binding Inputs}" ItemTemplate="{StaticResource ExpressionInput}" />
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding Outputs}" ItemTemplate="{StaticResource ExpressionOutput}" />
+            </Grid>
+            <Border Margin="7,4,7,2" Padding="6,4" Background="#121419" BorderBrush="#3E4451" BorderThickness="1" CornerRadius="2"
+                    MaxWidth="280" Visibility="{Binding HasCodePreview, Converter={StaticResource BooleanVisibility}}">
+                <TextBlock Text="{Binding CodePreview}" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="10.5"
+                           Foreground="#C8D0DC" TextTrimming="CharacterEllipsis" />
+            </Border>
+            <Button Command="{Binding EditCodeCommand}" Style="{StaticResource EditCodeButton}"
+                    Margin="7,4,7,4" Padding="8,3" FontSize="11" local:MaterialGraphInlineEditing.IsEditor="True">
+                <StackPanel Orientation="Horizontal">
+                    <fa:ImageAwesome Icon="Solid_Code" Width="11" Height="11" Margin="0,0,5,0" Foreground="#F0F5FA" VerticalAlignment="Center" />
+                    <TextBlock Text="Edit HLSL…" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
             <ItemsControl Style="{StaticResource ExpressionFields}" />
         </StackPanel>
     </DataTemplate>

@@ -232,11 +232,11 @@ public partial class MeshRenderContext
                                                && !ModulatedShadowsFailed;
 
     /// <summary>
-    /// Call after <see cref="RenderPass.Lighting"/>, before <see cref="RenderPass.Translucent"/>. Draws the queued light passes grouped by light, as UE3 does,
-    /// so each light's dynamic shadows and light function are rendered once, then the light environments' modulated shadows, then the passes they don't darken.
-    /// The scene's render targets are restored.
+    /// Called after <see cref="RenderPass.Lighting"/>, before <see cref="RenderPass.Translucent"/> (<see cref="RenderPasses"/>). Draws the queued light passes
+    /// grouped by light, as UE3 does, so each light's dynamic shadows and light function are rendered once, then the light environments' modulated shadows,
+    /// then the passes they don't darken. The scene's render targets are restored.
     /// </summary>
-    public void EndLightingPass()
+    private void EndLightingPass()
     {
         try
         {

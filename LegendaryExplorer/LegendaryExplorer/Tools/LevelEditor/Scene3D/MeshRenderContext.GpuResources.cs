@@ -19,6 +19,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using Color = System.Windows.Media.Color;
 using D2D = SharpDX.Direct2D1;
 using DW = SharpDX.DirectWrite;
@@ -33,6 +34,11 @@ public partial class MeshRenderContext
     protected Texture2D SceneColor;
     private RenderTargetView SceneColorView;
     private ShaderResourceView SceneColorResourceView;
+    //Single-sampled copy of SceneColor for materials that sample SceneColorTexture (Texture2D<float4>), made on first use (CopySceneColor)
+    private Texture2D SceneColorCopy;
+    private ShaderResourceView SceneColorCopyView;
+    private RenderTargetView SceneColorCopyTarget;
+    private PixelShader SceneColorCopyPixelShader;
     public Texture2D DepthBuffer { get; private set; } // also called Depth-Stencil, but we don't use stencil at the moment.
     public DepthStencilView DepthBufferView { get; private set; }
     //for reading the depth buffer in shaders, while it isn't bound as the depth target (see LightAttenuationRenderer)
@@ -69,6 +75,14 @@ public partial class MeshRenderContext
     //ResolveConstants in LevelEditorShader.hlsl
     private SharpDX.Direct3D11.Buffer ResolveConstantBuffer;
     private const int RESOLVE_CONSTANT_BUFFER_SLOT = 4;
+    //the Screen preview's backdrop (BeginScreenPreview), made on first use
+    private PixelShader BackdropPixelShader;
+    private SharpDX.Direct3D11.Buffer BackdropConstantBuffer;
+    private const int BACKDROP_CONSTANT_BUFFER_SLOT = 5;
+    private Texture2D MaterialPreviewBackdrop;
+    private ShaderResourceView MaterialPreviewBackdropView;
+    private int MaterialPreviewBackdropWidth;
+    private int MaterialPreviewBackdropHeight;
     private const float DisplayGamma = 2.2f;
     public LEEffect LEEffect { get; private set; }
     private Texture2D DefaultTexture;
@@ -377,6 +391,13 @@ public partial class MeshRenderContext
         ImmediateContext.OutputMerger.SetRenderTargets((RenderTargetView)null);
         BackbufferView.Dispose();
         BackbufferView = null;
+        SceneColorCopyTarget?.Dispose();
+        SceneColorCopyTarget = null;
+        SceneColorCopyView?.Dispose();
+        SceneColorCopyView = null;
+        SceneColorCopy?.Dispose();
+        SceneColorCopy = null;
+        sceneColorCopied = false;
         SceneColorResourceView?.Dispose();
         SceneColorResourceView = null;
         SceneColorView?.Dispose();
@@ -443,7 +464,17 @@ public partial class MeshRenderContext
         RegularTerrainIndices.Clear();
         ResolveVertexShader?.Dispose();
         ResolvePixelShader?.Dispose();
+        SceneColorCopyPixelShader?.Dispose();
+        SceneColorCopyPixelShader = null;
         ResolveConstantBuffer?.Dispose();
+        BackdropPixelShader?.Dispose();
+        BackdropPixelShader = null;
+        BackdropConstantBuffer?.Dispose();
+        BackdropConstantBuffer = null;
+        MaterialPreviewBackdropView?.Dispose();
+        MaterialPreviewBackdropView = null;
+        MaterialPreviewBackdrop?.Dispose();
+        MaterialPreviewBackdrop = null;
         LEEffect?.Dispose();
         LightAttenuations.Dispose();
         FillRasterizerState?.Dispose();
@@ -552,5 +583,60 @@ public partial class MeshRenderContext
         var whiteCubeData = new Fixed6<byte[]>();
         whiteCubeData[0] = whiteCubeData[1] = whiteCubeData[2] = whiteCubeData[3] = whiteCubeData[4] = whiteCubeData[5] = [255, 255, 255, 255];
         return this.LoadTextureCube(1, Format.R8G8B8A8_UNorm, whiteCubeData);
+    }
+
+    private ShaderResourceView GetMaterialPreviewBackdrop()
+    {
+        if (MaterialPreviewBackdropView is not null || Device is null) return MaterialPreviewBackdropView;
+        if (BackdropPixelShader is null)
+        {
+            using (ShaderBytecode backdropPSBytecode = ShaderBytecode.Compile(EmbeddedResources.LevelEditorShader, "PSMainBackdrop", "ps_5_0").Bytecode)
+            {
+                BackdropPixelShader = new PixelShader(Device, backdropPSBytecode);
+            }
+            BackdropConstantBuffer = new SharpDX.Direct3D11.Buffer(Device, 16, ResourceUsage.Default, BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
+        }
+
+        using Stream stream = EmbeddedResources.GetMaterialPreviewBackdropStream();
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var converted = new FormatConvertedBitmap(decoder.Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        int width = converted.PixelWidth;
+        int height = converted.PixelHeight;
+        int stride = width * 4;
+        byte[] pixels = new byte[stride * height];
+        converted.CopyPixels(pixels, stride, 0);
+
+        var texture = new Texture2D(Device, new Texture2DDescription
+        {
+            Width = width,
+            Height = height,
+            MipLevels = 0,
+            ArraySize = 1,
+            //(not _SRgb: a Screen preview shows SceneColor without gamma correction, as display-encoded sRGB)
+            Format = Format.B8G8R8A8_UNorm,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Default,
+            BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget,
+            CpuAccessFlags = CpuAccessFlags.None,
+            OptionFlags = ResourceOptionFlags.GenerateMipMaps
+        });
+        ShaderResourceView view = null;
+        try
+        {
+            ImmediateContext.UpdateSubresource(pixels, texture, 0, stride);
+            view = new ShaderResourceView(Device, texture);
+            ImmediateContext.GenerateMips(view);
+            MaterialPreviewBackdrop = texture;
+            MaterialPreviewBackdropView = view;
+            MaterialPreviewBackdropWidth = width;
+            MaterialPreviewBackdropHeight = height;
+            return view;
+        }
+        catch
+        {
+            view?.Dispose();
+            texture.Dispose();
+            throw;
+        }
     }
 }

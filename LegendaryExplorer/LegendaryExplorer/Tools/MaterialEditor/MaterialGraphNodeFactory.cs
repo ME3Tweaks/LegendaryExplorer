@@ -18,6 +18,12 @@ internal sealed record MaterialGraphNodeContext(
 {
     /// <summary>Makes an edit to a node: the node, the edit, and whether it changes something the material's shaders are compiled from</summary>
     internal Action<MaterialGraphNode, Action, bool> Edit { get; init; }
+    /// <summary>Makes a structural edit to a node (such as adding, removing or renaming custom inputs), refreshing the graph's pins and wires</summary>
+    internal Action<MaterialGraphNode, Action, bool> EditStructure { get; init; }
+    /// <summary>Opens the expanded HLSL editor dialog for a <see cref="MaterialExpressionCustom"/>, returning the edited code or null if cancelled</summary>
+    internal Func<MaterialExpressionCustom, string> EditCustomCode { get; init; }
+    /// <summary>Infers the HLSL parameter type for a wired input in the current draft graph</summary>
+    internal Func<MaterialGraphDocument.Input, MaterialGraphInputTypes.HlslType> ResolveInputHlslType { get; init; }
     internal Func<string, MaterialReferenceRequirement, LegendaryExplorer.Tools.LevelEditor.AssetReference> PickAsset { get; init; }
     internal Func<LegendaryExplorer.Tools.LevelEditor.AssetReference, int> RegisterAsset { get; init; }
     /// <summary>The package the material is in, whose imports and exports its references can be to</summary>

@@ -83,10 +83,13 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
     }
 
-    internal sealed record Input(Node Node, string Label, NameReference Name, NameReference Type, StructProperty Value)
+    internal sealed record Input(Node Node, string Label, NameReference Name, NameReference Type, StructProperty Value,
+        PropertyCollection Container = null)
     {
         public int Source => Value?.GetProp<ObjectProperty>("Expression")?.Value ?? 0;
         public int OutputIndex => Value?.GetProp<IntProperty>("OutputIndex")?.Value ?? 0;
+        /// <summary>Whether the input applies a component mask: <see cref="Mask"/> is then its channels, which may be none</summary>
+        public bool IsMasked => ReadFlag("Mask");
         public int Mask => ReadFlag("Mask") ? (ReadFlag("MaskR") ? 1 : 0) |
             (ReadFlag("MaskG") ? 2 : 0) | (ReadFlag("MaskB") ? 4 : 0) | (ReadFlag("MaskA") ? 8 : 0) : 0;
 
@@ -126,6 +129,7 @@ internal sealed class MaterialGraphDocument : IDisposable
     public bool GraphAvailable { get; }
     public bool IsInstance => IsInstanceClass(ClassName);
     public bool IsDecal { get; }
+    public bool IsMaterialEffect { get; }
     public string ClassName { get; }
     public State Draft { get; private set; }
 
@@ -146,6 +150,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         {
             ClassName = newClass;
             IsDecal = newClass == "DecalMaterial";
+            IsMaterialEffect = newProperties?.GetProp<BoolProperty>("bUsedWithMaterialEffect")?.Value == true;
             GraphAvailable = true;
             Draft = new(new(0, 0, newClass, newProperties?.DeepClone() ?? []), [], nextId, []);
             return;
@@ -159,6 +164,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         sourceFingerprint = Fingerprint(source);
         ClassName = source.ClassName;
         IsDecal = MaterialInstanceParameters.IsDecalMaterial(source, assetPreviews);
+        IsMaterialEffect = MaterialInstanceParameters.IsMaterialEffectMaterial(source, assetPreviews);
 
         if (IsInstance)
         {
@@ -410,6 +416,9 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
     }
 
+    /// <summary>A Custom expression input's pin label: its name, or its 1-based slot when unnamed</summary>
+    internal static string CustomInputLabel(string inputName, int slot) => !string.IsNullOrEmpty(inputName) ? inputName : $"Input {slot + 1}";
+
     internal static IEnumerable<Input> ExistingInputs(Node node, PropertyCollection properties, string prefix)
     {
         foreach (var prop in properties)
@@ -425,8 +434,19 @@ internal sealed class MaterialGraphDocument : IDisposable
             else if (prop is ArrayProperty<StructProperty> array)
             {
                 for (int i = 0; i < array.Count; i++)
-                    foreach (var input in ExistingInputs(node, array[i].Properties, $"{prefix}{array.Name.Instanced}[{i}]."))
-                        yield return input;
+                {
+                    if (array[i].StructType == "CustomInput")
+                    {
+                        //(an unwired element may have no Input struct: its Value is null until Connect adds one to the element)
+                        string label = CustomInputLabel(array[i].GetProp<StrProperty>("InputName")?.Value, i);
+                        yield return new(node, label, "Input", "ExpressionInput", array[i].GetProp<StructProperty>("Input"), array[i].Properties);
+                    }
+                    else
+                    {
+                        foreach (var input in ExistingInputs(node, array[i].Properties, $"{prefix}{array.Name.Instanced}[{i}]."))
+                            yield return input;
+                    }
+                }
             }
         }
     }
@@ -444,7 +464,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             defaults?.RemoveAll(property => property is NoneProperty);
             s = new StructProperty(input.Type, defaults ?? [], input.Name,
                 GlobalUnrealObjectInfo.IsImmutable(input.Type, MEGame.LE3));
-            input.Node.Properties.AddOrReplaceProp(s);
+            (input.Container ?? input.Node.Properties).AddOrReplaceProp(s);
         }
 
         s.Properties.AddOrReplaceProp(new ObjectProperty(source, "Expression"));
@@ -719,7 +739,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             var expressionReferences = new HashSet<ObjectProperty>(ReferenceEqualityComparer.Instance);
             foreach (var input in ExistingInputs(node with { Properties = props }, props, ""))
             {
-                if (input.Value.GetProp<ObjectProperty>("Expression") is not { Value: not 0 } expression) continue;
+                if (input.Value?.GetProp<ObjectProperty>("Expression") is not { Value: not 0 } expression) continue;
                 expression.Value = byNode[input.Source].UIndex;
                 expressionReferences.Add(expression);
             }

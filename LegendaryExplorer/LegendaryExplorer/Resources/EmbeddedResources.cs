@@ -44,6 +44,13 @@ namespace LegendaryExplorer.Resources
 
         public static string TextureShader => GetResourceString("LegendaryExplorer.Resources.TextureShader.hlsl");
 
+        public static Stream GetMaterialPreviewBackdropStream()
+        {
+            const string resourceLocation = "LegendaryExplorer.Resources.Images.MaterialPreviewBackdrop.jpg";
+            return Assembly.GetManifestResourceStream(resourceLocation)
+                ?? throw new InvalidOperationException($"Could not load {resourceLocation}");
+        }
+
         private static IHighlightingDefinition _hlslSyntaxDefinition;
         public static IHighlightingDefinition HlslSyntaxDefinition
         {

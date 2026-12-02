@@ -484,6 +484,10 @@
                                          Checked="PreviewShape_Changed" ToolTip="Plane" AutomationProperties.Name="Plane">
                                 <fa:ImageAwesome Icon="Regular_Square" Width="11" />
                             </RadioButton>
+                            <RadioButton x:Name="ScreenShape" GroupName="PreviewShape" Tag="{x:Static level:PreviewShape.Screen}" Padding="6,4"
+                                         Checked="PreviewShape_Changed" ToolTip="Screen overlay (with backdrop)" AutomationProperties.Name="Screen">
+                                <fa:ImageAwesome Icon="Solid_Desktop" Width="13" />
+                            </RadioButton>
                             <RadioButton x:Name="PackageShape" GroupName="PreviewShape" Padding="6,4" Content="Usages"
                                          Checked="PreviewShape_Changed" AutomationProperties.Name="Package meshes and actors"
                                          ToolTip="Preview on meshes and actor components in this package that use this material or an instance of it." />
@@ -534,8 +538,25 @@
                                     Thumb.DragStarted="CurveTimelineScrubber_DragStarted" Thumb.DragCompleted="CurveTimelineScrubber_DragCompleted"/>
                         </DockPanel>
                         <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1">
-                            <Grid>
+                            <Grid x:Name="PreviewHost" SizeChanged="PreviewHost_SizeChanged">
                                 <scene:SceneRenderControl x:Name="PreviewViewer" />
+                                <!-- Draggable before/after divider for Screen overlay mode: unfiltered backdrop on left, filtered material on right -->
+                                <Canvas x:Name="ScreenSplitOverlay" Visibility="Collapsed" ClipToBounds="True">
+                                    <Grid x:Name="ScreenSplitHandle" Width="16" Height="{Binding ActualHeight, ElementName=ScreenSplitOverlay}"
+                                          Background="Transparent" Cursor="SizeWE"
+                                          ToolTip="Drag to compare original (left) and filtered (right). Double-click to toggle full view."
+                                          MouseLeftButtonDown="ScreenSplitHandle_MouseLeftButtonDown"
+                                          MouseMove="ScreenSplitHandle_MouseMove"
+                                          MouseLeftButtonUp="ScreenSplitHandle_MouseLeftButtonUp"
+                                          LostMouseCapture="ScreenSplitHandle_LostMouseCapture">
+                                        <Border Width="3" Background="#80000000" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                        <Border Width="1" Background="#F0FFFFFF" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                        <Border Width="16" Height="28" CornerRadius="8" Background="#CC1F2329" BorderBrush="#E6FFFFFF" BorderThickness="1"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <fa:ImageAwesome Icon="Solid_ArrowsAltH" Width="9" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Canvas>
                                 <TextBlock x:Name="PreviewCompileStatus" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                            Margin="10" Foreground="Red" FontSize="16" FontWeight="SemiBold"
                                            TextWrapping="Wrap" IsHitTestVisible="False" Visibility="Collapsed">
@@ -610,6 +631,61 @@
                                             <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
                                             <TextBox Grid.Column="1" Padding="4,3" local:MaterialExpressionBinding.Field="{Binding}" AutomationProperties.Name="{Binding Label}" />
                                         </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialCodeEditor}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="130" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                            <Button Grid.Column="1" Command="{Binding ExpandCommand}" Style="{StaticResource EditCodeButton}" Padding="8,4"
+                                                    AutomationProperties.Name="Edit HLSL code">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <fa:ImageAwesome Icon="Solid_Code" Width="11" Height="11" Margin="0,0,6,0" Foreground="#F0F5FA" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding ButtonLabel}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:MaterialCustomInputsEditor}">
+                                        <StackPanel Margin="0,2">
+                                            <DockPanel Margin="0,0,0,4">
+                                                <Button DockPanel.Dock="Right" Command="{Binding AddCommand}" Style="{StaticResource EditorCompactButton}"
+                                                        Padding="6,2" ToolTip="Add a new named input pin to this Custom expression">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <fa:ImageAwesome Icon="Solid_Plus" Width="9" Margin="0,0,5,0" />
+                                                        <TextBlock Text="Add Input" FontSize="11" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource DetailsLabel}" />
+                                            </DockPanel>
+                                            <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,2">
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding SlotLabel}" Width="24" VerticalAlignment="Center"
+                                                                       FontSize="11" Foreground="{StaticResource EditorMuted}" />
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,0,0">
+                                                                <Button Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp, Converter={StaticResource BoolEnabledConverter}}"
+                                                                        Style="{StaticResource EditorCompactButton}" Padding="5,3" ToolTip="Move input up">
+                                                                    <fa:ImageAwesome Icon="Solid_ChevronUp" Width="9" />
+                                                                </Button>
+                                                                <Button Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown, Converter={StaticResource BoolEnabledConverter}}"
+                                                                        Style="{StaticResource EditorCompactButton}" Padding="5,3" Margin="2,0,0,0" ToolTip="Move input down">
+                                                                    <fa:ImageAwesome Icon="Solid_ChevronDown" Width="9" />
+                                                                </Button>
+                                                                <Button Command="{Binding RemoveCommand}" Style="{StaticResource EditorCompactButton}"
+                                                                        Padding="5,3" Margin="2,0,0,0" ToolTip="Remove this input">
+                                                                    <fa:ImageAwesome Icon="Solid_Times" Width="9" />
+                                                                </Button>
+                                                            </StackPanel>
+                                                            <TextBox Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Padding="4,2"
+                                                                     KeyDown="CustomInputName_KeyDown"
+                                                                     ToolTip="HLSL parameter name for this input pin. Press Enter to rename. Empty names are ignored by the compiler."
+                                                                     AutomationProperties.Name="Custom input name" />
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
                                     </DataTemplate>
                                     <DataTemplate DataType="{x:Type local:MaterialEnumEditor}">
                                         <Grid>

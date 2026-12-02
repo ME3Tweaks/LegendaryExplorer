@@ -129,7 +129,7 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
     public string SerializedNames => Struct is { } structName ? $"{structName.Instanced}.{Name}" : string.Join(", ", PropertyNames);
 
     /// <summary>Whether what it edits has a value other than its class's default (a reference, another object, None included)</summary>
-    public bool IsModified => Struct.HasValue ? !SameValue(Current, template) : PropertyNames.Any(name =>
+    public virtual bool IsModified => Struct.HasValue ? !SameValue(Current, template) : PropertyNames.Any(name =>
         Owner.Node.Properties.GetProp<Property>(NameReference.FromInstancedString(name)) is { } set &&
         (set is ObjectProperty ? IsMissing || !Same(ReferencePathOf, ClassDefault?.Path) : !SameValue(set, Template(Owner, name))));
 
@@ -164,7 +164,7 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
     /// Gives what it edits its class's default value, as one edit: a node's properties are no longer serialized; a struct's field is set to the struct's
     /// default
     /// </summary>
-    internal void Reset()
+    internal virtual void Reset()
     {
         if (!IsModified) return;
         if (Struct.HasValue) Commit(template.DeepClone());

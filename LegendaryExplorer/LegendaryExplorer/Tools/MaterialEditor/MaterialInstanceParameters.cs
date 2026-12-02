@@ -17,16 +17,21 @@ internal static class MaterialInstanceParameters
     //an instance's parameter value properties, which its draft holds
     private static readonly string[] DynamicArrays = [ArrayName(ParameterKind.Scalar), ArrayName(ParameterKind.Vector), ArrayName(ParameterKind.Texture)];
 
-    internal static bool IsDecalMaterial(ExportEntry source, PackageCache cache)
+    internal static bool IsDecalMaterial(ExportEntry source, PackageCache cache) => BaseMaterial(source, cache)?.IsA("DecalMaterial") == true;
+
+    internal static bool IsMaterialEffectMaterial(ExportEntry source, PackageCache cache) =>
+        BaseMaterial(source, cache)?.GetProperty<BoolProperty>("bUsedWithMaterialEffect")?.Value == true;
+
+    //the material an instance's chain of parents ends in (source itself if it's not an instance), or null if the chain is broken or loops
+    private static ExportEntry BaseMaterial(ExportEntry source, PackageCache cache)
     {
         var visited = new HashSet<ExportEntry>();
         for (var current = source; current != null && visited.Add(current);)
         {
-            if (current.IsA("DecalMaterial")) return true;
-            if (!current.IsA("MaterialInstance")) return false;
+            if (!current.IsA("MaterialInstance")) return current;
             current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
         }
-        return false;
+        return null;
     }
 
     internal enum ParameterKind { Scalar, Vector, Texture, StaticSwitch, StaticMask }
