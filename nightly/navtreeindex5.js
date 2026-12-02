@@ -1,5 +1,10 @@
 var NAVTREEINDEX5 =
 {
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acf2d544b523599343a4246f0008baf96":[1,0,1,1,11,15],
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acf2d544b523599343a4246f0008baf96":[2,0,0,1,11,15],
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7e566c5e7eab81770df99987b6d62ab":[1,0,1,1,11,8],
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7e566c5e7eab81770df99987b6d62ab":[2,0,0,1,11,8],
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7edf08b8765f41762e133d071a88831":[1,0,1,1,11,14],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7edf08b8765f41762e133d071a88831":[2,0,0,1,11,14],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#add7eadeb4faeeb216797fd841af8e05f":[1,0,1,1,11,9],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#add7eadeb4faeeb216797fd841af8e05f":[2,0,0,1,11,9],
@@ -244,10 +249,5 @@ var NAVTREEINDEX5 =
 "class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a283aa2ef74070d2e0189992d21c54ac7":[1,0,1,1,19,20],
 "class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a283aa2ef74070d2e0189992d21c54ac7":[2,0,0,1,19,20],
 "class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a2b861a439f4d201d56a164aa0e7fa20c":[1,0,1,1,19,6],
-"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a2b861a439f4d201d56a164aa0e7fa20c":[2,0,0,1,19,6],
-"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a3c25a71d2aa7007809724646f8fcf100":[1,0,1,1,19,21],
-"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a3c25a71d2aa7007809724646f8fcf100":[2,0,0,1,19,21],
-"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a4488130887d65245c599e10f7b05d921":[1,0,1,1,19,0],
-"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a4488130887d65245c599e10f7b05d921":[2,0,0,1,19,0],
-"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a5a6c738ecad33838ab3f8e946c2030e2":[1,0,1,1,19,3]
+"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a2b861a439f4d201d56a164aa0e7fa20c":[2,0,0,1,19,6]
 };

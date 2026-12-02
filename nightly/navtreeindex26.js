@@ -1,5 +1,10 @@
 var NAVTREEINDEX26 =
 {
+"class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html":[1,0,1,11,0],
+"class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html":[2,0,0,11,0],
+"class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html#a15dbad11c1ce8700e1a8c45bfac0dcf6":[1,0,1,11,0,1],
+"class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html#a15dbad11c1ce8700e1a8c45bfac0dcf6":[2,0,0,11,0,1],
+"class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html#a22377f79911cf061c5765c98b50c4f46":[1,0,1,11,0,2],
 "class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html#a22377f79911cf061c5765c98b50c4f46":[2,0,0,11,0,2],
 "class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html#a57d60b5209f04fa86faffea626802166":[1,0,1,11,0,7],
 "class_legendary_explorer_core_1_1_matinee_1_1_matinee_helper.html#a57d60b5209f04fa86faffea626802166":[2,0,0,11,0,7],
@@ -244,10 +249,5 @@ var NAVTREEINDEX26 =
 "class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3ad871d731e5f8444b617943746da342":[1,0,1,14,0,0,31],
 "class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3ad871d731e5f8444b617943746da342":[2,0,0,14,0,0,31],
 "class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3b365e49629869801485e6e1c38ab150":[1,0,1,14,0,0,14],
-"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3b365e49629869801485e6e1c38ab150":[2,0,0,14,0,0,14],
-"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3e780da8424ddc8cd79a88577b61fc17":[1,0,1,14,0,0,29],
-"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3e780da8424ddc8cd79a88577b61fc17":[2,0,0,14,0,0,29],
-"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3f22b4f2469711c34e3122e23fc5ca17":[1,0,1,14,0,0,32],
-"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3f22b4f2469711c34e3122e23fc5ca17":[2,0,0,14,0,0,32],
-"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3f8f5ee27522aed2022cc00c51aa150b":[1,0,1,14,0,0,46]
+"class_legendary_explorer_core_1_1_misc_1_1_m_e3_tweaks_1_1_a_s_i_mod_i_ds.html#a3b365e49629869801485e6e1c38ab150":[2,0,0,14,0,0,14]
 };

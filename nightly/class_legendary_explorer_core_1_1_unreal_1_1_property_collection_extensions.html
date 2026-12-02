@@ -159,6 +159,7 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:ab0d1b118a446fb9dc2ef4817a35f8ae6" id="r_ab0d1b118a446fb9dc2ef4817a35f8ae6"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ab0d1b118a446fb9dc2ef4817a35f8ae6">ReadProp</a> (this <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a> props, ref <a class="el" href="struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html">NameReference</a> field, <a class="el" href="struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html">NameReference</a> defaultValue=default, [CallerArgumentExpression(nameof(field))] string propName=null)</td></tr>
 <tr class="memitem:abae43511f471fd02f087589772f6d59f" id="r_abae43511f471fd02f087589772f6d59f"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#abae43511f471fd02f087589772f6d59f">ReadProp</a> (this <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a> props, ref byte field, byte defaultValue=0, [CallerArgumentExpression(nameof(field))] string propName=null)</td></tr>
 <tr class="memitem:a41c001a456a129a4e4390c4e7c1dbad1" id="r_a41c001a456a129a4e4390c4e7c1dbad1"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a41c001a456a129a4e4390c4e7c1dbad1">ReadProp&lt; T &gt;</a> (this <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a> props, ref T field, T defaultValue=default, [CallerArgumentExpression(nameof(field))] string propName=null)</td></tr>
+<tr class="memitem:aef1d3302518bb65991878a5c4e0d689a" id="r_aef1d3302518bb65991878a5c4e0d689a"><td class="memItemLeft">static ArrayProperty&lt; T &gt;&#160;</td><td class="memItemRight"><a class="el" href="#aef1d3302518bb65991878a5c4e0d689a">GetOrMakeArrayOf&lt; T &gt;</a> (this <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a> props, <a class="el" href="struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html">NameReference</a> name, int staticArrayIndex=0)</td></tr>
 </table>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
 <a id="aee5353412fa7b50f15c7ac924d3a4b84" name="aee5353412fa7b50f15c7ac924d3a4b84"></a>
@@ -1251,6 +1252,48 @@ Static Public Member Functions</h2></td></tr>
 <table border="0" cellspacing="2" cellpadding="0">
 <tr><td valign="top"><em>T</em></td><td>&#160;:</td><td valign="top"><em>struct</em></td><td>&#160;</td></tr>
 <tr><td valign="top"><em>T</em></td><td>&#160;:</td><td valign="top"><em>Enum</em></td><td>&#160;</td></tr>
+</table>
+</dd>
+</dl>
+</div>
+
+</div>
+</div>
+<a id="aef1d3302518bb65991878a5c4e0d689a" name="aef1d3302518bb65991878a5c4e0d689a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aef1d3302518bb65991878a5c4e0d689a">&#9670;&#160;</a></span>GetOrMakeArrayOf&lt; T &gt;()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">ArrayProperty&lt; T &gt; LegendaryExplorerCore.Unreal.PropertyCollectionExtensions.GetOrMakeArrayOf&lt; T &gt; </td>
+          <td>(</td>
+          <td class="paramtype">this <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a></td>          <td class="paramname"><span class="paramname"><em>props</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html">NameReference</a></td>          <td class="paramname"><span class="paramname"><em>name</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>staticArrayIndex</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="typeconstraint">
+<dl><dt><b>Type Constraints</b></dt><dd>
+<table border="0" cellspacing="2" cellpadding="0">
+<tr><td valign="top"><em>T</em></td><td>&#160;:</td><td valign="top"><em><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property.html">Property</a></em></td><td>&#160;</td></tr>
 </table>
 </dd>
 </dl>

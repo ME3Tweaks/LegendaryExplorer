@@ -1,5 +1,10 @@
 var NAVTREEINDEX6 =
 {
+"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a3c25a71d2aa7007809724646f8fcf100":[1,0,1,1,19,21],
+"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a3c25a71d2aa7007809724646f8fcf100":[2,0,0,1,19,21],
+"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a4488130887d65245c599e10f7b05d921":[1,0,1,1,19,0],
+"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a4488130887d65245c599e10f7b05d921":[2,0,0,1,19,0],
+"class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a5a6c738ecad33838ab3f8e946c2030e2":[1,0,1,1,19,3],
 "class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a5a6c738ecad33838ab3f8e946c2030e2":[2,0,0,1,19,3],
 "class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a5d106d1c99ca94dacacf734078a989a2":[1,0,1,1,19,7],
 "class_legendary_explorer_core_1_1_coalesced_1_1_namespace.html#a5d106d1c99ca94dacacf734078a989a2":[2,0,0,1,19,7],
@@ -244,10 +249,5 @@ var NAVTREEINDEX6 =
 "class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a02787385c6380961a979929458247cb7":[1,0,1,5,0,23],
 "class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a02787385c6380961a979929458247cb7":[2,0,0,5,0,23],
 "class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a04e85437f2aebc259650efb587a0caa1":[1,0,1,5,0,28],
-"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a04e85437f2aebc259650efb587a0caa1":[2,0,0,5,0,28],
-"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a16d844964109d66ea07e5e13e60f8113":[1,0,1,5,0,26],
-"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a16d844964109d66ea07e5e13e60f8113":[2,0,0,5,0,26],
-"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a18cfe4d876ba62b9eb3aaadc2da01148":[1,0,1,5,0,31],
-"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a18cfe4d876ba62b9eb3aaadc2da01148":[2,0,0,5,0,31],
-"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a22003474e11fca343ae66a4fcc1e0275":[1,0,1,5,0,0]
+"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a04e85437f2aebc259650efb587a0caa1":[2,0,0,5,0,28]
 };

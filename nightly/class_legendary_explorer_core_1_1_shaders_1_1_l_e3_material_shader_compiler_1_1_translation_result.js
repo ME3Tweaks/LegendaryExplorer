@@ -8,6 +8,7 @@ var class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_
     [ "Graph", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#a36b20aef0a88172c82695f2feae0f8db", null ],
     [ "PropertyCode", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#a56d5d3b81b43b73b774b2bc54fec3383", null ],
     [ "Errors", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#ae8ae30f1c0bf1dfdc6be8c3931c90b68", null ],
+    [ "ErrorExpressions", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#a3852c95ab48a354222c7758bf7fcd332", null ],
     [ "UniformPixelVectorExpressions", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#ab0bbdc029895ff2a6effeda4330c0433", null ],
     [ "UniformPixelScalarExpressions", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#acba6b2615d5ddb4a2dd9baf7c3cd9650", null ],
     [ "Uniform2DTextureExpressions", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler_1_1_translation_result.html#ab47a5478b1d9d2d135f8d7ecf492a0cf", null ],

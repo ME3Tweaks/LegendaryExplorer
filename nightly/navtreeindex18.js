@@ -1,5 +1,10 @@
 var NAVTREEINDEX18 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a155765664beb044b7edbe71b49792ded":[1,0,1,7,6,10,16],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a155765664beb044b7edbe71b49792ded":[2,0,0,7,6,10,16],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a1571f53d1f4525ece89de4e95d00189b":[1,0,1,7,6,10,5],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a1571f53d1f4525ece89de4e95d00189b":[2,0,0,7,6,10,5],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a1a5b313c9d5ab82a1120153154cbee84":[1,0,1,7,6,10,2],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a1a5b313c9d5ab82a1120153154cbee84":[2,0,0,7,6,10,2],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a24287cfe2cb55653281178657dcf40be":[1,0,1,7,6,10,15],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_data_reader.html#a24287cfe2cb55653281178657dcf40be":[2,0,0,7,6,10,15],
@@ -244,10 +249,5 @@ var NAVTREEINDEX18 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_endian_writer.html#af3775dbbddbc3ff1e00b6b3438b47df7":[1,0,1,7,6,14,18],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_endian_writer.html#af3775dbbddbc3ff1e00b6b3438b47df7":[2,0,0,7,6,14,18],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_endian_writer.html#af93320d9cd34ee74b6cf8af97dc7ac1b":[1,0,1,7,6,14,10],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_endian_writer.html#af93320d9cd34ee74b6cf8af97dc7ac1b":[2,0,0,7,6,14,10],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_file_system_extensions.html":[1,0,1,7,6,15],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_file_system_extensions.html":[2,0,0,7,6,15],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html":[1,0,1,7,6,19],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html":[2,0,0,7,6,19],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html#a0d7c88c1623121a5ccc5f35cef8217aa":[1,0,1,7,6,19,12]
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_endian_writer.html#af93320d9cd34ee74b6cf8af97dc7ac1b":[2,0,0,7,6,14,10]
 };

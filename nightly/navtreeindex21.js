@@ -1,5 +1,10 @@
 var NAVTREEINDEX21 =
 {
+"class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a04b5283eac94df91d9e59cf8ad74d3f4":[1,0,1,8,8,9],
+"class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a04b5283eac94df91d9e59cf8ad74d3f4":[2,0,0,8,8,9],
+"class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a1451ce3142b813fde0bb571e6ab7d5f5":[1,0,1,8,8,5],
+"class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a1451ce3142b813fde0bb571e6ab7d5f5":[2,0,0,8,8,5],
+"class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a797036a07f08ba7c7d068b5dd6e06e6c":[1,0,1,8,8,2],
 "class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a797036a07f08ba7c7d068b5dd6e06e6c":[2,0,0,8,8,2],
 "class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a952bac54d26215088231e697de254186":[1,0,1,8,8,1],
 "class_legendary_explorer_core_1_1_helpers_1_1_file_size.html#a952bac54d26215088231e697de254186":[2,0,0,8,8,1],
@@ -244,10 +249,5 @@ var NAVTREEINDEX21 =
 "class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#aaeb18d1110c3ec5c36325ea2f4e9d50b":[1,0,1,8,17,51],
 "class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#aaeb18d1110c3ec5c36325ea2f4e9d50b":[2,0,0,8,17,51],
 "class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#ab362d4653c60dcd703f88f6229de823b":[1,0,1,8,17,19],
-"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#ab362d4653c60dcd703f88f6229de823b":[2,0,0,8,17,19],
-"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#ab3bbc32f4b318c2a0fc6477aad09efaf":[1,0,1,8,17,38],
-"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#ab3bbc32f4b318c2a0fc6477aad09efaf":[2,0,0,8,17,38],
-"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#abcf5ee91d6bf24d3e23e6f26dda225c8":[1,0,1,8,17,24],
-"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#abcf5ee91d6bf24d3e23e6f26dda225c8":[2,0,0,8,17,24],
-"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#ac25edc7c8375d9ee0bc96c929c5873ab":[1,0,1,8,17,54]
+"class_legendary_explorer_core_1_1_helpers_1_1_stream_helpers.html#ab362d4653c60dcd703f88f6229de823b":[2,0,0,8,17,19]
 };

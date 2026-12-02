@@ -30,6 +30,7 @@ var class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinki
     [ "CustomRelinkUIndex", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#ae0a37be114ab5c88f83a5da5d1be1cc0", null ],
     [ "CustomImportDependency", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#a5b58d4f67a9cd2a9518938ad3b7d3f4b", null ],
     [ "ForceAllowMaterialPorting", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#a09dfdd7f0802b87ac704373988d22c1f", null ],
+    [ "PortShaderMaps", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#a8f8d470e925e28e47abf76a7975cd1ce", null ],
     [ "CrossGameFunctionSourceCache", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#a88898d280e32f8c14df95cbd534b1923", null ],
     [ "CrossGameFunctionSourceOverride", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#a4d16a81739518e720bb20ae4145a789c", null ],
     [ "AllowMemoryPathLookups", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html#a5ded00de73f981d3c6b174e7e1dbcdf5", null ]

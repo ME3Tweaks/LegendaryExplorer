@@ -1,5 +1,10 @@
 var NAVTREEINDEX19 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_file_system_extensions.html":[1,0,1,7,6,15],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_file_system_extensions.html":[2,0,0,7,6,15],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html":[1,0,1,7,6,19],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html":[2,0,0,7,6,19],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html#a0d7c88c1623121a5ccc5f35cef8217aa":[1,0,1,7,6,19,12],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html#a0d7c88c1623121a5ccc5f35cef8217aa":[2,0,0,7,6,19,12],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html#a2cbfd919ee6e3906a8c9c1e23979e4ed":[1,0,1,7,6,19,7],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_memory_tributary.html#a2cbfd919ee6e3906a8c9c1e23979e4ed":[2,0,0,7,6,19,7],
@@ -244,10 +249,5 @@ var NAVTREEINDEX19 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ab7b2ea3f8930757e20ab0efdf8239b9b":[1,0,1,7,8,0,1,3],
 "class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ab7b2ea3f8930757e20ab0efdf8239b9b":[2,0,0,7,8,0,1,3],
 "class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ac0967be7f359f4cb35d82d1fc96656a8":[1,0,1,7,8,0,1,12],
-"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ac0967be7f359f4cb35d82d1fc96656a8":[2,0,0,7,8,0,1,12],
-"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ad860c4faeec87a5a27f1071605a3274e":[1,0,1,7,8,0,1,19],
-"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ad860c4faeec87a5a27f1071605a3274e":[2,0,0,7,8,0,1,19],
-"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#af2094df3501ad2b4bedfc7cf78789c9d":[1,0,1,7,8,0,1,11],
-"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#af2094df3501ad2b4bedfc7cf78789c9d":[2,0,0,7,8,0,1,11],
-"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#af4fb63d96940317c2406727d508eba70":[1,0,1,7,8,0,1,10]
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#ac0967be7f359f4cb35d82d1fc96656a8":[2,0,0,7,8,0,1,12]
 };

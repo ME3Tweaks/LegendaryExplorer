@@ -25,5 +25,6 @@ var class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions 
     [ "ReadProp", "class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions.html#ae953be12e8e3d4a1a8b284702d7c9f9c", null ],
     [ "ReadProp", "class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions.html#ab0d1b118a446fb9dc2ef4817a35f8ae6", null ],
     [ "ReadProp", "class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions.html#abae43511f471fd02f087589772f6d59f", null ],
-    [ "ReadProp< T >", "class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions.html#a41c001a456a129a4e4390c4e7c1dbad1", null ]
+    [ "ReadProp< T >", "class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions.html#a41c001a456a129a4e4390c4e7c1dbad1", null ],
+    [ "GetOrMakeArrayOf< T >", "class_legendary_explorer_core_1_1_unreal_1_1_property_collection_extensions.html#aef1d3302518bb65991878a5c4e0d689a", null ]
 ];

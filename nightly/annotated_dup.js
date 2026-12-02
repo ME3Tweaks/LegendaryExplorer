@@ -470,6 +470,7 @@ var annotated_dup =
         [ "LE3ShaderSourceCrc", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_shader_source_crc.html", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_shader_source_crc" ],
         [ "LE3ShaderSourceSnapshot", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_shader_source_snapshot.html", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_shader_source_snapshot" ],
         [ "LE3TextureMetadataReader", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_texture_metadata_reader.html", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_texture_metadata_reader" ],
+        [ "MaterialGraphArchive", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive" ],
         [ "ParameterDeclaration", "class_legendary_explorer_core_1_1_shaders_1_1_parameter_declaration.html", "class_legendary_explorer_core_1_1_shaders_1_1_parameter_declaration" ],
         [ "RefShaderCacheReader", "class_legendary_explorer_core_1_1_shaders_1_1_ref_shader_cache_reader.html", "class_legendary_explorer_core_1_1_shaders_1_1_ref_shader_cache_reader" ],
         [ "ShaderCacheManipulator", "class_legendary_explorer_core_1_1_shaders_1_1_shader_cache_manipulator.html", "class_legendary_explorer_core_1_1_shaders_1_1_shader_cache_manipulator" ],

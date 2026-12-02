@@ -1,5 +1,10 @@
 var NAVTREEINDEX4 =
 {
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a2b164952571bf109da9348010a105216":[1,0,1,0,0,0,9],
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a2b164952571bf109da9348010a105216":[2,0,0,0,0,0,9],
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a56dcadf70541d4882a1085ab545b0102":[1,0,1,0,0,0,8],
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a56dcadf70541d4882a1085ab545b0102":[2,0,0,0,0,0,8],
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a8c2b484918dbe7d4373dac705ab7a2f8":[1,0,1,0,0,0,4],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a8c2b484918dbe7d4373dac705ab7a2f8":[2,0,0,0,0,0,4],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#aa2b22aaf23eab667675933536c970faf":[1,0,1,0,0,0,5],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#aa2b22aaf23eab667675933536c970faf":[2,0,0,0,0,0,5],
@@ -244,10 +249,5 @@ var NAVTREEINDEX4 =
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ac9c5f16a868a8ed656ac811234a288ee":[1,0,1,1,11,13],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ac9c5f16a868a8ed656ac811234a288ee":[2,0,0,1,11,13],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acc503e8f9e4f907d0ba119ce03378a3c":[1,0,1,1,11,4],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acc503e8f9e4f907d0ba119ce03378a3c":[2,0,0,1,11,4],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acf2d544b523599343a4246f0008baf96":[1,0,1,1,11,15],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acf2d544b523599343a4246f0008baf96":[2,0,0,1,11,15],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7e566c5e7eab81770df99987b6d62ab":[1,0,1,1,11,8],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7e566c5e7eab81770df99987b6d62ab":[2,0,0,1,11,8],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#ad7edf08b8765f41762e133d071a88831":[1,0,1,1,11,14]
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#acc503e8f9e4f907d0ba119ce03378a3c":[2,0,0,1,11,4]
 };

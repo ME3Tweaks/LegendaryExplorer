@@ -1,5 +1,10 @@
 var NAVTREEINDEX12 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_specialized_1_1_weak_collection-1-g.html#af731c963e2affe80c0d22d309fb1d031":[1,0,1,7,0,2,0,7],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_specialized_1_1_weak_collection-1-g.html#af731c963e2affe80c0d22d309fb1d031":[2,0,0,7,0,2,0,7],
+"class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html":[1,0,1,7,1,0],
+"class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html":[2,0,0,7,1,0],
+"class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html#a0e0b2a3c2877215b2487f3cd81485f7f":[1,0,1,7,1,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html#a0e0b2a3c2877215b2487f3cd81485f7f":[2,0,0,7,1,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html#a74061b1ccd54890b4d6c8dfe11c6c08f":[1,0,1,7,1,0,3],
 "class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html#a74061b1ccd54890b4d6c8dfe11c6c08f":[2,0,0,7,1,0,3],
@@ -244,10 +249,5 @@ var NAVTREEINDEX12 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a4aed9c4e310165894315495c2936086e":[1,0,1,7,4,4,10],
 "class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a4aed9c4e310165894315495c2936086e":[2,0,0,7,4,4,10],
 "class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a4e77830f90c715f6ee657a61aa62220b":[1,0,1,7,4,4,11],
-"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a4e77830f90c715f6ee657a61aa62220b":[2,0,0,7,4,4,11],
-"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a5055f7e726e3e5bfd25ab2e1398900f4":[1,0,1,7,4,4,2],
-"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a5055f7e726e3e5bfd25ab2e1398900f4":[2,0,0,7,4,4,2],
-"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a5539c5349ba0081258d46552fa770cd4":[1,0,1,7,4,4,6],
-"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a5539c5349ba0081258d46552fa770cd4":[2,0,0,7,4,4,6],
-"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a5a364d1f5f108d6620c14035c2dd8d85":[1,0,1,7,4,4,4]
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_boolean_extensions.html#a4e77830f90c715f6ee657a61aa62220b":[2,0,0,7,4,4,11]
 };

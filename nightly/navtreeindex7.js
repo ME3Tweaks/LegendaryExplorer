@@ -1,5 +1,10 @@
 var NAVTREEINDEX7 =
 {
+"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a16d844964109d66ea07e5e13e60f8113":[1,0,1,5,0,26],
+"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a16d844964109d66ea07e5e13e60f8113":[2,0,0,5,0,26],
+"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a18cfe4d876ba62b9eb3aaadc2da01148":[1,0,1,5,0,31],
+"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a18cfe4d876ba62b9eb3aaadc2da01148":[2,0,0,5,0,31],
+"class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a22003474e11fca343ae66a4fcc1e0275":[1,0,1,5,0,0],
 "class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a22003474e11fca343ae66a4fcc1e0275":[2,0,0,5,0,0],
 "class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a2a8a06ff812aee3cf128baa492ecec0e":[1,0,1,5,0,29],
 "class_legendary_explorer_core_1_1_dialogue_1_1_conversation_extended.html#a2a8a06ff812aee3cf128baa492ecec0e":[2,0,0,5,0,29],
@@ -244,10 +249,5 @@ var NAVTREEINDEX7 =
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a7b18806b20c26cfef3b1c2a940800d78":[1,0,1,6,1,9],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a7b18806b20c26cfef3b1c2a940800d78":[2,0,0,6,1,9],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a8f799795a58717f79291dd8eab41fb40":[1,0,1,6,1,12],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a8f799795a58717f79291dd8eab41fb40":[2,0,0,6,1,12],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a921b46fc9dd7d2c59991ae7432ae0be3":[1,0,1,6,1,5],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a921b46fc9dd7d2c59991ae7432ae0be3":[2,0,0,6,1,5],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#aa0f32d64d52ce513dbc875e9b4f8b913":[1,0,1,6,1,1],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#aa0f32d64d52ce513dbc875e9b4f8b913":[2,0,0,6,1,1],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#abfb5201fd1dead1e946d5e8335a92cef":[1,0,1,6,1,2]
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a8f799795a58717f79291dd8eab41fb40":[2,0,0,6,1,12]
 };

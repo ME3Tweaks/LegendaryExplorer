@@ -13,6 +13,10 @@ var dir_7bfe9d5a638d2b2105ac7708553759fc =
     [ "LE3ShaderSourceSnapshot.cs", "_l_e3_shader_source_snapshot_8cs.html", "_l_e3_shader_source_snapshot_8cs" ],
     [ "LE3TextureMetadataReader.cs", "_l_e3_texture_metadata_reader_8cs.html", "_l_e3_texture_metadata_reader_8cs" ],
     [ "LE3UniformExpressionComparer.cs", "_l_e3_uniform_expression_comparer_8cs.html", null ],
+    [ "MaterialGraphArchive.cs", "_material_graph_archive_8cs.html", "_material_graph_archive_8cs" ],
+    [ "MaterialGraphColumns.cs", "_material_graph_columns_8cs.html", null ],
+    [ "MaterialGraphPayload.cs", "_material_graph_payload_8cs.html", "_material_graph_payload_8cs" ],
+    [ "MaterialGraphPropertyCodec.cs", "_material_graph_property_codec_8cs.html", null ],
     [ "RefShaderCacheReader.cs", "_ref_shader_cache_reader_8cs.html", "_ref_shader_cache_reader_8cs" ],
     [ "ShaderCacheManipulator.cs", "_shader_cache_manipulator_8cs.html", "_shader_cache_manipulator_8cs" ],
     [ "ShaderReader.cs", "_shader_reader_8cs.html", "_shader_reader_8cs" ]
