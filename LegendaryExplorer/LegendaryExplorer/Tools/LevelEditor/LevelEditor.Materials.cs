@@ -552,8 +552,9 @@ public partial class LevelEditor
 
     /// <summary>A material edit session, undone and redone as a whole: its level's uncommitted materials before and after it</summary>
     private sealed class MaterialSessionAction(LevelEditor editor, OpenLevelFile file, MaterialWorkspace.State before, MaterialWorkspace.State after,
-        string description) : IUndoAction
+        string description) : IFileUndoAction
     {
+        public OpenLevelFile File => file;
         public string Description => description;
         public void Undo() => editor.RestoreWorkspace(file, before);
         public void Redo() => editor.RestoreWorkspace(file, after);

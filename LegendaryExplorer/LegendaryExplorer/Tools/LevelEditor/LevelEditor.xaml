@@ -75,17 +75,19 @@
             </DataTemplate>
             <!--unshared, so the viewport's menu (whose DataContext is set to its actor) is never the one the outliner rows inherit theirs into-->
             <ContextMenu x:Key="ActorContextMenu" x:Shared="False" Opened="ActorContextMenu_Opened">
-                <MenuItem Header="Delete Actor" Command="{Binding Data.DeleteActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" InputGestureText="Delete" ToolTip="{Binding DeleteRefusal}" ToolTipService.ShowOnDisabled="True"/>
-                <MenuItem Header="Duplicate" Command="{Binding Data.DuplicateActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding DuplicateRefusal}" ToolTipService.ShowOnDisabled="True"/>
-                <MenuItem Header="Copy" Command="{Binding Data.CopyActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding CanCopy, Converter={StaticResource BoolEnabledConverter}}" InputGestureText="Ctrl+C" ToolTip="{Binding CopyRefusal}" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem Header="{Binding Data.MenuDeleteHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.DeleteActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanDelete, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" InputGestureText="Delete" ToolTip="{Binding Data.MenuDeleteRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem Header="{Binding Data.MenuDuplicateHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.DuplicateActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanDuplicate, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" ToolTip="{Binding Data.MenuDuplicateRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem Header="{Binding Data.MenuCopyHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.CopyActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanCopy, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" InputGestureText="Ctrl+C" ToolTip="{Binding Data.MenuCopyRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Paste" Command="{Binding Data.PasteActorCommand, Source={StaticResource bindingProxy}}" IsEnabled="{Binding Data.CanPaste, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" CommandParameter="{Binding RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Ctrl+V" ToolTip="{Binding Data.PasteRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
-                <MenuItem Header="Upgrade to Actor" Command="{Binding Data.UpgradeActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" Visibility="{Binding IsCollectionMember, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding UpgradeRefusal}" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem Header="{Binding Data.MenuUpgradeHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.UpgradeActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanUpgrade, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" Visibility="{Binding Data.MenuShowUpgrade, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding Data.MenuUpgradeRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Focus Camera" Command="{Binding Data.FocusSelectedCommand, Source={StaticResource bindingProxy}}" InputGestureText="F"/>
-                <MenuItem Header="Open in Package Editor" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" Command="{Binding Data.OpenInPackageEditorCommand, Source={StaticResource bindingProxy}}" ToolTip="{Binding PackageEditorRefusal}" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem Header="Open in Package Editor" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" Command="{Binding Data.OpenInPackageEditorCommand, Source={StaticResource bindingProxy}}" ToolTip="{Binding Data.MenuPackageEditorRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
             </ContextMenu>
             <Style x:Key="ActorRow" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                 <Setter Property="ContextMenu" Value="{StaticResource ActorContextMenu}"/>
                 <Setter Property="ToolTip" Value="{Binding CoverageToolTip}"/>
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="ActorRow_PreviewMouseLeftButtonDown"/>
+                <EventSetter Event="PreviewMouseRightButtonDown" Handler="ActorRow_PreviewMouseRightButtonDown"/>
             </Style>
         </ResourceDictionary>
     </Window.Resources>
@@ -188,8 +190,8 @@
             <Border DockPanel.Dock="Bottom" Padding="8,4" BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,1,0,0" Visibility="{Binding CanEditScene, Converter={StaticResource BoolToVisibilityConverter}}">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentModeName}" Foreground="{StaticResource EditorMuted}" Margin="12,0,0,0"/>
-                    <!--the selected actor, and the file it's in-->
-                    <TextBlock DockPanel.Dock="Right" Foreground="#81B3DD" Margin="12,0" ToolTip="{Binding SelectedActor.OwningFile.FilePath}"><Run Text="{Binding SelectedActor.ActorName, Mode=OneWay, TargetNullValue=''}"/><Run Text="{Binding SelectedActor.OwningFileName, Mode=OneWay, StringFormat=' ({0})', TargetNullValue=''}"/></TextBlock>
+                    <!--the selected actor(s), and file/summary info-->
+                    <TextBlock DockPanel.Dock="Right" Foreground="#81B3DD" Margin="12,0" Text="{Binding StatusBarSelectionText}" ToolTip="{Binding StatusBarSelectionToolTip}"/>
                     <sharedToolControls:StatusBarGameIDIndicator DockPanel.Dock="Left" GameType="{Binding Game}" Visibility="{Binding HasAnyFileOpen, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,-3,8,-3"/>
                     <TextBlock x:Name="StatusBar_LeftMostText" Text="Open a level package to begin" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
@@ -219,8 +221,8 @@
                                     <xctk:WatermarkTextBox x:Name="Goto_TextBox" Grid.Column="1" Watermark="#ID" Margin="5,0,0,0" KeyUp="Goto_TextBox_KeyUp" IsEnabled="{Binding HasAnyFileOpen}" AutomationProperties.Name="Export index" ToolTip="Export index"/>
                                     <Button Grid.Column="2" Content="Go to" Click="GotoButton_Clicked" IsEnabled="{Binding HasAnyFileOpen}" Padding="8,3" Margin="5,0,0,0"/>
                                 </Grid>
-                                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Actors.BindableCount, StringFormat='{}{0} actors loaded'}" Margin="9,7" Foreground="{StaticResource EditorMuted}" FontSize="11"/>
-                                <ListBox x:Name="MeshExportsList" ItemsSource="{Binding ActorsView}" SelectedItem="{Binding SelectedActor}" ItemContainerStyle="{StaticResource ActorRow}" IsVisibleChanged="MeshExportsList_IsVisibleChanged"
+                                <TextBlock DockPanel.Dock="Bottom" Text="{Binding OutlinerActorCountText}" Margin="9,7" Foreground="{StaticResource EditorMuted}" FontSize="11"/>
+                                <ListBox x:Name="MeshExportsList" ItemsSource="{Binding ActorsView}" SelectionMode="Extended" SelectionChanged="MeshExportsList_SelectionChanged" ItemContainerStyle="{StaticResource ActorRow}" IsVisibleChanged="MeshExportsList_IsVisibleChanged"
                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
                                     <ListBox.GroupStyle>
                                         <GroupStyle>
@@ -343,7 +345,7 @@
                         <Border DockPanel.Dock="Top" Background="{StaticResource EditorChrome}"><Border Style="{StaticResource EditorDockTitle}"><TextBlock Text="Details" FontWeight="SemiBold"/></Border></Border>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
-                                <StackPanel Margin="10,10,10,12">
+                                <StackPanel Margin="10,10,10,12" Visibility="{Binding IsMultiSelection, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}">
                                     <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1" Padding="8,6" CornerRadius="2"><TextBlock Text="{Binding SelectedActor.ActorName, TargetNullValue='Select an actor'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></Border>
                                     <TextBlock Text="{Binding SelectedActor.DisplayText}" Foreground="#81B3DD" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="{Binding SelectedActor.ExportLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0"/>
@@ -352,6 +354,14 @@
                                     <TextBlock Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
                                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="Read-only package"/><Style.Triggers><DataTrigger Binding="{Binding IsMaterialEditing}" Value="True"><Setter Property="Text" Value="Editing is disabled while the Material Editor is open"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                                     </TextBlock>
+                                </StackPanel>
+                                <StackPanel Margin="10,10,10,12" Visibility="{Binding IsMultiSelection, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1" Padding="8,6" CornerRadius="2"><TextBlock Text="{Binding SelectionSummaryTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></Border>
+                                    <TextBlock Text="{Binding SelectionSummaryTypes}" Foreground="#81B3DD" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SelectionSummaryFiles}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SelectionPivotLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding SelectionReadOnlyNote}" Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding SelectionReadOnlyNote, Converter={StaticResource NullVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding SelectionNonTransformableNote}" Foreground="{StaticResource EditorMuted}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="{Binding SelectionNonTransformableNote, Converter={StaticResource NullVisibilityConverter}}"/>
                                 </StackPanel>
                                 <local:TransformPanel/>
                                 <local:MeshPanel/>

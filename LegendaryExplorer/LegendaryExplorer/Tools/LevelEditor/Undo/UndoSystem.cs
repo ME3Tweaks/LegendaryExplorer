@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using LegendaryExplorer.Misc;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 
@@ -82,6 +83,115 @@ public class TransformAction : IUndoAction
     public void Redo() => _actor.View.RestoreTransform(_after);
     public bool IsOrphaned => _actor.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [_actor.Id];
+}
+
+/// <summary>An atomic transform step affecting multiple actors (e.g. a multi-select widget drag)</summary>
+public class MultiTransformAction : IUndoAction
+{
+    private readonly (ActorRef Actor, TransformSnapshot Before, TransformSnapshot After)[] _entries;
+
+    public string Description { get; }
+    public IEnumerable<AssetReference> Assets => [];
+
+    public MultiTransformAction(IReadOnlyList<(ActorProxy Actor, TransformSnapshot Before, TransformSnapshot After)> entries, string description)
+    {
+        _entries = [.. entries.Select(e => (new ActorRef(e.Actor), e.Before, e.After))];
+        Description = description;
+    }
+
+    public void Undo()
+    {
+        // Resolve all views before mutating any, so a missing view leaves none changed
+        var resolved = _entries.Select(e => (View: e.Actor.View, e.Before)).ToArray();
+        foreach (var (view, before) in resolved) view.RestoreTransform(before);
+    }
+
+    public void Redo()
+    {
+        var resolved = _entries.Select(e => (View: e.Actor.View, e.After)).ToArray();
+        foreach (var (view, after) in resolved) view.RestoreTransform(after);
+    }
+
+    public bool IsOrphaned => _entries.Any(e => e.Actor.IsOrphaned);
+    public IReadOnlyCollection<ActorId> Subjects => _entries.Select(e => e.Actor.Id).ToArray();
+}
+
+/// <summary>
+/// Steps made together, undone and redone as one (undone newest first). If one of them fails, the ones it had already undone or redone are put back and
+/// the failure is thrown, with whatever couldn't be put back (<see cref="Rollback"/>)
+/// </summary>
+/// <param name="onUndone">Run once it's undone, or once a failed redo is put back (such as to select what was selected before it)</param>
+/// <param name="onRedone">Run once it's redone, or once a failed undo is put back</param>
+public sealed class GroupedUndoAction(IReadOnlyList<IUndoAction> steps, string description, Action onUndone = null, Action onRedone = null)
+    : IUndoAction, IDisposable
+{
+    public string Description => description;
+    public bool IsOrphaned => steps.Any(s => s.IsOrphaned);
+    //(a step that doesn't say makes the group not say either: see IUndoAction.Subjects)
+    public IReadOnlyCollection<ActorId> Subjects => steps.Any(s => s.Subjects is null) ? null : steps.SelectMany(s => s.Subjects).ToArray();
+    public IEnumerable<AssetReference> Assets => steps.SelectMany(s => s.Assets);
+
+    public void Undo() => Run(Enumerable.Reverse(steps), static s => s.Undo(), static s => s.Redo(), onUndone, onRedone);
+
+    public void Redo() => Run(steps, static s => s.Redo(), static s => s.Undo(), onRedone, onUndone);
+
+    private static void Run(IEnumerable<IUndoAction> order, Action<IUndoAction> apply, Action<IUndoAction> revert, Action onDone, Action onReverted)
+    {
+        var applied = new List<IUndoAction>();
+        try
+        {
+            foreach (var step in order)
+            {
+                apply(step);
+                applied.Add(step);
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            var failures = Rollback.TryEach(Enumerable.Reverse(applied), revert);
+            if (onReverted is not null) failures.AddRange(Rollback.TryEach([onReverted], static reverted => reverted()));
+            Rollback.ThrowIfAny(error, failures);
+            throw;
+        }
+        onDone?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        foreach (var step in steps) (step as IDisposable)?.Dispose();
+    }
+}
+
+/// <summary>Putting back what an operation that failed part way had done</summary>
+public static class Rollback
+{
+    /// <summary>Runs <paramref name="putBack"/> on each of <paramref name="items"/> in turn, whether or not one fails, and returns what failed</summary>
+    public static List<Exception> TryEach<T>(IEnumerable<T> items, Action<T> putBack)
+    {
+        List<Exception> failures = [];
+        foreach (T item in items)
+        {
+            try { putBack(item); }
+            catch (Exception failure) when (failure is not OutOfMemoryException) { failures.Add(failure); }
+        }
+        return failures;
+    }
+
+    /// <summary>
+    /// If anything couldn't be put back, throws <paramref name="error"/>, which the operation failed with, together with <paramref name="failures"/>.
+    /// Otherwise returns, for the caller to rethrow <paramref name="error"/> as it is
+    /// </summary>
+    public static void ThrowIfAny(Exception error, List<Exception> failures)
+    {
+        if (failures.Count != 0) throw new AggregateException($"{error.Message} What it had changed couldn't all be put back.", [error, .. failures]);
+    }
+
+    /// <summary>Throws what couldn't be put back after an operation that didn't fail but undid itself, if anything couldn't</summary>
+    public static void ThrowIfAny(List<Exception> failures)
+    {
+        if (failures.Count == 1) ExceptionDispatchInfo.Throw(failures[0]);
+        if (failures.Count > 1) throw new AggregateException("What it had changed couldn't all be put back.", failures);
+    }
 }
 
 public class UndoHistory : NotifyPropertyChangedBase

@@ -35,6 +35,7 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 public partial class LevelEditor
 {
     private string _actorFilterText = "";
+    private bool _isSyncingOutlinerSelection;
 
     // Store expansion by group identity, not its recycled visual container.
     // A level subgroup has independent state within each category.
@@ -122,7 +123,7 @@ public partial class LevelEditor
         {
             var actor = _revealWhenOutlinerShown;
             _revealWhenOutlinerShown = null;
-            if (actor is not null && actor == SelectedActor && MeshExportsList.IsVisible) RevealActorInOutliner(actor);
+            if (actor is not null && RenderContext.IsActorSelected(actor) && MeshExportsList.IsVisible) RevealActorInOutliner(actor);
         });
     }
 
@@ -156,25 +157,33 @@ public partial class LevelEditor
 
     private void UpdateOutlinerGrouping()
     {
-        var selection = SelectedActor;
-        using (ActorsView.DeferRefresh())
+        var selection = RenderContext.SelectedActors.ToArray();
+        _isSyncingOutlinerSelection = true;
+        try
         {
-            ActorsView.GroupDescriptions.Clear();
-            ActorsView.SortDescriptions.Clear();
-            if (GroupActorsByCategory)
+            using (ActorsView.DeferRefresh())
             {
-                ActorsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ActorProxy.Category)));
-                ActorsView.SortDescriptions.Add(new SortDescription(nameof(ActorProxy.Category), ListSortDirection.Ascending));
+                ActorsView.GroupDescriptions.Clear();
+                ActorsView.SortDescriptions.Clear();
+                if (GroupActorsByCategory)
+                {
+                    ActorsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ActorProxy.Category)));
+                    ActorsView.SortDescriptions.Add(new SortDescription(nameof(ActorProxy.Category), ListSortDirection.Ascending));
+                }
+                // Keep package identity and package actions available in both modes.
+                ActorsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ActorProxy.OwningFile)));
+                ActorsView.SortDescriptions.Add(new SortDescription(nameof(ActorProxy.OwningFileName), ListSortDirection.Ascending));
+                ActorsView.SortDescriptions.Add(new SortDescription(nameof(ActorProxy.DisplayText), ListSortDirection.Ascending));
+                ActorsView.SortDescriptions.Add(new SortDescription("Export.UIndex", ListSortDirection.Ascending));
             }
-            // Keep package identity and package actions available in both modes.
-            ActorsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ActorProxy.OwningFile)));
-            ActorsView.SortDescriptions.Add(new SortDescription(nameof(ActorProxy.OwningFileName), ListSortDirection.Ascending));
-            ActorsView.SortDescriptions.Add(new SortDescription(nameof(ActorProxy.DisplayText), ListSortDirection.Ascending));
-            ActorsView.SortDescriptions.Add(new SortDescription("Export.UIndex", ListSortDirection.Ascending));
+        }
+        finally
+        {
+            _isSyncingOutlinerSelection = false;
         }
         // Refresh can temporarily clear ListBox selection. Restore without moving the camera.
-        SelectActor(selection, false);
-        if (selection is not null) MeshExportsList?.ScrollIntoView(selection);
+        SetSelection(selection, focus: false);
+        if (RenderContext.PrimarySelectedActor is { } primary) MeshExportsList?.ScrollIntoView(primary);
     }
 
     private bool ActorFilter(object obj)
@@ -191,7 +200,112 @@ public partial class LevelEditor
     private void ActorFilter_TextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         _actorFilterText = ((TextBox)sender).Text.Trim();
-        ActorsView.Refresh();
+        _isSyncingOutlinerSelection = true;
+        try
+        {
+            ActorsView.Refresh();
+        }
+        finally
+        {
+            _isSyncingOutlinerSelection = false;
+        }
+        SyncOutlinerSelection();
+    }
+
+    private void SyncOutlinerSelection()
+    {
+        if (MeshExportsList is null || _isSyncingOutlinerSelection) return;
+        _isSyncingOutlinerSelection = true;
+        try
+        {
+            var desired = RenderContext.SelectedActors.Where(ActorFilter).ToHashSet();
+            var current = MeshExportsList.SelectedItems.OfType<ActorProxy>().ToHashSet();
+            // Only what differs: clearing and adding back a large selection costs WPF's Selector a search of its selection per item
+            foreach (var actor in current.Where(a => !desired.Contains(a)).ToList()) MeshExportsList.SelectedItems.Remove(actor);
+            foreach (var actor in RenderContext.SelectedActors)
+            {
+                if (desired.Contains(actor) && !current.Contains(actor)) MeshExportsList.SelectedItems.Add(actor);
+            }
+        }
+        finally
+        {
+            _isSyncingOutlinerSelection = false;
+        }
+    }
+
+    private void MeshExportsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isSyncingOutlinerSelection) return;
+        // WPF deselects a row itself when the row leaves the list, as live grouping does with a selected actor whose category changes (it comes back
+        // unselected): that isn't the user's doing, so the selection stays, and its row is selected again once WPF is done
+        if (e.AddedItems.Count == 0 && !e.RemovedItems.Cast<object>().Any(MeshExportsList.Items.Contains))
+        {
+            Dispatcher.InvokeAsync(SyncOutlinerSelection, DispatcherPriority.Background);
+            return;
+        }
+        // Selection order is kept, so the row chosen last becomes the active pivot: for a Shift range, which WPF adds in the list's order, the row clicked or
+        // moved to, which ListBoxItem focuses before it's selected. Without Ctrl, Extended mode replaces selection rather than toggling, so drop any actors
+        // hidden by an active filter.
+        var ordered = RenderContext.SelectedActors.ToList();
+        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            var visibleSelected = MeshExportsList.SelectedItems.OfType<ActorProxy>().ToHashSet();
+            ordered.RemoveAll(a => !visibleSelected.Contains(a));
+        }
+        foreach (var removed in e.RemovedItems.OfType<ActorProxy>())
+        {
+            ordered.Remove(removed);
+        }
+        var chosen = (Keyboard.FocusedElement as ListBoxItem)?.DataContext as ActorProxy;
+        foreach (var added in e.AddedItems.OfType<ActorProxy>().OrderBy(a => a == chosen))
+        {
+            ordered.Remove(added);
+            ordered.Add(added);
+        }
+        // Only focus camera on an unmodified single-actor click in the Outliner (not while building a multi-selection).
+        bool focus = ordered.Count == 1 && e.AddedItems.Count == 1 && Keyboard.Modifiers == ModifierKeys.None;
+        SetSelection(ordered, focus: focus, syncOutliner: false);
+    }
+
+    /// <summary>
+    /// Runs a programmatic mutation on <see cref="Actors"/> while suppressing WPF Outliner
+    /// <see cref="MeshExportsList_SelectionChanged"/> events, then reconciles Outliner highlights.
+    /// </summary>
+    private void MutateActors(Action mutation)
+    {
+        bool wasSyncing = _isSyncingOutlinerSelection;
+        _isSyncingOutlinerSelection = true;
+        try
+        {
+            mutation();
+        }
+        finally
+        {
+            _isSyncingOutlinerSelection = wasSyncing;
+        }
+        if (!wasSyncing) SyncOutlinerSelection();
+    }
+
+    private void ActorRow_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is ListBoxItem { IsSelected: true, DataContext: ActorProxy actor }
+            && Keyboard.Modifiers == ModifierKeys.None
+            && SelectionCount > MeshExportsList.SelectedItems.Count)
+        {
+            // Clicking the sole visible selected row won't fire SelectionChanged in WPF;
+            // replace the selection explicitly so actors hidden by an active filter are dropped.
+            SetSelection([actor], focus: false, syncOutliner: false);
+        }
+    }
+
+    private void ActorRow_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is ListBoxItem { IsSelected: true } item && SelectionCount > 1)
+        {
+            // Keep the multi-selection intact when opening the context menu on an already-selected outliner row.
+            item.Focus();
+            e.Handled = true;
+        }
     }
 
     private void SelectAndRevealActor(ActorProxy actor, bool focus = true)

@@ -80,6 +80,8 @@
                 You can also choose whether the gizmo operates in the actor's local coordinates, or in world coordinates.
                 You can also change the Transform settings: whether snapping is used and what the increments are,
                 and what the increments are when you use the arrow keys in the Transform text boxes in the details pane.
+                To select multiple actors, use Ctrl+Click (toggle) or Shift+Click (add) in the viewport, or Ctrl+Click (toggle) or Shift+Click (range) in the World Outliner, and press Escape to clear the selection.
+                The transform gizmo pivots around the last-selected (active) actor, and Delete, Duplicate, Alt+Drag, Copy/Paste, Focus Camera (F), and Upgrade to Actor apply to all selected actors together.
             </TextBlock>
 
             <TextBlock Style="{StaticResource HelpHeading}" Text="New Actor Placement"/>

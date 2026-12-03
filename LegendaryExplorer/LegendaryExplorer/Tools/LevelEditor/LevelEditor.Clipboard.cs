@@ -33,28 +33,36 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 
 public partial class LevelEditor
 {
-    //null, which ends the drag, if it can't be duplicated, or its copy can't be made
-    private IActorDuplication BeginDuplicateDrag(ActorProxy actor)
+    //null, which ends the drag, if any actor can't be duplicated, or its copies can't be made
+    private IActorDuplication BeginDuplicateDrag(IReadOnlyList<ActorProxy> actors)
     {
-        string problem;
+        if (actors is null || actors.Count == 0) return null;
+        string problem = null;
         try
         {
-            if (DuplicateRefusal(actor) is not { } refusal)
+            foreach (var actor in actors)
+            {
+                if (DuplicateRefusal(actor) is { } refusal)
+                {
+                    problem = $"{actor.ActorName} can't be duplicated. {refusal}";
+                    break;
+                }
+            }
+            if (problem is null)
             {
                 var mark = RenderContext.MarkShaderLoads();
-                var duplication = BeginDuplicate(actor);
-                // The drag holds the preparation batch back until it ends, so the copy's shaders are loaded now, or it's drawn with LEX's until then.
-                // Only for how it's drawn: the copy is made either way, and what fails is drawn with LEX's shader, as a batch's failures are
+                var duplication = ActorDuplication.Begin(this, actors);
+                // The drag holds the preparation batch back until it ends, so the copies' shaders are loaded now, or they're drawn with LEX's until then.
+                // Only for how they're drawn: the copies are made either way, and what fails is drawn with LEX's shader, as a batch's failures are
                 try { RenderContext.LoadGameShadersNow(mark); }
                 catch (AggregateException failures) { RecordGameShaderLoadFailures(failures); }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
-                    Debug.WriteLine($"Could not load the copy's game shaders: {error}");
-                    StatusBar_LeftMostText.Text = $"The copy's game shaders couldn't be loaded, so it's drawn with LEX's until they are: {error.Message}";
+                    Debug.WriteLine($"Could not load the copies' game shaders: {error}");
+                    StatusBar_LeftMostText.Text = $"The copies' game shaders couldn't be loaded, so they're drawn with LEX's until they are: {error.Message}";
                 }
                 return duplication;
             }
-            problem = $"{actor.ActorName} can't be duplicated. {refusal}";
         }
         catch (Exception error) when (error is not OutOfMemoryException) { problem = error.Message; }
         //once the drag has ended, so the message doesn't arrive in the middle of its mouse input
@@ -64,26 +72,32 @@ public partial class LevelEditor
 
     private string DuplicateRefusal(ActorProxy actor) => SceneMutationRefusal ?? actor.DuplicateRefusal;
 
-    /// <summary>A spline point's duplicate, which connects the copy to it, or any other actor's copy</summary>
-    private static IActorDuplication BeginDuplicate(ActorProxy actor, Vector3 offset = default) =>
-        actor is SplineActorProxy point ? point.BeginDuplicate(offset) : ActorCloning.BeginClone(actor, offset);
-
     /// <summary>
-    /// The actor context menu's Duplicate: a copy one grid step from the actor, selected, as UE3's editor duplicates an actor (edactDuplicateSelected).
-    /// CreateLocationOffset (UnEdAct.cpp) offsets it across the view, along X and Y in a perspective or top view, which are the Level Editor's. The grid's
-    /// size, whether or not translations snap to it. The item is disabled for an actor that can't be duplicated, with the reason as its tooltip
+    /// The actor context menu's Duplicate: copies one grid step from the actors, selected, as UE3's editor duplicates the selected actors
+    /// (edactDuplicateSelected). CreateLocationOffset (UnEdAct.cpp) offsets them across the view, along X and Y in a perspective or top view, which are the
+    /// Level Editor's. The grid's size, whether or not translations snap to it. The item is disabled if any of them can't be duplicated, with the reason as
+    /// its tooltip
     /// </summary>
     private void DuplicateActor(object parameter)
     {
-        if ((parameter as ActorProxy ?? SelectedActor) is not { } actor) return;
+        var targets = ResolveActionTargets(parameter);
+        if (targets.Count == 0) return;
         try
         {
-            if (DuplicateRefusal(actor) is { } refusal) throw new InvalidOperationException($"{actor.ActorName} can't be duplicated. {refusal}");
+            foreach (var actor in targets)
+            {
+                if (DuplicateRefusal(actor) is { } refusal) throw new InvalidOperationException($"{actor.ActorName} can't be duplicated. {refusal}");
+            }
             CancelViewportDrag();
-            //offset before it's selected, so the offset isn't recorded as an edit of it. Completing it cancels it if it fails, or if it's left where the
-            //actor is: far from the origin, a small step is lost to rounding
-            if (BeginDuplicate(actor, new Vector3(TranslateSnapValue, TranslateSnapValue, 0)).Complete() is not { } step)
-                throw new InvalidOperationException($"A grid step of {TranslateSnapValue} is too small to move a copy off {actor.ActorName} where it is. Make the grid larger, or Alt+drag it.");
+            //offset before they're selected, so the offset isn't recorded as an edit of them. Completing it cancels it if it fails, or if a copy is left where
+            //its actor is: far from the origin, a small step is lost to rounding
+            var offset = new Vector3(TranslateSnapValue, TranslateSnapValue, 0);
+            IUndoAction step;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try { step = ActorDuplication.Begin(this, targets, offset).Complete(); }
+            finally { Mouse.OverrideCursor = null; }
+            if (step is null)
+                throw new InvalidOperationException($"A grid step of {TranslateSnapValue} is too small to move copies off where they are. Make the grid larger, or Alt+drag them.");
             OnDuplicateDragComplete(step);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { MessageBox.Show(this, error.Message, "Duplicate"); }
@@ -122,23 +136,27 @@ public partial class LevelEditor
     /// <returns>Whether there was an actor to copy (or to say why it can't be)</returns>
     private bool CopyActor(object parameter)
     {
-        if ((parameter as ActorProxy ?? SelectedActor) is not { } actor) return false;
-        // (why the actor itself can't be copied is Make's to say)
+        var targets = ResolveActionTargets(parameter);
+        if (targets.Count == 0) return false;
+        string label = targets.Count == 1 ? targets[0].ActorName : $"{targets.Count} actors";
+        // (why the actors themselves can't be copied is Make's to say)
         // (only reading the level, which the material editor doesn't change, it needn't wait for that)
         string refusal = !SceneIsIdle ? "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again."
             : RenderContext.IsDragging ? "Finish moving first."
             : null;
         if (refusal is not null)
         {
-            StatusBar_LeftMostText.Text = $"{actor.ActorName} can't be copied. {refusal}";
+            StatusBar_LeftMostText.Text = $"{label} can't be copied. {refusal}";
             return true;
         }
+        //(the active actor, or the last that has a place in the world: where a paste at the cursor puts it)
+        Vector3 anchor = (targets.LastOrDefault(a => a.HasSpatialRepresentation) ?? targets[^1]).Location;
         ActorCapture capture;
         try
         {
-            // (its level's package is snapshotted, which takes a moment for a large one)
+            // (source packages are snapshotted, which takes a moment for a large one)
             Mouse.OverrideCursor = Cursors.Wait;
-            capture = copiedActors.Make(actor);
+            capture = copiedActors.Make(targets, anchor);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -150,7 +168,7 @@ public partial class LevelEditor
         // Every window's Paste is told, and each lets go of the copies it no longer needs, this one's included: ClipboardChanged
         try { copiedActors.Copy(capture); }
         catch (Exception error) when (error is not OutOfMemoryException) { replacing = $" The copy it replaces couldn't be let go of: {error.Message}"; }
-        StatusBar_LeftMostText.Text = $"Copied {actor.ActorName}. Paste (Ctrl+V), in this or another Level Editor window, puts a copy of it in the level chosen in its Place Actors tab."
+        StatusBar_LeftMostText.Text = $"Copied {label}. Paste (Ctrl+V), in this or another Level Editor window, puts {(targets.Count == 1 ? "a copy of it" : "copies of them")} in the level chosen in its Place Actors tab."
             + (PlacementFile is { } destination ? $" ({destination.FileName})" : "")
             + (capture.NotCopied.Count == 0 ? "" : $" Not copied: {string.Join("; ", capture.NotCopied)}.") + replacing;
         return true;
@@ -256,29 +274,40 @@ public partial class LevelEditor
         }
         Point? cursor = menu is null ? CursorInViewport() : menu.PlacementTarget == SceneViewer ? viewportMenuPoint : null;
         IUndoAction step;
-        string name;
+        string pastedLabel;
+        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            var view = copiedActors.ViewOf(capture);
-            name = view.ActorName;
-            Vector3 location;
-            if (cursor is { } point) location = RenderContext.PlacementAt((int)point.X, (int)point.Y).Location;
+            //(one batch for the copied actors' views, if they're made now, and their copies)
+            using var load = RenderContext.BeginLoad();
+            var views = copiedActors.ViewsOf(capture);
+            pastedLabel = views.Length == 1 ? $"a copy of {views[0].ActorName}" : $"{views.Length} actors";
+            Vector3 offset;
+            if (cursor is { } point)
+            {
+                Vector3 targetLocation = RenderContext.PlacementAt((int)point.X, (int)point.Y).Location;
+                offset = targetLocation - capture.Anchor;
+            }
             else
             {
                 var camera = RenderContext.Camera;
-                var bounds = view.GetBounds();
-                location = camera.EyePosition + camera.CameraForward * (bounds.SphereRadius + 50) - (bounds.Origin - view.Location);
+                // Around what has a place in the world (as Focus frames), or what there is if nothing has
+                var placed = views.Where(v => v.HasSpatialRepresentation).ToArray();
+                var bounds = (placed.Length > 0 ? placed : views).Select(v => v.GetBounds()).Aggregate((a, b) => a.Union(b));
+                Vector3 targetCenter = camera.EyePosition + camera.CameraForward * (bounds.SphereRadius + 50);
+                offset = targetCenter - bounds.Origin;
             }
-            // (it cancels the copy if it fails)
-            step = ActorCloning.BeginClone(view, location - view.Location, destination).Complete();
+            // (it cancels the copies if it fails)
+            step = ActorDuplication.Begin(this, views, offset, destination).Complete();
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             StatusBar_LeftMostText.Text = $"Nothing was pasted. {error.Message}";
             return true;
         }
+        finally { Mouse.OverrideCursor = null; }
         OnDuplicateDragComplete(step);
-        StatusBar_LeftMostText.Text = $"Pasted a copy of {name} into {destination.FileName}.";
+        StatusBar_LeftMostText.Text = $"Pasted {pastedLabel} into {destination.FileName}.";
         return true;
     }
 

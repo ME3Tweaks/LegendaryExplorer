@@ -45,7 +45,7 @@ public static class ActorCloning
         // (out of the scene until its deletion is committed or undone)
         if (actor.PendingDeletion is not null) return "It's being deleted: undo the deletion to copy it, or copy it before deleting it.";
         // (a copied actor's view, which is pasted from, isn't shown)
-        if (actor.OwningFile is not { IsCapture: true } && actor.Editor?.RenderContext.DrawList_3D.Contains(actor) != true) return "It isn't in the scene.";
+        if (actor.OwningFile is not { IsCapture: true } && !actor.IsInScene) return "It isn't in the scene.";
         if (actor.OwningFile is null) return "Its file is closed.";
         bool anotherFile = destination is null || InAnotherFile(actor, destination);
         if (destination is not null)
@@ -248,13 +248,13 @@ public static class ActorCloning
     private static IEnumerable<ExportEntry> Tree(ExportEntry root) => root.GetAllDescendants().OfType<ExportEntry>().Prepend(root);
 
     /// <summary>
-    /// Starts cloning <paramref name="source"/>: a draft copy is drawn where it is and selected. Nothing is written to the package until a commit makes it
-    /// (<see cref="Materialize"/>)
+    /// Starts cloning <paramref name="sources"/>, for a duplicate (<see cref="ActorDuplication.Begin"/>): their draft copies are drawn where they are and
+    /// selected. Nothing is written to a package until a commit makes them (<see cref="Materialize"/>)
     /// </summary>
-    /// <param name="offset">Where the copy starts from its source, before it's selected (so it isn't an edit of the copy)</param>
-    /// <param name="destination">The level it's made in: its source's own by default, or another open level (a paste)</param>
-    public static IActorDuplication BeginClone(ActorProxy source, Vector3 offset = default, OpenLevelFile destination = null) =>
-        new Duplication(source, offset, destination ?? source?.OwningFile);
+    /// <param name="offset">Where each copy starts from its source, before it's selected (so it isn't an edit of the copy)</param>
+    /// <param name="destination">The level they're made in: each source's own by default, or another open level (a paste)</param>
+    internal static IActorDuplication BeginClone(IActorEditorContext editor, IReadOnlyList<ActorProxy> sources, Vector3 offset, OpenLevelFile destination) =>
+        new Duplication(editor, sources, offset, destination);
 
     /// <summary>
     /// A draft copy of <paramref name="source"/> in <paramref name="destination"/>, <paramref name="offset"/> from it, named <paramref name="name"/> (or the
@@ -295,32 +295,39 @@ public static class ActorCloning
 
     private sealed class Duplication : IActorDuplication
     {
-        private readonly ActorProxy source;
-        private readonly ActorProxy selection;
-        //whether the copy is in another level than its source's view, which isn't a duplicate wherever it is
+        private readonly IActorEditorContext editor;
+        private readonly ActorProxy[] sources;
+        private readonly ActorProxy[] copies;
+        private readonly ActorProxy[] selection;
+        //whether a copy is in another level than its source's view, which isn't a duplicate wherever it is
         private readonly bool anotherLevel;
         private bool finished;
 
-        public ActorProxy Copy { get; }
+        public IReadOnlyList<ActorProxy> Copies => copies;
 
-        public Duplication(ActorProxy source, Vector3 offset, OpenLevelFile destination)
+        public Duplication(IActorEditorContext editor, IReadOnlyList<ActorProxy> sources, Vector3 offset, OpenLevelFile destination)
         {
-            Copy = MakeCopy(source, destination, offset);
-            this.source = source;
-            anotherLevel = destination != source.OwningFile;
-            var editor = source.Editor;
-            selection = editor.RenderContext.SelectedActor;
+            this.editor = editor;
+            this.sources = [.. sources];
+            anotherLevel = destination is not null && sources.Any(s => destination != s.OwningFile);
+            selection = [.. editor.RenderContext.SelectedActors];
+            var made = new List<ActorProxy>(sources.Count);
             try
             {
+                foreach (var source in sources) made.Add(MakeCopy(source, destination ?? source.OwningFile, offset));
+                copies = [.. made];
                 using var edit = new SceneEdit(editor);
-                edit.Attach(Copy);
-                edit.Select(Copy);
+                edit.Attach(copies);
+                edit.Select(copies);
                 edit.Complete();
             }
-            catch
+            catch (Exception error) when (error is not OutOfMemoryException)
             {
-                Copy.Dispose();
-                editor.RenderContext.Registry.Discard(Copy.Id);
+                Rollback.ThrowIfAny(error, Rollback.TryEach(made, copy =>
+                {
+                    copy.Dispose();
+                    editor.RenderContext.Registry.Discard(copy.Id);
+                }));
                 throw;
             }
         }
@@ -331,7 +338,7 @@ public static class ActorCloning
         {
             ObjectDisposedException.ThrowIf(finished, this);
             // (in another level it's a copy wherever it is)
-            if (!anotherLevel && Copy.SnapshotTransform().Equals(source.SnapshotTransform()))
+            if (!anotherLevel && copies.Zip(sources).Any(pair => pair.First.SnapshotTransform().Equals(pair.Second.SnapshotTransform())))
             {
                 Cancel();
                 return null;
@@ -339,19 +346,12 @@ public static class ActorCloning
             IUndoAction step;
             try
             {
-                step = new ActorCreation.PlaceAction(Copy, selection,
-                    anotherLevel ? $"Paste {source.ActorName} into {Copy.OwningFile.FileName}" : $"Duplicate {source.ActorName}");
+                string what = copies.Length == 1 ? sources[0].ActorName : $"{copies.Length} actors";
+                step = new ActorCreation.PlaceAction(copies, selection, anotherLevel ? $"Paste {what} into {copies[0].OwningFile.FileName}" : $"Duplicate {what}");
             }
-            catch (Exception error)
+            catch (Exception error) when (error is not OutOfMemoryException)
             {
-                try
-                {
-                    Cancel();
-                }
-                catch (Exception cancelError)
-                {
-                    throw new AggregateException(error, cancelError);
-                }
+                Rollback.ThrowIfAny(error, Rollback.TryEach([this], static duplication => duplication.Cancel()));
                 throw;
             }
             finished = true;
@@ -361,16 +361,19 @@ public static class ActorCloning
         public void Cancel()
         {
             ObjectDisposedException.ThrowIf(finished, this);
-            // Finished once it's out of the scene, so a cancel that couldn't take it out (another change in progress) can be tried again
-            using (var edit = new SceneEdit(source.Editor))
+            // Finished once they're out of the scene, so a cancel that couldn't take them out (another change in progress) can be tried again
+            using (var edit = new SceneEdit(editor))
             {
-                edit.Detach(Copy);
+                edit.Detach(copies);
                 edit.Reselect(selection);
                 edit.Complete();
             }
             finished = true;
-            Copy.Dispose();
-            source.Editor.RenderContext.Registry.Discard(Copy.Id);
+            foreach (var copy in copies)
+            {
+                copy.Dispose();
+                editor.RenderContext.Registry.Discard(copy.Id);
+            }
         }
     }
 

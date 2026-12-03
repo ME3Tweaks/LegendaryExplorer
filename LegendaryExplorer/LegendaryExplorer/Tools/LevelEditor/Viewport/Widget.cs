@@ -2,8 +2,9 @@
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.Collections;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
-using Rotator = LegendaryExplorerCore.Unreal.BinaryConverters.Rotator;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
@@ -39,7 +40,52 @@ public enum DragEndReason
 
 public class Widget : UIElement
 {
-    public ActorProxy Attach;
+    private ActorProxy[] allSelected = [];
+    private ActorProxy[] allTargets = [];
+
+    /// <summary>The active actor whose origin and local axes define the widget's pivot (UE3-style last-selected pivot)</summary>
+    public ActorProxy PivotActor { get; private set; }
+
+    /// <summary>Sets the widget's targets from the current selection; <paramref name="primary"/> is preferred as pivot</summary>
+    public void SetTargets(IReadOnlyList<ActorProxy> selected, ActorProxy primary = null)
+    {
+        if (selected is null || selected.Count == 0)
+        {
+            ClearTargets();
+            return;
+        }
+        var spatial = selected.Where(a => a is { HasSpatialRepresentation: true }).ToArray();
+        if (spatial.Length == 0 || !spatial.Any(a => a.CanEditTransform))
+        {
+            ClearTargets();
+            return;
+        }
+        allSelected = [.. selected.Where(a => a is not null)];
+        allTargets = spatial;
+        PivotActor = primary is { HasSpatialRepresentation: true } && spatial.Contains(primary)
+            ? primary
+            : spatial.LastOrDefault(a => a.CanEditTransform) ?? spatial[^1];
+    }
+
+    public void ClearTargets()
+    {
+        allSelected = [];
+        allTargets = [];
+        PivotActor = null;
+    }
+
+    public bool HasVisibleTarget(LevelEditorRenderContext context)
+        => PivotActor is not null && allTargets.Any(context.IsActorVisible);
+
+    // If any actor in the selection is read-only or non-transformable, block group transform edits altogether.
+    private bool IsBlockedByReadOnly()
+        => allSelected.Length == 0 || allSelected.Any(a => a.IsReadOnly || !a.CanEditTransform || !a.HasSpatialRepresentation);
+
+    private ActorProxy[] GetEditableTargets()
+        => IsBlockedByReadOnly() ? [] : allTargets;
+
+    private bool HasEditableTargets()
+        => allTargets.Length > 0 && !IsBlockedByReadOnly();
 
     public EWidgetMode Mode = EWidgetMode.Translate;
     public bool UseLocalCoords = true;
@@ -49,7 +95,17 @@ public class Widget : UIElement
     public bool IsDragging;
     private Vector2 DragStart;
     private Vector2 PrevDragPos;
-    private TransformSnapshot _dragStartSnapshot;
+    private (ActorProxy Actor, TransformSnapshot Snapshot, Vector3 BoundsCenter)[] _dragStartSnapshots = [];
+    private Vector3 _dragStartPivotOrigin;
+    // What a group turns and scales around: the pivot actor's Location, which turning or scaling it alone leaves where it is, as UE3 pivots on it.
+    // (Where the widget is drawn, _dragStartPivotOrigin, is off it by the actor's PrePivot)
+    private Vector3 _dragStartPivotLocation;
+    //the pivot actor's scale where the drag started, which a scale drag changes as dragging it alone would (MultiTransformMath.ScaleFactor)
+    private float _dragStartPivotScale;
+    //(along the widget's axes: the pivot's own when they're its, or 1 along world axes, which its scale has no component along)
+    private Vector3 _dragStartPivotScale3D;
+    private Vector3 _currentDragOrigin;
+    private Matrix4x4 _dragStartLocalRotation;
 
     Vector2 Origin, XAxisEnd, YAxisEnd, ZAxisEnd;
 
@@ -90,18 +146,27 @@ public class Widget : UIElement
         Cone
     }
 
+    //(scaling one actor always goes along its own axes, which its DrawScale3D is along)
+    private bool WidgetUsesPivotAxes => UseLocalCoords || (Mode is EWidgetMode.Scale && allTargets.Length <= 1);
+
+    private Matrix4x4 GetWidgetRotation()
+        => WidgetUsesPivotAxes
+            ? ActorUtils.ComposeLocalToWorld(Vector3.Zero, PivotActor.Rotation, Vector3.One)
+            : Matrix4x4.Identity;
+
     public override void Draw(LevelEditorRenderContext context)
     {
-        if (Attach is null || !Attach.CanEditTransform) return;
+        if (PivotActor is null || allTargets.Length == 0 || !allTargets.Any(a => a.CanEditTransform)) return;
 
-        var ltw = Attach.LocalToWorld;
-        var origin = ltw.Translation;
+        bool readOnly = !HasEditableTargets();
+        Vector3 origin = IsDragging ? _currentDragOrigin : PivotActor.LocalToWorld.Translation;
+        var ltw = PivotActor.LocalToWorld;
 
         context.WorldToPixel(origin, out Origin);
 
-        LocalRotation = UseLocalCoords || Mode is EWidgetMode.Scale ? ActorUtils.ComposeLocalToWorld(Vector3.Zero, Attach.Rotation, Vector3.One) : Matrix4x4.Identity;
+        LocalRotation = GetWidgetRotation();
 
-        if (Mode is EWidgetMode.Rotate && !Attach.IsReadOnly)
+        if (Mode is EWidgetMode.Rotate && !readOnly)
         {
             DrawRotator(context, ltw, origin);
         }
@@ -112,7 +177,7 @@ public class Widget : UIElement
             ZMatrix = Matrix4x4.CreateRotationY(-MathF.PI / 2) * LocalRotation * Matrix4x4.CreateTranslation(origin);
 
             (Vector4 xColor, Vector4 yColor, Vector4 zColor) = GetAxisColors();
-            EAxisType axistype = Attach.IsReadOnly ? EAxisType.ReadOnly
+            EAxisType axistype = readOnly ? EAxisType.ReadOnly
                                  : Mode is EWidgetMode.Translate ? EAxisType.Cone
                                  : EAxisType.Cube;
             if (Mode is EWidgetMode.UniformScale)
@@ -185,16 +250,16 @@ public class Widget : UIElement
     }
 
     /// <summary>
-    /// Moves the actor in a dual-axis handle's plane, keeping the point of the plane the mouse grabbed under it. Snapping rounds the move along each axis
+    /// Moves the actors in a dual-axis handle's plane, keeping the point of the plane the mouse grabbed under it. Snapping rounds the move along each axis
     /// </summary>
     private void DragInPlane(LevelEditorRenderContext context, Vector2 mousePos)
     {
         //(the grab is where the drag started, unless the plane was edge-on there)
-        if (_planeGrab is null) _planeOrigin = Attach.LocalToWorld.Translation;
+        if (_planeGrab is null) _planeOrigin = _dragStartPivotOrigin;
         _planeGrab ??= PlaneHit(context, DragStart) ?? PlaneHit(context, mousePos);
         if (_planeGrab is not { } grab || PlaneHit(context, mousePos) is not { } hit) return;
         //into the widget's axes, without the rounding error off the plane
-        Vector3 local = Vector3.TransformNormal(hit - grab, Matrix4x4.Transpose(LocalRotation));
+        Vector3 local = Vector3.TransformNormal(hit - grab, Matrix4x4.Transpose(_dragStartLocalRotation));
         local = CurrentAxis switch
         {
             EWidgetAxis.XY => local with { Z = 0 },
@@ -202,7 +267,7 @@ public class Widget : UIElement
             _ => local with { X = 0 }
         };
         if (TranslateSnapEnabled) local = SnapVec(local, TranslateSnapValue);
-        DragTo(context, _dragStartSnapshot.Location + Vector3.TransformNormal(local, LocalRotation));
+        DragBy(context, Vector3.TransformNormal(local, _dragStartLocalRotation));
     }
 
     private static bool IsPlane(EWidgetAxis axis) => axis is EWidgetAxis.XY or EWidgetAxis.XZ or EWidgetAxis.YZ;
@@ -399,7 +464,7 @@ public class Widget : UIElement
 
     public void Drag(LevelEditorRenderContext context, int x, int y)
     {
-        if (Attach is null || CurrentAxis is EWidgetAxis.None) return;
+        if (PivotActor is null || _dragStartSnapshots.Length == 0 || CurrentAxis is EWidgetAxis.None) return;
 
         Vector2 mousePos = new(x, y);
         //an Alt+drag only duplicates once it's clearly a drag, so a click makes no copy. Until then the drag stays where it started
@@ -413,53 +478,41 @@ public class Widget : UIElement
         }
         else if (Mode is EWidgetMode.Rotate)
         {
-            Vector2 startDir = Vector2.Normalize(PrevDragPos - Origin);
-            Vector2 mouseDir = Vector2.Normalize(mousePos - Origin);
+            Vector2 prevOffset = PrevDragPos - Origin;
+            Vector2 currOffset = mousePos - Origin;
+            if (prevOffset.LengthSquared() < 1e-6f || currOffset.LengthSquared() < 1e-6f)
+            {
+                PrevDragPos = mousePos;
+                return;
+            }
+            Vector2 startDir = Vector2.Normalize(prevOffset);
+            Vector2 mouseDir = Vector2.Normalize(currOffset);
             float theta = MathF.Atan2(startDir.X * mouseDir.Y - startDir.Y * mouseDir.X, Vector2.Dot(startDir, mouseDir));
 
             Vector3 rotAxis = CurrentAxis switch
             {
-                EWidgetAxis.X => LocalRotation.X.AsVector3(),
-                EWidgetAxis.Y => LocalRotation.Y.AsVector3(),
-                EWidgetAxis.Z => LocalRotation.Z.AsVector3(),
+                EWidgetAxis.X => _dragStartLocalRotation.X.AsVector3(),
+                EWidgetAxis.Y => _dragStartLocalRotation.Y.AsVector3(),
+                EWidgetAxis.Z => _dragStartLocalRotation.Z.AsVector3(),
                 _ => Vector3.Zero
             };
-            if (Vector3.Dot(rotAxis, context.Camera.Position - Attach.Location) < 0)
+            if (Vector3.Dot(rotAxis, context.Camera.Position - _dragStartPivotOrigin) < 0)
             {
                 theta = -theta;
             }
 
-            if (RotateSnapEnabled)
+            _accumulatedRotation += theta;
+            float angle = RotateSnapEnabled
+                ? SnapF(_accumulatedRotation, RotateSnapValue * MathF.PI / 180f)
+                : _accumulatedRotation;
+            Matrix4x4 worldRotDelta = MultiTransformMath.ComputeWorldRotationDelta(CurrentAxis, angle, _dragStartLocalRotation, UseLocalCoords);
+            //a lone pivot actor turns in place: rounding would move it if its location were written
+            bool isMulti = _dragStartSnapshots.Length > 1 || _dragStartSnapshots[0].Actor != PivotActor;
+            foreach (var (actor, snap, _) in _dragStartSnapshots)
             {
-                _accumulatedRotation += theta;
-                float snapRad = RotateSnapValue * MathF.PI / 180f;
-                float snappedAngle = SnapF(_accumulatedRotation, snapRad);
-                Matrix4x4 startRot = ActorUtils.ComposeLocalToWorld(Vector3.Zero, _dragStartSnapshot.Rotation, Vector3.One);
-                Matrix4x4 deltaRot = CurrentAxis switch
-                {
-                    EWidgetAxis.X => Matrix4x4.CreateRotationX(snappedAngle),
-                    EWidgetAxis.Y => Matrix4x4.CreateRotationY(snappedAngle),
-                    EWidgetAxis.Z => Matrix4x4.CreateRotationZ(snappedAngle),
-                    _ => Matrix4x4.Identity
-                };
-                // Local coords: pre-multiply (rotate around actor's own axis)
-                // World coords: post-multiply (rotate around world axis)
-                Attach.Rotation = (UseLocalCoords ? deltaRot * startRot : startRot * deltaRot).GetRotator();
-            }
-            else
-            {
-                Matrix4x4 currentRot = ActorUtils.ComposeLocalToWorld(Vector3.Zero, Attach.Rotation, Vector3.One);
-                Matrix4x4 deltaRot = CurrentAxis switch
-                {
-                    EWidgetAxis.X => Matrix4x4.CreateRotationX(theta),
-                    EWidgetAxis.Y => Matrix4x4.CreateRotationY(theta),
-                    EWidgetAxis.Z => Matrix4x4.CreateRotationZ(theta),
-                    _ => Matrix4x4.Identity
-                };
-                // Local coords: pre-multiply (rotate around actor's own axis)
-                // World coords: post-multiply (rotate around world axis)
-                Matrix4x4 newRot = UseLocalCoords ? deltaRot * currentRot : currentRot * deltaRot;
-                Attach.Rotation = newRot.GetRotator();
+                var updated = MultiTransformMath.RotateAroundPivot(snap, _dragStartPivotLocation, worldRotDelta);
+                if (isMulti) actor.Location = updated.Location;
+                actor.Rotation = updated.Rotation;
             }
         }
         else
@@ -480,9 +533,11 @@ public class Widget : UIElement
 
             float screenAxisLength = (axisEnd - Origin).Length();
             float dragAmount = screenAxisLength > 0
-                ? Vector2.Dot(dragDiff, axisDir) * (GetScale(context, Attach.Location) * AxisLength / screenAxisLength)
+                ? Vector2.Dot(dragDiff, axisDir) * (GetScale(context, _currentDragOrigin) * AxisLength / screenAxisLength)
                 : 0f;
 
+            //(a lone pivot actor scales in place, as it turns in place)
+            bool isMulti = _dragStartSnapshots.Length > 1 || _dragStartSnapshots[0].Actor != PivotActor;
             switch (Mode)
             {
                 case EWidgetMode.Translate:
@@ -500,41 +555,38 @@ public class Widget : UIElement
                     };
                     if (Mode is EWidgetMode.Translate)
                     {
-                        if (TranslateSnapEnabled)
-                        {
-                            _accumulatedTranslationLocal += vecDiff;
-                            Vector3 snapped = SnapVec(_accumulatedTranslationLocal, TranslateSnapValue);
-                            DragTo(context, _dragStartSnapshot.Location - Vector3.Transform(snapped, LocalRotation));
-                        }
-                        else
-                        {
-                            DragTo(context, Attach.Location - Vector3.Transform(vecDiff, LocalRotation));
-                        }
+                        _accumulatedTranslationLocal += vecDiff;
+                        Vector3 appliedLocal = TranslateSnapEnabled
+                            ? SnapVec(_accumulatedTranslationLocal, TranslateSnapValue)
+                            : _accumulatedTranslationLocal;
+                        DragBy(context, -Vector3.TransformNormal(appliedLocal, _dragStartLocalRotation));
                     }
                     else
                     {
-                        if (ScaleSnapEnabled)
+                        _accumulatedScale3D += vecDiff / 100;
+                        Vector3 delta3D = ScaleSnapEnabled
+                            ? -SnapVec(_accumulatedScale3D, ScaleSnapValue / 100f)
+                            : -_accumulatedScale3D;
+                        Vector3 factors = MultiTransformMath.ScaleFactors(_dragStartPivotScale3D, delta3D);
+                        foreach (var (actor, snap, boundsCenter) in _dragStartSnapshots)
                         {
-                            _accumulatedScale3D += vecDiff / 100;
-                            float snapStep = ScaleSnapValue / 100f;
-                            Attach.DrawScale3D = _dragStartSnapshot.DrawScale3D - SnapVec(_accumulatedScale3D, snapStep);
-                        }
-                        else
-                        {
-                            Attach.DrawScale3D -= vecDiff / 100;
+                            var updated = MultiTransformMath.Scale3DAroundPivot(snap, _dragStartPivotLocation, factors, _dragStartLocalRotation, boundsCenter);
+                            if (isMulti) actor.Location = updated.Location;
+                            actor.DrawScale3D = updated.DrawScale3D;
                         }
                     }
                     break;
                 case EWidgetMode.UniformScale:
-                    if (ScaleSnapEnabled)
+                    _accumulatedScaleUniform += dragAmount / 100;
+                    float deltaUniform = ScaleSnapEnabled
+                        ? -SnapF(_accumulatedScaleUniform, ScaleSnapValue / 100f)
+                        : -_accumulatedScaleUniform;
+                    float factor = MultiTransformMath.ScaleFactor(_dragStartPivotScale, deltaUniform);
+                    foreach (var (actor, snap, _) in _dragStartSnapshots)
                     {
-                        _accumulatedScaleUniform += dragAmount / 100;
-                        float snapStep = ScaleSnapValue / 100f;
-                        Attach.DrawScale = _dragStartSnapshot.DrawScale - SnapF(_accumulatedScaleUniform, snapStep);
-                    }
-                    else
-                    {
-                        Attach.DrawScale -= dragAmount / 100;
+                        var updated = MultiTransformMath.ScaleUniformAroundPivot(snap, _dragStartPivotLocation, factor);
+                        if (isMulti) actor.Location = updated.Location;
+                        actor.DrawScale = updated.DrawScale;
                     }
                     break;
             }
@@ -550,72 +602,92 @@ public class Widget : UIElement
         new(SnapF(v.X, snapSize), SnapF(v.Y, snapSize), SnapF(v.Z, snapSize));
 
     /// <summary>
-    /// Called when a drag completes with the before and after transform snapshots.
+    /// Called when a drag completes with the before and after transform snapshots of every changed actor.
     /// Wired by LevelEditor to push undo actions.
     /// </summary>
-    public Action<ActorProxy, TransformSnapshot, TransformSnapshot> OnDragComplete;
+    public Action<IReadOnlyList<(ActorProxy Actor, TransformSnapshot Before, TransformSnapshot After)>> OnDragComplete;
 
     /// <summary>
-    /// Starts duplicating the actor an Alt+translation drag is on, when the drag first moves it: returns the duplicate, whose copy the rest of the drag
-    /// moves instead, or null if the actor can't be duplicated, which ends the drag. Wired by LevelEditor
+    /// Starts duplicating the editable actors an Alt+translation drag is on, when the drag first moves them: returns the group duplication,
+    /// whose copies the rest of the drag moves instead, or null if duplication is refused, which ends the drag. Wired by LevelEditor
     /// </summary>
-    public Func<ActorProxy, IActorDuplication> OnDuplicateDragStart;
+    public Func<IReadOnlyList<ActorProxy>, IActorDuplication> OnDuplicateDragStart;
 
     /// <summary>Called with the undo step of a completed duplicate drag, in place of <see cref="OnDragComplete"/>. Wired by LevelEditor</summary>
     public Action<IUndoAction> OnDuplicateDragComplete;
 
-    /// <summary>Called with why a duplicate drag couldn't be completed, once its copy is discarded and the drag has ended. Wired by LevelEditor</summary>
+    /// <summary>Called with why a duplicate drag couldn't be completed, once its copies are discarded and the drag has ended. Wired by LevelEditor</summary>
     public Action<Exception> OnDuplicateDragFailed;
 
     //latched when the drag starts, so releasing Alt mid-drag changes nothing
     private bool duplicateArmed;
     private IActorDuplication duplication;
-    private ActorProxy duplicateSource;
+    private ActorProxy[] duplicateSources;
+    private ActorProxy duplicatePrevPivot;
 
-    /// <summary>Whether a drag begun now with Alt would move a copy of the actor</summary>
-    public bool CanDuplicateDrag => Mode is EWidgetMode.Translate && Attach is not null && OnDuplicateDragStart is not null;
+    /// <summary>Whether a drag begun now with Alt would move copies of the selected actors</summary>
+    public bool CanDuplicateDrag => Mode is EWidgetMode.Translate && HasEditableTargets() && OnDuplicateDragStart is not null;
 
-    /// <summary>Whether the drag is an Alt+drag, moving a copy of the actor once it moves</summary>
+    /// <summary>Whether the drag is an Alt+drag, moving copies of the selected actors once it moves</summary>
     public bool IsDuplicateDrag => IsDragging && duplicateArmed;
 
-    /// <param name="duplicate">Whether a translation drag moves a copy of the actor (an Alt+drag)</param>
+    /// <param name="duplicate">Whether a translation drag moves copies of the actors (an Alt+drag)</param>
     public void BeginDrag(int x, int y, bool duplicate = false)
     {
+        var editable = GetEditableTargets();
+        if (PivotActor is null || editable.Length == 0) return;
+
         IsDragging = true;
         duplicateArmed = duplicate && CanDuplicateDrag;
         duplication = null;
+        duplicateSources = null;
+        duplicatePrevPivot = null;
         PrevDragPos = DragStart = new Vector2(x, y);
         _accumulatedTranslationLocal = Vector3.Zero;
         _accumulatedRotation = 0f;
         _accumulatedScaleUniform = 0f;
         _accumulatedScale3D = Vector3.Zero;
         _planeGrab = null;
-        if (Attach is not null)
-        {
-            _dragStartSnapshot = Attach.SnapshotTransform();
-        }
+        _dragStartPivotOrigin = _currentDragOrigin = PivotActor.LocalToWorld.Translation;
+        _dragStartPivotLocation = PivotActor.Location;
+        _dragStartPivotScale = PivotActor.DrawScale;
+        _dragStartPivotScale3D = WidgetUsesPivotAxes ? PivotActor.DrawScale3D : Vector3.One;
+        _dragStartLocalRotation = GetWidgetRotation();
+        _dragStartSnapshots = editable.Select(a => (a, a.SnapshotTransform(), a.GetBounds().Origin)).ToArray();
     }
 
     /// <summary>
-    /// Moves what a translation drag is on to <paramref name="location"/>, as moving the mouse along an axis does. An Alt+drag's first move
-    /// duplicates the actor instead, and moves the copy; the copy starts where the actor is, so the drag carries on from where it started.
-    /// A spline point's connection to its copy follows the copy to whichever side of the point it's on
+    /// Translates all dragged actors by <paramref name="worldDelta"/> from their drag-start locations.
+    /// An Alt+drag's first non-zero move duplicates the actors instead and drags the copies.
     /// </summary>
-    public void DragTo(LevelEditorRenderContext context, Vector3 location)
+    public void DragBy(LevelEditorRenderContext context, Vector3 worldDelta)
     {
-        if (!IsDragging || Attach is null || location == Attach.Location) return;
+        if (!IsDragging || _dragStartSnapshots.Length == 0) return;
+        if (worldDelta == Vector3.Zero && duplication is null && _currentDragOrigin == _dragStartPivotOrigin) return;
         if (duplicateArmed && duplication is null)
         {
-            duplicateSource = Attach;
-            duplication = OnDuplicateDragStart(Attach);
+            if (worldDelta == Vector3.Zero) return;
+            var sources = _dragStartSnapshots.Select(s => s.Actor).ToArray();
+            duplicateSources = allTargets;
+            duplicatePrevPivot = PivotActor;
+            duplication = OnDuplicateDragStart?.Invoke(sources);
             if (duplication is null)
             {
                 context.EndDrag(DragEndReason.Cancelled);
                 return;
             }
-            Attach = duplication.Copy;
+            allSelected = allTargets = [.. duplication.Copies];
+            int pivotIdx = Array.IndexOf(sources, duplicatePrevPivot);
+            PivotActor = pivotIdx >= 0 && pivotIdx < duplication.Copies.Count
+                ? duplication.Copies[pivotIdx]
+                : duplication.Copies[^1];
+            _dragStartSnapshots = duplication.Copies.Select(c => (c, c.SnapshotTransform(), c.GetBounds().Origin)).ToArray();
         }
-        Attach.Location = location;
+        foreach (var (actor, snap, _) in _dragStartSnapshots)
+        {
+            actor.Location = snap.Location + worldDelta;
+        }
+        _currentDragOrigin = _dragStartPivotOrigin + worldDelta;
         duplication?.Follow();
     }
 
@@ -623,7 +695,7 @@ public class Widget : UIElement
     {
         if (IsDragging && duplication is not null)
         {
-            //the duplicate's step includes moving the copy. Completing one left where its actor is cancels it, as a failure to complete it does
+            //the duplicate's step includes moving the copies. Completing one left where its actors are cancels it, as a failure to complete it does
             IUndoAction step = null;
             Exception failure = null;
             try
@@ -632,29 +704,45 @@ public class Widget : UIElement
                 else duplication.Cancel();
             }
             catch (Exception e) when (e is not OutOfMemoryException) { failure = e; }
-            if (step is null) Attach = duplicateSource;
+            if (step is null)
+            {
+                allSelected = allTargets = duplicateSources ?? [];
+                PivotActor = duplicatePrevPivot;
+            }
             duplication = null;
-            duplicateSource = null;
+            duplicateSources = null;
+            duplicatePrevPivot = null;
             if (step is not null) OnDuplicateDragComplete?.Invoke(step);
             if (failure is not null) OnDuplicateDragFailed?.Invoke(failure);
         }
-        else if (IsDragging && Attach is not null)
+        else if (IsDragging && _dragStartSnapshots.Length > 0)
         {
             if (reason is DragEndReason.Cancelled)
             {
                 //restored while still dragging, so the editor doesn't record it as an edit
-                Attach.RestoreTransform(_dragStartSnapshot);
+                foreach (var (actor, snap, _) in _dragStartSnapshots)
+                {
+                    actor.RestoreTransform(snap);
+                }
             }
             else
             {
-                var afterSnapshot = Attach.SnapshotTransform();
-                if (!_dragStartSnapshot.Equals(afterSnapshot))
+                var changed = new List<(ActorProxy Actor, TransformSnapshot Before, TransformSnapshot After)>();
+                foreach (var (actor, before, _) in _dragStartSnapshots)
                 {
-                    OnDragComplete?.Invoke(Attach, _dragStartSnapshot, afterSnapshot);
+                    var after = actor.SnapshotTransform();
+                    if (!before.Equals(after))
+                    {
+                        changed.Add((actor, before, after));
+                    }
                 }
+                if (changed.Count > 0) OnDragComplete?.Invoke(changed);
             }
         }
         IsDragging = false;
         duplicateArmed = false;
+        duplicateSources = null;
+        duplicatePrevPivot = null;
+        _dragStartSnapshots = [];
     }
 }

@@ -24,8 +24,13 @@ public sealed class PendingActorDeletion
     public string Status { get; private set; }
     private readonly ActorDeletionPlan prepared;
     private IDisposable retained;
-    /// <summary>The other actors the deletion's undo step changes: a spline point's neighbours, without their connections to it, and what was deleted with it</summary>
+    /// <summary>The other actors the deletion's undo step changes: a spline point's neighbours, without their connections to it</summary>
     internal IReadOnlyList<ActorProxy> AlsoChanged { get; private set; }
+    /// <summary>
+    /// The committed deletions made in the same undo step as this one, itself included (<see cref="DeleteTogether"/>), or null: shared by them all, so that
+    /// one cancelled orphans the step and cancels the rest (<see cref="CancelAll"/>)
+    /// </summary>
+    private HashSet<PendingActorDeletion> together;
 
     private PendingActorDeletion(ActorProxy actor, ActorDeletionPlan plan, IReadOnlyList<ActorProxy> alsoChanged)
     {
@@ -39,7 +44,8 @@ public sealed class PendingActorDeletion
 
     /// <summary>
     /// Cancels <paramref name="overtaken"/> (<see cref="Cancel"/>), and any deletion of <paramref name="files"/> whose undo step's other actors
-    /// (<see cref="AlsoChanged"/>) are gone, which orphans that step, including those that <paramref name="show"/> leaves gone
+    /// (<see cref="AlsoChanged"/>, and the actors deleted with it) are gone, which orphans that step, including those that <paramref name="show"/> leaves
+    /// gone. Cancelling one cancels those deleted with it
     /// </summary>
     /// <param name="show">Shows what each cancelled deletion leaves as the package has it</param>
     /// <returns>Whether any was cancelled</returns>
@@ -47,17 +53,25 @@ public sealed class PendingActorDeletion
     {
         var queue = new Queue<PendingActorDeletion>(overtaken);
         bool cancelled = false;
-        while (queue.TryDequeue(out var deletion)
-               || (deletion = files.SelectMany(f => f.PendingDeletions).FirstOrDefault(d => d.AlsoChanged.Any(a => a.IsDisposed))) is not null)
+        while (queue.TryDequeue(out var deletion) || (deletion = FirstOrphaned(files)) is not null)
         {
             var file = deletion.Actor.OwningFile;
-            if (!file.PendingDeletions.Contains(deletion)) continue;
+            if (deletion.Actor.IsDisposed || !file.PendingDeletions.Contains(deletion)) continue;
             cancelled = true;
             var left = new CancelledDeletion(file, deletion.Actor.Export, deletion.Actor.CollectionOwner, deletion.AlsoChanged);
             deletion.Cancel();
             show(left);
+            foreach (var other in deletion.together ?? []) queue.Enqueue(other);
         }
         return cancelled;
+    }
+
+    //(each step's deletions are checked once, however many there are)
+    private static PendingActorDeletion FirstOrphaned(IEnumerable<OpenLevelFile> files)
+    {
+        var broken = new Dictionary<HashSet<PendingActorDeletion>, bool>(ReferenceEqualityComparer.Instance);
+        return files.SelectMany(f => f.PendingDeletions).FirstOrDefault(d => d.AlsoChanged.Any(a => a.IsDisposed)
+            || d.together is { } together && (broken.TryGetValue(together, out bool known) ? known : broken[together] = together.Any(o => o.Actor.IsDisposed)));
     }
 
     /// <summary>
@@ -88,67 +102,61 @@ public sealed class PendingActorDeletion
         return new PendingActorDeletion(actor, plan, alsoChanged ?? []);
     }
 
-    /// <summary>Deletes several actors as one undo step, each with its plan. If one can't be, none is</summary>
+    /// <summary>
+    /// Deletes several actors as one undo step, each with its plan (null for drafts). If one can't be, none is. Those with no topology of their own go
+    /// together, in one scene edit for each scene; a spline point's deletion is its own, which changes its neighbours (<see cref="SplineActorProxy.Delete"/>)
+    /// </summary>
     public static IUndoAction DeleteTogether(IReadOnlyList<(ActorProxy Actor, ActorDeletionPlan Plan)> deletions)
     {
+        var editor = deletions[0].Actor.Editor;
+        var previousSelection = editor.RenderContext.SelectedActors.ToArray();
         var steps = new List<IUndoAction>();
         try
         {
-            foreach (var (actor, plan) in deletions) steps.Add(actor.Delete(plan));
+            foreach (var scene in deletions.Where(d => d.Actor is not SplineActorProxy).GroupBy(d => d.Actor.Editor)) steps.Add(Delete([.. scene]));
+            foreach (var (point, plan) in deletions.Where(d => d.Actor is SplineActorProxy)) steps.Add(point.Delete(plan));
         }
-        catch
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            foreach (var step in Enumerable.Reverse(steps))
+            var failures = Rollback.TryEach(Enumerable.Reverse(steps), static step =>
             {
                 step.Undo();
                 (step as IDisposable)?.Dispose();
-            }
+            });
+            failures.AddRange(Rollback.TryEach([previousSelection], editor.Reselect));
+            Rollback.ThrowIfAny(error, failures);
             throw;
         }
-        //one undo step: if another tool's change cancels one, that step is orphaned, so the others have to be cancelled with it, or they'd have no way back
-        foreach (var (actor, _) in deletions) actor.PendingDeletion.AlsoChanged = [.. actor.PendingDeletion.AlsoChanged, .. deletions.Select(d => d.Actor).Where(a => a != actor)];
-        return new GroupedDeletionAction(steps);
+        //one undo step: if another tool's change cancels one committed deletion, that step is orphaned, so the others have to be cancelled with it
+        var together = deletions.Select(d => d.Actor.PendingDeletion).OfType<PendingActorDeletion>().ToHashSet();
+        if (together.Count > 1)
+        {
+            foreach (var deletion in together) deletion.together = together;
+        }
+        return steps.Count == 1 ? steps[0]
+            : new GroupedUndoAction(steps, Describe(deletions[0].Actor, deletions.Count), onUndone: () => editor.Reselect(previousSelection));
     }
 
-    private sealed class GroupedDeletionAction(IReadOnlyList<IUndoAction> steps) : IUndoAction, IDisposable
-    {
-        public string Description => $"{steps[0].Description} and {(steps.Count == 2 ? "1 other actor" : $"{steps.Count - 1} other actors")}";
-        public bool IsOrphaned => steps.Any(s => s.IsOrphaned);
-        public IReadOnlyCollection<ActorId> Subjects => steps.SelectMany(s => s.Subjects).ToArray();
-        public IEnumerable<AssetReference> Assets => steps.SelectMany(s => s.Assets);
-        public void Undo()
-        {
-            foreach (var step in Enumerable.Reverse(steps)) step.Undo();
-        }
-        public void Redo()
-        {
-            foreach (var step in steps) step.Redo();
-        }
-        public void Dispose()
-        {
-            foreach (var step in steps) (step as IDisposable)?.Dispose();
-        }
-    }
+    /// <summary>"Delete X", or "Delete X and N other actors"</summary>
+    private static string Describe(ActorProxy first, int count) => $"Delete {(first.IsDraft ? "new " : "")}{first.ActorName}"
+        + (count == 1 ? "" : $" and {(count == 2 ? "1 other actor" : $"{count - 1} other actors")}");
 
     /// <summary>
-    /// <see cref="ActorProxy.Delete"/> for an actor with no topology of its own: a draft (with no <paramref name="plan"/>, and nothing in its package
-    /// to check) taken out of the scene, or a committed actor marked for deletion. Its package is untouched either way
+    /// <see cref="ActorProxy.Delete"/> for actors with no topology of their own, all in one editor's scene, as one undo step: drafts (with no plan, and
+    /// nothing in their packages to check) taken out of the scene, and committed actors marked for deletion. Their packages are untouched either way
     /// </summary>
-    internal static IUndoAction Delete(ActorProxy actor, ActorDeletionPlan plan)
+    internal static IUndoAction Delete(IReadOnlyList<(ActorProxy Actor, ActorDeletionPlan Plan)> deletions)
     {
-        IUndoAction action;
-        if (actor.IsDraft)
+        var entries = new (ActorProxy Actor, PendingActorDeletion Deletion)[deletions.Count];
+        for (int i = 0; i < deletions.Count; i++)
         {
-            if (ActorDeletionPlan.RemovalRefusal(actor) is { } refusal) throw new InvalidOperationException(refusal);
-            action = new DraftDeletionAction(actor);
+            var (actor, plan) = deletions[i];
+            if ((actor.IsDraft ? ActorDeletionPlan.RemovalRefusal(actor) : ActorDeletionPlan.Refusal(actor)) is { } refusal) throw new InvalidOperationException(refusal);
+            entries[i] = (actor, actor.IsDraft ? null : Create(actor, plan ?? throw new ArgumentNullException(nameof(plan))));
         }
-        else
-        {
-            if (ActorDeletionPlan.Refusal(actor) is { } refusal) throw new InvalidOperationException(refusal);
-            action = new DeletionAction(Create(actor, plan ?? throw new ArgumentNullException(nameof(plan))));
-        }
+        var action = new DeletionAction(entries);
         try { action.Redo(); return action; }
-        catch { ((IDisposable)action).Dispose(); throw; }
+        catch { action.Dispose(); throw; }
     }
 
     /// <summary>
@@ -231,80 +239,66 @@ public sealed class PendingActorDeletion
     {
         //it's no longer an undo step that could orphan one deleted with it, in a file this commit left out
         foreach (var other in AlsoChanged.Select(a => a.PendingDeletion).OfType<PendingActorDeletion>()) other.AlsoChanged = other.AlsoChanged.Where(a => a != Actor).ToArray();
+        together?.Remove(this);
         Actor.Dispose();
     }
 
-    private sealed class DraftDeletionAction : IUndoAction, IDisposable
-    {
-        private readonly ActorProxy draft;
-        private readonly IDisposable retained;
-        private readonly ActorProxy selection;
-        private readonly int sceneIndex, fileIndex;
-        public DraftDeletionAction(ActorProxy draft)
-        {
-            this.draft = draft;
-            retained = draft.RetainForHistory();
-            selection = draft.Editor.RenderContext.SelectedActor;
-            sceneIndex = draft.Editor.RenderContext.DrawList_3D.IndexOf(draft);
-            fileIndex = draft.OwningFile.Actors.IndexOf(draft);
-        }
-        public string Description => $"Delete new {draft.ActorName}";
-        public IEnumerable<AssetReference> Assets => [];
-        public bool IsOrphaned => draft.IsDisposed;
-        public IReadOnlyCollection<ActorId> Subjects => [draft.Id];
-        public void Undo()
-        {
-            using var edit = new SceneEdit(draft.Editor);
-            edit.Attach(draft, sceneIndex, fileIndex);
-            edit.Reselect(selection);
-            edit.Complete();
-        }
-        public void Redo()
-        {
-            using var edit = new SceneEdit(draft.Editor);
-            edit.Detach(draft);
-            edit.Complete();
-        }
-        public void Dispose() => retained.Dispose();
-    }
-
+    /// <summary>Actors taken out of the scene together: drafts, and committed actors whose deletions are listed while they're out of it</summary>
     private sealed class DeletionAction : IUndoAction, IDisposable
     {
-        private readonly PendingActorDeletion deletion;
-        private readonly IDisposable retained;
-        private readonly ActorProxy selection;
-        private readonly int sceneIndex, fileIndex;
-        private ActorProxy Actor => deletion.Actor;
-        public DeletionAction(PendingActorDeletion deletion)
+        private readonly (ActorProxy Actor, PendingActorDeletion Deletion)[] entries;
+        private readonly IDisposable[] retained;
+        private readonly ActorProxy[] selection;
+        private readonly IActorEditorContext editor;
+        // Where each was when it was last taken out, which undoing puts it back
+        private IReadOnlyList<(ActorProxy View, int SceneIndex, int FileIndex)> placed = [];
+
+        public DeletionAction((ActorProxy Actor, PendingActorDeletion Deletion)[] entries)
         {
-            this.deletion = deletion;
-            retained = Actor.RetainForHistory();
-            selection = Actor.Editor.RenderContext.SelectedActor;
-            sceneIndex = Actor.Editor.RenderContext.DrawList_3D.IndexOf(Actor);
-            fileIndex = Actor.OwningFile.Actors.IndexOf(Actor);
+            this.entries = entries;
+            editor = entries[0].Actor.Editor;
+            retained = [.. entries.Select(e => e.Actor.RetainForHistory())];
+            selection = [.. editor.RenderContext.SelectedActors];
+            Description = Describe(entries[0].Actor, entries.Length);
         }
-        public string Description => $"Delete {Actor.ActorName}";
+
+        public string Description { get; }
         public IEnumerable<AssetReference> Assets => [];
-        public bool IsOrphaned => Actor.IsDisposed;
-        public IReadOnlyCollection<ActorId> Subjects => [Actor.Id];
-        // The deletion is listed only while the actor is out of the scene, so the change list never shows it twice. (This step holds the actor,
-        // so neither order lets it go)
+        public bool IsOrphaned => entries.Any(e => e.Actor.IsDisposed);
+        public IReadOnlyCollection<ActorId> Subjects => [.. entries.Select(e => e.Actor.Id)];
+
+        // The deletions are listed only while their actors are out of the scene, so the change list never shows one twice. (This step holds the
+        // actors, so neither order lets them go)
         public void Undo()
         {
-            using var edit = new SceneEdit(Actor.Editor);
-            edit.Do(() => Actor.OwningFile.RemoveDeletion(deletion), () => Actor.OwningFile.AddDeletion(deletion));
-            edit.Attach(Actor, sceneIndex, fileIndex);
+            using var edit = new SceneEdit(editor);
+            edit.Do(() => ListDeletions(false), () => ListDeletions(true));
+            edit.AttachAt(placed);
             edit.Reselect(selection);
             edit.Complete();
         }
+
         public void Redo()
         {
-            if (Actor.IsDisposed) throw new InvalidOperationException("The actor's view was replaced.");
-            using var edit = new SceneEdit(Actor.Editor);
-            edit.Detach(Actor);
-            edit.Do(() => Actor.OwningFile.AddDeletion(deletion), () => Actor.OwningFile.RemoveDeletion(deletion));
+            if (IsOrphaned) throw new InvalidOperationException("An actor's view was replaced.");
+            using var edit = new SceneEdit(editor);
+            placed = edit.Detach([.. entries.Select(e => e.Actor)]);
+            edit.Do(() => ListDeletions(true), () => ListDeletions(false));
             edit.Complete();
         }
-        public void Dispose() => retained.Dispose();
+
+        private void ListDeletions(bool listed)
+        {
+            foreach (var (actor, deletion) in entries.Where(e => e.Deletion is not null))
+            {
+                if (listed) actor.OwningFile.AddDeletion(deletion);
+                else actor.OwningFile.RemoveDeletion(deletion);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var lease in retained) lease.Dispose();
+        }
     }
 }

@@ -234,6 +234,8 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     private bool IsReadOnlyForWindow => Owner is { IsBakePreview: true } or { IsMaterialEditing: true };
 
     private bool isReadOnly;
+    /// <summary>Whether this file has been permanently disposed</summary>
+    public bool IsDisposed { get; private set; }
     /// <summary>Whether it was made read-only itself, whatever the window says (<see cref="IsReadOnly"/>): what a recent set remembers</summary>
     public bool IsMarkedReadOnly => isReadOnly;
     public bool IsReadOnly
@@ -251,10 +253,28 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
             }
             //(kept while the window makes it read-only anyway, as opening a recent set does)
             if (isReadOnly == value) return;
-            isReadOnly = value;
-            NotifyReadOnlyChanged();
-            Owner?.UpdatePlacementOptions();
+            if (Owner is { IsBakePreview: false } owner && !owner.UndoHistory.IsExecuting && owner.OpenFiles.Contains(this))
+            {
+                owner.RecordFileReadOnlyChange(this, value);
+            }
+            else
+            {
+                isReadOnly = value;
+                NotifyReadOnlyChanged();
+                Owner?.UpdatePlacementOptions();
+            }
         }
+    }
+
+    /// <summary>Applies a read-only change directly without pushing an undo step (for undo/redo execution and recent-set restoration)</summary>
+    internal void SetReadOnlyDirect(bool value)
+    {
+        if (value && HasPendingLifecycleChanges)
+            throw new InvalidOperationException($"{FileName} can't be made read-only while it has new, deleted, or upgraded actors to commit.");
+        if (isReadOnly == value) return;
+        isReadOnly = value;
+        NotifyReadOnlyChanged();
+        Owner?.UpdatePlacementOptions();
     }
 
     /// <summary>Why <paramref name="file"/>'s actors can't be edited, when it's read-only (<see cref="IsReadOnly"/>) or there's none</summary>
@@ -270,6 +290,7 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(CanChangeReadOnly));
         foreach (var actor in Actors) actor.NotifyReadOnlyChanged();
+        Owner?.OnSelectionReadOnlyChanged();
     }
 
     public OpenLevelFile(LevelEditor owner, IMEPackage package, ExportEntry levelExport)
@@ -307,6 +328,8 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
 
     public void Dispose()
     {
+        if (IsDisposed) return;
+        IsDisposed = true;
         ClearPendingDeletions();
         DisposeRetainedActors();
         foreach (var actor in Actors)

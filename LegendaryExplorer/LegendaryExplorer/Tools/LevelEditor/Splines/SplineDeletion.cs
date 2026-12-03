@@ -54,9 +54,7 @@ public sealed partial class SplineActorProxy
         var points = DeletionPoints();
         var deletion = IsDraft ? null : PendingActorDeletion.Create(this, plan ?? throw new ArgumentNullException(nameof(plan)), points.Where(p => p != this).ToArray());
         var before = points.Select(p => (Point: p, State: p.CaptureTopology())).ToArray();
-        var selection = Editor.RenderContext.SelectedActor;
-        int sceneIndex = Editor.RenderContext.DrawList_3D.IndexOf(this);
-        int fileIndex = OwningFile.Actors.IndexOf(this);
+        var selection = Editor.RenderContext.SelectedActors.ToArray();
         var file = OwningFile;
         DeleteAction action = null;
         try
@@ -72,9 +70,8 @@ public sealed partial class SplineActorProxy
                 RefreshPoints(points);
             }, () => Restore(before));
             //the undo step holds the point from here: the view of a pending deletion, out of the scene, until it's committed or undone
-            action = new DeleteAction(this, deletion, selection, sceneIndex, fileIndex, before,
-                points.Select(p => (Point: p, State: p.CaptureTopology())).ToArray());
-            edit.Detach(this);
+            action = new DeleteAction(this, deletion, selection, before, points.Select(p => (Point: p, State: p.CaptureTopology())).ToArray());
+            action.Placed = edit.Detach(this);
             //listed only once it's out of the scene, so the change list never shows it twice
             if (deletion is not null) edit.Do(() => file.AddDeletion(deletion), () => file.RemoveDeletion(deletion));
             edit.Complete();
@@ -93,20 +90,19 @@ public sealed partial class SplineActorProxy
         private readonly SplineActorProxy point;
         private readonly PendingActorDeletion deletion;
         private readonly OpenLevelFile file;
-        private readonly ActorProxy selection;
+        private readonly ActorProxy[] selection;
         private readonly (ActorRef Point, TopologyState State)[] before, after;
         private readonly IDisposable retainedPoint;
-        private readonly int sceneIndex, fileIndex;
+        /// <summary>Where the point was when it was last taken out, which undoing puts it back</summary>
+        internal IReadOnlyList<(ActorProxy View, int SceneIndex, int FileIndex)> Placed { private get; set; } = [];
 
-        public DeleteAction(SplineActorProxy point, PendingActorDeletion deletion, ActorProxy selection, int sceneIndex, int fileIndex,
+        public DeleteAction(SplineActorProxy point, PendingActorDeletion deletion, ActorProxy[] selection,
             (SplineActorProxy Point, TopologyState State)[] before, (SplineActorProxy Point, TopologyState State)[] after)
         {
             this.point = point;
             this.deletion = deletion;
             file = point.OwningFile;
             this.selection = selection;
-            this.sceneIndex = sceneIndex;
-            this.fileIndex = fileIndex;
             this.before = before.Select(s => (new ActorRef(s.Point), s.State)).ToArray();
             this.after = after.Select(s => (new ActorRef(s.Point), s.State)).ToArray();
             retainedPoint = point.RetainForHistory();
@@ -131,12 +127,12 @@ public sealed partial class SplineActorProxy
             if (!deleted)
             {
                 if (deletion is not null) edit.Do(() => file.RemoveDeletion(deletion), () => file.AddDeletion(deletion));
-                edit.Attach(point, sceneIndex, fileIndex);
+                edit.AttachAt(Placed);
             }
             edit.Do(() => Restore(target), () => Restore(previous));
             if (deleted)
             {
-                edit.Detach(point);
+                Placed = edit.Detach(point);
                 if (deletion is not null) edit.Do(() => file.AddDeletion(deletion), () => file.RemoveDeletion(deletion));
             }
             else edit.Reselect(selection);

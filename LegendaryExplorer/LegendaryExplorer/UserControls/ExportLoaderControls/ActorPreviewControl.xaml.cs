@@ -192,7 +192,7 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
     {
         if (_actor is not null)
         {
-            RenderContext.UnloadActors([_actor]);
+            RenderContext.RemoveActors([_actor]);
             _actor.Dispose();
             _actor = null;
         }

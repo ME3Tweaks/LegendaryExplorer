@@ -41,13 +41,12 @@ internal static class LightProxyVisuals
         if (!context.WorldToPixel(position, out _)) return;
         float halfSize = SpriteHalfSize(context, position);
         Vector4 color = light.DisplayColor;
-        int hitId = actor.Editor is null && context.IsActorSelected(actor) ? context.SelectedActor.HitID : actor.HitID;
         (Vector3 right, Vector3 up) = context.GetViewAxes();
-        context.Sprites.Add(context.LightSprites.Get(context.Device, light.Type), position, right * halfSize, up * halfSize, color, hitId);
+        context.Sprites.Add(context.LightSprites.Get(context.Device, light.Type), position, right * halfSize, up * halfSize, color, actor.HitID);
 
         if (light.Type is SceneLightType.Spot or SceneLightType.Directional)
         {
-            DrawArrow(context, position, direction, halfSize, color, hitId);
+            DrawArrow(context, position, direction, halfSize, color, actor.HitID);
         }
 
         //a light that affects the selected mesh

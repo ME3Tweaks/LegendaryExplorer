@@ -1,22 +1,26 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
 /// <summary>
-/// A window's own state for the copied actors (<see cref="ActorClipboard"/>) it made or pasted: its view of each, which Paste makes copies of, and what its
-/// previews and registry know of each one's level. Only it changes them, from its own events, so nothing another window does reaches them
+/// A window's own state for the copied actors (<see cref="ActorClipboard"/>) it made or pasted: its views of each copy's actors, which Paste makes copies
+/// of, and what its previews and registry know of each one's level. Only it changes them, from its own events, so nothing another window does reaches them
 /// </summary>
 public sealed class CopiedActors(IActorEditorContext editor)
 {
-    //the copies it has something of, with its view of each if it has made one
-    private readonly Dictionary<ActorCapture, ActorProxy> held = [];
+    //the copies it has something of, with its views of each's actors if it has made them
+    private readonly Dictionary<ActorCapture, ActorProxy[]> held = [];
 
-    /// <summary>Copies <paramref name="source"/>, one of its actors, as it's shown (<see cref="ActorCapture.Make"/>), and has it until it lets go of it</summary>
-    public ActorCapture Make(ActorProxy source)
+    /// <summary>
+    /// Copies <paramref name="sources"/>, some of its actors, as they're shown, anchored at <paramref name="anchor"/> (<see cref="ActorCapture.Make"/>), and
+    /// has the copy until it lets go of it
+    /// </summary>
+    public ActorCapture Make(IReadOnlyList<ActorProxy> sources, Vector3 anchor)
     {
-        var capture = ActorCapture.Make(editor, source);
+        var capture = ActorCapture.Make(editor, sources, anchor);
         held.Add(capture, null);
         ActorClipboard.Hold(capture);
         return capture;
@@ -30,37 +34,51 @@ public sealed class CopiedActors(IActorEditorContext editor)
     }
 
     /// <summary>
-    /// For a paste: its view of <paramref name="capture"/>'s actor, which Paste makes a copy of (<see cref="ActorCloning.BeginClone"/>), drawn from the copy's
-    /// level, which its previews then find by its path. Not drawn itself. Made by the first paste and kept for the next, until the previews' caches it was
-    /// made with are emptied (<see cref="ForgetViews"/>) or it lets go of the copy
+    /// For a paste: its views of <paramref name="capture"/>'s actors, which Paste makes copies of (<see cref="ActorDuplication.Begin"/>), drawn from the
+    /// copy's level, which its previews then find by its path. Not drawn themselves. Made by the first paste and kept for the next, until the previews'
+    /// caches they were made with are emptied (<see cref="ForgetViews"/>) or it lets go of the copy
     /// </summary>
-    public ActorProxy ViewOf(ActorCapture capture)
+    public ActorProxy[] ViewsOf(ActorCapture capture)
     {
         if (held.TryAdd(capture, null)) ActorClipboard.Hold(capture);
         // (once is enough until the previews' packages are let go of, when its last open level closes, so it's done for each paste)
         editor.RenderContext.PackageCache.UsePackage(capture.Package);
-        if (held[capture] is { IsDisposed: false } view) return view;
-        var made = ActorProxy.Create(editor, capture.Actor);
+        if (held[capture] is { } existing)
+        {
+            if (existing.All(v => !v.IsDisposed)) return existing;
+            // (made again together, so those still held go)
+            foreach (var view in existing) view.Dispose();
+            held[capture] = null;
+        }
+        var made = new List<ActorProxy>(capture.Actors.Count);
         try
         {
-            made.OwningFile = capture.File;
-            made.IsOutOfScene = true;
-            made.LeaveSceneIfOutOfIt();
+            foreach (var export in capture.Actors)
+            {
+                var view = ActorProxy.Create(editor, export);
+                made.Add(view);
+                view.OwningFile = capture.File;
+                view.IsOutOfScene = true;
+                view.LeaveSceneIfOutOfIt();
+            }
         }
         catch
         {
-            made.Dispose();
+            foreach (var view in made) view.Dispose();
             throw;
         }
-        return held[capture] = made;
+        return held[capture] = [.. made];
     }
 
-    /// <summary>Lets go of its views, before the previews' caches that their meshes were made with are emptied. The next paste makes another</summary>
+    /// <summary>Lets go of its views, before the previews' caches that their meshes were made with are emptied. The next paste makes others</summary>
     public void ForgetViews()
     {
         foreach (var capture in held.Keys.ToList())
         {
-            held[capture]?.Dispose();
+            if (held[capture] is { } views)
+            {
+                foreach (var view in views) view.Dispose();
+            }
             held[capture] = null;
         }
     }
@@ -79,7 +97,7 @@ public sealed class CopiedActors(IActorEditorContext editor)
     /// <summary>Lets go of every copy, as its window closes, once its levels have</summary>
     public void ReleaseAll() => Release(held.Keys.ToList());
 
-    //for each: its view, then what its previews and registry know of the copy's level, then its hold on the level, each whatever the one before does
+    //for each: its views, then what its previews and registry know of the copy's level, then its hold on the level, each whatever the one before does
     private void Release(List<ActorCapture> captures)
     {
         List<Exception> errors = [];
@@ -90,9 +108,12 @@ public sealed class CopiedActors(IActorEditorContext editor)
         }
         foreach (var capture in captures)
         {
-            var view = held[capture];
+            var views = held[capture];
             held.Remove(capture);
-            if (view is not null) Try(view.Dispose);
+            if (views is not null)
+            {
+                foreach (var view in views) Try(view.Dispose);
+            }
             Try(() => capture.ForgetIn(editor));
             Try(() => ActorClipboard.LetGo(capture));
         }

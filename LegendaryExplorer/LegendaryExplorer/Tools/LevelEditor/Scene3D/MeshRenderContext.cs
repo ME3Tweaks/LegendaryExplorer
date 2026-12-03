@@ -84,8 +84,86 @@ public partial class MeshRenderContext : RenderContext
         : (RenderFlags & ShaderFlags.Highlighted) != 0 ? HighlightedMaterialColor
         : Vector4.Zero;
 
-    /// <summary>The hit proxy ID whose pixels the resolve outlines; -1 for none</summary>
-    public int OutlinedHitID { get; set; } = -1;
+    private uint[] outlinedHitBits = [];
+    private uint[] outlinedHitBitsScratch = [];
+    private int outlinedWordCount;
+    private bool outlinedHitBitsDirty;
+
+    /// <summary>Sets the hit proxy IDs whose pixels the resolve outlines. Pass null or empty for none.</summary>
+    public void SetOutlinedHitIDs(IReadOnlyList<int> hitIds)
+    {
+        int maxId = -1;
+        if (hitIds is not null)
+        {
+            for (int i = 0; i < hitIds.Count; i++)
+            {
+                int id = hitIds[i];
+                if (id >= 0 && id > maxId) maxId = id;
+            }
+        }
+        int neededWords = maxId < 0 ? 0 : (maxId >> 5) + 1;
+        if (neededWords == 0)
+        {
+            if (outlinedWordCount != 0)
+            {
+                Array.Clear(outlinedHitBits, 0, outlinedWordCount);
+                outlinedWordCount = 0;
+                outlinedHitBitsDirty = true;
+            }
+            return;
+        }
+        if (outlinedHitBitsScratch.Length < neededWords)
+        {
+            outlinedHitBitsScratch = new uint[Math.Max(neededWords, 256)];
+        }
+        Array.Clear(outlinedHitBitsScratch, 0, neededWords);
+        for (int i = 0; i < hitIds.Count; i++)
+        {
+            int id = hitIds[i];
+            if (id >= 0) outlinedHitBitsScratch[id >> 5] |= 1u << (id & 31);
+        }
+        bool changed = neededWords != outlinedWordCount
+            || !outlinedHitBitsScratch.AsSpan(0, neededWords).SequenceEqual(outlinedHitBits.AsSpan(0, outlinedWordCount));
+        if (!changed) return;
+        if (outlinedHitBits.Length < neededWords)
+        {
+            int newCap = Math.Max(256, outlinedHitBits.Length);
+            while (newCap < neededWords) newCap *= 2;
+            outlinedHitBits = new uint[newCap];
+        }
+        Array.Clear(outlinedHitBits, 0, outlinedHitBits.Length);
+        Array.Copy(outlinedHitBitsScratch, outlinedHitBits, neededWords);
+        outlinedWordCount = neededWords;
+        outlinedHitBitsDirty = true;
+    }
+
+    private ShaderResourceView GetOutlinedHitBitsView()
+    {
+        if (outlinedWordCount <= 0 || Device is null) return null;
+        if (OutlinedHitBitsBuffer is null || OutlinedHitBitsCapacity < outlinedHitBits.Length)
+        {
+            OutlinedHitBitsView?.Dispose();
+            OutlinedHitBitsBuffer?.Dispose();
+            OutlinedHitBitsBuffer = new SharpDX.Direct3D11.Buffer(Device, new BufferDescription
+            {
+                SizeInBytes = outlinedHitBits.Length * sizeof(uint),
+                Usage = ResourceUsage.Default,
+                BindFlags = BindFlags.ShaderResource,
+                CpuAccessFlags = CpuAccessFlags.None,
+                OptionFlags = ResourceOptionFlags.BufferStructured,
+                StructureByteStride = sizeof(uint)
+            });
+            OutlinedHitBitsView = new ShaderResourceView(Device, OutlinedHitBitsBuffer);
+            OutlinedHitBitsCapacity = outlinedHitBits.Length;
+            outlinedHitBitsDirty = true;
+        }
+        if (outlinedHitBitsDirty)
+        {
+            ImmediateContext.UpdateSubresource(outlinedHitBits, OutlinedHitBitsBuffer);
+            outlinedHitBitsDirty = false;
+        }
+        return OutlinedHitBitsView;
+    }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public struct WorldConstants
@@ -595,14 +673,14 @@ public partial class MeshRenderContext : RenderContext
     [StructLayout(LayoutKind.Sequential)]
     private struct ResolveConstants
     {
-        public int OutlinedHitID;
+        public int OutlinedWordCount;
         public int ScreenPreview;
         public int ScreenSplitX;
         private readonly int Padding;
     }
 
     /// <summary>
-    /// Resolves the multisampled linear scene color into the gamma-encoded backbuffer, outlining <see cref="OutlinedHitID"/>'s pixels, and copies the hit proxy
+    /// Resolves the multisampled linear scene color into the gamma-encoded backbuffer, outlining selected hit proxy IDs, and copies the hit proxy
     /// IDs into <see cref="HitBuffer"/>
     /// </summary>
     private void ResolveSceneColor()
@@ -618,9 +696,11 @@ public partial class MeshRenderContext : RenderContext
         ImmediateContext.PixelShader.SetShaderResource(1, HitBufferMSResourceView);
         int splitX = screenSplitX > 0 && sceneColorCopied ? screenSplitX : 0;
         ImmediateContext.PixelShader.SetShaderResource(2, splitX > 0 ? SceneColorCopyView : null);
+        ShaderResourceView outlineView = GetOutlinedHitBitsView();
+        ImmediateContext.PixelShader.SetShaderResource(3, outlineView);
         var constants = new ResolveConstants
         {
-            OutlinedHitID = OutlinedHitID,
+            OutlinedWordCount = outlineView is not null ? outlinedWordCount : 0,
             ScreenPreview = screenPreview ? 1 : 0,
             ScreenSplitX = splitX
         };
@@ -633,6 +713,7 @@ public partial class MeshRenderContext : RenderContext
         ImmediateContext.PixelShader.SetShaderResource(0, null);
         ImmediateContext.PixelShader.SetShaderResource(1, null);
         ImmediateContext.PixelShader.SetShaderResource(2, null);
+        ImmediateContext.PixelShader.SetShaderResource(3, null);
         RestoreRasterizerState();
     }
 

@@ -184,7 +184,7 @@ public partial class LevelEditor
                 await AddLevelFile(path, i + 1, paths.Count).ConfigureAwait(true);
                 var openFile = OpenFiles.LastOrDefault(f => f.FilePath == path);
                 if (openFile is not null && set.ReadOnlyFilePaths.Contains(path))
-                    openFile.IsReadOnly = true;
+                    openFile.SetReadOnlyDirect(true);
             }
         }
         finally

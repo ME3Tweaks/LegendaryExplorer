@@ -27,11 +27,20 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// be told; null for a click on no surface (the backdrop, or something the line doesn't meet), whose ClickPlane is zero</param>
 public readonly record struct PlacementPoint(Vector3 Location, Vector3? Normal);
 
+/// <summary>How a viewport pick updates the current selection</summary>
+public enum SelectionAction
+{
+    Replace,
+    Toggle,
+    Add
+}
+
 public class LevelEditorRenderContext : MeshRenderContext
 {
-    public event Action<ActorProxy> SelectActor;
+    public event Action<ActorProxy, SelectionAction> ActorPicked;
     /// <summary>An actor was right-clicked (not dragged) in the viewport, after it was selected</summary>
     public event Action<ActorProxy> ActorMenuRequested;
+    /// <summary>The actors drawn, changed only by <see cref="LoadActors"/>, <see cref="InsertActors"/>, <see cref="RemoveActors"/> and <see cref="UnloadLevel"/>, which keep <see cref="ActorProxy.IsInScene"/></summary>
     public List<ActorProxy> DrawList_3D = [];
 
     /// <summary>The editing session's actors, which the proxies in the draw list are views of</summary>
@@ -93,7 +102,49 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public readonly LightSprites LightSprites = new();
     public readonly HelperSprites HelperSprites = new();
-    public ActorProxy SelectedActor { get; set; }
+    private readonly List<ActorProxy> selectedActors = [];
+    private readonly HashSet<ActorProxy> selectedActorSet = [];
+    /// <summary>All currently selected actors, ordered by selection order (last item is the active/primary pivot)</summary>
+    public IReadOnlyList<ActorProxy> SelectedActors => selectedActors;
+    /// <summary>The most recently selected (active) actor, or null when nothing is selected</summary>
+    public ActorProxy PrimarySelectedActor => selectedActors.Count > 0 ? selectedActors[^1] : null;
+
+    /// <summary>
+    /// Replaces the selection: what the editor's selection is (<see cref="IActorEditorContext.Select"/>), which is the only one to set it. Taking an actor
+    /// out of the scene doesn't deselect it: the editor does that first
+    /// </summary>
+    public void SetSelection(IEnumerable<ActorProxy> actors)
+    {
+        //(read before it's cleared, in case it's a query of the selection itself)
+        var next = actors?.Where(a => a is not null).Distinct().ToArray() ?? [];
+        selectedActors.Clear();
+        selectedActorSet.Clear();
+        selectedActors.AddRange(next);
+        selectedActorSet.UnionWith(next);
+    }
+
+    /// <summary>Computes the next ordered selection list for a click action on <paramref name="actor"/></summary>
+    public static List<ActorProxy> ComputeNextSelection(IReadOnlyList<ActorProxy> current, ActorProxy actor, SelectionAction action)
+    {
+        var result = current is null ? new List<ActorProxy>() : [.. current];
+        switch (action)
+        {
+            case SelectionAction.Replace:
+                result.Clear();
+                if (actor is not null) result.Add(actor);
+                break;
+            case SelectionAction.Toggle:
+                if (actor is null) break;
+                if (!result.Remove(actor)) result.Add(actor);
+                break;
+            case SelectionAction.Add:
+                if (actor is null) break;
+                result.Remove(actor);
+                result.Add(actor);
+                break;
+        }
+        return result;
+    }
     public const int MaxHelperMarkers = 4096;
     public const float HelperDrawDistance = 50000;
     private int helperMarkers;
@@ -200,7 +251,7 @@ public class LevelEditorRenderContext : MeshRenderContext
         var actor = clicked switch
         {
             ActorProxy view => view,
-            AxisHitProxy => TransformWidget.Attach,
+            AxisHitProxy => TransformWidget.PivotActor,
             LightHandleHitProxy => LightGizmo.Attach as ActorProxy,
             SplineTangentHitProxy => SplineGizmo.Attach,
             SplinePointHitProxy point => point.Point,
@@ -323,7 +374,7 @@ public class LevelEditorRenderContext : MeshRenderContext
         return state;
     }
 
-    public bool IsActorSelected(ActorProxy actor) => actor is not null && actor == SelectedActor;
+    public bool IsActorSelected(ActorProxy actor) => actor is not null && selectedActorSet.Contains(actor);
 
     public override bool IsActorVisible(ActorProxy actor)
     {
@@ -343,7 +394,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     private bool IsHitProxyVisible(IHitProxy hitProxy) => hitProxy switch
     {
         ActorProxy actor => IsActorVisible(actor),
-        AxisHitProxy => TransformWidget.Attach is { } actor && IsActorVisible(actor),
+        AxisHitProxy => TransformWidget.HasVisibleTarget(this),
         LightHandleHitProxy => LightGizmo.Attach is ActorProxy light && IsActorVisible(light),
         SplineTangentHitProxy => SplineGizmo.Attach is { } loft && IsActorVisible(loft),
         SplinePointHitProxy point => IsActorVisible(point.Point),
@@ -462,9 +513,21 @@ public class LevelEditorRenderContext : MeshRenderContext
             };
             if (picked is not null)
             {
-                SelectActor?.Invoke(picked);
-                TransformWidget.Attach = picked;
-                if (button is MouseButtons.Right) ActorMenuRequested?.Invoke(picked);
+                if (button is MouseButtons.Right)
+                {
+                    if (!IsActorSelected(picked))
+                    {
+                        ActorPicked?.Invoke(picked, SelectionAction.Replace);
+                    }
+                    ActorMenuRequested?.Invoke(picked);
+                }
+                else
+                {
+                    SelectionAction action = modifiers.HasFlag(ModifierKeys.Control) ? SelectionAction.Toggle
+                        : modifiers.HasFlag(ModifierKeys.Shift) ? SelectionAction.Add
+                        : SelectionAction.Replace;
+                    ActorPicked?.Invoke(picked, action);
+                }
             }
             else if (selected is AxisHitProxy axisProxy)
             {
@@ -723,7 +786,7 @@ public class LevelEditorRenderContext : MeshRenderContext
         helperMarkers = 0;
         foreach (UIElement uiElem in DrawList_UI)
         {
-            if (uiElem == TransformWidget && TransformWidget.Attach is { } actor && !IsActorVisible(actor)) continue;
+            if (uiElem == TransformWidget && !TransformWidget.HasVisibleTarget(this)) continue;
             uiElem.Draw(this);
         }
         UIPrimitives.Render(this);
@@ -750,6 +813,7 @@ public class LevelEditorRenderContext : MeshRenderContext
         foreach (var decal in DrawList_3D.OfType<DecalActorProxy>()) decal.BindReceivers(this);
         foreach (var actor in actors)
         {
+            actor.IsInScene = true;
             AddHitProxies(actor);
         }
         if (!DrawList_UI.Contains(LightGizmo))
@@ -771,14 +835,6 @@ public class LevelEditorRenderContext : MeshRenderContext
         }
     }
 
-    public void UnloadActors(IList<ActorProxy> actors)
-    {
-        foreach (var actor in actors)
-        {
-            RemoveActor(actor);
-        }
-    }
-
     public void UnloadLevel()
     {
         decalReceivers = null;
@@ -786,10 +842,11 @@ public class LevelEditorRenderContext : MeshRenderContext
         EmptyCaches();
         ClearLights();
         HitProxies.Reset();
+        foreach (var actor in DrawList_3D) actor.IsInScene = false;
         DrawList_3D.DisposeAndClear();
         DrawList_UI.Clear();
-        TransformWidget.Attach = null;
-        SelectedActor = null;
+        TransformWidget.ClearTargets();
+        SetSelection(null);
         LightGizmo.Attach = null;
         SplineGizmo.Attach = null;
         HighlightedComponents.Clear();
@@ -815,11 +872,16 @@ public class LevelEditorRenderContext : MeshRenderContext
         base.DisposeResources();
     }
 
-    internal void RemoveActor(ActorProxy actor)
+    /// <summary>Stops drawing those of <paramref name="actors"/> that are drawn, in one pass over the scene however many there are</summary>
+    internal void RemoveActors(IReadOnlyList<ActorProxy> actors)
     {
+        var removed = actors?.Where(a => a.IsInScene).ToHashSet();
+        if (removed is not { Count: > 0 }) return;
         decalReceivers = null;
-        if (DrawList_3D.Remove(actor))
+        DrawList_3D.RemoveAll(removed.Contains);
+        foreach (var actor in removed)
         {
+            actor.IsInScene = false;
             actor.IsOutOfScene = true;
             foreach (var mesh in actor.Components.OfType<MeshComponentProxy>()) mesh.SetSceneMembership(false);
             HitProxies.RemoveAt(actor.HitID);
@@ -828,7 +890,6 @@ public class LevelEditorRenderContext : MeshRenderContext
                 HitProxies.RemoveAt(spline.PointHitProxy.HitID);
                 spline.OnSceneMembershipChanged();
             }
-            if (SelectedActor == actor) SelectedActor = null;
         }
     }
 
@@ -838,21 +899,37 @@ public class LevelEditorRenderContext : MeshRenderContext
         if (actor is SplineActorProxy spline) spline.PointHitProxy.HitID = HitProxies.Add(spline.PointHitProxy);
     }
 
-    internal void AddActor(ActorProxy actor) => InsertActor(DrawList_3D.Count, actor);
+    internal void AddActor(ActorProxy actor) => InsertActors([(DrawList_3D.Count, actor)]);
 
-    /// <summary>Adds an actor at a position in the draw list, such as where it was before a <see cref="SceneEdit"/> was abandoned</summary>
-    internal void InsertActor(int index, ActorProxy actor)
+    /// <summary>
+    /// Draws actors, each at its index in the draw list as it will be (as inserting them in order of index does, past the end going at the end), such as
+    /// where they were before a <see cref="SceneEdit"/> took them out. One already drawn stays where it is. Decals are rebound once, at the end
+    /// </summary>
+    internal void InsertActors(IReadOnlyList<(int Index, ActorProxy Actor)> entries)
     {
+        var adding = entries?.Where(e => !e.Actor.IsInScene).DistinctBy(e => e.Actor).OrderBy(e => e.Index).ToArray();
+        if (adding is not { Length: > 0 }) return;
         decalReceivers = null;
-        if (!DrawList_3D.Contains(actor))
+        //(merged with the list in one pass: inserting each would move the rest of the list each time)
+        var merged = new List<ActorProxy>(DrawList_3D.Count + adding.Length);
+        int next = 0;
+        foreach (var (index, actor) in adding)
         {
-            DrawList_3D.Insert(Math.Clamp(index, 0, DrawList_3D.Count), actor);
+            while (merged.Count < index && next < DrawList_3D.Count) merged.Add(DrawList_3D[next++]);
+            merged.Add(actor);
+        }
+        merged.AddRange(DrawList_3D.Skip(next));
+        DrawList_3D.Clear();
+        DrawList_3D.AddRange(merged);
+        foreach (var (_, actor) in adding)
+        {
+            actor.IsInScene = true;
             actor.IsOutOfScene = false;
             foreach (var mesh in actor.Components.OfType<MeshComponentProxy>()) mesh.SetSceneMembership(true);
-            foreach (var decal in DrawList_3D.OfType<DecalActorProxy>()) decal.BindReceivers(this);
             AddHitProxies(actor);
             (actor as SplineActorProxy)?.OnSceneMembershipChanged();
         }
+        foreach (var decal in DrawList_3D.OfType<DecalActorProxy>()) decal.BindReceivers(this);
     }
 
     /// <summary>What a hit ID picks, if it's registered</summary>

@@ -249,6 +249,7 @@ Texture2D<float4> ResolveHitTest : register(t1);
 #define LOAD_SAMPLE(texture, pixel, sampleIndex) texture.Load(int3(pixel, 0))
 #endif
 Texture2D<float4> ResolveBackdrop : register(t2);
+StructuredBuffer<uint> OutlinedHitBits : register(t3);
 
 struct PS_OUT_RESOLVE {
     float4 color : SV_TARGET0;
@@ -256,7 +257,7 @@ struct PS_OUT_RESOLVE {
 };
 
 cbuffer ResolveConstants : register(b4) {
-    int OutlinedHitID;         //MeshRenderContext.OutlinedHitID: the hit proxy whose pixels are outlined, -1 for none
+    int OutlinedWordCount;     //number of uint words in OutlinedHitBits; 0 for no outline
     int ScreenPreview;         //1 for a Screen preview (MeshRenderContext.BeginScreenPreview): SceneColor holds display-encoded sRGB [0, 1]
     int ScreenSplitX;          //Screen preview: pixels left of this X show the backdrop (SceneColorTexture's copy); <= 0 for none
 };
@@ -269,7 +270,10 @@ float4 HitTestSample(int2 pixel, int2 size) {
 }
 bool IsOutlined(float4 hitTest) {
     int3 bytes = int3(round(hitTest.rgb * 255));
-    return (bytes.r | (bytes.g << 8) | (bytes.b << 16)) == OutlinedHitID;
+    int id = bytes.r | (bytes.g << 8) | (bytes.b << 16);
+    uint word = (uint)id >> 5;
+    if (word >= (uint)OutlinedWordCount) return false;
+    return ((OutlinedHitBits[word] >> ((uint)id & 31u)) & 1u) != 0u;
 }
 //the widget and gizmos (FLAG_OVERLAY), drawn over the scene. What they cover is unknown, so the outline neither crosses nor surrounds them
 bool IsOverlay(float4 hitTest) {
@@ -282,7 +286,7 @@ static const int2 OuterOutlineOffsets[8] = {
     int2(-1, -1), int2(0, -1), int2(1, -1), int2(-1, 0), int2(1, 0), int2(-1, 1), int2(0, 1), int2(1, 1)
 };
 bool IsOnOutline(int2 pixel) {
-    if (OutlinedHitID < 0) return false;
+    if (OutlinedWordCount <= 0) return false;
     uint width, height;
 #if MSAA_SAMPLES > 1
     uint samples;

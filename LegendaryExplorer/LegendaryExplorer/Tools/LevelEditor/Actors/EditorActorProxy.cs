@@ -224,7 +224,6 @@ public class EditorActorProxy : ActorProxy
         Vector3 position = LocalToWorld.Translation;
         float size = Math.Max(4, 7 * context.WorldUnitsPerPixel(position));
         var (right, up) = context.GetViewAxes();
-        int hitId = Editor is null ? context.SelectedActor.HitID : HitID;
         Vector4 color = selected ? LevelEditorRenderContext.HighlightColor : category switch
         {
             "Navigation" => new(0.25f, 0.9f, 0.45f, 1),
@@ -233,7 +232,7 @@ public class EditorActorProxy : ActorProxy
             "Effects helpers" => new(1, 0.65f, 0.3f, 1),
             _ => new(0.85f, 0.85f, 0.85f, 1)
         };
-        context.Sprites.Add(context.HelperSprites.Get(context.Device), position, right * size, up * size, color, hitId);
+        context.Sprites.Add(context.HelperSprites.Get(context.Device), position, right * size, up * size, color, HitID);
         if (selected)
         {
             EnsureBounds();
@@ -241,7 +240,7 @@ public class EditorActorProxy : ActorProxy
                 context.ScreenLabels.Add(new(pixel.X, pixel.Y - 18, IsDraft ? "new" : $"#{Export.UIndex}"));
             Vector3 direction = Vector3.TransformNormal(Vector3.UnitX, LocalToWorld);
             if (direction.LengthSquared() > 0)
-                context.WorldPrimitives.AddLine(position, position + Vector3.Normalize(direction) * size * 3, color, hitId);
+                context.WorldPrimitives.AddLine(position, position + Vector3.Normalize(direction) * size * 3, color, HitID);
             if (extent != Vector3.Zero) context.DrawHighlightBounds(GetBounds());
         }
     }

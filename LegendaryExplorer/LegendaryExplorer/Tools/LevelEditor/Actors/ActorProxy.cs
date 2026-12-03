@@ -170,8 +170,6 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     public virtual string DuplicateRefusal => ActorCloning.Refusal(this);
     /// <summary>Why it can't be copied (for Paste, into its own level or another), or null</summary>
     public string CopyRefusal => ActorCloning.Refusal(this, null);
-    /// <summary>Whether it can be copied (<see cref="CopyRefusal"/>), which the actor menu's Copy is enabled by</summary>
-    public bool CanCopy => CopyRefusal is null;
     /// <summary>Why it can't be opened in Package Editor, or null</summary>
     public string PackageEditorRefusal => IsDraft ? "It's new: it has no export to open until it's committed." : null;
 
@@ -209,7 +207,6 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         OnPropertyChanged(nameof(UpgradeRefusal));
         OnPropertyChanged(nameof(DuplicateRefusal));
         OnPropertyChanged(nameof(CopyRefusal));
-        OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(PackageEditorRefusal));
     }
 
@@ -224,7 +221,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// Takes the actor out of the scene as one undo step for the caller to record: a draft outright, a committed actor as a pending deletion, with its
     /// reference check (<paramref name="plan"/>, made with <see cref="GetDeletionRepairs"/>). Its package is untouched until Commit Changes
     /// </summary>
-    public virtual IUndoAction Delete(ActorDeletionPlan plan) => PendingActorDeletion.Delete(this, plan);
+    public virtual IUndoAction Delete(ActorDeletionPlan plan) => PendingActorDeletion.Delete([(this, plan)]);
 
     /// <summary>Takes a draft out of the scene (<see cref="Delete"/>), which needs no reference check</summary>
     public IUndoAction DeleteDraft() => IsDraft ? Delete(null) : throw new InvalidOperationException("Only an uncommitted actor can be deleted without a reference check.");
@@ -1074,7 +1071,13 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         }
     }
 
-    /// <summary>Whether it was taken out of the scene and not put back (<see cref="LevelEditorRenderContext.RemoveActor"/>): a view kept for undo</summary>
+    /// <summary>
+    /// Whether it's drawn in its editor's scene (<see cref="LevelEditorRenderContext.DrawList_3D"/>): kept by the scene's own adds and removes, so it's
+    /// known without looking through the scene
+    /// </summary>
+    internal bool IsInScene { get; set; }
+
+    /// <summary>Whether it was taken out of the scene and not put back (<see cref="LevelEditorRenderContext.RemoveActors"/>): a view kept for undo</summary>
     internal bool IsOutOfScene
     {
         get => isOutOfScene;
@@ -1212,7 +1215,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
             retained = null;
             if (--view.historyOwners != 0) return;
             view.OwningFile?.RetainedActors.Remove(view);
-            if (view.Editor?.RenderContext.DrawList_3D.Contains(view) != true)
+            if (!view.IsInScene)
             {
                 view.Dispose();
                 //an undone placement or copy that history has let go of: its proposed name is free again

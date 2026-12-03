@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
@@ -8,13 +9,13 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// Unless <see cref="Complete"/> is called before it's disposed, each step is undone in reverse order: views it attached are taken out again,
 /// views it detached are put back where they were, and the selection is restored. Packages are never touched. Only one can be open on a scene at a time.
 /// It never disposes a view: a detached one belongs to whoever detached it (an undo step that can attach the same view again), as does one
-/// attached by an edit that was abandoned. Views join and leave their owning file's actors and the editor's (<see cref="IActorEditorContext.OnViewAttached"/>)
+/// attached by an edit that was abandoned. Views join and leave their owning file's actors and the editor's (<see cref="IActorEditorContext.OnViewsAttached"/>)
 /// </summary>
 public sealed class SceneEdit : IDisposable
 {
     private readonly IActorEditorContext editor;
     private readonly LevelEditorRenderContext scene;
-    private readonly ActorProxy selection;
+    private readonly ActorProxy[] selection;
     private readonly List<Action> undo = [];
     private bool finished;
 
@@ -24,33 +25,49 @@ public sealed class SceneEdit : IDisposable
         //a nested edit would complete or roll back part of the outer one's steps on its own
         if (scene.IsEditingScene) throw new InvalidOperationException("Another change to the scene is in progress.");
         this.editor = editor;
-        selection = scene.SelectedActor;
+        selection = [.. scene.SelectedActors];
         scene.IsEditingScene = true;
     }
 
-    /// <summary>Draws a view, as one of its owning file's actors</summary>
-    public void Attach(ActorProxy view, int? sceneIndex = null, int? fileIndex = null)
+    /// <summary>Draws views, as their owning files' actors, after those already drawn</summary>
+    public void Attach(params IReadOnlyList<ActorProxy> views) => AttachEntries([.. views.Select(v => (v, (int?)null, (int?)null))]);
+
+    /// <summary>Draws views where they were before they were detached (as <see cref="Detach"/> gives them): at an index in the scene, and in their file's actors</summary>
+    public void AttachAt(IReadOnlyList<(ActorProxy View, int SceneIndex, int FileIndex)> placed) =>
+        AttachEntries([.. placed.Select(p => (p.View, (int?)p.SceneIndex, (int?)p.FileIndex))]);
+
+    //(one decal rebind, one outliner sort and one dirty update for each file, however many there are)
+    private void AttachEntries(IReadOnlyList<(ActorProxy View, int? SceneIndex, int? FileIndex)> entries)
     {
         ObjectDisposedException.ThrowIf(finished, this);
-        ObjectDisposedException.ThrowIf(view.IsDisposed, view);
-        if (scene.DrawList_3D.Contains(view)) throw new InvalidOperationException($"{view.DisplayText} is already in the scene.");
-        var file = view.OwningFile;
-        RequireWritable(file);
-        //recorded first, so a failure part way through adding it still removes it
+        if (entries.Count == 0) return;
+        var batch = entries.Select(e => e.View).ToArray();
+        var drawn = InScene(batch);
+        var seen = new HashSet<ActorProxy>();
+        foreach (var view in batch)
+        {
+            ObjectDisposedException.ThrowIf(view.IsDisposed, view);
+            if (!seen.Add(view) || drawn.ContainsKey(view)) throw new InvalidOperationException($"{view.DisplayText} is already in the scene.");
+            RequireWritable(view.OwningFile);
+        }
+        //recorded first, so a failure part way through adding them still removes them
         undo.Add(() =>
         {
-            scene.RemoveActor(view);
-            if (file?.Actors.Remove(view) == true) file.RecalculateDirty();
-            editor.OnViewDetached(view);
+            scene.RemoveActors(batch);
+            RemoveFromFiles(batch);
+            editor.OnViewsDetached(batch);
         });
-        if (sceneIndex is { } index) scene.InsertActor(index, view);
-        else scene.AddActor(view);
-        if (file is not null && !file.Actors.Contains(view))
+        int end = scene.DrawList_3D.Count;
+        scene.InsertActors([.. entries.Select((e, i) => (e.SceneIndex ?? end + i, e.View))]);
+        var files = new HashSet<OpenLevelFile>();
+        foreach (var (view, _, fileIndex) in entries.OrderBy(e => e.FileIndex ?? int.MaxValue))
         {
+            if (view.OwningFile is not { } file || file.Actors.Contains(view)) continue;
             file.Actors.Insert(Math.Clamp(fileIndex ?? file.Actors.Count, 0, file.Actors.Count), view);
-            file.RecalculateDirty();
+            files.Add(file);
         }
-        editor.OnViewAttached(view);
+        foreach (var file in files) file.RecalculateDirty();
+        editor.OnViewsAttached(batch);
     }
 
     // A read-only file's actors aren't added or taken out, whether by an edit or by undoing or redoing one: a commit leaves its new or deleted actors
@@ -60,43 +77,86 @@ public sealed class SceneEdit : IDisposable
         if (file?.IsReadOnly == true) throw new InvalidOperationException($"{file.FileName} is read-only.");
     }
 
-    /// <summary>Stops drawing a view and removes it from its owning file's actors</summary>
-    public void Detach(ActorProxy view)
+    /// <summary>Stops drawing views and removes them from their owning files' actors. They're deselected, without the selection being shown anew</summary>
+    /// <returns>Where each was, in the scene and in its file's actors, for <see cref="AttachAt"/> to put it back</returns>
+    public IReadOnlyList<(ActorProxy View, int SceneIndex, int FileIndex)> Detach(params IReadOnlyList<ActorProxy> views)
     {
         ObjectDisposedException.ThrowIf(finished, this);
-        int index = scene.DrawList_3D.IndexOf(view);
-        if (index < 0) throw new InvalidOperationException($"{view.DisplayText} isn't in the scene.");
-        var file = view.OwningFile;
-        RequireWritable(file);
-        int fileIndex = file?.Actors.IndexOf(view) ?? -1;
+        if (views.Count == 0) return [];
+        var batch = views.ToArray();
+        var sceneIndexes = InScene(batch);
+        var placed = new List<(ActorProxy View, int SceneIndex, OpenLevelFile File, int FileIndex)>(batch.Length);
+        var seen = new HashSet<ActorProxy>();
+        foreach (var group in batch.GroupBy(v => v.OwningFile))
+        {
+            RequireWritable(group.Key);
+            var fileIndexes = group.Key is null ? [] : IndexesIn(group.Key.Actors, group.ToArray());
+            foreach (var view in group)
+            {
+                if (!seen.Add(view)) throw new InvalidOperationException($"{view.DisplayText} was listed more than once.");
+                if (!sceneIndexes.TryGetValue(view, out int sceneIndex)) throw new InvalidOperationException($"{view.DisplayText} isn't in the scene.");
+                placed.Add((view, sceneIndex, group.Key, fileIndexes.GetValueOrDefault(view, -1)));
+            }
+        }
         undo.Add(() =>
         {
-            scene.InsertActor(index, view);
-            if (fileIndex >= 0 && !file.Actors.Contains(view))
+            //(in order, so each goes back where it was among those put back before it)
+            scene.InsertActors([.. placed.OrderBy(p => p.SceneIndex).Select(p => (p.SceneIndex, p.View))]);
+            var files = new HashSet<OpenLevelFile>();
+            foreach (var (view, _, file, fileIndex) in placed.Where(p => p.FileIndex >= 0).OrderBy(p => p.FileIndex))
             {
+                if (file.Actors.Contains(view)) continue;
                 file.Actors.Insert(Math.Min(fileIndex, file.Actors.Count), view);
-                file.RecalculateDirty();
+                files.Add(file);
             }
-            editor.OnViewAttached(view);
+            foreach (var file in files) file.RecalculateDirty();
+            editor.OnViewsAttached(batch);
         });
-        if (scene.SelectedActor == view) editor.Select(null);
-        scene.RemoveActor(view);
-        if (fileIndex >= 0)
-        {
-            file.Actors.RemoveAt(fileIndex);
-            file.RecalculateDirty();
-        }
-        editor.OnViewDetached(view);
+        editor.Deselect(batch);
+        scene.RemoveActors(batch);
+        RemoveFromFiles(batch);
+        editor.OnViewsDetached(batch);
+        return [.. placed.Select(p => (p.View, p.SceneIndex, p.FileIndex))];
     }
 
-    /// <summary>Selects <paramref name="view"/> if it's still drawn, or else nothing: for an undo step putting back the selection it began with</summary>
-    public void Reselect(ActorProxy view) => Select(view is { IsDisposed: false } && scene.DrawList_3D.Contains(view) ? view : null);
+    //the scene positions of those of views that are drawn, found in one pass over the scene
+    private Dictionary<ActorProxy, int> InScene(IReadOnlyCollection<ActorProxy> views) => IndexesIn(scene.DrawList_3D, views);
 
-    /// <summary>Selects a view (or nothing) through the editor; abandoning the edit restores the selection it began with</summary>
-    public void Select(ActorProxy view)
+    private static Dictionary<ActorProxy, int> IndexesIn(IReadOnlyList<ActorProxy> list, IReadOnlyCollection<ActorProxy> items)
+    {
+        var wanted = items.ToHashSet();
+        var found = new Dictionary<ActorProxy, int>(wanted.Count);
+        for (int i = 0; i < list.Count && found.Count < wanted.Count; i++)
+        {
+            if (wanted.Contains(list[i])) found.TryAdd(list[i], i);
+        }
+        return found;
+    }
+
+    private static void RemoveFromFiles(IReadOnlyList<ActorProxy> views)
+    {
+        foreach (var group in views.Where(v => v.OwningFile is not null).GroupBy(v => v.OwningFile))
+        {
+            var file = group.Key;
+            var listed = IndexesIn(file.Actors, group.ToArray());
+            if (listed.Count == 0) continue;
+            file.Actors.RemoveRange(listed.Keys);
+            file.RecalculateDirty();
+        }
+    }
+
+    /// <summary>Selects those of <paramref name="views"/> still drawn, through the editor: for an undo step putting back the selection it began with</summary>
+    public void Reselect(IReadOnlyList<ActorProxy> views)
     {
         ObjectDisposedException.ThrowIf(finished, this);
-        editor.Select(view);
+        editor.Reselect(views ?? []);
+    }
+
+    /// <summary>Selects views (or, with none, nothing) through the editor; abandoning the edit restores the selection it began with</summary>
+    public void Select(params IReadOnlyList<ActorProxy> views)
+    {
+        ObjectDisposedException.ThrowIf(finished, this);
+        editor.Select(views);
     }
 
     /// <summary>Makes a model change that <paramref name="revert"/> undoes if the edit is abandoned</summary>

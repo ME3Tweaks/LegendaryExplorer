@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.Packages;
 
@@ -31,12 +33,22 @@ public interface IActorEditorContext
     /// <summary>The loaded, writable level that can receive a migrated decal.</summary>
     ExportEntry GetDecalDestinationLevel(IMEPackage package) => null;
 
-    /// <summary>A <see cref="SceneEdit"/> drew a view, which is now one of the editor's actors</summary>
-    void OnViewAttached(ActorProxy view) { }
+    /// <summary>A <see cref="SceneEdit"/> drew views, which are now among the editor's actors</summary>
+    void OnViewsAttached(IReadOnlyList<ActorProxy> views) { }
 
-    /// <summary>A <see cref="SceneEdit"/> stopped drawing a view (without disposing it), which is no longer one of the editor's actors</summary>
-    void OnViewDetached(ActorProxy view) { }
+    /// <summary>A <see cref="SceneEdit"/> stopped drawing views (without disposing them), which are no longer among the editor's actors</summary>
+    void OnViewsDetached(IReadOnlyList<ActorProxy> views) { }
 
-    /// <summary>Selects an actor, or nothing, as the editor's own selection (with its inspector and gizmos)</summary>
-    void Select(ActorProxy actor) => RenderContext.SelectedActor = actor;
+    /// <summary>Replaces the editor's selection with <paramref name="actors"/>, or none (the last is the active one, the widget's pivot), and shows it</summary>
+    void Select(IReadOnlyList<ActorProxy> actors) => RenderContext.SetSelection(actors);
+
+    /// <summary>Takes <paramref name="actors"/> out of the editor's selection, leaving the rest as they are, without showing the selection anew</summary>
+    void Deselect(IReadOnlyCollection<ActorProxy> actors)
+    {
+        var going = actors.ToHashSet();
+        if (RenderContext.SelectedActors.Any(going.Contains)) RenderContext.SetSelection([.. RenderContext.SelectedActors.Where(a => !going.Contains(a))]);
+    }
+
+    /// <summary>Selects those of <paramref name="actors"/> still in the scene, such as what was selected before a step that's undone</summary>
+    void Reselect(IEnumerable<ActorProxy> actors) => Select([.. actors.Where(a => a is { IsDisposed: false, IsInScene: true })]);
 }

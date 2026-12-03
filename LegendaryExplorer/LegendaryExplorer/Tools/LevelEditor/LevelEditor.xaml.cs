@@ -62,16 +62,6 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         private set => SetProperty(ref _game, value);
     }
 
-    private ActorProxy selectedActor;
-    public ActorProxy SelectedActor
-    {
-        get => selectedActor;
-        set
-        {
-            SelectActor(value, true);
-        }
-    }
-
     private bool isDirty;
     public bool IsDirty
     {
@@ -208,6 +198,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         PendingChanges = [new CollectionContainer { Collection = PendingChangesView }, new CollectionContainer { Collection = pendingDeletionActors }];
         ((INotifyCollectionChanged)PendingChangesView).CollectionChanged += (_, _) => OnPendingChangeCountChanged();
         pendingDeletionActors.CollectionChanged += (_, _) => OnPendingChangeCountChanged();
+        Actors.CollectionChanged += (_, _) => OnPropertyChanged(nameof(OutlinerActorCountText));
         OpenFiles.CollectionChanged += (_, _) =>
         {
             UpdatePlacementOptions();
@@ -292,7 +283,12 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         if (UseFrustumCulling) viewFrustum.Update(RenderContext.Camera.ViewProjectionMatrix, depthClipEnabled: false);
         RenderContext.CullingFrustum = UseFrustumCulling ? viewFrustum : null;
         RenderContext.ShowHidden = ShowHidden;
-        RenderContext.OutlinedHitID = ShowSelectionOutline && selectedActor is not null ? selectedActor.HitID : -1;
+        outlinedHitIds.Clear();
+        if (ShowSelectionOutline)
+        {
+            foreach (ActorProxy selected in RenderContext.SelectedActors) outlinedHitIds.Add(selected.HitID);
+        }
+        RenderContext.SetOutlinedHitIDs(outlinedHitIds);
         visibleActors.Clear();
         foreach (ActorProxy actor in RenderContext.DrawList_3D)
         {
@@ -310,6 +306,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     //the frame's actors, which every render pass goes through
     private readonly List<ActorProxy> visibleActors = [];
+    //reused per frame to avoid allocating a hit-ID list when updating selection outlines
+    private readonly List<int> outlinedHitIds = [];
     //(DoRenderPass, made once rather than each frame)
     private Action<RenderPass> doRenderPass;
 
@@ -323,7 +321,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             int hitID = actor.HitID;
             RenderContext.CurrentHitTestId = new Vector3((hitID & 0xFF) / 255f, ((hitID >> 8) & 0xFF) / 255f, ((hitID >> 16) & 0xFF) / 255f);
             //(not while the material editor is open: the selection is often what its edits are seen on)
-            if (actor == selectedActor && !IsMaterialEditing)
+            if (RenderContext.IsActorSelected(actor) && !IsMaterialEditing)
             {
                 RenderContext.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Selected;
             }
@@ -332,19 +330,13 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
     }
 
-    private void ViewportActorSelect(ActorProxy actor)
-    {
-        if (actor is null) SelectActor(null, false);
-        else SelectAndRevealActor(actor, false);
-    }
-
     /// <summary>Opens the outliner's actor menu over the viewport, for an actor right-clicked there</summary>
     private void ViewportActorMenu(ActorProxy actor)
     {
         //(after the release has finished routing, so the menu taking the mouse doesn't interrupt the viewport's handling of it)
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (actor != selectedActor) return;
+            if (!RenderContext.IsActorSelected(actor)) return;
             //where its Paste puts a copy
             viewportMenuPoint = Mouse.GetPosition(SceneViewer);
             var menu = (ContextMenu)FindResource("ActorContextMenu");
@@ -353,62 +345,6 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             menu.Placement = PlacementMode.MousePoint;
             menu.IsOpen = true;
         });
-    }
-
-    private void SelectActor(ActorProxy actor, bool focus)
-    {
-        // A handle drag belongs to the light it started on, so it's recorded before the gizmo moves to another
-        if (actor != selectedActor)
-        {
-            RenderContext.LightGizmo.EndDrag();
-            RenderContext.SplineGizmo.EndDrag();
-        }
-        var prev = selectedActor;
-        RenderContext.SelectedActor = actor;
-        if (SetProperty(ref selectedActor, actor, nameof(SelectedActor)))
-        {
-            if (prev is not null)
-            {
-                prev.PropertyChanged -= OnActorPropertyChanged;
-            }
-            if (prev is ILightProxy { Light: { } prevLight })
-            {
-                prevLight.PropertyChanged -= OnSelectedLightChanged;
-            }
-            if (selectedActor is not null)
-            {
-                selectedActor.PropertyChanged += OnActorPropertyChanged;
-                _preEditSnapshot = selectedActor.SnapshotTransform();
-            }
-            else
-            {
-                _preEditSnapshot = null;
-            }
-            _preEditLightSettings = null;
-            if (selectedActor is ILightProxy { Light: { } light })
-            {
-                light.PropertyChanged += OnSelectedLightChanged;
-                _preEditLightSettings = light.Settings;
-            }
-            RenderContext.LightGizmo.Attach = selectedActor as ILightProxy;
-            OnPropertyChanged(nameof(SelectedLight));
-            OnPropertyChanged(nameof(IsLightSelected));
-            OnPropertyChanged(nameof(SelectedDecal));
-            OnPropertyChanged(nameof(IsDecalSelected));
-            SelectedDecal?.RefreshFilterCandidates();
-            RenderContext.SplineGizmo.Attach = selectedActor as SplineActorProxy;
-            OnPropertyChanged(nameof(SelectedSpline));
-            OnPropertyChanged(nameof(IsSplineSelected));
-            RefreshMeshChoices();
-            RefreshLightingDiagnostics();
-            RefreshCommandStates();
-        }
-        RenderContext.TransformWidget.Attach = selectedActor is { CanEditTransform: true, HasSpatialRepresentation: true }
-            ? selectedActor : null;
-        if (focus && selectedActor is { HasSpatialRepresentation: true })
-        {
-            FocusOnBounds(selectedActor.GetBounds());
-        }
     }
 
     //UE3's editor viewports are top, front, side and perspective. Shipping levels with views mostly have a camera only in the perspective one
@@ -585,15 +521,20 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     /// <returns>The new views</returns>
     private List<ActorProxy> RebuildCollection(ExportEntry collection, OpenLevelFile file)
     {
+        var removed = new List<ActorProxy>();
         for (int i = file.Actors.Count - 1; i >= 0; i--)
         {
             if (file.Actors[i].Export == collection || file.Actors[i].CollectionOwner == collection)
             {
                 //(a caller that reselects it does so by its export)
-                if (file.Actors[i] == SelectedActor) SelectedActor = null;
-                RenderContext.Registry.Invalidate(file.Actors[i].Export);
-                RemoveActor(file.Actors[i]);
+                removed.Add(file.Actors[i]);
             }
+        }
+        if (removed.Count > 0) RemoveFromSelection(removed);
+        foreach (var actor in removed)
+        {
+            RenderContext.Registry.Invalidate(actor.Export);
+            RemoveActor(actor);
         }
         var views = file.Package.GetEntry(collection.UIndex) is ExportEntry newCollection ? CreateActorViews(newCollection, file) : [];
         foreach (var view in views) AddActor(view, false);
@@ -617,56 +558,85 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     public void RemoveActor(ActorProxy actor)
     {
-        if (Actors.Remove(actor))
-        {
-            actor.Detach();
-            actor.OwningFile?.Actors.Remove(actor);
-            RenderContext.RemoveActor(actor);
-            actor.Dispose();
-        }
+        if (!Actors.Contains(actor)) return;
+        RemoveFromSelection([actor]);
+        MutateActors(() => Actors.Remove(actor));
+        actor.Detach();
+        actor.OwningFile?.Actors.Remove(actor);
+        RenderContext.RemoveActors([actor]);
+        actor.Dispose();
     }
 
     public void AddActor(ActorProxy actor, bool sort = true)
     {
         if (!Actors.Contains(actor))
         {
-            Actors.Add(actor);
-            actor.ResolveAttachment(Actors);
-            actor.OwningFile?.Actors.Add(actor);
-            RenderContext.AddActor(actor);
-            if (sort)
+            MutateActors(() =>
             {
-                Actors.Sort(a => a.SortIndex);
-            }
+                Actors.Add(actor);
+                actor.ResolveAttachment(Actors);
+                actor.OwningFile?.Actors.Add(actor);
+                RenderContext.AddActor(actor);
+                if (sort)
+                {
+                    Actors.Sort(a => a.SortIndex);
+                }
+            });
         }
     }
 
-    //a scene edit has already drawn the view and made it one of its file's actors
-    void IActorEditorContext.OnViewAttached(ActorProxy view)
+    //a scene edit has already drawn the views and made them their files' actors
+    void IActorEditorContext.OnViewsAttached(IReadOnlyList<ActorProxy> views)
     {
-        if (Actors.Contains(view)) return;
-        Actors.Add(view);
-        view.ResolveAttachment(Actors);
-        view.OwningFile?.ReattachTo([view]);
-        Actors.Sort(a => a.SortIndex);
-        //back in the scene, its light is too
-        if (view is ILightProxy light) OnLightEdited(light);
+        var added = views.Except(Actors).ToList();
+        if (added.Count == 0) return;
+        MutateActors(() =>
+        {
+            Actors.AddRange(added);
+            foreach (var view in added) view.ResolveAttachment(Actors);
+            foreach (var group in added.Where(v => v.OwningFile is not null).GroupBy(v => v.OwningFile))
+            {
+                group.Key.ReattachTo(group.ToArray());
+            }
+            Actors.Sort(a => a.SortIndex);
+        });
+        foreach (var light in added.OfType<ILightProxy>()) OnLightEdited(light);
         UpdateGlobalDirtyState();
     }
 
-    //the view isn't disposed: the scene edit's caller (an undo step) can attach it again
-    void IActorEditorContext.OnViewDetached(ActorProxy view)
+    //the views aren't disposed: the scene edit's caller (an undo step) can attach them again. The scene edit deselected them first (Deselect)
+    void IActorEditorContext.OnViewsDetached(IReadOnlyList<ActorProxy> views)
     {
-        if (!Actors.Remove(view)) return;
-        if (SelectedActor == view) SelectedActor = null;
-        view.Detach();
-        //out of the scene (pending deletion), its light no longer lights it
-        if (view is ILightProxy light) OnLightEdited(light);
+        var going = views.ToHashSet();
+        var removed = Actors.Where(going.Contains).ToList();
+        if (removed.Count == 0) return;
+        //(one goes as a removal, which the Outliner applies as it is; more, in one pass over the list, which the Outliner regroups once)
+        MutateActors(() =>
+        {
+            if (removed.Count == 1) Actors.Remove(removed[0]);
+            else Actors.ReplaceAll([.. Actors.Where(a => !going.Contains(a))]);
+        });
+        foreach (var view in removed)
+        {
+            view.Detach();
+            if (view is ILightProxy light) OnLightEdited(light);
+        }
         UpdateGlobalDirtyState();
     }
 
     //without focusing the camera, which would also throw off a drag that's moving the selection
-    void IActorEditorContext.Select(ActorProxy actor) => ViewportActorSelect(actor);
+    void IActorEditorContext.Select(IReadOnlyList<ActorProxy> actors)
+    {
+        SetSelection(actors, focus: false);
+        if (RenderContext.PrimarySelectedActor is { } primary)
+        {
+            if (!ActorFilter(primary)) ActorFilter_TextBox.Clear();
+            RevealActorInOutliner(primary);
+        }
+    }
+
+    //(leaving the Outliner's scroll and filter as they are)
+    void IActorEditorContext.Deselect(IReadOnlyCollection<ActorProxy> actors) => RemoveFromSelection(actors);
 
     #endregion
 
@@ -718,12 +688,27 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         //wherever focus is, if no control used the key
-        if (e.Key is Key.Escape && (placing is not null || sculpting is not null))
+        if (e.Key is Key.Escape)
         {
-            EndPlacement();
-            EndSculpting();
-            e.Handled = true;
-            return;
+            if (RenderContext.IsDragging)
+            {
+                CancelViewportDrag();
+                e.Handled = true;
+                return;
+            }
+            if (placing is not null || sculpting is not null)
+            {
+                EndPlacement();
+                EndSculpting();
+                e.Handled = true;
+                return;
+            }
+            if (Keyboard.FocusedElement is not (TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) && HasSelection)
+            {
+                ClearSelection();
+                e.Handled = true;
+                return;
+            }
         }
         if (Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) return;
 
@@ -732,7 +717,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             Key.F => FocusSelectedCommand,
             Key.L => ToggleLocalCoordsCommand,
             Key.NumPad5 => ToggleOrthoViewCommand,
-            Key.Delete => DeleteActorCommand,
+            //(with nothing selected, the key is left for whatever else wants it)
+            Key.Delete when HasSelection => DeleteActorCommand,
             _ => null
         };
         if (command?.CanExecute(null) == true)
@@ -785,12 +771,13 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         LoadRelatedLevelsCommand = new GenericCommand(LoadRelatedLevels, () => CanEditScene && PackageIsLoaded());
         FocusSelectedCommand = new GenericCommand(() =>
         {
-            if (SelectedActor is not null)
+            if (PrimarySelectedActor is { } primary)
             {
-                SelectAndRevealActor(SelectedActor, false);
-                FocusOnBounds(SelectedActor.GetBounds());
+                if (!ActorFilter(primary)) ActorFilter_TextBox.Clear();
+                RevealActorInOutliner(primary);
+                FocusOnSelectionBounds();
             }
-        }, () => PackageIsLoaded() && SelectedActor is { HasSpatialRepresentation: true });
+        }, () => PackageIsLoaded() && RenderContext.SelectedActors.Any(a => a.HasSpatialRepresentation));
         ToggleLocalCoordsCommand = new GenericCommand(() => { CancelViewportDrag(); UseLocalCoordsForWidget = !UseLocalCoordsForWidget; }, PackageIsLoaded);
         OpenInPackageEditorCommand = new GenericCommand(() =>
         {
@@ -799,15 +786,13 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         OpenRecentSetCommand = new RelayCommand(obj => { if (obj is RecentFileSet set) OpenRecentFileSet(set); });
         UndoCommand = new GenericCommand(Undo);
         RedoCommand = new GenericCommand(Redo);
-        DeleteActorCommand = new RelayCommand(DeleteActor, parameter => CanMutateScene
-            && (parameter as ActorProxy ?? SelectedActor) is { DeleteRefusal: null });
-        DuplicateActorCommand = new RelayCommand(DuplicateActor, parameter => CanMutateScene
-            && (parameter as ActorProxy ?? SelectedActor) is { DuplicateRefusal: null });
-        // (enabled by CanCopy and CanPaste, which their refusals notify)
+        // The actor menu's items are enabled by what it found when it opened (UpdateContextMenuState), and Copy and Paste by CanPaste, which its refusal
+        // notifies: checking every selected actor's refusals whenever WPF asks would be slow, and WPF doesn't ask when they change. What they run checks again
+        DeleteActorCommand = new RelayCommand(DeleteActor);
+        DuplicateActorCommand = new RelayCommand(DuplicateActor);
         CopyActorCommand = new RelayCommand(parameter => CopyActor(parameter));
         PasteActorCommand = new RelayCommand(parameter => PasteActor(parameter as ContextMenu));
-        UpgradeActorCommand = new RelayCommand(UpgradeActor, parameter => CanMutateScene
-            && (parameter as ActorProxy ?? SelectedActor) is { UpgradeRefusal: null });
+        UpgradeActorCommand = new RelayCommand(UpgradeActor);
         ToggleOrthoViewCommand = new GenericCommand(() => IsOrthographicView = !IsOrthographicView);
         FocusFileCommand = new RelayCommand(parameter =>
         {
@@ -963,7 +948,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void ActorContextMenu_Opened(object sender, RoutedEventArgs e)
     {
-        ((sender as FrameworkElement)?.DataContext as ActorProxy)?.NotifyRefusals();
+        UpdateContextMenuState((sender as FrameworkElement)?.DataContext as ActorProxy);
         NotifyPasteRefusal();
     }
 
@@ -1005,11 +990,19 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
     }
 
-    private void OnWidgetDragComplete(ActorProxy actor, TransformSnapshot before, TransformSnapshot after)
+    private void OnWidgetDragComplete(IReadOnlyList<(ActorProxy Actor, TransformSnapshot Before, TransformSnapshot After)> changes)
     {
-        if (before.Equals(after)) return;
-        UndoHistory.Push(new TransformAction(actor, before, after, $"Drag {actor.ActorName}"));
-        _preEditSnapshot = after;
+        if (changes is null || changes.Count == 0) return;
+        if (changes.Count == 1)
+        {
+            var (actor, before, after) = changes[0];
+            UndoHistory.Push(new TransformAction(actor, before, after, $"Drag {actor.ActorName}"));
+            if (actor == selectedActor) _preEditSnapshot = after;
+        }
+        else
+        {
+            UndoHistory.Push(new MultiTransformAction(changes, $"Drag {changes.Count} actors"));
+        }
     }
 
     #region Window Lifecycle
@@ -1045,7 +1038,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         RenderContext.PackageCache.PackageUpdated -= QueuePreviewUpdate;
         RenderContext.UpdateScene -= UpdateScene;
         RenderContext.RenderScene -= RenderScene;
-        RenderContext.SelectActor -= ViewportActorSelect;
+        RenderContext.ActorPicked -= ViewportActorPicked;
         RenderContext.ActorMenuRequested -= ViewportActorMenu;
 
         UndoHistory.PropertyChanged -= UndoHistory_PropertyChanged;
@@ -1061,7 +1054,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     {
         RenderContext.UpdateScene += UpdateScene;
         RenderContext.RenderScene += RenderScene;
-        RenderContext.SelectActor += ViewportActorSelect;
+        RenderContext.ActorPicked += ViewportActorPicked;
         RenderContext.ActorMenuRequested += ViewportActorMenu;
 
         if (!string.IsNullOrEmpty(FileQueuedForLoad))

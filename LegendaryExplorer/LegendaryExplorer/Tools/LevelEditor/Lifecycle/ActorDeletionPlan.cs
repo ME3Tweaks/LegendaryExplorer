@@ -30,25 +30,27 @@ public sealed record DeletionChoice(IReadOnlyList<ActorProxy> Going, ActorDeleti
     public int Detached => Plans.Sum(p => p.DetachedActors);
 }
 
-/// <summary>What's attached to an actor being deleted, for deciding what goes with it (<see cref="ActorDeletionPlan.FindAttachedAsync"/>)</summary>
-/// <param name="All">Everything attached that can go with it</param>
-/// <param name="Least">Only what it can't be deleted without: those that refer to it other than by attachment, or to another that does</param>
+/// <summary>What's attached to actor(s) being deleted, for deciding what goes with them (<see cref="ActorDeletionPlan.FindAttachedAsync"/>)</summary>
+/// <param name="All">Everything attached that can go with them</param>
+/// <param name="Least">Only what they can't be deleted without: those that refer to them other than by attachment, or to another that does</param>
 /// <param name="Blockers">What those references are</param>
-public sealed record AttachedDependents(DeletionChoice All, DeletionChoice Least, IReadOnlyList<string> Blockers)
+/// <param name="BaseCount">How many leading actors in <see cref="All"/>/<see cref="Least"/> are the originally requested deletion targets</param>
+public sealed record AttachedDependents(DeletionChoice All, DeletionChoice Least, IReadOnlyList<string> Blockers, int BaseCount = 1)
 {
     /// <summary>The question to ask, which says what each answer leaves attached to what goes. What's chained under a kept actor stays attached to it</summary>
     public string Question()
     {
         static string Names(IEnumerable<ActorProxy> actors) => ActorDeletionPlan.Listed(actors.Select(a => a.ActorName).ToArray());
-        string actor = All.Going[0].ActorName;
-        var required = Least.Going.Skip(1).ToArray();
-        var optional = All.Going.Skip(1).Except(required).ToArray();
+        string subject = BaseCount == 1 ? All.Going[0].ActorName : "the selected actors";
+        string subjectPronoun = BaseCount == 1 ? "it" : "them";
+        var required = Least.Going.Skip(BaseCount).ToArray();
+        var optional = All.Going.Skip(BaseCount).Except(required).ToArray();
         string them = (optional.Length > 0 ? optional.Length : required.Length) == 1 ? "it" : "them";
         string message = required.Length == 0
-            ? $"{(optional.Length == 1 ? "This actor is" : "These actors are")} attached to {actor}. Delete {them} too?\n\n{Names(optional)}"
-            : $"{actor} can't be deleted without {(required.Length == 1 ? "this actor" : "these actors")}:\n\n{Names(required)}\n\n"
+            ? $"{(optional.Length == 1 ? "This actor is" : "These actors are")} attached to {subject}. Delete {them} too?\n\n{Names(optional)}"
+            : $"{subject} can't be deleted without {(required.Length == 1 ? "this actor" : "these actors")}:\n\n{Names(required)}\n\n"
               + $"References:\n{ActorDeletionPlan.Listed(Blockers)}"
-              + (optional.Length > 0 ? $"\n\n{(optional.Length == 1 ? "This is" : "These are")} attached to it too. Delete {them} as well?\n\n{Names(optional)}" : $"\n\nDelete {them} too?");
+              + (optional.Length > 0 ? $"\n\n{(optional.Length == 1 ? "This is" : "These are")} attached to {subjectPronoun} too. Delete {them} as well?\n\n{Names(optional)}" : $"\n\nDelete {them} too?");
         if (All.Detached > 0)
             message += $"\n\nWith {them} deleted, {(All.Detached == 1 ? "1 other attached actor stays where it is, detached, as it can't be deleted" : $"{All.Detached} other attached actors stay where they are, detached, as they can't be deleted")}.";
         if (optional.Length > 0 && Least.Detached > 0)
@@ -131,7 +133,7 @@ public sealed class ActorDeletionPlan
     public static string RemovalRefusal(ActorProxy actor)
     {
         if (actor is null || actor.IsDisposed) return "Select an actor first.";
-        if (actor.Editor?.RenderContext.DrawList_3D.Contains(actor) != true) return "It isn't in the scene.";
+        if (!actor.IsInScene) return "It isn't in the scene.";
         if (actor.OwningFile is not { IsReadOnly: false }) return "Its file is read-only or closed.";
         if (actor.Editor.RenderContext.IsDragging || actor.Editor.RenderContext.IsEditingScene) return "Finish the current scene operation first.";
         return null;
@@ -290,39 +292,58 @@ public sealed class ActorDeletionPlan
     }
 
     /// <summary>
-    /// What's attached to <paramref name="actor"/> that can go with it, for deciding what does. Each check assumes the others go, so it's made again without an
-    /// attached actor that's blocked, and what's attached to that, which stay: otherwise what depends on it being gone would be wrong. If <paramref name="actor"/>
-    /// would still be blocked with all of them gone, there's nothing to decide, so it throws
+    /// What's attached to <paramref name="actors"/> (but isn't one of them) that can go with them, for deciding what does. Each check assumes the others go,
+    /// so it's made again without an attached actor that's blocked, and what's attached to that, which stay: otherwise what depends on it being gone would
+    /// be wrong. If one of <paramref name="actors"/> would still be blocked with all of them gone, there's nothing to decide, so it throws
     /// </summary>
-    /// <param name="plan">Its plan on its own, which says what it needs gone</param>
-    public static async Task<AttachedDependents> FindAttachedAsync(ActorProxy actor, ActorDeletionPlan plan)
+    /// <param name="plans">Their plans, together, which say what they need gone</param>
+    public static async Task<AttachedDependents> FindAttachedAsync(IReadOnlyList<ActorProxy> actors, ActorDeletionPlan[] plans)
     {
+        var baseSet = actors.ToHashSet();
         var refused = new HashSet<ActorProxy>();
-        var attached = AttachedActors(actor);
-        ActorDeletionPlan[] plans;
+        List<ActorProxy> GatherAttached()
+        {
+            var found = new List<ActorProxy>();
+            var seen = new HashSet<ActorProxy>(baseSet);
+            foreach (var actor in actors)
+            {
+                foreach (var attached in AttachedActors(actor, refused))
+                {
+                    if (seen.Add(attached)) found.Add(attached);
+                }
+            }
+            return found;
+        }
+
+        var attached = GatherAttached();
+        ActorDeletionPlan[] allPlans;
         while (true)
         {
-            plans = await PrepareTogetherAsync([actor, .. attached]);
-            var blocked = attached.Where((_, i) => plans[i + 1].Blockers.Count != 0).ToArray();
+            allPlans = await PrepareTogetherAsync([.. actors, .. attached]);
+            var blocked = attached.Where((_, i) => allPlans[actors.Count + i].Blockers.Count != 0).ToArray();
             if (blocked.Length == 0) break;
             refused.UnionWith(blocked);
-            attached = AttachedActors(actor, refused);
+            attached = GatherAttached();
         }
-        plans[0].RequireAllowed();
-        //what it needs gone, then what those need gone
+        for (int i = 0; i < actors.Count; i++) allPlans[i].RequireAllowed();
+        //what they need gone, then what those need gone
         var required = new List<ActorProxy>();
         var blockers = new List<string>();
-        ActorDeletionPlan[] requiredPlans = [plan];
+        ActorDeletionPlan[] requiredPlans = plans;
         while (true)
         {
-            var needed = attached.Select((a, i) => (Actor: a, Plan: plans[i + 1])).Where(a => !required.Contains(a.Actor))
+            var needed = attached.Select((a, i) => (Actor: a, Plan: allPlans[actors.Count + i])).Where(a => !required.Contains(a.Actor))
                 .Select(a => (a.Actor, Blockers: requiredPlans.SelectMany(p => p.BlockersFrom(a.Plan.Entries)).ToArray())).Where(a => a.Blockers.Length != 0).ToArray();
             if (needed.Length == 0) break;
             required.AddRange(needed.Select(n => n.Actor));
             blockers.AddRange(needed.SelectMany(n => n.Blockers));
-            requiredPlans = await PrepareTogetherAsync([actor, .. required]);
+            requiredPlans = await PrepareTogetherAsync([.. actors, .. required]);
         }
-        return new AttachedDependents(new DeletionChoice([actor, .. attached], plans), new DeletionChoice([actor, .. required], requiredPlans), blockers);
+        return new AttachedDependents(
+            new DeletionChoice([.. actors, .. attached], allPlans),
+            new DeletionChoice([.. actors, .. required], requiredPlans),
+            blockers,
+            actors.Count);
     }
 
     /// <summary>
@@ -331,7 +352,7 @@ public sealed class ActorDeletionPlan
     /// </summary>
     public static async Task<(IReadOnlyList<ActorProxy> Decals, ActorDeletionPlan[] Plans)> FindEmptiedDecalsAsync(IReadOnlyList<ActorProxy> going, ActorDeletionPlan[] plans)
     {
-        IReadOnlyList<ActorProxy> decals = EmptiedDecals(going[0], plans);
+        IReadOnlyList<ActorProxy> decals = EmptiedDecals(going, plans);
         while (decals.Count != 0)
         {
             var together = await PrepareTogetherAsync([.. going, .. decals]);
@@ -598,16 +619,17 @@ public sealed class ActorDeletionPlan
     }
 
     /// <summary>
-    /// The decals deleting what <paramref name="plans"/> delete, with <paramref name="actor"/>, would leave with nothing to project onto, which could be
+    /// The decals deleting what <paramref name="plans"/> delete, with <paramref name="going"/>, would leave with nothing to project onto, which could be
     /// deleted too. A decal with an uncommitted reprojection lands where it shows, which isn't what its binary says: it may have moved off the actor, or
     /// onto it from another package
     /// </summary>
-    public static IReadOnlyList<DecalActorProxy> EmptiedDecals(ActorProxy actor, params ActorDeletionPlan[] plans)
+    public static IReadOnlyList<DecalActorProxy> EmptiedDecals(IReadOnlyList<ActorProxy> going, params ActorDeletionPlan[] plans)
     {
+        if (going.Count == 0) return [];
         var deleted = plans.SelectMany(p => p.Entries).ToHashSet();
-        var gone = deleted.Concat(actor.OwningFile.PendingDeletions.SelectMany(d => d.Entries)).ToHashSet();
+        var gone = deleted.Concat(going.Select(a => a.OwningFile).Where(f => f is not null).Distinct().SelectMany(f => f.PendingDeletions).SelectMany(d => d.Entries)).ToHashSet();
         //(a new decal, a draft, has no receivers to lose: it's projected again without what's going)
-        return actor.Editor.RenderContext.DrawList_3D.OfType<DecalActorProxy>().Where(d => !d.IsDraft && d.DecalComponent is { } component && !deleted.Contains(d.Export) && Refusal(d) is null
+        return going[0].Editor.RenderContext.DrawList_3D.OfType<DecalActorProxy>().Where(d => !d.IsDraft && d.DecalComponent is { } component && !deleted.Contains(d.Export) && Refusal(d) is null
             && (component.HasReprojectedReceivers
                 ? component.Receivers.Any(deleted.Contains) && component.Receivers.All(gone.Contains)
                 : plans.Any(p => p.DecalsLeftEmpty.Contains(component.Export)))).ToArray();

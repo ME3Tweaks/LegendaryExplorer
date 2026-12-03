@@ -75,6 +75,10 @@ public partial class MeshRenderContext
     //ResolveConstants in LevelEditorShader.hlsl
     private SharpDX.Direct3D11.Buffer ResolveConstantBuffer;
     private const int RESOLVE_CONSTANT_BUFFER_SLOT = 4;
+    //Bitset of hit proxy IDs outlined in PSMainResolve (StructuredBuffer<uint> OutlinedHitBits : register(t3))
+    private SharpDX.Direct3D11.Buffer OutlinedHitBitsBuffer;
+    private ShaderResourceView OutlinedHitBitsView;
+    private int OutlinedHitBitsCapacity;
     //the Screen preview's backdrop (BeginScreenPreview), made on first use
     private PixelShader BackdropPixelShader;
     private SharpDX.Direct3D11.Buffer BackdropConstantBuffer;
@@ -467,6 +471,11 @@ public partial class MeshRenderContext
         SceneColorCopyPixelShader?.Dispose();
         SceneColorCopyPixelShader = null;
         ResolveConstantBuffer?.Dispose();
+        OutlinedHitBitsView?.Dispose();
+        OutlinedHitBitsView = null;
+        OutlinedHitBitsBuffer?.Dispose();
+        OutlinedHitBitsBuffer = null;
+        OutlinedHitBitsCapacity = 0;
         BackdropPixelShader?.Dispose();
         BackdropPixelShader = null;
         BackdropConstantBuffer?.Dispose();

@@ -2,21 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using LegendaryExplorer.Lightmaps.Game;
 using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
 /// <summary>
-/// A copied actor (Copy, Ctrl+C), which Paste makes copies of: the actor as it was shown when it was copied, its uncommitted edits and all, committed
-/// into a level of its own, which the editor doesn't show and nothing else uses, so that what it was copied from can then be edited, deleted or closed.
-/// It's made as a copy in another level is (<see cref="ActorCloning"/>): without its baked lighting or its references to its old level's other objects,
-/// a collection's member made an actor of its own, with copies of what it uses. A paste is a copy of it in another level, made at its commit from its
-/// level, which never changes. Its level is one of <see cref="TemporaryPackages"/>, made from its source's, whose imports are found as its source's are.
-/// It's shared by every Level Editor window (<see cref="ActorClipboard"/>), which only read its level. What a window makes of it (a view to paste from,
-/// its previews' copy of its package, the actors' identities in its registry) is the window's, which it lets go of itself (<see cref="CopiedActors"/>)
+/// Copied actors (Copy, Ctrl+C), which Paste makes copies of: the actors as they were shown when they were copied, their uncommitted edits and all,
+/// committed into a level of their own, which the editor doesn't show and nothing else uses, so that what they were copied from can then be edited,
+/// deleted or closed. Each is made as a copy in another level is (<see cref="ActorCloning"/>): without its baked lighting or its references to its old
+/// level's other objects, a collection's member made an actor of its own, with copies of what it uses. A paste is a copy of them in another level, made at
+/// its commit from their level, which never changes. Their level is one of <see cref="TemporaryPackages"/>, made from their source's, whose imports are
+/// found as their source's are. It's shared by every Level Editor window (<see cref="ActorClipboard"/>), which only read its level. What a window makes of
+/// it (views to paste from, its previews' copy of its package, the actors' identities in its registry) is the window's, which it lets go of itself
+/// (<see cref="CopiedActors"/>)
 /// </summary>
 public sealed class ActorCapture
 {
@@ -24,15 +25,21 @@ public sealed class ActorCapture
     public IMEPackage Package { get; }
     /// <summary>The level, as the commit that made the copy wrote it</summary>
     public OpenLevelFile File { get; }
-    /// <summary>The copied actor, one of the level's actors</summary>
-    public ExportEntry Actor { get; private set; }
-    /// <summary>What its source had that it doesn't, as the copy's status says: its baked lighting, its references to its old level's other objects</summary>
+    /// <summary>The copied actors, the level's actors, in the order they were selected</summary>
+    public IReadOnlyList<ExportEntry> Actors { get; private set; } = [];
+    /// <summary>Where they were copied from (the active actor's location): what a paste at the cursor puts there</summary>
+    public Vector3 Anchor { get; private set; }
+    /// <summary>What their sources had that they don't, as the copy's status says: their baked lighting, their references to their old level's other objects</summary>
     public IReadOnlyList<string> NotCopied { get; private set; } = [];
 
-    private ActorCapture(ActorProxy copied)
+    private ActorCapture(IReadOnlyList<ActorProxy> copied)
     {
-        var source = copied.Package;
-        Package = TemporaryPackages.Create(source, $"the copy of {copied.ActorName} from {Path.GetFileName(source.FilePath)}");
+        var first = copied[0];
+        var source = first.Package;
+        string label = copied.Count == 1
+            ? $"the copy of {first.ActorName} from {Path.GetFileName(source.FilePath)}"
+            : $"the copy of {copied.Count} actors from {Path.GetFileName(source.FilePath)}";
+        Package = TemporaryPackages.Create(source, label);
         try
         {
             var world = Add("Package", "TheWorld", null);
@@ -56,39 +63,74 @@ public sealed class ActorCapture
     }
 
     /// <summary>
-    /// Copies <paramref name="source"/> as it's shown. Its source's package is read as it is in memory, and nothing is written to it. If it can't be
-    /// copied, the error says why, and nothing is left of the copy
+    /// Why <paramref name="sources"/> can't be copied together, or null: they're from different levels. Their level finds its imports as their source's
+    /// level does (TemporaryPackages.Create), which another level's actors' imports may not be found as
     /// </summary>
-    internal static ActorCapture Make(IActorEditorContext editor, ActorProxy source)
+    internal static string TogetherRefusal(IReadOnlyList<ActorProxy> sources) =>
+        sources.Select(s => s.Package).Distinct().Skip(1).Any() ? "Actors from different levels can't be copied together: copy each level's on its own." : null;
+
+    /// <summary>
+    /// Copies <paramref name="sources"/> as they're shown, anchored at <paramref name="anchor"/>. Their source's package is read as it is in memory, and
+    /// nothing is written to it. If any can't be copied, the error says why, and nothing is left of the copy
+    /// </summary>
+    internal static ActorCapture Make(IActorEditorContext editor, IReadOnlyList<ActorProxy> sources, Vector3 anchor)
     {
-        string Refused(string refusal) => $"{source?.ActorName} can't be copied. {refusal}";
-        if (ActorCloning.Refusal(source, null) is { } refusal) throw new InvalidOperationException(Refused(refusal));
-        var capture = new ActorCapture(source);
-        ActorProxy draft = null;
+        if (sources is null || sources.Count == 0) throw new InvalidOperationException("Select an actor first.");
+        foreach (var source in sources)
+        {
+            if (ActorCloning.Refusal(source, null) is { } refusal)
+                throw new InvalidOperationException($"{source?.ActorName} can't be copied. {refusal}");
+        }
+        if (TogetherRefusal(sources) is { } apart) throw new InvalidOperationException(apart);
+
+        var capture = new ActorCapture(sources) { Anchor = anchor };
+        var drafts = new List<ActorProxy>(sources.Count);
+        var notCopied = new List<string>();
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var load = editor.RenderContext.BeginLoad();
         try
         {
-            // As a copy into its level is judged (a placed draft's class, a member's actor class), said as Copy's, before MakeCopy judges it again
-            if (ActorCloning.Refusal(source, capture.File) is { } intoCapture) throw new InvalidOperationException(Refused(intoCapture));
-            // An actor keeps its name; a member is named as an actor of its class
-            draft = ActorCloning.MakeCopy(source, capture.File, name: source.MemberCollection is null ? source.ActorName : null);
-            // (from here, disposed with the level if anything fails)
-            capture.File.Actors.Add(draft);
-            // Not drawn: it joined the scene's lighting as its meshes were made, and again as its source's lighting edits were carried
-            draft.IsOutOfScene = true;
-            draft.LeaveSceneIfOutOfIt();
-            capture.NotCopied = NotCopiedFrom(source, draft);
-            // Its source's package as it is in memory: what a placed draft uses of its own package may not be in its file
-            ActorCommit.Commit([capture.File], alsoSnapshot: [source.Package]);
-            capture.Actor = draft.Export ?? throw new InvalidOperationException($"{source.ActorName}'s copy wasn't made.");
+            foreach (var source in sources)
+            {
+                // As a copy into its level is judged (a placed draft's class, a member's actor class), said as Copy's, before MakeCopy judges it again
+                if (ActorCloning.Refusal(source, capture.File) is { } intoCapture)
+                    throw new InvalidOperationException($"{source.ActorName} can't be copied. {intoCapture}");
+                // An actor keeps its name, unless another copied actor has it already; a member is named as an actor of its class
+                string name = source.MemberCollection is null && usedNames.Add(source.ActorName) ? source.ActorName : null;
+                var draft = ActorCloning.MakeCopy(source, capture.File, name: name);
+                usedNames.Add(draft.ActorName);
+                // (from here, disposed with the level if anything fails)
+                capture.File.Actors.Add(draft);
+                drafts.Add(draft);
+                // Not drawn: it joined the scene's lighting as its meshes were made, and again as its source's lighting edits were carried
+                draft.IsOutOfScene = true;
+                draft.LeaveSceneIfOutOfIt();
+                foreach (var note in NotCopiedFrom(source, draft, sources.Count == 1 ? "its" : $"{source.ActorName}'s"))
+                {
+                    if (!notCopied.Contains(note)) notCopied.Add(note);
+                }
+            }
+            capture.NotCopied = notCopied;
+            // Their source's package as it is in memory: what a placed draft uses of its own package may not be in its file
+            ActorCommit.Commit([capture.File], alsoSnapshot: sources.Select(s => s.Package).Distinct().ToArray());
+            var exports = new List<ExportEntry>(drafts.Count);
+            for (int i = 0; i < drafts.Count; i++)
+            {
+                exports.Add(drafts[i].Export ?? throw new InvalidOperationException($"{sources[i].ActorName}'s copy wasn't made."));
+            }
+            capture.Actors = exports;
             // (a paste is made as changed since its level's bake by its own commit)
             StaticLightingChanges.ClearAll(capture.Package);
-            // Only its export is kept: a paste is drawn from a window's view of it (CopiedActors.ViewOf)
-            capture.File.Actors.Remove(draft);
-            draft.Dispose();
+            // Only their exports are kept: a paste is drawn from a window's views of them (CopiedActors.ViewsOf)
+            foreach (var draft in drafts)
+            {
+                capture.File.Actors.Remove(draft);
+                draft.Dispose();
+            }
         }
         catch (Exception error)
         {
-            // (its record goes with the level's). The copy's error is the one to say, whatever letting go of the level does
+            // (their records go with the level's). The copy's error is the one to say, whatever letting go of the level does
             try
             {
                 try { capture.ForgetIn(editor); }
@@ -100,15 +142,16 @@ public sealed class ActorCapture
         return capture;
     }
 
-    //what source has that its copy, draft, won't: its baked lighting, its meshes' light environments that aren't its own, its references to its level
-    private static List<string> NotCopiedFrom(ActorProxy source, ActorProxy draft)
+    //what source has that its copy, draft, won't: its baked lighting, its meshes' light environments that aren't its own, its references to its level.
+    //Said of whose ("its", or the actor's name's possessive among several)
+    private static List<string> NotCopiedFrom(ActorProxy source, ActorProxy draft, string whose)
     {
         var notCopied = new List<string>();
-        if (ActorCloning.HasBakedLighting(source)) notCopied.Add("its meshes' baked lighting");
+        if (ActorCloning.HasBakedLighting(source)) notCopied.Add($"{whose} meshes' baked lighting");
         if (draft.Components.OfType<MeshComponentProxy>().Any(m => m.ExistingLighting?.DroppedEnvironment == true))
-            notCopied.Add("its meshes' uncommitted light environment, which isn't its own");
+            notCopied.Add($"{whose} meshes' uncommitted light environment, which isn't {whose} own");
         var dropped = ActorCloning.DroppedReferences(source);
-        if (dropped.Count > 0) notCopied.Add($"its references to its level's {string.Join(", ", dropped.Select(e => e.ObjectName.Instanced))}");
+        if (dropped.Count > 0) notCopied.Add($"{whose} references to its level's {string.Join(", ", dropped.Select(e => e.ObjectName.Instanced))}");
         return notCopied;
     }
 

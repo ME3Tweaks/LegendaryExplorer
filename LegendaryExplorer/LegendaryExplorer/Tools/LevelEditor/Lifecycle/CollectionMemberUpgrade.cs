@@ -62,6 +62,20 @@ public static class CollectionMemberUpgrade
         return action;
     }
 
+    /// <summary>Marks multiple collection members for upgrading as one undo step. If any is refused, none is marked</summary>
+    public static IUndoAction UpgradeTogether(IReadOnlyList<ActorProxy> members)
+    {
+        if (members is null || members.Count == 0) throw new ArgumentException("At least one collection member is required.", nameof(members));
+        if (members.Count == 1) return Upgrade(members[0]);
+        foreach (var member in members)
+        {
+            if (Refusal(member) is { } refusal) throw new InvalidOperationException($"{member.ActorName}: {refusal}");
+        }
+        var action = new GroupedUndoAction([.. members.Select(m => new UpgradeAction(m))], $"Upgrade {members.Count} members to actors");
+        action.Redo();
+        return action;
+    }
+
     /// <summary>
     /// For a commit, after moved members' transforms are written: upgrades <paramref name="file"/>'s members marked for it, with one write of its Level and
     /// of each collection. Called only inside ActorCommit's PackageEditScope

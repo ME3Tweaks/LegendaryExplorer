@@ -35,7 +35,7 @@ public sealed partial class SplineActorProxy
     {
         get
         {
-            if (IsDisposed || Editor?.RenderContext.DrawList_3D.Contains(this) != true) return "It isn't in the scene.";
+            if (IsDisposed || !IsInScene) return "It isn't in the scene.";
             if (IsReadOnly) return "Its file is read-only.";
             // The spline classes are the same in all three (LE3's SplineLoftActor adds only bCastShadow), and so is how their placed actors are made
             if (!Pcc.Game.IsLEGame()) return "Only the Legendary Edition's spline points are known well enough to copy.";
@@ -62,14 +62,14 @@ public sealed partial class SplineActorProxy
     public sealed class Duplication : IActorDuplication
     {
         private readonly SplineActorProxy source;
-        private readonly ActorProxy selection;
+        private readonly ActorProxy[] selection;
         //the topology of the point and the copy, the only points the duplicate changes, before it
         private readonly (SplineActorProxy Point, TopologyState State)[] before;
         private bool finished;
 
         /// <summary>The draft copy. Move it; it's drawn, selected and editable until the duplicate completes or is cancelled</summary>
         public SplineActorProxy Copy { get; }
-        ActorProxy IActorDuplication.Copy => Copy;
+        IReadOnlyList<ActorProxy> IActorDuplication.Copies => [Copy];
 
         /// <summary>
         /// Whether the copy is ahead of the point along the spline (its tangent), so the point connects to it. Behind it, the copy connects to the
@@ -82,7 +82,7 @@ public sealed partial class SplineActorProxy
             if (source.DuplicateRefusal is { } refusal) throw new InvalidOperationException($"{source.DisplayText} can't be duplicated. {refusal}");
             this.source = source;
             var editor = source.Editor;
-            selection = editor.RenderContext.SelectedActor;
+            selection = [.. editor.RenderContext.SelectedActors];
             Copy = CreateDraft(editor, source, source.Registry.ProposeName(source.Pcc, source.ClassName));
             //(the connection follows it once it's completed)
             Copy.Location += offset;
@@ -160,7 +160,7 @@ public sealed partial class SplineActorProxy
             {
                 edit.Do(() => Restore(before), () => Restore(now));
                 edit.Detach(Copy);
-                edit.Select(selection is { IsDisposed: false } ? selection : null);
+                edit.Reselect(selection);
                 edit.Complete();
             }
             Copy.Dispose();
@@ -182,11 +182,11 @@ public sealed partial class SplineActorProxy
     {
         private readonly IActorEditorContext editor;
         private readonly SplineActorProxy copy;
-        private readonly ActorProxy selection;
+        private readonly ActorProxy[] selection;
         private readonly (ActorRef Point, TopologyState State)[] before, after;
         private readonly IDisposable retainedCopy;
 
-        public DuplicateAction(IActorEditorContext editor, SplineActorProxy copy, ActorProxy selection,
+        public DuplicateAction(IActorEditorContext editor, SplineActorProxy copy, ActorProxy[] selection,
             (SplineActorProxy Point, TopologyState State)[] before, (SplineActorProxy Point, TopologyState State)[] after)
         {
             this.editor = editor;
@@ -209,7 +209,7 @@ public sealed partial class SplineActorProxy
             using var edit = new SceneEdit(editor);
             edit.Do(() => Restore(topology), () => Restore(now));
             edit.Detach(copy);
-            edit.Select(selection is { IsDisposed: false } ? selection : null);
+            edit.Reselect(selection);
             edit.Complete();
         }
 

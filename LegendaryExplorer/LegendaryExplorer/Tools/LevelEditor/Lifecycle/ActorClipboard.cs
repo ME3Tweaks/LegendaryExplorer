@@ -64,7 +64,8 @@ public static class ActorClipboard
     /// can't be pasted into any of that game's levels
     /// </summary>
     public static string GameRefusal(OpenLevelFile destination) => Copied is { Package.Game: var game } && game != destination.Package.Game
-        ? $"The copied actor is an {game} actor, and {destination.FileName} is an {destination.Package.Game} level. Actors can't be copied from one game to another."
+        ? $"{(Copied.Actors.Count == 1 ? "The copied actor is an" : "The copied actors are")} {game} {(Copied.Actors.Count == 1 ? "actor" : "actors")}, and "
+          + $"{destination.FileName} is an {destination.Package.Game} level. Actors can't be copied from one game to another."
         : null;
 
     /// <summary>

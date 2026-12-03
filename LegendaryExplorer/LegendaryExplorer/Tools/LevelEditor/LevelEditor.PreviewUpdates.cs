@@ -241,9 +241,12 @@ public partial class LevelEditor
         levelActorsChanged = level is not null && RemoveActorsGoneFromLevel(file, level);
         bool changed = levelActorsChanged;
         bool updated = levelActorsChanged;
-        int reselectUIndex = 0;
+        var prevSelected = RenderContext.SelectedActors.ToList();
+        var primarySelected = RenderContext.PrimarySelectedActor;
+        var reselectUIndexes = new Dictionary<ActorProxy, int>();
         (Vector3, float, float) savedCamPOV = default;
         Vector3 savedActorPos = default;
+        int primaryReselectUIndex = 0;
         HashSet<ExportEntry> collectionActorsToUpdate = [];
         List<ActorProxy> rebuiltViews = [];
         for (int i = file.Actors.Count - 1; i >= 0; i--)
@@ -260,11 +263,15 @@ public partial class LevelEditor
             if (alteredActor.TestUIndexes(updatedExports))
             {
                 changed = updated = true;
-                if (alteredActor == SelectedActor)
+                if (RenderContext.IsActorSelected(alteredActor))
                 {
-                    reselectUIndex = alteredActor.Export.UIndex;
-                    savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-                    savedActorPos = SelectedActor.Location;
+                    reselectUIndexes[alteredActor] = alteredActor.Export.UIndex;
+                    if (alteredActor == primarySelected)
+                    {
+                        primaryReselectUIndex = alteredActor.Export.UIndex;
+                        savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
+                        savedActorPos = alteredActor.Location;
+                    }
                 }
                 if (alteredActor.Export.ClassName is "StaticMeshCollectionActor" or "StaticLightCollectionActor")
                 {
@@ -294,7 +301,23 @@ public partial class LevelEditor
             }
         }
         if (rebuiltViews.Count != 0) file.ReattachTo(rebuiltViews);
-        foreach (var collectionActor in collectionActorsToUpdate) RebuildCollection(collectionActor, file);
+        foreach (var collectionActor in collectionActorsToUpdate)
+        {
+            foreach (var selected in prevSelected)
+            {
+                if (selected.Export is not null && (selected.Export == collectionActor || selected.CollectionOwner == collectionActor))
+                {
+                    reselectUIndexes.TryAdd(selected, selected.Export.UIndex);
+                    if (selected == primarySelected && primaryReselectUIndex == 0)
+                    {
+                        primaryReselectUIndex = selected.Export.UIndex;
+                        savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
+                        savedActorPos = selected.Location;
+                    }
+                }
+            }
+            RebuildCollection(collectionActor, file);
+        }
         // A collection that lost a member loses its uncommitted copies too
         if (file.Actors.Concat(file.RetainedActors).Any(a => a.CloneCollection is { } into && collectionActorsToUpdate.Contains(into))
             && RemoveActorsGoneFromLevel(file, level ?? file.LevelExport.GetBinaryData<Level>()))
@@ -305,20 +328,35 @@ public partial class LevelEditor
         }
         if (updated)
         {
-            Actors.Sort(a => a.SortIndex);
+            MutateActors(() => Actors.Sort(a => a.SortIndex));
             //views with uncommitted edits may have been replaced or taken out
             file.RecalculateDirty();
             UpdateGlobalDirtyState();
         }
-        if (reselectUIndex is not 0)
+        if (reselectUIndexes.Count > 0)
         {
-            SelectedActor = Actors.FirstOrDefault(a => a.Export?.UIndex == reselectUIndex && a.Package == file.Package)
+            ActorProxy FindRebuilt(int uIndex) =>
+                Actors.FirstOrDefault(a => a.Export?.UIndex == uIndex && a.Package == file.Package)
                 // A collection's member that was upgraded is its new actor's component now
-                ?? Actors.FirstOrDefault(a => a.Export is not null && a.Export == file.Package.GetEntry(reselectUIndex)?.Parent);
-            if (SelectedActor is not null)
+                ?? Actors.FirstOrDefault(a => a.Export is not null && a.Export == file.Package.GetEntry(uIndex)?.Parent);
+
+            var remapped = new List<ActorProxy>();
+            foreach (var old in prevSelected)
+            {
+                if (reselectUIndexes.TryGetValue(old, out int uIndex))
+                {
+                    if (FindRebuilt(uIndex) is { } rebuilt) remapped.Add(rebuilt);
+                }
+                else if (!old.IsDisposed && Actors.Contains(old))
+                {
+                    remapped.Add(old);
+                }
+            }
+            SetSelection(remapped, focus: false);
+            if (primaryReselectUIndex != 0 && FindRebuilt(primaryReselectUIndex) is { } rebuiltPrimary)
             {
                 (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw)
-                = (savedCamPOV.Item1 + SelectedActor.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
+                    = (savedCamPOV.Item1 + rebuiltPrimary.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
             }
         }
         return changed;
@@ -353,7 +391,7 @@ public partial class LevelEditor
                     {
                         RenderContext.Registry.Invalidate(export);
                         foreach (var light in RebuildCollection(collection, file).OfType<ILightProxy>()) OnLightEdited(light);
-                        Actors.Sort(a => a.SortIndex);
+                        MutateActors(() => Actors.Sort(a => a.SortIndex));
                         //the other members' uncommitted edits went with their views
                         file.RecalculateDirty();
                         return true;
@@ -363,7 +401,7 @@ public partial class LevelEditor
             foreach (var other in alsoChanged.Where(a => a.Export is not null && Actors.Contains(a)))
             {
                 var (otherExport, owner) = (other.Export, other.OwningFile);
-                if (other == SelectedActor) SelectedActor = null;
+                RemoveFromSelection([other]);
                 RemoveActor(other);
                 if (owner.Package.GetEntry(otherExport.UIndex) == otherExport) Rebuild(otherExport, owner);
                 owner.RecalculateDirty();
@@ -408,9 +446,9 @@ public partial class LevelEditor
         //as is one that's been undone, which redoing would bring back
         var goneUndone = file.RetainedActors.Where(actor => actor is { IsDisposed: false, CloneSource: not null } && !file.Actors.Contains(actor) && SourceGone(actor))
             .ToList();
+        if (gone.Count > 0) RemoveFromSelection(gone);
         foreach (var actor in gone)
         {
-            if (actor == SelectedActor) SelectedActor = null;
             //(the copy's undo steps are orphaned with it)
             if (actor.IsDraft) RenderContext.Registry.Discard(actor.Id);
             RemoveActor(actor);
@@ -452,22 +490,32 @@ public partial class LevelEditor
         // Remove all actors for this file, then re-load
         (Vector3, float, float) savedCamPOV = default;
         Vector3 savedActorPos = default;
-        int reselectUIndex = 0;
-        if (SelectedActor is not null && file.Actors.Contains(SelectedActor))
+        var prevSelected = RenderContext.SelectedActors.ToList();
+        var primarySelected = RenderContext.PrimarySelectedActor;
+        var fileActorSet = file.Actors.ToHashSet();
+        var reselectUIndexes = new Dictionary<ActorProxy, int>();
+        int primaryReselectUIndex = 0;
+        foreach (var actor in prevSelected)
         {
-            savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-            savedActorPos = SelectedActor.Location;
+            if (!fileActorSet.Contains(actor)) continue;
             //a selected draft is discarded with the rest of the file's pending changes
-            reselectUIndex = SelectedActor.Export?.UIndex ?? 0;
-            SelectedActor = null;
+            if (actor.Export is { } export)
+            {
+                reselectUIndexes[actor] = export.UIndex;
+                if (actor == primarySelected)
+                {
+                    primaryReselectUIndex = export.UIndex;
+                    savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
+                    savedActorPos = actor.Location;
+                }
+            }
         }
+        RemoveFromSelection(fileActorSet);
 
-        foreach (var actor in file.Actors.ToList())
-        {
-            Actors.Remove(actor);
-            RenderContext.RemoveActor(actor);
-            actor.Dispose();
-        }
+        var oldActors = file.Actors.ToList();
+        MutateActors(() => Actors.RemoveRange(oldActors));
+        RenderContext.RemoveActors(oldActors);
+        foreach (var actor in oldActors) actor.Dispose();
         file.Actors.Clear();
         file.ClearPendingDeletions();
         file.DisposeRetainedActors();
@@ -478,17 +526,29 @@ public partial class LevelEditor
         var (actors, _) = LoadActors(levelBin, file);
         var sorted = actors.OrderBy(a => a.SortIndex).ToList();
         file.Actors.AddRange(sorted);
-        Actors.AddRange(sorted);
+        MutateActors(() => Actors.AddRange(sorted));
         RenderContext.LoadActors(sorted);
 
-        if (reselectUIndex is not 0)
+        if (reselectUIndexes.Count > 0)
         {
-            var reselect = Actors.FirstOrDefault(a => a.Export?.UIndex == reselectUIndex && a.Package == file.Package);
-            if (reselect is not null)
+            var remapped = new List<ActorProxy>();
+            foreach (var old in prevSelected)
             {
-                SelectedActor = reselect;
+                if (reselectUIndexes.TryGetValue(old, out int uIndex))
+                {
+                    if (Actors.FirstOrDefault(a => a.Export?.UIndex == uIndex && a.Package == file.Package) is { } reselect)
+                        remapped.Add(reselect);
+                }
+                else if (!old.IsDisposed && Actors.Contains(old))
+                {
+                    remapped.Add(old);
+                }
+            }
+            SetSelection(remapped, focus: false);
+            if (primaryReselectUIndex != 0 && Actors.FirstOrDefault(a => a.Export?.UIndex == primaryReselectUIndex && a.Package == file.Package) is { } reselectPrimary)
+            {
                 (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw)
-                = (savedCamPOV.Item1 + reselect.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
+                    = (savedCamPOV.Item1 + reselectPrimary.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
             }
         }
 
