@@ -84,8 +84,7 @@ internal sealed class DecalPackageMigration : IDisposable
         {
             external = materials.ReplacementOf(own);
             if (external is null && InheritedReplacement(own, materials) is { } inherited)
-                throw new InvalidOperationException($"Cannot move {actor.Export.ObjectName}: its material, {own.InstancedFullPath}, inherits from " +
-                    $"{inherited.InstancedFullPath}, whose uncommitted edits wouldn't move with it. Undo them, or keep the decal in this level until they're committed.");
+                throw new InvalidOperationException($"Cannot move {actor.Export.ObjectName} to another file: its material, {own.InstancedFullPath}, inherits from {inherited.InstancedFullPath}, whose uncommitted edits wouldn't move with it. Undo them, or keep the decal in this file until they're committed.");
         }
         if (actor.Decal.MaterialChanged || external is not null)
             donorComponent.WriteProperty(new ObjectProperty(external is null ? material?.EntryIn(actor.Export.FileRef).UIndex ?? 0 : 0, "DecalMaterial"));

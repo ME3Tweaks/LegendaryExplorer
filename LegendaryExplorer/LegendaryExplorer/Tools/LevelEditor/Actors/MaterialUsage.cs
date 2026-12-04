@@ -26,7 +26,7 @@ public static class MaterialUsage
         if (Flag(baseMaterial, "bUsedWithDecals", cache) || Flag(baseMaterial, "bUsedWithFogVolumes", cache))
             return $"{name} is a decal or fog volume material, which the game won't draw on a spline mesh.";
         if (Flag(baseMaterial, "bUsedWithSplineMeshes", cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return null;
-        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithSplineMeshes. The game has no shaders to draw it on a spline mesh, so it draws its default material instead.";
+        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithSplineMeshes. The game will render it with UE3's default material instead.";
     }
 
     /// <summary>
@@ -39,7 +39,7 @@ public static class MaterialUsage
     {
         if (BaseMaterial(material, cache, out _, out var baseMaterial) is { } problem) return problem;
         if (!staticLighting || Flag(baseMaterial, "bUsedWithStaticLighting", cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return null;
-        return $"{material.ObjectName.Instanced}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithStaticLighting. The game draws its default material in its place on a mesh with static lighting, as this one has once its level is baked.";
+        return $"{material.ObjectName.Instanced}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithStaticLighting. If this mesh is lit by static lighting, it will render with the UE3 default material in-game.";
     }
 
     /// <summary>
@@ -57,7 +57,7 @@ public static class MaterialUsage
         if (resolved.IsA("DecalMaterial")) return null;
         if (Flag(baseMaterial, "bUsedWithFogVolumes", cache)) return $"{name} is a fog volume material, which the game won't draw on a decal.";
         if (Flag(baseMaterial, "bUsedWithDecals", cache)) return null;
-        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithDecals. The game has no shaders to draw it on a decal, so it draws its default decal material instead.";
+        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithDecals. The game will render it with UE3's default decal material instead.";
     }
 
     /// <summary>

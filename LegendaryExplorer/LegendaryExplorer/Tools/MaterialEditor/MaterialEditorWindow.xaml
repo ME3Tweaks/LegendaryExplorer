@@ -144,9 +144,7 @@
             <StackPanel Grid.Column="2" Margin="12" Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}">
                 <TextBlock Text="Material Editor" FontWeight="Bold" Margin="0,0,0,8" />
                 <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,12">
-                    Material Editor lists the materials and decal materials in an LE3 or LMP package. Select one to edit its expression graph,
-                    with a preview of it on the right, or create a new one from the Material menu. Apply saves the graph into the material;
-                    save the package to keep it.
+                    Material Editor lists the Materials and MaterialInstances in an LE3 package. Edits are temporary and undoable until Applied, at which point the ExportEntry is updated. Saving the file is a separate operation.
                 </TextBlock>
                 <sharedToolControls:RecentsControl x:Name="RecentsController" HorizontalAlignment="Left" />
             </StackPanel>

@@ -167,7 +167,7 @@ public partial class LevelEditor
             placingAsset = asset;
             RenderContext.PlaceAt = PlaceAt;
             string what = asset is null ? className : $"{className} of {asset.Name}";
-            PlacementStatus = $"Click where the {what} goes in {placementFile.FileName}: on a surface, or anywhere else to place it in front of the camera. Esc cancels.";
+            PlacementStatus = $"Click where the {what} goes in {placementFile.FileName}: on a surface, or anywhere else to place it in front of the camera. Press Esc to cancel.";
         }
         //(the placement that was ended, or the pick that wasn't used)
         finally { ReleaseUnusedPick(); }

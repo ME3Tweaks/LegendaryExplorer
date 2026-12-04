@@ -22,7 +22,7 @@
                                    Visibility="{Binding ChosenMeshNote, Converter={StaticResource NullVisibilityConverter}}"/>
                         <WrapPanel Margin="0,4,0,0">
                             <Button Content="Choose mesh…" Click="ChooseMesh_Click" Margin="0,0,4,0" IsEnabled="{Binding CanChangeMesh, Converter={StaticResource BoolEnabledConverter}}"
-                                    ToolTip="Draw another static mesh. Its material overrides are kept. Committing writes it and drops the component's baked lighting, which was made for the old mesh."/>
+                                    ToolTip="Change the static mesh. Material overrides are retained. Baked lighting is lost, as it was made for the old mesh."/>
                             <Button Content="Revert" Click="RevertMesh_Click" IsEnabled="{Binding HasChosenMesh, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Draw its own mesh again: the committed one, or for a new actor, the one it was placed with."/>
                         </WrapPanel>
                     </StackPanel>
@@ -64,7 +64,7 @@
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="6,0,0,0">
                                             <!-- The Material Editor's, which shows its edits in the level as they're made -->
                                             <Button Click="MaterialTool_Click" Tag="Edit" Style="{StaticResource EditorCompactButton}" Margin="0,0,3,0" AutomationProperties.Name="Edit material"
-                                                    ToolTip="Edit this slot's material in the Material Editor, which shows the edits in the level as they're made. A stock material's edits are saved as a copy, which this slot then uses."
+                                                    ToolTip="Edit the slot's material in the Material Editor. (Edits are live-previewed in the Level Editor viewport.) A stock material's edits must be saved as a copy, which the slot then uses."
                                                     ToolTipService.ShowOnDisabled="True"
                                                     Visibility="{Binding CanUseMaterialEditor, Converter={StaticResource BoolToVisibilityConverter}}"
                                                     IsEnabled="{Binding CanEditMaterial, Converter={StaticResource BoolEnabledConverter}}">
@@ -78,7 +78,7 @@
                                                 <fa:ImageAwesome Icon="Solid_Plus" Width="11" Foreground="{StaticResource EditorText}"/>
                                             </Button>
                                             <Button Click="MaterialTool_Click" Tag="Instance" Style="{StaticResource EditorCompactButton}" Margin="0,0,3,0" AutomationProperties.Name="New material instance"
-                                                    ToolTip="Make a material instance of this slot's material, local to the actor or in one of the level's packages, for this slot to use, and edit it in the Material Editor."
+                                                    ToolTip="Make a material instance of this slot's material, and edit it in the Material Editor."
                                                     ToolTipService.ShowOnDisabled="True"
                                                     Visibility="{Binding CanUseMaterialEditor, Converter={StaticResource BoolToVisibilityConverter}}"
                                                     IsEnabled="{Binding CanEditMaterial, Converter={StaticResource BoolEnabledConverter}}">

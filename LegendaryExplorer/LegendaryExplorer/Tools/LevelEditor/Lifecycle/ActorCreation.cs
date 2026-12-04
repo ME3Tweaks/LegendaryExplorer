@@ -102,7 +102,7 @@ public static class ActorCreation
                 ["BlockingVolume"] = "An invisible box that blocks players and physics",
                 ["TriggerVolume"] = "An invisible box that fires Kismet's Touched events",
                 ["BioTriggerVolume"] = "A trigger volume that can be disabled, or set to fire once (Enabled, OneShot)",
-                ["LightmassImportanceVolume"] = "Where a lighting bake spends its detail: bounced light is worked out finely inside it, coarsely outside. Nothing in game"
+                ["LightmassImportanceVolume"] = "Used by baking only: determines where bounced lighting should be calculated in detail. Use it to bound areas the player will see up-close."
             }
         },
         // Placed disabled, so that it changes nothing until it's set up: its class default's Settings override every setting (each bOverride_ is set) with
@@ -113,7 +113,7 @@ public static class ActorCreation
             InitialProperties = () => [new BoolProperty(false, "bEnabled")],
             Descriptions = new Dictionary<string, string>
             {
-                ["PostProcessVolume"] = "Changes post-processing (bloom, depth of field, color) for a camera inside it, once enabled (bEnabled). The highest Priority wins"
+                ["PostProcessVolume"] = "Changes post-processing (bloom, depth of field, color) for a camera inside it, once enabled (bEnabled). When volumes overlap the highest Priority wins."
             }
         },
         new(PlacementCategory.Effects, ["Emitter"],

@@ -42,9 +42,7 @@ public sealed class FoliageFactoryProxy : BrushProxy
                     ? "Authoring volume only: no cooked foliage instances. Procedural regeneration is not implemented."
                     : "Authoring volume only: the cooked instances' mesh could not be loaded.");
             return new(ActorRepresentation.PartialScene,
-                $"{instances:N0} cooked instances in {rendered} of {FoliageComponents.Count} foliage components, with each component's mesh and material. "
-                + "Partial: static pose (no sway), no distance thinning or draw radius, and the stored per-instance lighting is not applied. "
-                + "Procedural regeneration is not implemented.");
+                $"{instances:N0} cooked instances. {rendered} of {FoliageComponents.Count} foliage components rendered. Partial rendering support: static pose (no sway), no distance thinning or draw radius, no per-instance lighting. Procedural regeneration is not implemented.");
         }
     }
 

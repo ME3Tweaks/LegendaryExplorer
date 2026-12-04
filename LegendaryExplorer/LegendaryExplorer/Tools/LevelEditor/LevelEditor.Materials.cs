@@ -242,8 +242,8 @@ public partial class LevelEditor
         var actor = target.Actor;
         var level = target.Package;
         var answer = MessageBox.Show(this, $"Make the instance of {target.Current.Name} local to {actor.ActorName}?\n\n" +
-            $"Yes: it's saved inside {actor.ActorName}, for it alone, and is deleted with it.\n" +
-            $"No: it's saved in one of {TemporaryPackages.FileName(level.FilePath)}'s packages, where other actors can use it too.",
+            $"Yes: it's saved inside {actor.ActorName}.\n" +
+            $"No: it's saved as an asset in {TemporaryPackages.FileName(level.FilePath)}, where other actors can use it.",
             caption, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (answer == MessageBoxResult.Cancel) return;
         var owner = answer == MessageBoxResult.Yes ? actor.Export : null;
@@ -417,9 +417,9 @@ public partial class LevelEditor
         string copyName = applied.Written.ObjectName.Instanced, originalName = original.ObjectName.Instanced;
         string kept = keeping.Count == 0 ? "" : $"\n\n{keeping.Count} instance{(keeping.Count == 1 ? "" : "s")} of it with shaders compiled for {originalName} " +
             $"(theirs, or those of instances of them) keep using {originalName}: {string.Join(", ", keeping.Take(5).Select(k => k.ObjectName.Instanced))}{(keeping.Count > 5 ? ", \u2026" : "")}.";
-        var answer = MessageBox.Show(session.Dialog, $"{copyName} is an edited copy of {originalName}. Use it everywhere {session.File.FileName} uses {originalName}?\n\n" +
-            $"Yes: once committed, every reference to {originalName} in the level is to {copyName}. Until then the level is drawn so.\n" +
-            $"No: only {session.Target.Label} uses it. The level shows the editor's preview no more, until it's closed and {session.Target.Label} has it.{kept}",
+        var answer = MessageBox.Show(session.Dialog, $"Replace all references to {originalName} with {copyName}?\n\n" +
+            $"Yes: once committed, every reference to {originalName} in the level is changed to {copyName}. Until then the level is drawn so.\n" +
+            $"No: only {session.Target.Label} uses the new material. The level will not reflect the material editor's preview until it's closed and the new material is applied to {session.Target.Label}.{kept}",
             "Use the edited copy", MessageBoxButton.YesNo, MessageBoxImage.Question);
         session.Swapped = answer == MessageBoxResult.Yes;
         if (session.Swapped) session.Workspace.AddSwap(original, applied.Written, keeping);

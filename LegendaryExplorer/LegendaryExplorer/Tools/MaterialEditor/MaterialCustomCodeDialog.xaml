@@ -50,7 +50,7 @@
                 <TextBlock x:Name="SignatureText" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12"
                            Foreground="#9CDCFE" TextWrapping="Wrap" />
                 <TextBlock Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap"
-                           Text="Spliced into MaterialTemplate.usf at global scope after Common.usf (no Parameters struct — wire UVs or positions as inputs). Omit 'return' for a single expression. Press Ctrl+Enter to apply." />
+                           Text="This function is spliced into MaterialTemplate.usf at global scope after Common.usf (See context pane for the exact location). Node inputs (added in the main editor's properties panel) are the arguments. Press Ctrl+Enter to apply." />
             </StackPanel>
         </DockPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">

@@ -100,8 +100,7 @@ internal static class AssetPorting
         if (package.FindEntry(path) is { } existing)
         {
             if (existing.ClassName != source.ClassName)
-                throw new InvalidOperationException($"{destination} already has a {existing.ClassName} at {path}, where {file} has a {source.ClassName}. The game loads " +
-                    $"one object per path, so it couldn't load both. Use {destination}'s own, or another asset.");
+                throw new InvalidOperationException($"{destination} already has a {existing.ClassName} at {path}, where {file} has a {source.ClassName}.");
             return existing;
         }
         if (imported) return ImportOf(source, package);
@@ -163,8 +162,7 @@ internal static class AssetPorting
         foreach (var made in added)
         {
             if ((had[made.InstancedFullPath].FirstOrDefault() ?? had[made.MemoryFullPath].FirstOrDefault()) is not { } existing) continue;
-            throw new InvalidOperationException($"{source.InstancedFullPath} uses {made.InstancedFullPath}, a {made.ClassName}, but {destination} already has a " +
-                $"{existing.ClassName} at {existing.InstancedFullPath}. The game loads one object per path, so it couldn't load both.");
+            throw new InvalidOperationException($"{source.InstancedFullPath} uses {made.InstancedFullPath}, a {made.ClassName}, but {destination} already has a {existing.ClassName} at {existing.InstancedFullPath}.");
         }
         return copied;
     }

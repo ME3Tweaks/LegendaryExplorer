@@ -53,7 +53,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
             {
                 return receivers.Count == 0
                     ? "No receiving triangles in the projection volume: it's committed with none, until it's moved onto a static mesh."
-                    : "Projected onto loaded static meshes. Committing copies their baked vertex lighting and shadows onto it, as the game does.";
+                    : "Projected onto loaded static meshes. Committing copies their baked vertex lighting and shadows onto it.";
             }
             if (!HasReprojectedReceivers) return "Move, rotate or resize to reproject onto loaded static meshes. A projection must belong to one package.";
             if (receivers.Count == 0) return "No receiving triangles in the projection volume. Committing removes the old projected surfaces.";

@@ -21,7 +21,7 @@
                 <Button DockPanel.Dock="Right" Content="Done" Click="Done_Click" MinWidth="80" Background="{StaticResource EditorRaised}"
                         ToolTip="Close the Material Editor. What was saved stays uncommitted until the Level Editor commits." />
                 <TextBlock VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,12,0"
-                           Text="Saving here changes nothing in the file: the Level Editor shows what's saved, and writes it to the level when it commits. In the Level Editor, one Undo takes back what this session saved; giving a new material to what it was opened for is a step of its own, undone first." />
+                           Text="Edits made here are scoped to this Level Editor session, and committed to the file only on a Level Editor commit. All edits made while this window is open constitute a single Level Editor undo step." />
             </DockPanel>
         </Border>
         <local:MaterialGraphEditor x:Name="Editor" Margin="4,4,0,4" />

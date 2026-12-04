@@ -168,7 +168,7 @@ public partial class LevelEditor
         // Every window's Paste is told, and each lets go of the copies it no longer needs, this one's included: ClipboardChanged
         try { copiedActors.Copy(capture); }
         catch (Exception error) when (error is not OutOfMemoryException) { replacing = $" The copy it replaces couldn't be let go of: {error.Message}"; }
-        StatusBar_LeftMostText.Text = $"Copied {label}. Paste (Ctrl+V), in this or another Level Editor window, puts {(targets.Count == 1 ? "a copy of it" : "copies of them")} in the level chosen in its Place Actors tab."
+        StatusBar_LeftMostText.Text = $"Copied {label}. Pasting (Ctrl+V), in this or another Level Editor window, puts {(targets.Count == 1 ? "a copy of it" : "copies of them")} in the level chosen in its Place Actors tab."
             + (PlacementFile is { } destination ? $" ({destination.FileName})" : "")
             + (capture.NotCopied.Count == 0 ? "" : $" Not copied: {string.Join("; ", capture.NotCopied)}.") + replacing;
         return true;

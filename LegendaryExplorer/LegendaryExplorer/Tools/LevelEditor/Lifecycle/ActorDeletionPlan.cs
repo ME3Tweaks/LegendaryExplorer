@@ -144,8 +144,7 @@ public sealed class ActorDeletionPlan
     {
         if (RemovalRefusal(actor) is { } refusal) return refusal;
         if (!Supports(actor.Export))
-            return $"Committed deletion supports only the Legendary Edition's {string.Join(", ", SupportedClasses)}, volumes, and static mesh and light "
-                   + "collections' meshes and point, spot and directional lights.";
+            return $"Committed deletion only supports {string.Join(", ", SupportedClasses)}, volumes, and static mesh and light collections' meshes.";
         return null;
     }
 

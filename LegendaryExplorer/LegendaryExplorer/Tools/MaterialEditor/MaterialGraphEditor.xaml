@@ -504,7 +504,7 @@
                             <ComboBox x:Name="PackagePreviewTargets"
                                   DisplayMemberPath="Label" SelectionChanged="PackagePreviewTarget_Changed"
                                   AutomationProperties.Name="Mesh or actor using this material"
-                                  ToolTip="Shows the edited material on matching sections, with the mesh's other materials preserved. Material instance parameters are not applied to the edited material." />
+                                  ToolTip="Shows the edited material on sections that use it or an instance of it, with the mesh's other materials preserved. If the mesh used an instance, that is not shown, only the edited material itself." />
                         </DockPanel>
                         <TextBlock x:Name="PreviewState" DockPanel.Dock="Bottom" Margin="9,6" FontSize="11"
                                    Foreground="{StaticResource EditorMuted}" />

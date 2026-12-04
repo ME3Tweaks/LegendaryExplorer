@@ -272,10 +272,10 @@ public sealed class MeshStaticLighting : IDisposable
         if (casting.Any(material => material.ShadowShadersPending && material.CastsShadowDepth && (material.CastsMaskedShadow || !material.HasUndisplacedVertices)))
             yield return "Shadow shaders are still loading: until they're ready, masked sections cast no shadow, and vertex-offset sections cast undeformed ones.";
         if (ReceivesStaticLighting && ShadowSettings.BakesShadow && casting.Any(material => material.BakesTransmission && !material.CastsShadowDepth))
-            yield return "Translucent sections cast no shadow in Preview, but a bake shadows light through them by their transmission (partial or colored shadows), if it can capture their material.";
+            yield return "Translucent sections cast no shadow in Preview or dynamically in-game, but a bake shadows light through them by their transmission (partial or colored shadows).";
         //the bake reads Lightmass's own bCastShadowAsMasked instead
         if (ReceivesStaticLighting && ShadowSettings.BakesShadow && casting.Any(material => material.BakesTransmission && material.CastsShadowDepth))
-            yield return "Translucency cast as masked (bCastLitTranslucencyShadowAsMasked) casts a masked shadow in Preview, as at runtime, but a bake shadows light through it by its transmission, unless its Lightmass settings cast it as masked.";
+            yield return "Translucency cast as masked (bCastLitTranslucencyShadowAsMasked) casts a masked shadow in Preview, as at runtime. Baked shadows light through it by its transmission, unless its Lightmass settings cast it as masked.";
         if (ShadowSettings.IndirectOnly) yield return "Indirect-only shadow caster: Preview has no bounced light, so it casts no static direct shadow.";
         if (PreviewLod != 0) yield return "Preview shadows use the displayed LOD; the baker uses LOD 0 to shadow other meshes.";
         foreach (var material in casting)

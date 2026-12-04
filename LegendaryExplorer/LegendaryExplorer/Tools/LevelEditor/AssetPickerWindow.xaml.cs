@@ -233,8 +233,8 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
             CanOpenDatabase = true;
             if (!declinedDatabasePrompts.Contains(game))
             {
-                var answer = MessageBox.Show(this, $"{load.Problem}\n\nUntil it's rebuilt, asset pickers list only the file's own assets. OK opens the Asset Database window, to rebuild it there. " +
-                    $"Cancel won't ask again about {game}'s database while this Level Editor is open.", "Asset database", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+                var answer = MessageBox.Show(this, $"{load.Problem}\n\n" +
+                    $"Until it's rebuilt, asset pickers list only the file's own assets. OK opens the Asset Database so you can rebuild the DB. Cancel prevents asking again about {game}'s database in this session.", "Asset database", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
                 if (answer == MessageBoxResult.OK) OpenAssetDatabase();
                 else declinedDatabasePrompts.Add(game);
             }

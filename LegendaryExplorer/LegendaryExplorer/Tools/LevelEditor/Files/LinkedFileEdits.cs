@@ -51,12 +51,12 @@ internal sealed class LinkedFileEdits
         var targets = group.Append(selected).Distinct().Select(file => new LinkedFileSaveTarget(file,
             file == selected ? output : Path.Combine(directory, file.FileName))).ToArray();
         if (targets.Select(t => t.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != targets.Length)
-            throw new InvalidOperationException("Two linked files would be saved to the same filename. Choose a different filename or resolve the duplicate package names before saving.");
+            throw new InvalidOperationException("Two linked files would be saved to the same filename. Choose a different filename.");
 
         var originals = targets.Select(t => Path.GetFullPath(t.File.FilePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool allInPlace = targets.All(t => StringComparer.OrdinalIgnoreCase.Equals(t.Path, Path.GetFullPath(t.File.FilePath)));
         if (targets.Length > 1 && !allInPlace && targets.Any(t => originals.Contains(t.Path)))
-            throw new InvalidOperationException("Saving this linked group here would overwrite part of the original package set. Choose a separate output folder so all original files remain unchanged.");
+            throw new InvalidOperationException("Saving these files here would overwrite some of them. Choose a separate output folder so all original files remain unchanged.");
         // PackageSaver distinguishes Save from Save As by the exact path string, not filesystem identity.
         return targets.Select(t => StringComparer.OrdinalIgnoreCase.Equals(t.Path, Path.GetFullPath(t.File.FilePath))
             ? t with { Path = t.File.FilePath } : t).ToArray();

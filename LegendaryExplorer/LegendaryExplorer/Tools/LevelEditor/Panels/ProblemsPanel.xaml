@@ -15,7 +15,7 @@
         <StackPanel DockPanel.Dock="Top" Margin="8,8,8,0">
             <DockPanel>
                 <Button DockPanel.Dock="Left" Content="Scan" Command="{Binding ScanLevelCommand}" Padding="12,4" VerticalAlignment="Top"
-                        ToolTip="Look for problems the game would have with the open levels. Lighting and decals are checked as they're shown, uncommitted edits included; the rest as the files have them. Nothing is changed"/>
+                        ToolTip="Scans the level for a limited set of problems. No problems being listed does not mean the level is bug-free, and not every problem shown is necessarily a bug."/>
                 <TextBlock Text="{Binding ScanSummary}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource EditorMuted}"/>
             </DockPanel>
             <TextBlock Text="The levels have changed since this scan. Scan again to bring it up to date." TextWrapping="Wrap" Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0"

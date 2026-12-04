@@ -36,7 +36,7 @@ internal static class MaterialCustomShaderContext
         new("Scene Textures (Common.usf)", [
             new("SceneColorTexture", "Texture2D SceneColorTexture", "SceneColorTexture",
                 "Scene color buffer (+ SceneColorTextureSampler). Supports .GetDimensions(w, h) and tex2D(SceneColorTexture, uv).",
-                "Populated in post-process (bUsedWithMaterialEffect) and translucent passes. Referencing it only in Custom HLSL does not auto-set bUsesSceneColor (add a SceneTexture node if needed)."),
+                "Populated only in post-process (bUsedWithMaterialEffect) and translucent passes. Referencing it only in Custom HLSL does not auto-set bUsesSceneColor (there must be a SceneTexture node elsewhere in the graph for this to work)."),
             new("SceneDepthTexture", "Texture2D SceneDepthTexture", "SceneDepthTexture",
                 "Scene depth buffer (+ SceneDepthTextureSampler). Prefer CalcSceneDepth(uv) for linear view-space depth."),
             new("LightAttenuationTexture", "Texture2D LightAttenuationTexture", "LightAttenuationTexture",

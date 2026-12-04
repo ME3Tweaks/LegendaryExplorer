@@ -162,7 +162,7 @@ public static class LevelScan
         {
             if (StaticLightingChanges.IsMarked(file.LevelExport))
                 problems.Add(new(LevelCheck.ChangedSinceBake, ProblemSeverity.Warning, file.Package, file.FileName,
-                    "A light, an actor the bake lights or an importance volume was deleted from it since it was last baked: its baked lighting is as it was with it until it's rebaked."));
+                    "A light or an actor that affected the baked lighting (e.g. by casting a shadow) was deleted from it since it was last baked: this may cause visual inconsistencies until rebaking."));
             // A mark is on the actor's export, or a collection member's component, which an upgrade moves under an actor of its own
             var actors = ActorsByExport(file);
             var deleting = PendingDeletionExports(file);
@@ -174,7 +174,7 @@ public static class LevelScan
                 else if (IsUnder(export, deleting)) continue;
                 // Not under an actor the editor shows, as an actor it couldn't read
                 else problems.Add(new(LevelCheck.ChangedSinceBake, ProblemSeverity.Warning, file.Package, export.InstancedFullPath,
-                    "It's been added or changed since its level was last baked, so its baked lighting is as it was before until the level is rebaked.") { Export = export });
+                    "It's been added or changed since the level it is in was last baked, so the lighting on it may look wrong until the level is rebaked.") { Export = export });
             }
             foreach (var deletion in file.PendingDeletions)
             {
@@ -609,8 +609,7 @@ public static class LevelScan
                 bool current = cooked is not null && cooked.Length == cachedElements.Length
                     && cooked.Zip(cachedElements).All(e => e.First.ConvexElementData.AsSpan().SequenceEqual(e.Second.ConvexElementData));
                 if (!current)
-                    Add("Its cooked rigid-body collision doesn't match its hulls at its scale, as when a volume is scaled or reshaped in another tool, so physics " +
-                        "objects collide with another shape.");
+                    Add("Its cooked rigid-body collision doesn't match its hulls, so collisions are not accurate. This volume was likely scaled or reshaped in another tool. Make a small edit to it and save it to rebuild its collision.");
             }
             // The game discards data of another version, as if there were none
             else if (EffectiveLightingProperties.ResolveReference(volume, "Brush", cache) is { ClassName: "Model" } brush && brush.GetBinaryData<Model>().Nodes.Length == 0

@@ -910,8 +910,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
         if (IsDirty || OpenFiles.Any(f => !f.IsReadOnly && f.Package.IsModified))
         {
-            if (MessageBox.Show(this, "The Lightmass Baker bakes the files as saved on disk, so uncommitted and unsaved changes here aren't part of the bake, " +
-                                      "and this editor won't show the new lighting until the files are reopened. Open the baker anyway?",
+            if (MessageBox.Show(this, "The Lightmass Baker bakes files from disk: you must save changes you wish to be part of the bake, and this editor won't show the new lighting until the files are reopened. Open the baker anyway?",
                     "Bake Lighting", MessageBoxButton.OKCancel) != MessageBoxResult.OK)
             {
                 return;

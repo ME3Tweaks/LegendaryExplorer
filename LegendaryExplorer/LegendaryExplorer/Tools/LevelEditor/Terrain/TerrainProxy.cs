@@ -303,8 +303,7 @@ public sealed class TerrainProxy : ActorProxy
                 ? $" {sections.Count - shaded} sections use neutral shading ({sections.Select(s => s.GameShadingError).First(e => e is not null)})."
                 : "";
             return new(ActorRepresentation.PartialScene,
-                $"{geometry} With game shaders, {shaded} sections use the terrain's cached materials ({combinations} layer combinations of {Layers.Materials.Count} layer "
-                + $"materials, weight maps) with their light-maps, shadow maps and the level's lights.{unshaded} Partial: {omissions}");
+                $"{geometry} {shaded} sections use the terrain's cached materials ({combinations} layer combinations of {Layers.Materials.Count} layer materials and weight maps) with their light-maps, shadow maps and the level's lights.{unshaded} Partial: {omissions}");
         }
     }
 
