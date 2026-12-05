@@ -690,11 +690,8 @@ namespace LegendaryExplorerCore.UnrealScript.Analysis.Visitors
             {
                 if (!Symbols.TryAddType(node))
                 {
-                    //Consts do not have to be globally unique, but they do have to be unique within a scope
-                    if (((ObjectType)node.Outer).TypeDeclarations.Any(decl => decl != node && decl.Name.CaseInsensitiveEquals(node.Name)))
-                    {
-                        return Error($"A type named '{node.DisplayName()}' already exists in this {node.Outer.GetType().Name.ToLower()}!", node.StartPos, node.EndPos);
-                    }
+                    //due to stupid way I implemented consts, they must be globally unique.
+                    return Error($"A type named '{node.DisplayName()}' already exists! Give this const a unique name.", node.StartPos, node.EndPos);
                 }
 
                 node.Declaration = node;
