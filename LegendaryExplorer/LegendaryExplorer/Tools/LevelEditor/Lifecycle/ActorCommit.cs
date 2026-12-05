@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorer.Lightmaps.Game;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 
@@ -54,13 +55,14 @@ public static class ActorCommit
                 }
                 // Other files' assets are copied in before anything refers to them: those of a pasted copy's source's file from its snapshot, as the copy is
                 useChosenAssets = AssetPorting.CopyIn(committing, sources, snapshots.OfFile);
-                // What a bake reads that this commit adds, changes or deletes, judged before anything is written (an edit can make one stop contributing)
-                var unbaked = files.SelectMany(f => f.PendingCreations.Concat(f.Actors.Where(a => a.HasChangesBesidesUpgrade)))
+                // What a bake reads that this commit adds, changes or deletes, judged before anything is written (an edit can make one stop contributing).
+                // Temporary clipboard capture packages are never baked, saved, or loaded in-game, so skip bake/collision/streaming work for them.
+                var unbaked = files.Where(f => !f.IsCapture).SelectMany(f => f.PendingCreations.Concat(f.Actors.Where(a => a.HasChangesBesidesUpgrade)))
                     .Where(a => skipped?.Contains(a) != true).Distinct().Where(a => BakeInputs.MayRead(a, a.Editor?.PackageCache)).ToList();
-                var unbakedLevels = files.Where(f => f.PendingDeletions.Any(d => BakeInputs.MayRead(d.Actor, d.Actor.Editor?.PackageCache)))
+                var unbakedLevels = files.Where(f => !f.IsCapture && f.PendingDeletions.Any(d => BakeInputs.MayRead(d.Actor, d.Actor.Editor?.PackageCache)))
                     .Select(f => f.LevelExport).ToList();
                 // Where the meshes this commit changes or deletes are drawn now, for the levels' texture streaming, before anything is written
-                var streaming = files.Where(f => f.LevelExport is not null).ToDictionary(f => f, f => TextureStreamingUpdate.Begin(f.LevelExport,
+                var streaming = files.Where(f => f.LevelExport is not null && !f.IsCapture).ToDictionary(f => f, f => TextureStreamingUpdate.Begin(f.LevelExport,
                     committing.Where(a => a.Export?.FileRef == f.Package).SelectMany(a => OwnComponents(a.Export))
                         .Concat(f.PendingDeletions.SelectMany(d => d.Entries)), CacheOf(f, sources)));
                 // Allocate every draft across the batch before writing any references, regardless of proxy family.
@@ -69,20 +71,27 @@ public static class ActorCommit
                     var drafts = file.PendingCreations.Where(a => skipped?.Contains(a) != true).ToArray();
                     if (drafts.Length == 0) continue;
                     var level = file.LevelExport.GetBinaryData<Level>();
+                    // Every draft's name first: copies of other files' actors are made after the rest, so none of the rest may take a name one of them has
+                    var reservedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var nextIndexByClass = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    var named = new List<(ActorProxy Draft, NameReference Name)>(drafts.Length);
                     foreach (var draft in drafts)
                     {
                         draft.BeginCommit();
                         written.Add((file, draft));
                         created.Add(draft);
-                        draft.Materialize(file.LevelExport, level, snapshots);
+                        named.Add((draft, draft.ResolveMaterializeName(file.LevelExport, reservedPaths, nextIndexByClass)));
                     }
+                    foreach (var (draft, name) in named.Where(n => !n.Draft.IsCrossFileClone)) draft.Materialize(file.LevelExport, level, name);
+                    if (named.Where(n => n.Draft.IsCrossFileClone).ToList() is { Count: > 0 } crossFile)
+                        ActorCloning.MaterializeBatchInAnotherFile(crossFile, file.LevelExport, level, snapshots);
                     file.LevelExport.WriteBinary(level);
                 }
                 foreach (var file in files) Write(file, skipped, written, created);
                 foreach (var file in files) CollectionMemberUpgrade.Apply(file);
                 // Cooked collision for the meshes and scales the written actors now have, and where they're drawn for texture streaming, as a save in UE3's
                 // editor builds them
-                foreach (var file in files.Where(f => f.LevelExport is not null))
+                foreach (var file in files.Where(f => f.LevelExport is not null && !f.IsCapture))
                 {
                     var components = written.Where(w => w.File == file).Select(w => w.Actor.Export).Where(e => e is not null).Distinct().SelectMany(OwnComponents).ToList();
                     if (components.Count > 0)

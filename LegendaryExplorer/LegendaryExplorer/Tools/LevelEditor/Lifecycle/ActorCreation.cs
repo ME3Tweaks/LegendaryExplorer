@@ -288,7 +288,7 @@ public static class ActorCreation
         var info = GlobalUnrealObjectInfo.GetClassOrStructInfo(package.Game, className) is { pccPath: not null } known ? known : null;
         //the game's class, from the package that defines it
         string gameClassPath = info is null ? null : $"{Path.GetFileNameWithoutExtension(info.pccPath)}.{className}";
-        if (gameClassPath is not null && package.Imports.FirstOrDefault(i => i.IsClass && i.InstancedFullPath == gameClassPath) is { } import) return import;
+        if (gameClassPath is not null && package.FindEntry(gameClassPath) is ImportEntry { IsClass: true } import) return import;
         if (package.Exports.FirstOrDefault(e => e.IsClass && e.ObjectName.Instanced == className) is { } export) return export;
         if (info is null) return null;
         if (MEDirectories.GetBioGamePath(package.Game) is not { } bioGame)

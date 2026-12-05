@@ -221,18 +221,26 @@ public partial class LevelEditor
             ClearCommittedMaterials(OpenFiles.Where(files.Contains));
             var prevSelected = RenderContext.SelectedActors.ToList();
             var movedReplacements = new Dictionary<ActorProxy, ActorProxy>();
-            foreach (var move in migration.Moves)
+            if (migration.Moves.Count > 0)
             {
-                var target = OpenFiles.Single(f => f.Package == move.Destination);
-                RegisterLinkedFileEdits(move.Actor.OwningFile, target);
-                RemoveActor(move.Actor);
-            }
-            foreach (var move in migration.Moves)
-            {
-                var actor = ActorProxy.Create(this, move.Destination.GetUExport(move.ActorIndex));
-                actor.OwningFile = OpenFiles.Single(f => f.Package == move.Destination);
-                AddActor(actor);
-                movedReplacements[move.Actor] = actor;
+                var removedMoves = new List<ActorProxy>(migration.Moves.Count);
+                foreach (var move in migration.Moves)
+                {
+                    var target = OpenFiles.Single(f => f.Package == move.Destination);
+                    RegisterLinkedFileEdits(move.Actor.OwningFile, target);
+                    removedMoves.Add(move.Actor);
+                }
+                RemoveActors(removedMoves);
+
+                var addedMoves = new List<ActorProxy>(migration.Moves.Count);
+                foreach (var move in migration.Moves)
+                {
+                    var actor = ActorProxy.Create(this, move.Destination.GetUExport(move.ActorIndex));
+                    actor.OwningFile = OpenFiles.Single(f => f.Package == move.Destination);
+                    addedMoves.Add(actor);
+                    movedReplacements[move.Actor] = actor;
+                }
+                AddActors(addedMoves);
             }
             if (movedReplacements.Count > 0 && prevSelected.Any(movedReplacements.ContainsKey))
             {

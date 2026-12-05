@@ -166,6 +166,54 @@ public sealed class ActorRegistry
         return new NameReference(className, number).Instanced;
     }
 
+    /// <summary>
+    /// Creates a batch name proposer for <paramref name="package"/> that scans existing exports and drafts once per class instead of once per actor.
+    /// Valid while <paramref name="package"/>'s exports do not change and no drafts are created outside this proposer.
+    /// </summary>
+    internal NameProposer BeginNameBatch(IMEPackage package) => new(this, package);
+
+    internal sealed class NameProposer
+    {
+        private readonly IMEPackage package;
+        private readonly Dictionary<string, int> draftNextByClass = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> nextByClass = new(StringComparer.OrdinalIgnoreCase);
+
+        internal NameProposer(ActorRegistry registry, IMEPackage package)
+        {
+            this.package = package;
+            foreach (ActorRecord record in registry.records.Values)
+            {
+                if (!record.IsDraft || record.Package != package) continue;
+                var name = NameReference.FromInstancedString(record.Name);
+                int candidate = name.Number + 1;
+                if (!draftNextByClass.TryGetValue(name.Name, out int existing) || candidate > existing)
+                    draftNextByClass[name.Name] = candidate;
+            }
+        }
+
+        internal void Reserve(string instancedName)
+        {
+            var name = NameReference.FromInstancedString(instancedName);
+            int candidate = name.Number + 1;
+            if (!draftNextByClass.TryGetValue(name.Name, out int draftExisting) || candidate > draftExisting)
+                draftNextByClass[name.Name] = candidate;
+            if (nextByClass.TryGetValue(name.Name, out int existing) && candidate > existing)
+                nextByClass[name.Name] = candidate;
+        }
+
+        internal string Next(string className)
+        {
+            if (!nextByClass.TryGetValue(className, out int number))
+            {
+                number = package.GetNextIndexedName(className).Number;
+                if (draftNextByClass.TryGetValue(className, out int draftNext))
+                    number = Math.Max(number, draftNext);
+            }
+            nextByClass[className] = number + 1;
+            return new NameReference(className, number).Instanced;
+        }
+    }
+
     /// <summary>Binds a draft to the export a commit created for it, or with null, takes it back when the commit is abandoned</summary>
     internal void Bind(ActorId draft, ExportEntry export)
     {

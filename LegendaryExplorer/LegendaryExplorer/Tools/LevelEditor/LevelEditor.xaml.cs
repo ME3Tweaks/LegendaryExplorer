@@ -482,9 +482,10 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             .SelectMany(index => CreateActorViews(level.Export.FileRef.GetUExport(index), owningFile)).ToList();
         HashSet<string> ignoredActorClasses = actors.Where(a => a.Coverage.Representation == ActorRepresentation.Unsupported)
             .Select(a => a.Export.ClassName).ToHashSet();
+        var actorsByExport = ActorProxy.BuildExportLookup(actors);
         foreach (var actor in actors)
         {
-            actor.ResolveAttachment(actors);
+            actor.ResolveAttachment(actorsByExport);
         }
         if (CreateLevelModelView(level, owningFile) is { } bsp) actors.Add(bsp);
 
@@ -499,45 +500,61 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     /// The views of one of a level's actors: a collection actor's are its components', but not those whose deletion is pending (their views are out of
     /// the scene, which undo can bring back)
     /// </summary>
-    private List<ActorProxy> CreateActorViews(ExportEntry actorExport, OpenLevelFile owningFile)
+    private List<ActorProxy> CreateActorViews(ExportEntry actorExport, OpenLevelFile owningFile, IReadOnlySet<ExportEntry> pendingDeletions = null)
     {
-        List<ActorProxy> views = actorExport.ClassName is "StaticMeshCollectionActor" or "StaticLightCollectionActor"
-            ? ActorProxy.CreateCollection(this, actorExport).ToList()
+        bool isCollection = actorExport.ClassName is "StaticMeshCollectionActor" or "StaticLightCollectionActor";
+        List<ActorProxy> views = isCollection
+            ? ActorProxy.CreateCollection(this, actorExport)
             : ActorProxy.Create(this, actorExport) is { } actor ? [actor] : [];
-        var pending = owningFile.PendingDeletions.Select(d => d.Actor.Export).ToHashSet();
-        foreach (var view in views.Where(v => v.CollectionOwner is not null && pending.Contains(v.Export)).ToList())
+        if (isCollection && (pendingDeletions is not null ? pendingDeletions.Count > 0 : owningFile.PendingDeletions.Count > 0))
         {
-            views.Remove(view);
-            view.Dispose();
+            var pending = pendingDeletions ?? owningFile.PendingDeletions.Select(d => d.Actor.Export).ToHashSet();
+            views.RemoveAll(v =>
+            {
+                if (v.CollectionOwner is null || !pending.Contains(v.Export)) return false;
+                v.Dispose();
+                return true;
+            });
         }
         foreach (var view in views) view.OwningFile = owningFile;
         return views;
     }
 
     /// <summary>
-    /// Replaces the views of a collection and its members with views of them as the package has them, if it still has it. Members' uncommitted edits
-    /// and undo steps go with their views
+    /// Replaces the views of collections and their members with views of them as the package has them, for those it still has, in one remove and one
+    /// add. Members' uncommitted edits and undo steps go with their views
     /// </summary>
     /// <returns>The new views</returns>
-    private List<ActorProxy> RebuildCollection(ExportEntry collection, OpenLevelFile file)
+    private List<ActorProxy> RebuildCollections(IReadOnlySet<ExportEntry> collections, OpenLevelFile file)
     {
+        if (collections.Count == 0) return [];
         var removed = new List<ActorProxy>();
         for (int i = file.Actors.Count - 1; i >= 0; i--)
         {
-            if (file.Actors[i].Export == collection || file.Actors[i].CollectionOwner == collection)
+            var actor = file.Actors[i];
+            if (actor.Export is not null && collections.Contains(actor.Export)
+                || actor.CollectionOwner is { } owner && collections.Contains(owner))
             {
                 //(a caller that reselects it does so by its export)
-                removed.Add(file.Actors[i]);
+                removed.Add(actor);
             }
         }
-        if (removed.Count > 0) RemoveFromSelection(removed);
         foreach (var actor in removed)
         {
             RenderContext.Registry.Invalidate(actor.Export);
-            RemoveActor(actor);
         }
-        var views = file.Package.GetEntry(collection.UIndex) is ExportEntry newCollection ? CreateActorViews(newCollection, file) : [];
-        foreach (var view in views) AddActor(view, false);
+        RemoveActors(removed);
+
+        var pending = file.PendingDeletions.Count > 0 ? file.PendingDeletions.Select(d => d.Actor.Export).ToHashSet() : null;
+        var views = new List<ActorProxy>();
+        foreach (var collection in collections)
+        {
+            if (file.Package.GetEntry(collection.UIndex) is ExportEntry newCollection)
+            {
+                views.AddRange(CreateActorViews(newCollection, file, pending));
+            }
+        }
+        AddActors(views, sort: false);
         return views;
     }
 
@@ -558,31 +575,140 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     public void RemoveActor(ActorProxy actor)
     {
-        if (!Actors.Contains(actor)) return;
-        RemoveFromSelection([actor]);
-        MutateActors(() => Actors.Remove(actor));
-        actor.Detach();
-        actor.OwningFile?.Actors.Remove(actor);
-        RenderContext.RemoveActors([actor]);
-        actor.Dispose();
+        if (actor is not null) RemoveActors([actor]);
+    }
+
+    public void RemoveActors(IReadOnlyList<ActorProxy> actors)
+    {
+        if (actors is not { Count: > 0 }) return;
+        List<ActorProxy> removing;
+        List<ActorProxy> remaining = null;
+        HashSet<ActorProxy> removingSet = null;
+        if (actors.Count == 1)
+        {
+            var single = actors[0];
+            if (single is null || !Actors.Contains(single)) return;
+            removing = [single];
+        }
+        else
+        {
+            var candidates = actors.Where(a => a is not null).ToHashSet();
+            if (candidates.Count == 0) return;
+            if (candidates.Count == 1)
+            {
+                var single = candidates.First();
+                if (!Actors.Contains(single)) return;
+                removing = [single];
+            }
+            else
+            {
+                removing = new List<ActorProxy>(Math.Min(candidates.Count, Actors.Count));
+                foreach (var existing in Actors)
+                {
+                    if (candidates.Contains(existing)) removing.Add(existing);
+                }
+                if (removing.Count == 0) return;
+                if (removing.Count > 1)
+                {
+                    removingSet = removing.ToHashSet();
+                    remaining = new List<ActorProxy>(Actors.Count - removing.Count);
+                    foreach (var existing in Actors)
+                    {
+                        if (!removingSet.Contains(existing)) remaining.Add(existing);
+                    }
+                }
+            }
+        }
+
+        RemoveFromSelection(removingSet is not null ? removingSet : removing);
+        MutateActors(() =>
+        {
+            if (removing.Count == 1) Actors.Remove(removing[0]);
+            else Actors.ReplaceAll(remaining);
+        });
+        foreach (var actor in removing) actor.Detach();
+        if (removing.Count == 1)
+        {
+            removing[0].OwningFile?.Actors.Remove(removing[0]);
+        }
+        else
+        {
+            foreach (var group in removing.Where(a => a.OwningFile is not null).GroupBy(a => a.OwningFile))
+            {
+                group.Key.Actors.ReplaceAll([.. group.Key.Actors.Where(a => !removingSet.Contains(a))]);
+            }
+        }
+        RenderContext.RemoveActors(removing);
+        foreach (var actor in removing) actor.Dispose();
     }
 
     public void AddActor(ActorProxy actor, bool sort = true)
     {
-        if (!Actors.Contains(actor))
+        if (actor is not null) AddActors([actor], sort);
+    }
+
+    public void AddActors(IReadOnlyList<ActorProxy> actors, bool sort = true)
+    {
+        if (actors is not { Count: > 0 }) return;
+        List<ActorProxy> adding;
+        if (actors.Count == 1)
         {
-            MutateActors(() =>
-            {
-                Actors.Add(actor);
-                actor.ResolveAttachment(Actors);
-                actor.OwningFile?.Actors.Add(actor);
-                RenderContext.AddActor(actor);
-                if (sort)
-                {
-                    Actors.Sort(a => a.SortIndex);
-                }
-            });
+            var single = actors[0];
+            if (single is null || Actors.Contains(single)) return;
+            adding = [single];
         }
+        else
+        {
+            var existing = Actors.ToHashSet();
+            adding = new List<ActorProxy>(actors.Count);
+            foreach (var actor in actors)
+            {
+                if (actor is not null && existing.Add(actor)) adding.Add(actor);
+            }
+            if (adding.Count == 0) return;
+        }
+
+        MutateActors(() =>
+        {
+            if (sort)
+            {
+                var sorted = new List<ActorProxy>(Actors.Count + adding.Count);
+                sorted.AddRange(Actors);
+                sorted.AddRange(adding);
+                sorted.Sort((a, b) => a.SortIndex.CompareTo(b.SortIndex));
+                Actors.ReplaceAll(sorted);
+            }
+            else if (adding.Count == 1)
+            {
+                Actors.Add(adding[0]);
+            }
+            else
+            {
+                Actors.AddRange(adding);
+            }
+
+            Dictionary<ExportEntry, ActorProxy> byExport = null;
+            foreach (var actor in adding)
+            {
+                if (!actor.HasBaseProperty) continue;
+                if (adding.Count == 1) actor.ResolveAttachment(Actors);
+                else actor.ResolveAttachment(byExport ??= ActorProxy.BuildExportLookup(Actors));
+            }
+
+            if (adding.Count == 1)
+            {
+                adding[0].OwningFile?.Actors.Add(adding[0]);
+            }
+            else
+            {
+                foreach (var group in adding.Where(a => a.OwningFile is not null).GroupBy(a => a.OwningFile))
+                {
+                    group.Key.Actors.AddRange(group);
+                }
+            }
+
+            RenderContext.AddActors(adding);
+        });
     }
 
     //a scene edit has already drawn the views and made them their files' actors
@@ -592,13 +718,23 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         if (added.Count == 0) return;
         MutateActors(() =>
         {
-            Actors.AddRange(added);
-            foreach (var view in added) view.ResolveAttachment(Actors);
+            var sorted = new List<ActorProxy>(Actors.Count + added.Count);
+            sorted.AddRange(Actors);
+            sorted.AddRange(added);
+            sorted.Sort((a, b) => a.SortIndex.CompareTo(b.SortIndex));
+            Actors.ReplaceAll(sorted);
+
+            Dictionary<ExportEntry, ActorProxy> byExport = null;
+            foreach (var view in added)
+            {
+                if (!view.HasBaseProperty) continue;
+                if (added.Count == 1) view.ResolveAttachment(Actors);
+                else view.ResolveAttachment(byExport ??= ActorProxy.BuildExportLookup(Actors));
+            }
             foreach (var group in added.Where(v => v.OwningFile is not null).GroupBy(v => v.OwningFile))
             {
                 group.Key.ReattachTo(group.ToArray());
             }
-            Actors.Sort(a => a.SortIndex);
         });
         foreach (var light in added.OfType<ILightProxy>()) OnLightEdited(light);
         UpdateGlobalDirtyState();

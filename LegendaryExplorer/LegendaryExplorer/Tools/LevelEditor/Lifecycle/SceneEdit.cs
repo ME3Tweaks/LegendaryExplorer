@@ -59,14 +59,7 @@ public sealed class SceneEdit : IDisposable
         });
         int end = scene.DrawList_3D.Count;
         scene.InsertActors([.. entries.Select((e, i) => (e.SceneIndex ?? end + i, e.View))]);
-        var files = new HashSet<OpenLevelFile>();
-        foreach (var (view, _, fileIndex) in entries.OrderBy(e => e.FileIndex ?? int.MaxValue))
-        {
-            if (view.OwningFile is not { } file || file.Actors.Contains(view)) continue;
-            file.Actors.Insert(Math.Clamp(fileIndex ?? file.Actors.Count, 0, file.Actors.Count), view);
-            files.Add(file);
-        }
-        foreach (var file in files) file.RecalculateDirty();
+        InsertIntoFiles(entries.Select(e => (e.View, e.View.OwningFile, e.FileIndex)));
         editor.OnViewsAttached(batch);
     }
 
@@ -102,14 +95,7 @@ public sealed class SceneEdit : IDisposable
         {
             //(in order, so each goes back where it was among those put back before it)
             scene.InsertActors([.. placed.OrderBy(p => p.SceneIndex).Select(p => (p.SceneIndex, p.View))]);
-            var files = new HashSet<OpenLevelFile>();
-            foreach (var (view, _, file, fileIndex) in placed.Where(p => p.FileIndex >= 0).OrderBy(p => p.FileIndex))
-            {
-                if (file.Actors.Contains(view)) continue;
-                file.Actors.Insert(Math.Min(fileIndex, file.Actors.Count), view);
-                files.Add(file);
-            }
-            foreach (var file in files) file.RecalculateDirty();
+            InsertIntoFiles(placed.Where(p => p.FileIndex >= 0).Select(p => (p.View, p.File, (int?)p.FileIndex)));
             editor.OnViewsAttached(batch);
         });
         editor.Deselect(batch);
@@ -133,14 +119,64 @@ public sealed class SceneEdit : IDisposable
         return found;
     }
 
+    private static void InsertIntoFiles(IEnumerable<(ActorProxy View, OpenLevelFile File, int? FileIndex)> entries)
+    {
+        foreach (var group in entries.Where(e => e.File is not null).GroupBy(e => e.File))
+        {
+            var file = group.Key;
+            var existing = file.Actors.ToHashSet();
+            var adding = group
+                .Where(e => existing.Add(e.View))
+                .OrderBy(e => e.FileIndex ?? int.MaxValue)
+                .ToList();
+            if (adding.Count == 0) continue;
+            if (adding.Count == 1)
+            {
+                var (view, _, fileIndex) = adding[0];
+                file.Actors.Insert(Math.Clamp(fileIndex ?? file.Actors.Count, 0, file.Actors.Count), view);
+            }
+            else if (adding[0].FileIndex is null)
+            {
+                file.Actors.AddRange(adding.Select(e => e.View));
+            }
+            else
+            {
+                // Merge in one pass: inserting each would shift the rest of file.Actors every time
+                var merged = new List<ActorProxy>(file.Actors.Count + adding.Count);
+                int next = 0;
+                foreach (var (view, _, fileIndex) in adding)
+                {
+                    int target = fileIndex is { } idx ? Math.Max(0, idx) : int.MaxValue;
+                    while (merged.Count < target && next < file.Actors.Count) merged.Add(file.Actors[next++]);
+                    merged.Add(view);
+                }
+                while (next < file.Actors.Count) merged.Add(file.Actors[next++]);
+                file.Actors.ReplaceAll(merged);
+            }
+            file.RecalculateDirty();
+        }
+    }
+
     private static void RemoveFromFiles(IReadOnlyList<ActorProxy> views)
     {
         foreach (var group in views.Where(v => v.OwningFile is not null).GroupBy(v => v.OwningFile))
         {
             var file = group.Key;
-            var listed = IndexesIn(file.Actors, group.ToArray());
-            if (listed.Count == 0) continue;
-            file.Actors.RemoveRange(listed.Keys);
+            var removing = group.ToHashSet();
+            if (removing.Count == 1)
+            {
+                if (!file.Actors.Remove(removing.First())) continue;
+            }
+            else
+            {
+                var remaining = new List<ActorProxy>(file.Actors.Count);
+                foreach (var actor in file.Actors)
+                {
+                    if (!removing.Contains(actor)) remaining.Add(actor);
+                }
+                if (remaining.Count == file.Actors.Count) continue;
+                file.Actors.ReplaceAll(remaining);
+            }
             file.RecalculateDirty();
         }
     }

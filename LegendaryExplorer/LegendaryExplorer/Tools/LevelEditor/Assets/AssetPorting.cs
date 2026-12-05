@@ -129,6 +129,63 @@ internal static class AssetPorting
     }
 
     /// <summary>
+    /// Reusable per-destination-package state for porting a batch of actors (<see cref="ActorCloning.MaterializeBatchInAnotherFile"/>):
+    /// indexes existing entries by <see cref="NameReference"/> once (avoiding O(K * E) collision scans), tracks imports already checked by
+    /// <see cref="PortUnimportable"/>, and shares traversed source dependencies so shared assets are not re-parsed for every actor.
+    /// </summary>
+    internal sealed class PortBatchContext
+    {
+        private sealed class NameReferenceComparer : IEqualityComparer<NameReference>
+        {
+            public static readonly NameReferenceComparer Instance = new();
+            public bool Equals(NameReference x, NameReference y) => x.Number == y.Number && string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
+            public int GetHashCode(NameReference obj) => HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Name ?? ""), obj.Number);
+        }
+
+        private readonly Dictionary<NameReference, List<IEntry>> entriesByName;
+        internal HashSet<ImportEntry> CheckedImports { get; } = [];
+        internal HashSet<IEntry> CheckedExportDependencies { get; } = [];
+
+        internal PortBatchContext(IMEPackage destination)
+        {
+            entriesByName = new Dictionary<NameReference, List<IEntry>>(destination.ExportCount + destination.ImportCount, NameReferenceComparer.Instance);
+            foreach (var export in destination.Exports) AddEntry(export);
+            foreach (var import in destination.Imports) AddEntry(import);
+        }
+
+        private void AddEntry(IEntry entry)
+        {
+            if (!entriesByName.TryGetValue(entry.ObjectName, out var list))
+                entriesByName[entry.ObjectName] = list = new List<IEntry>(1);
+            list.Add(entry);
+        }
+
+        internal IEntry FindCollision(ExportEntry made)
+        {
+            if (!entriesByName.TryGetValue(made.ObjectName, out var candidates)) return null;
+            string instanced = made.InstancedFullPath;
+            string memory = made.MemoryFullPath;
+            foreach (var existing in candidates)
+            {
+                if (string.Equals(existing.InstancedFullPath, instanced, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(existing.MemoryFullPath, instanced, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(existing.InstancedFullPath, memory, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(existing.MemoryFullPath, memory, StringComparison.OrdinalIgnoreCase))
+                {
+                    return existing;
+                }
+            }
+            return null;
+        }
+
+        internal void RecordAdded(IMEPackage package, int exportsBefore, int importsBefore)
+        {
+            for (int i = exportsBefore; i < package.ExportCount; i++) AddEntry(package.Exports[i]);
+            for (int i = importsBefore; i < package.ImportCount; i++) AddEntry(package.Imports[i]);
+        }
+    }
+
+    /// <summary>
     /// A copy of <paramref name="source"/> in <paramref name="package"/>, another package, with what it uses that the package doesn't have, as
     /// <see cref="EntryExporter"/> ports an export: at its own path, or under <paramref name="parent"/>, one of the package's entries
     /// </summary>
@@ -138,13 +195,14 @@ internal static class AssetPorting
     /// </param>
     /// <param name="shaderMaps">Whether a material copied brings its shader maps, which only drawing it, not recompiling it, needs</param>
     internal static ExportEntry Port(ExportEntry source, IMEPackage package, PackageCache sources, IEntry parent = null, bool keepImports = false,
-        bool shaderMaps = true)
+        bool shaderMaps = true, PortBatchContext batch = null)
     {
         string file = TemporaryPackages.FileName(source.FileRef.FilePath), destination = TemporaryPackages.FileName(package.FilePath);
         int exportsBefore = package.ExportCount, importsBefore = package.ImportCount;
         var options = !keepImports && shaderMaps ? null
             : new RelinkerOptionsPackage(sources) { CheckImportsWhenExportingToPackage = !keepImports, PortShaderMaps = shaderMaps };
-        var issues = EntryExporter.ExportExportToPackage(source, package, out var copy, sources, options, targetParent: parent);
+        var issues = EntryExporter.ExportExportToPackage(source, package, out var copy, sources, options, targetParent: parent,
+            checkedDependencies: batch?.CheckedExportDependencies);
         if (issues.Count > 0)
             throw new InvalidOperationException($"{source.InstancedFullPath} couldn't be copied from {file}: " +
                 string.Join("; ", issues.Take(5).Select(i => i.Message)) + (issues.Count > 5 ? $"; and {issues.Count - 5} more" : ""));
@@ -154,15 +212,28 @@ internal static class AssetPorting
         // object at its path, of which the game would load one. That's its path in the package, or in memory, where an export that isn't a forced export
         // is under its file's name (a root Scorch of D.pcc and a forced D.Scorch are both D.Scorch). (Only the entries it had with a new export's name
         // can be at its path)
-        var added = package.Exports.Skip(exportsBefore).ToList();
-        var names = added.Select(e => e.ObjectName).ToHashSet();
-        var had = package.Exports.Take(exportsBefore).Cast<IEntry>().Concat(package.Imports.Take(importsBefore)).Where(e => names.Contains(e.ObjectName))
-            .SelectMany(e => new[] { (Path: e.InstancedFullPath, Entry: e), (Path: e.MemoryFullPath, Entry: e) })
-            .ToLookup(p => p.Path, p => p.Entry, StringComparer.OrdinalIgnoreCase);
-        foreach (var made in added)
+        if (batch is not null)
         {
-            if ((had[made.InstancedFullPath].FirstOrDefault() ?? had[made.MemoryFullPath].FirstOrDefault()) is not { } existing) continue;
-            throw new InvalidOperationException($"{source.InstancedFullPath} uses {made.InstancedFullPath}, a {made.ClassName}, but {destination} already has a {existing.ClassName} at {existing.InstancedFullPath}.");
+            for (int i = exportsBefore; i < package.ExportCount; i++)
+            {
+                var made = package.Exports[i];
+                if (batch.FindCollision(made) is { } existing)
+                    throw new InvalidOperationException($"{source.InstancedFullPath} uses {made.InstancedFullPath}, a {made.ClassName}, but {destination} already has a {existing.ClassName} at {existing.InstancedFullPath}.");
+            }
+            batch.RecordAdded(package, exportsBefore, importsBefore);
+        }
+        else if (package.ExportCount > exportsBefore)
+        {
+            var added = package.Exports.Skip(exportsBefore).ToList();
+            var names = added.Select(e => e.ObjectName).ToHashSet();
+            var had = package.Exports.Take(exportsBefore).Cast<IEntry>().Concat(package.Imports.Take(importsBefore)).Where(e => names.Contains(e.ObjectName))
+                .SelectMany(e => new[] { (Path: e.InstancedFullPath, Entry: e), (Path: e.MemoryFullPath, Entry: e) })
+                .ToLookup(p => p.Path, p => p.Entry, StringComparer.OrdinalIgnoreCase);
+            foreach (var made in added)
+            {
+                if ((had[made.InstancedFullPath].FirstOrDefault() ?? had[made.MemoryFullPath].FirstOrDefault()) is not { } existing) continue;
+                throw new InvalidOperationException($"{source.InstancedFullPath} uses {made.InstancedFullPath}, a {made.ClassName}, but {destination} already has a {existing.ClassName} at {existing.InstancedFullPath}.");
+            }
         }
         return copied;
     }
@@ -176,7 +247,7 @@ internal static class AssetPorting
     /// <see cref="EntryExporter"/> copies in only what's imported from a level or a global (BIOG, GUI) file. Each is copied at its own path, under its
     /// file's name (as another file's asset is: <see cref="Port"/>), which is the import's, so the copy's port uses it
     /// </summary>
-    internal static void PortUnimportable(IEnumerable<ExportEntry> tree, IMEPackage package, PackageCache sources)
+    internal static void PortUnimportable(IEnumerable<ExportEntry> tree, IMEPackage package, PackageCache sources, PortBatchContext batch = null)
     {
         var imports = new HashSet<ImportEntry>();
         foreach (var export in tree)
@@ -194,11 +265,12 @@ internal static class AssetPorting
         }
         foreach (var import in imports)
         {
+            if (batch is not null && !batch.CheckedImports.Add(import)) continue;
             if (import.ClassName == "Package" || package.FindEntry(import.InstancedFullPath) is not null) continue;
             // One that can't be found stays the import its source has, which the game looks for as it does for its source (EntryExporter leaves LE2's
             // missing BioVFX_Z_TEXTURES.Generic.Glass_Shards_Norm so)
             if (EntryImporter.ResolveImport(import, sources) is not { } resolved || EntryImporter.IsSafeToImportFrom(resolved.FileRef.FilePath, package)) continue;
-            Port(resolved, package, sources);
+            Port(resolved, package, sources, batch: batch);
         }
     }
 

@@ -11,7 +11,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
 {
     public class EntryExporter
     {
-        private static List<EntryStringPair> ExportExportToPackageInternal(ExportEntry sourceExport, IMEPackage targetPackage, out IEntry portedEntry, PackageCache cache = null, RelinkerOptionsPackage customROP = null, ObjectInstanceDB targetDb = null, IEntry targetParent = null)
+        private static List<EntryStringPair> ExportExportToPackageInternal(ExportEntry sourceExport, IMEPackage targetPackage, out IEntry portedEntry, PackageCache cache = null, RelinkerOptionsPackage customROP = null, ObjectInstanceDB targetDb = null, IEntry targetParent = null, HashSet<IEntry> checkedDependencies = null)
         {
             List<EntryStringPair> issues = [];
 
@@ -32,7 +32,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             // Check and resolve all imports upstream in the level
             if (customROP == null || customROP.CheckImportsWhenExportingToPackage)
             {
-                var unresolvableImports = RecursiveGetAllLevelImportsAsExports(sourceExport, impToExpMap, cache, customROP);
+                var unresolvableImports = RecursiveGetAllLevelImportsAsExports(sourceExport, impToExpMap, cache, customROP, checkedDependencies);
                 issues.AddRange(unresolvableImports);
 
                 // Imports are resolvable. We should port in level imports then port in the rest
@@ -105,12 +105,17 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         /// <param name="newEntry"></param>
         /// <param name="packageCache"></param>
         /// <param name="targetParent">The entry of the target package to port it under, in place of the source's parents, which are then not ported</param>
+        /// <param name="checkedDependencies">
+        /// For a batch of exports to the same target package: the entries earlier calls already gathered level imports from, whose imports are now in the
+        /// target, so they aren't gathered again. Each call adds those it gathers from. Null gathers everything
+        /// </param>
         /// <returns></returns>
-        public static List<EntryStringPair> ExportExportToPackage(ExportEntry sourceExport, IMEPackage targetPackage, out IEntry newEntry, PackageCache packageCache = null, RelinkerOptionsPackage customROP = null, IEntry targetParent = null)
+        public static List<EntryStringPair> ExportExportToPackage(ExportEntry sourceExport, IMEPackage targetPackage, out IEntry newEntry, PackageCache packageCache = null, RelinkerOptionsPackage customROP = null, IEntry targetParent = null,
+            HashSet<IEntry> checkedDependencies = null)
         {
             if (targetParent is not null && targetParent.FileRef != targetPackage)
                 throw new ArgumentException($"{targetParent.InstancedFullPath} isn't an entry of the target package.", nameof(targetParent));
-            var exp = ExportExportToPackageInternal(sourceExport, targetPackage, out var nEntry, packageCache, customROP, targetParent: targetParent);
+            var exp = ExportExportToPackageInternal(sourceExport, targetPackage, out var nEntry, packageCache, customROP, targetParent: targetParent, checkedDependencies: checkedDependencies);
             newEntry = nEntry;
             return exp;
         }
@@ -299,14 +304,17 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         /// <param name="resolutionMap"></param>
         /// <param name="cache">Cache for the local operation, such as the localization files, the upstream level files. This cache will be modified as packages are opened</param>
         /// <returns></returns>
-        private static List<EntryStringPair> RecursiveGetAllLevelImportsAsExports(ExportEntry sourceExport, Dictionary<ImportEntry, ExportEntry> resolutionMap, PackageCache cache, RelinkerOptionsPackage rop = null)
+        private static List<EntryStringPair> RecursiveGetAllLevelImportsAsExports(ExportEntry sourceExport, Dictionary<ImportEntry, ExportEntry> resolutionMap, PackageCache cache, RelinkerOptionsPackage rop = null,
+            HashSet<IEntry> skipVisited = null)
         {
             List<EntryStringPair> unresolvableImports = new List<EntryStringPair>();
-            var references = EntryImporter.GetAllReferencesOfExport(sourceExport);
+            var references = EntryImporter.GetAllReferencesOfExport(sourceExport, sharedVisited: skipVisited);
             // I think orderby ensures shorter names go first. So an import parent of an import will resolve first.
             var importReferences = references.OfType<ImportEntry>().OrderBy(x => x.InstancedFullPath).ToList();
             foreach (var import in importReferences)
             {
+                if (skipVisited is not null && !skipVisited.Add(import))
+                    continue;
                 // Populate imports to next file up
                 var instancedFullPath = import.InstancedFullPath;
                 if (instancedFullPath.StartsWith("Core.") || instancedFullPath.StartsWith("Engine."))
@@ -333,7 +341,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 if (IsLevelFile(sourcePath) || IsGlobalNonStartupFile(sourcePath))
                 {
                     resolutionMap[import] = resolved;
-                    RecursiveGetAllLevelImportsAsExports(resolved, resolutionMap, cache, rop);
+                    RecursiveGetAllLevelImportsAsExports(resolved, resolutionMap, cache, rop, skipVisited);
                 }
             }
 

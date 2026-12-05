@@ -32,7 +32,8 @@ internal sealed class ActorCloneProxy : ActorProxy
     /// <param name="source">What it's a copy of: <paramref name="saved"/>'s view, or a copy of it</param>
     /// <param name="saved">The saved actor it's a copy of, or the collection's member</param>
     /// <param name="isMember">Whether <paramref name="saved"/> is a collection's member, which is its component alone</param>
-    internal ActorCloneProxy(IActorEditorContext context, ActorRecord draft, PropertyCollection properties, ActorProxy source, ExportEntry saved, bool isMember)
+    internal ActorCloneProxy(IActorEditorContext context, ActorRecord draft, PropertyCollection properties, ActorProxy source, ExportEntry saved, bool isMember,
+        bool loadPreview = true)
         : base(context, draft, properties)
     {
         category = source.Category;
@@ -60,11 +61,14 @@ internal sealed class ActorCloneProxy : ActorProxy
                     if (saved.FileRef.TryGetUExport(component, out var export) && export.Parent == saved) Draw(export, name);
                 }
             }
-            IsVolumetricMesh = Components.OfType<StaticMeshComponentProxy>().Any(mesh => mesh.IsVolumetric);
-            // A character's head is morphed, as its class's view morphs it (BioPawnProxy, SFXSkeletalMeshActorProxy, SFXStuntActorProxy)
-            string head = Pcc.Game.IsGame1() ? "m_oHeadMesh" : "HeadMesh";
-            if (saved.GetProperty<ObjectProperty>(head)?.ResolveToEntry(saved.FileRef) is ExportEntry headExport && drawn.GetValueOrDefault(headExport) is SkeletalMeshComponentProxy headMesh)
-                ApplyMorphFace(headMesh);
+            if (loadPreview)
+            {
+                IsVolumetricMesh = Components.OfType<StaticMeshComponentProxy>().Any(mesh => mesh.IsVolumetric);
+                // A character's head is morphed, as its class's view morphs it (BioPawnProxy, SFXSkeletalMeshActorProxy, SFXStuntActorProxy)
+                string head = Pcc.Game.IsGame1() ? "m_oHeadMesh" : "HeadMesh";
+                if (saved.GetProperty<ObjectProperty>(head)?.ResolveToEntry(saved.FileRef) is ExportEntry headExport && drawn.GetValueOrDefault(headExport) is SkeletalMeshComponentProxy headMesh)
+                    ApplyMorphFace(headMesh);
+            }
             //a draft is wholly uncommitted
             UpdateDirty();
         }
@@ -90,9 +94,10 @@ internal sealed class ActorCloneProxy : ActorProxy
             bool isStaticMesh = Is("StaticMeshComponent") && !Is("SplineMeshComponent"), isSkeletalMesh = Is("SkeletalMeshComponent");
             if (!isStaticMesh && !isSkeletalMesh && component.ClassName != "BrushComponent") return null;
             // Its values are its own (references stripped, as they'd refer to its source's objects); its mesh and materials are its source's
-            var values = EffectiveLightingProperties.ReadValues(component, cache);
+            var values = loadPreview ? EffectiveLightingProperties.ReadValues(component, cache) : [];
             PreviewAssets Assets(string meshProperty)
             {
+                if (!loadPreview) return null;
                 var (mesh, meshPackage) = EffectiveLightingProperties.Reference(component, meshProperty, cache);
                 var (materials, materialPackage) = EffectiveLightingProperties.Inherited<ArrayProperty<ObjectProperty>>(component, "Materials", cache);
                 return new PreviewAssets(AssetReference.Of(mesh?.ResolveToEntry(meshPackage), Pcc, cache),
@@ -105,14 +110,14 @@ internal sealed class ActorCloneProxy : ActorProxy
             {
                 // In its source's level it keeps its source's baked lighting, as its commit does; another level's lights didn't make it (ForAnotherLevel)
                 proxy = new StaticMeshComponentProxy(context.RenderContext, StandIn(StaticMeshComponent.Create()), this, values,
-                    bakedLighting: component.FileRef == Pcc ? component : null, previewAssets: Assets("StaticMesh"));
+                    bakedLighting: component.FileRef == Pcc ? component : null, previewAssets: Assets("StaticMesh"), loadPreview: loadPreview);
             }
             else if (isSkeletalMesh)
             {
                 // Drawn after the component it's transformed from, which is drawn first if it hasn't been
-                var parent = EffectiveLightingProperties.Reference(component, "ParentAnimComponent", cache);
+                var parent = loadPreview ? EffectiveLightingProperties.Reference(component, "ParentAnimComponent", cache) : default;
                 var animParent = parent.Property?.ResolveToEntry(parent.Package) is ExportEntry parentExport && parentExport.Parent == saved ? Draw(parentExport, null) : null;
-                proxy = new SkeletalMeshComponentProxy(context.RenderContext, StandIn(), this, values, Assets("SkeletalMesh"), animParent);
+                proxy = new SkeletalMeshComponentProxy(context.RenderContext, StandIn(), this, values, Assets("SkeletalMesh"), animParent, loadPreview: loadPreview);
             }
             else proxy = new BrushComponentProxy(context.RenderContext, StandIn(BrushComponent.Create()), this, values);
             proxy.ActorPropertyName = propertyName;

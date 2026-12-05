@@ -130,14 +130,14 @@ public static class CollectionMemberUpgrade
     /// member's view, or a copy of it in another file (<see cref="ActorCloning"/>), which makes it in a snapshot of the member's package. Its collection
     /// still lists it: the caller takes it out, or doesn't need to
     /// </summary>
-    /// <param name="level"><paramref name="levelExport"/>'s, which the actor is added to the Actors of. The caller writes it</param>
+    /// <param name="level"><paramref name="levelExport"/>'s, which the actor is added to the Actors of, or null when only making a temporary actor in a snapshot</param>
     internal static ExportEntry MakeActor(ExportEntry component, ExportEntry collection, ExportEntry levelExport, Level level, IEntry actorClass, bool isLight,
-        ActorProxy transform)
+        ActorProxy transform, NameReference? actorName = null)
     {
         var package = component.FileRef;
         var origin = Origin(component);
         string className = origin.ClassName;
-        var actor = ActorProxy.NewActorExport(package, levelExport, package.GetNextIndexedName(className), ActorCreation.ImportOf(actorClass, package), level);
+        var actor = ActorProxy.NewActorExport(package, levelExport, actorName ?? package.GetNextIndexedName(className), ActorCreation.ImportOf(actorClass, package), level);
         //an actor whose archetype is its class default has none in its header, as placed actors do
         bool archetyped = origin.ObjectName.Instanced != $"Default__{className}";
         if (archetyped) actor.Archetype = origin;

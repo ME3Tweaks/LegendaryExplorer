@@ -40,7 +40,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     public event Action<ActorProxy, SelectionAction> ActorPicked;
     /// <summary>An actor was right-clicked (not dragged) in the viewport, after it was selected</summary>
     public event Action<ActorProxy> ActorMenuRequested;
-    /// <summary>The actors drawn, changed only by <see cref="LoadActors"/>, <see cref="InsertActors"/>, <see cref="RemoveActors"/> and <see cref="UnloadLevel"/>, which keep <see cref="ActorProxy.IsInScene"/></summary>
+    /// <summary>The actors drawn, changed only by <see cref="LoadActors"/>, <see cref="AddActors"/>, <see cref="InsertActors"/>, <see cref="RemoveActors"/> and <see cref="UnloadLevel"/>, which keep <see cref="ActorProxy.IsInScene"/></summary>
     public List<ActorProxy> DrawList_3D = [];
 
     /// <summary>The editing session's actors, which the proxies in the draw list are views of</summary>
@@ -899,7 +899,17 @@ public class LevelEditorRenderContext : MeshRenderContext
         if (actor is SplineActorProxy spline) spline.PointHitProxy.HitID = HitProxies.Add(spline.PointHitProxy);
     }
 
-    internal void AddActor(ActorProxy actor) => InsertActors([(DrawList_3D.Count, actor)]);
+    /// <summary>
+    /// Draws actors at the end of the draw list in one pass. Ones already drawn stay where they are. Decals are rebound once, at the end
+    /// </summary>
+    internal void AddActors(IReadOnlyList<ActorProxy> actors)
+    {
+        var adding = actors?.Where(a => a is not null && !a.IsInScene).Distinct().ToArray();
+        if (adding is not { Length: > 0 }) return;
+        decalReceivers = null;
+        DrawList_3D.AddRange(adding);
+        ActivateAddedActors(adding);
+    }
 
     /// <summary>
     /// Draws actors, each at its index in the draw list as it will be (as inserting them in order of index does, past the end going at the end), such as
@@ -921,7 +931,12 @@ public class LevelEditorRenderContext : MeshRenderContext
         merged.AddRange(DrawList_3D.Skip(next));
         DrawList_3D.Clear();
         DrawList_3D.AddRange(merged);
-        foreach (var (_, actor) in adding)
+        ActivateAddedActors(adding.Select(e => e.Actor));
+    }
+
+    private void ActivateAddedActors(IEnumerable<ActorProxy> added)
+    {
+        foreach (var actor in added)
         {
             actor.IsInScene = true;
             actor.IsOutOfScene = false;

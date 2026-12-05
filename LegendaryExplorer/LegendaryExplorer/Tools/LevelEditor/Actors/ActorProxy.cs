@@ -320,45 +320,64 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// <summary>A commit created this draft's export (<see cref="Materialize"/>), which it gives back if the commit is abandoned</summary>
     private protected bool Materialized { get; private set; }
 
+    /// <summary>Whether its commit makes it from a snapshot of another file (<see cref="ActorCloning.MaterializeBatchInAnotherFile"/>) rather than <see cref="Materialize"/></summary>
+    internal bool IsCrossFileClone => CloneCollection is null && CloneSource is not null && CloneSource.FileRef != Pcc;
+
     /// <summary>
-    /// For a commit of a draft, inside its package edit: creates the export, in <paramref name="level"/> and its actors, so that every reference to the
-    /// actor can be written, importing its class if the package has none. Its values are written by <see cref="CommitChanges"/>
+    /// For a commit of a draft, before any of its file's drafts' exports are made: the name its export is made with. Its proposed name, unless the package
+    /// has gained it since, under what it's made under, or another of the commit's drafts has it (<paramref name="reservedPaths"/>, which it's added to)
     /// </summary>
-    /// <param name="levelBinary"><paramref name="level"/>'s, which the new export is added to the Actors of. The caller writes it</param>
-    /// <param name="snapshots">The commit's snapshots of other files, which a copy of another file's actor is made from</param>
-    internal void Materialize(ExportEntry level, Level levelBinary, ActorCloning.SourceSnapshots snapshots)
+    /// <param name="nextIndexByClass">Where the search for a free name of a class goes on from, shared by the commit's drafts</param>
+    internal NameReference ResolveMaterializeName(ExportEntry level, HashSet<string> reservedPaths, Dictionary<string, int> nextIndexByClass)
     {
         if (!IsDraft) throw new InvalidOperationException($"{DisplayText} already has an export.");
+        string parentPath = (CloneCollection ?? level).InstancedFullPath;
+        bool Free(NameReference candidate) => Pcc.FindExport($"{parentPath}.{candidate.Instanced}") is null && reservedPaths.Add($"{parentPath}.{candidate.Instanced}");
+        var name = NameReference.FromInstancedString(Editor.RenderContext.Registry.NameOf(Id));
+        if (Free(name)) return name;
+        if (!nextIndexByClass.TryGetValue(ClassName, out int next)) next = Pcc.GetNextIndexedName(ClassName).Number;
+        do name = new NameReference(ClassName, next++);
+        while (!Free(name));
+        nextIndexByClass[ClassName] = next;
+        return name;
+    }
+
+    /// <summary>Binds a draft to the export its commit made, with its objects by its source's objects they're copies of (for a copy)</summary>
+    internal void FinishMaterialize(ExportEntry export, Dictionary<ExportEntry, ExportEntry> copies)
+    {
+        BindExport(export);
+        CloneCopies = copies;
+        Materialized = true;
+    }
+
+    /// <summary>
+    /// For a commit of a draft that isn't a copy of another file's actor, inside its package edit: creates the export, named <paramref name="name"/>
+    /// (<see cref="ResolveMaterializeName"/>), in <paramref name="level"/> and its actors, so that every reference to the actor can be written, importing
+    /// its class if the package has none. Its values are written by <see cref="CommitChanges"/>
+    /// </summary>
+    /// <param name="levelBinary"><paramref name="level"/>'s, which the new export is added to the Actors of. The caller writes it</param>
+    internal void Materialize(ExportEntry level, Level levelBinary, NameReference name)
+    {
+        if (!IsDraft) throw new InvalidOperationException($"{DisplayText} already has an export.");
+        if (IsCrossFileClone) throw new InvalidOperationException($"{DisplayText} is made from another file's snapshot.");
         // Not a universal factory: only the classes whose placed actors are known to be made this way, drawn by a view that writes all their values,
         // and copies of actors, which are their sources' values
         if (CloneSource is null && (!ActorCreation.RecipeClasses.Contains(ClassName) || !WritesAllValuesWhenCreated))
             throw new InvalidOperationException($"{ClassName} has no validated construction recipe.");
-        var name = NameReference.FromInstancedString(Editor.RenderContext.Registry.NameOf(Id));
-        //the package may have gained the proposed name since, under what it's made under
-        var parent = CloneCollection ?? level;
-        if (Pcc.Exports.Any(e => e.Parent == parent && e.ObjectName.Instanced == name.Instanced)) name = Pcc.GetNextIndexedName(ClassName);
         if (CloneCollection is not null)
-        {
-            BindExport(ActorCloning.MaterializeMember(CloneSource, CloneCollection, level, name, LocalToWorld, out var copies));
-            CloneCopies = copies;
-        }
-        else if (CloneSource is not null && CloneSource.FileRef != Pcc)
-        {
-            BindExport(ActorCloning.MaterializeInAnotherFile(this, level, levelBinary, name, snapshots, out var copies));
-            CloneCopies = copies;
-        }
+            FinishMaterialize(ActorCloning.MaterializeMember(CloneSource, CloneCollection, level, name, LocalToWorld, out var copies), copies);
         else if (CloneSource is not null)
+            FinishMaterialize(ActorCloning.Materialize(CloneSource, level, levelBinary, name, out var copies), copies);
+        else
         {
-            BindExport(ActorCloning.Materialize(CloneSource, level, levelBinary, name, out var copies));
-            CloneCopies = copies;
+            BindExport(NewActorExport(Pcc, level, name, ActorCreation.ImportOf(ActorClass, Pcc), levelBinary));
+            Materialized = true;
         }
-        else BindExport(NewActorExport(Pcc, level, name, ActorCreation.ImportOf(ActorClass, Pcc), levelBinary));
-        Materialized = true;
     }
 
     /// <summary>A new actor's export, with no properties yet, as one of <paramref name="level"/>'s actors</summary>
     /// <param name="actorClass">An entry of <paramref name="package"/>'s</param>
-    /// <param name="levelBinary"><paramref name="level"/>'s, which the new export is added to the Actors of. The caller writes it</param>
+    /// <param name="levelBinary"><paramref name="level"/>'s, which the new export is added to the Actors of, or null if not tracking level actors</param>
     internal static ExportEntry NewActorExport(IMEPackage package, ExportEntry level, NameReference name, IEntry actorClass, Level levelBinary)
     {
         // UE3 registers an object with a NetIndex as one of its package's net objects, and reports one that's another's or out of range
@@ -366,7 +385,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         byte[] stack = [.. StateFrame.Create(actorClass.UIndex).ToBytes(package), .. BitConverter.GetBytes(-1)];
         var export = new ExportEntry(package, level, name, stack) { Class = actorClass, ObjectFlags = NewActorFlags };
         package.AddExport(export);
-        levelBinary.Actors.Add(export.UIndex);
+        levelBinary?.Actors.Add(export.UIndex);
         return export;
     }
 
@@ -774,15 +793,43 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         if (Properties.TryResolveObjectProp(Pcc, "Base", out ExportEntry baseExport)
             && actorProxies.FirstOrDefault(ap => ap.Export == baseExport) is ActorProxy baseActor)
         {
-            Base = baseActor;
-            baseActor.Attached.Add(this);
-            if (Properties.TryResolveObjectProp(Pcc, nameof(BaseSkelComponent), out ExportEntry baseSkelComponentExport))
-            {
-                BaseSkelComponent = baseActor.Components.OfType<SkeletalMeshComponentProxy>().FirstOrDefault(cmp => cmp.Export == baseSkelComponentExport);
-            }
-            Properties.ReadProp(ref BaseBoneName);
-            Properties.ReadProp(ref bHardAttach);
+            AttachTo(baseActor);
         }
+    }
+
+    internal void ResolveAttachment(IReadOnlyDictionary<ExportEntry, ActorProxy> actorsByExport)
+    {
+        if (Properties.TryResolveObjectProp(Pcc, "Base", out ExportEntry baseExport)
+            && actorsByExport.TryGetValue(baseExport, out ActorProxy baseActor))
+        {
+            AttachTo(baseActor);
+        }
+    }
+
+    internal bool HasBaseProperty => Properties.ContainsNamedProp("Base");
+
+    internal static Dictionary<ExportEntry, ActorProxy> BuildExportLookup(IEnumerable<ActorProxy> actors)
+    {
+        var lookup = actors.TryGetNonEnumeratedCount(out int count)
+            ? new Dictionary<ExportEntry, ActorProxy>(count)
+            : new Dictionary<ExportEntry, ActorProxy>();
+        foreach (var actor in actors)
+        {
+            if (actor?.Export is { } export) lookup.TryAdd(export, actor);
+        }
+        return lookup;
+    }
+
+    private void AttachTo(ActorProxy baseActor)
+    {
+        Base = baseActor;
+        baseActor.Attached.Add(this);
+        if (Properties.TryResolveObjectProp(Pcc, nameof(BaseSkelComponent), out ExportEntry baseSkelComponentExport))
+        {
+            BaseSkelComponent = baseActor.Components.OfType<SkeletalMeshComponentProxy>().FirstOrDefault(cmp => cmp.Export == baseSkelComponentExport);
+        }
+        Properties.ReadProp(ref BaseBoneName);
+        Properties.ReadProp(ref bHardAttach);
     }
 
     public void Detach()

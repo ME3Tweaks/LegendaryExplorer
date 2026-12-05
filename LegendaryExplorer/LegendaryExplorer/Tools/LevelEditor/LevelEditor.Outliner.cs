@@ -219,9 +219,22 @@ public partial class LevelEditor
         try
         {
             var desired = RenderContext.SelectedActors.Where(ActorFilter).ToHashSet();
+            if (desired.Count == 0)
+            {
+                if (MeshExportsList.SelectedItems.Count > 0) MeshExportsList.UnselectAll();
+                return;
+            }
             var current = MeshExportsList.SelectedItems.OfType<ActorProxy>().ToHashSet();
             // Only what differs: clearing and adding back a large selection costs WPF's Selector a search of its selection per item
-            foreach (var actor in current.Where(a => !desired.Contains(a)).ToList()) MeshExportsList.SelectedItems.Remove(actor);
+            if (current.Count > 0 && !current.Overlaps(desired))
+            {
+                MeshExportsList.UnselectAll();
+                current.Clear();
+            }
+            else
+            {
+                foreach (var actor in current.Where(a => !desired.Contains(a)).ToList()) MeshExportsList.SelectedItems.Remove(actor);
+            }
             foreach (var actor in RenderContext.SelectedActors)
             {
                 if (desired.Contains(actor) && !current.Contains(actor)) MeshExportsList.SelectedItems.Add(actor);

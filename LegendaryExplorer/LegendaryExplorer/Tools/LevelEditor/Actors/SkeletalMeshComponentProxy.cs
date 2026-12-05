@@ -36,10 +36,10 @@ public class SkeletalMeshComponentProxy : MeshComponentProxy
     /// <param name="previewProperties">For a preview (a clone's, until its commit makes the component): its values, which its export (a stand-in) doesn't
     /// have. Its mesh and materials are <paramref name="previewAssets"/>, and its ParentAnimComponent <paramref name="previewAnimParent"/></param>
     public SkeletalMeshComponentProxy(MeshRenderContext context, ExportEntry componentExport, ActorProxy parent, PropertyCollection previewProperties = null,
-        PreviewAssets previewAssets = null, PrimitiveComponentProxy previewAnimParent = null) : base(context, componentExport, parent, previewProperties, previewAssets)
+        PreviewAssets previewAssets = null, PrimitiveComponentProxy previewAnimParent = null, bool loadPreview = true) : base(context, componentExport, parent, previewProperties, previewAssets)
     {
         this.previewAnimParent = previewAnimParent;
-        LoadMesh();
+        if (loadPreview) LoadMesh();
     }
 
     private void LoadMesh()

@@ -64,7 +64,13 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     /// <summary>Attaches what stayed attached to <paramref name="views"/> in the package: a view that left the scene, or was rebuilt, let go of them</summary>
     public void ReattachTo(IReadOnlyCollection<ActorProxy> views)
     {
-        foreach (var attached in Actors.Where(a => a.Base is null)) attached.ResolveAttachment(views);
+        if (views.Count == 0) return;
+        var byExport = ActorProxy.BuildExportLookup(views);
+        if (byExport.Count == 0) return;
+        foreach (var attached in Actors)
+        {
+            if (attached.Base is null) attached.ResolveAttachment(byExport);
+        }
     }
 
     internal void RemoveDeletion(PendingActorDeletion deletion)
@@ -112,15 +118,24 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     {
         Dictionary<ExportEntry, Scene3D.LightPreviewOverride> edits = [];
         // A view a refresh replaced is disposed, though history still holds it: its replacement draws its light
-        foreach (ILightProxy light in Actors.Concat(RetainedActors).Distinct().Where(a => !a.IsDisposed).OfType<ILightProxy>())
+        foreach (var actor in Actors)
         {
-            if (PreviewOverride(light) is { } edit)
+            if (!actor.IsDisposed && actor is ILightProxy light && PreviewOverride(light, inActors: true) is { } edit)
                 edits[light.Light.Component] = edit;
+        }
+        if (RetainedActors.Count > 0)
+        {
+            var activeActors = Actors.ToHashSet();
+            foreach (var actor in RetainedActors)
+            {
+                if (!actor.IsDisposed && !activeActors.Contains(actor) && actor is ILightProxy light && PreviewOverride(light, inActors: false) is { } edit)
+                    edits[light.Light.Component] = edit;
+            }
         }
         var replacement = Scene3D.LevelLightSet.Load(level, context.PackageCache, edits.Count > 0 ? component => edits.GetValueOrDefault(component) : null);
         foreach (LightActorProxy draft in Actors.OfType<LightActorProxy>().Where(a => a.IsDraft))
         {
-            if (DraftLight(draft, context.PackageCache) is { } light) replacement.ReplaceLight(draft.Light.Component, light);
+            if (DraftLight(draft, context.PackageCache, inActors: true) is { } light) replacement.ReplaceLight(draft.Light.Component, light);
         }
         context.ReplaceLights(Lights, replacement.Lights);
         Lighting = replacement;
@@ -132,19 +147,47 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     internal void UpdateLight(ILightProxy light, Scene3D.MeshRenderContext context)
     {
         if (Lighting is null) return;
+        bool inActors = light is not ActorProxy actor || Actors.Contains(actor);
+        var (previous, rebuilt) = RebuildLight(light, context.PackageCache, inActors);
+        if (previous is not null || rebuilt is not null)
+            context.ReplaceLights(previous is null ? [] : [previous], rebuilt is null ? [] : [rebuilt]);
+    }
+
+    /// <summary>
+    /// Rebuilds a batch of lights from their proxies' current settings and transforms, replacing them in the scene in one pass
+    /// </summary>
+    internal void UpdateLights(IEnumerable<ILightProxy> lights, Scene3D.MeshRenderContext context, IReadOnlySet<ActorProxy> activeActors = null)
+    {
+        if (Lighting is null) return;
+        activeActors ??= Actors.ToHashSet();
+        List<Scene3D.SceneLight> removed = null;
+        List<Scene3D.SceneLight> added = null;
+        foreach (var light in lights)
+        {
+            bool inActors = light is not ActorProxy actor || activeActors.Contains(actor);
+            var (previous, rebuilt) = RebuildLight(light, context.PackageCache, inActors);
+            if (previous is not null) (removed ??= []).Add(previous);
+            if (rebuilt is not null) (added ??= []).Add(rebuilt);
+        }
+        if (removed is not null || added is not null)
+            context.ReplaceLights(removed ?? (IReadOnlyCollection<Scene3D.SceneLight>)[], added ?? (IReadOnlyCollection<Scene3D.SceneLight>)[]);
+    }
+
+    private (Scene3D.SceneLight Previous, Scene3D.SceneLight Rebuilt) RebuildLight(ILightProxy light, PackageCache cache, bool inActors)
+    {
         ExportEntry component = light.Light.Component;
         Scene3D.SceneLight rebuilt = null;
         try
         {
-            rebuilt = light is LightActorProxy { Light.IsDraft: true } draft ? DraftLight(draft, context.PackageCache) : PackageLight(light, context.PackageCache);
+            rebuilt = light is LightActorProxy { Light.IsDraft: true } draft
+                ? DraftLight(draft, cache, inActors)
+                : PackageLight(light, cache, PreviewOverride(light, inActors));
         }
         catch (Exception e)
         {
             System.Diagnostics.Debug.WriteLine($"Could not rebuild light {component.InstancedFullPath}: {e.Message}");
         }
-        Scene3D.SceneLight previous = Lighting.ReplaceLight(component, rebuilt);
-        if (previous is not null || rebuilt is not null)
-            context.ReplaceLights(previous is null ? [] : [previous], rebuilt is null ? [] : [rebuilt]);
+        return (Lighting.ReplaceLight(component, rebuilt), rebuilt);
     }
 
     /// <summary>
@@ -179,7 +222,10 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     /// A new light's, which isn't in the package: made from its values while it's a draft in the scene. Once its commit has made its component,
     /// the package's light is the one drawn (its view is rebuilt from it), so this is null
     /// </summary>
-    private Scene3D.SceneLight DraftLight(LightActorProxy draft, PackageCache cache) => draft.IsDraft && Actors.Contains(draft)
+    private Scene3D.SceneLight DraftLight(LightActorProxy draft, PackageCache cache) =>
+        DraftLight(draft, cache, Actors.Contains(draft));
+
+    private static Scene3D.SceneLight DraftLight(LightActorProxy draft, PackageCache cache, bool inActors) => draft.IsDraft && inActors
         ? Scene3D.SceneLight.CreateDraft(draft.Light.Component, draft.Light.Type, draft.Light.CopyDraftValues(), draft.ClassName, cache, draft.LocalToWorld,
             draft.Light.GetChangedProperties())
         : null;
@@ -188,9 +234,13 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     /// How the preview draws the light instead of as the package has it: with its pending edits, or, while it's out of the scene (pending deletion),
     /// disabled, which SceneLight leaves out
     /// </summary>
-    private Scene3D.LightPreviewOverride PreviewOverride(ILightProxy light) => light is ActorProxy view && !Actors.Contains(view)
+    private static Scene3D.LightPreviewOverride PreviewOverride(ILightProxy light, bool inActors) =>
+        light is ActorProxy && !inActors
         ? new(null, [new LegendaryExplorerCore.Unreal.BoolProperty(false, "bEnabled")])
         : light.Light.GetPreviewOverride(light.EditedOwnerTransform);
+
+    private Scene3D.LightPreviewOverride PreviewOverride(ILightProxy light) =>
+        PreviewOverride(light, light is not ActorProxy view || Actors.Contains(view));
 
     private static string OwnerClass(ILightProxy light) => light switch
     {

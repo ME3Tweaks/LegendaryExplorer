@@ -86,18 +86,40 @@ public sealed class ActorCapture
         var capture = new ActorCapture(sources) { Anchor = anchor };
         var drafts = new List<ActorProxy>(sources.Count);
         var notCopied = new List<string>();
+        var seenNotCopied = new HashSet<string>();
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var nameProposer = editor.RenderContext.Registry.BeginNameBatch(capture.Package);
+        var classCache = new Dictionary<(IMEPackage, string), IEntry>();
         using var load = editor.RenderContext.BeginLoad();
         try
         {
             foreach (var source in sources)
             {
-                // As a copy into its level is judged (a placed draft's class, a member's actor class), said as Copy's, before MakeCopy judges it again
-                if (ActorCloning.Refusal(source, capture.File) is { } intoCapture)
-                    throw new InvalidOperationException($"{source.ActorName} can't be copied. {intoCapture}");
+                // As a copy into its level is judged (a placed draft's class, a member's actor class), said as Copy's, before MakeCopy runs
+                if (source.MemberCollection is not null)
+                {
+                    string originClass = CollectionMemberUpgrade.Origin(source.Export ?? source.CloneSource)?.ClassName;
+                    if (originClass is null || !classCache.ContainsKey((capture.Package, originClass)))
+                    {
+                        if (CollectionMemberUpgrade.ActorRefusal(source, capture.File, out var actorClass) is { } intoCapture)
+                            throw new InvalidOperationException($"{source.ActorName} can't be copied. {intoCapture}");
+                        if (originClass is not null && actorClass is not null)
+                            classCache[(capture.Package, originClass)] = actorClass;
+                    }
+                }
+                else if (source is { IsDraft: true, CloneSource: null })
+                {
+                    if (!classCache.ContainsKey((capture.Package, source.ClassName)))
+                    {
+                        if (ActorCreation.Refusal(capture.File, source.ClassName, editor.RenderContext.PackageCache, out var actorClass) is { } intoCapture)
+                            throw new InvalidOperationException($"{source.ActorName} can't be copied. {intoCapture}");
+                        if (actorClass is not null)
+                            classCache[(capture.Package, source.ClassName)] = actorClass;
+                    }
+                }
                 // An actor keeps its name, unless another copied actor has it already; a member is named as an actor of its class
                 string name = source.MemberCollection is null && usedNames.Add(source.ActorName) ? source.ActorName : null;
-                var draft = ActorCloning.MakeCopy(source, capture.File, name: name);
+                var draft = ActorCloning.MakeCopy(source, capture.File, name: name, nameProposer: nameProposer, skipRefusal: true, classCache: classCache);
                 usedNames.Add(draft.ActorName);
                 // (from here, disposed with the level if anything fails)
                 capture.File.Actors.Add(draft);
@@ -107,7 +129,7 @@ public sealed class ActorCapture
                 draft.LeaveSceneIfOutOfIt();
                 foreach (var note in NotCopiedFrom(source, draft, sources.Count == 1 ? "its" : $"{source.ActorName}'s"))
                 {
-                    if (!notCopied.Contains(note)) notCopied.Add(note);
+                    if (seenNotCopied.Add(note)) notCopied.Add(note);
                 }
             }
             capture.NotCopied = notCopied;
@@ -122,11 +144,8 @@ public sealed class ActorCapture
             // (a paste is made as changed since its level's bake by its own commit)
             StaticLightingChanges.ClearAll(capture.Package);
             // Only their exports are kept: a paste is drawn from a window's views of them (CopiedActors.ViewsOf)
-            foreach (var draft in drafts)
-            {
-                capture.File.Actors.Remove(draft);
-                draft.Dispose();
-            }
+            capture.File.Actors.Clear();
+            foreach (var draft in drafts) draft.Dispose();
         }
         catch (Exception error)
         {
@@ -147,10 +166,10 @@ public sealed class ActorCapture
     private static List<string> NotCopiedFrom(ActorProxy source, ActorProxy draft, string whose)
     {
         var notCopied = new List<string>();
-        if (ActorCloning.HasBakedLighting(source)) notCopied.Add($"{whose} meshes' baked lighting");
+        var (hasBakedLighting, dropped) = ActorCloning.InspectForAnotherLevel(source);
+        if (hasBakedLighting) notCopied.Add($"{whose} meshes' baked lighting");
         if (draft.Components.OfType<MeshComponentProxy>().Any(m => m.ExistingLighting?.DroppedEnvironment == true))
             notCopied.Add($"{whose} meshes' uncommitted light environment, which isn't {whose} own");
-        var dropped = ActorCloning.DroppedReferences(source);
         if (dropped.Count > 0) notCopied.Add($"{whose} references to its level's {string.Join(", ", dropped.Select(e => e.ObjectName.Instanced))}");
         return notCopied;
     }

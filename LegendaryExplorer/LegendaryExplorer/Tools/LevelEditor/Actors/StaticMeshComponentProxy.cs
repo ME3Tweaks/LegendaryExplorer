@@ -26,12 +26,12 @@ public class StaticMeshComponentProxy : MeshComponentProxy
     /// <param name="bakedLighting">For a preview: the saved component whose baked lighting it's drawn with (its own export, or for a copy in its source's
     /// level, its source's component). Without one, a preview has none</param>
     public StaticMeshComponentProxy(MeshRenderContext context, ExportEntry componentExport, ActorProxy parent, PropertyCollection previewProperties = null,
-        ExportEntry bakedLighting = null, EditableActorLighting lighting = null, PreviewAssets previewAssets = null)
+        ExportEntry bakedLighting = null, EditableActorLighting lighting = null, PreviewAssets previewAssets = null, bool loadPreview = true)
         : base(context, componentExport, parent, previewProperties, previewAssets)
     {
         this.bakedLighting = bakedLighting;
         if (lighting is not null) RestoreLighting(lighting);
-        LoadMesh();
+        if (loadPreview) LoadMesh();
     }
 
     /// <summary>The mesh it draws, as it's shown (a preview's <see cref="PreviewAssets"/> mesh). Null if it has none, or it can't be found</summary>

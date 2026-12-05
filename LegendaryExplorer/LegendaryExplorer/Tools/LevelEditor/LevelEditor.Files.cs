@@ -338,8 +338,9 @@ public partial class LevelEditor
         if (OpenFiles.Count == 1) RememberCameraInRecents();
         CancelViewportDrag();
         var actors = file.Actors.ToArray();
-        RemoveFromSelection(actors);
-        MutateActors(() => Actors.RemoveRange(actors));
+        var actorSet = actors.ToHashSet();
+        RemoveFromSelection(actorSet);
+        MutateActors(() => Actors.ReplaceAll([.. Actors.Where(a => !actorSet.Contains(a))]));
         RenderContext.RemoveActors(actors);
         foreach (var actor in actors) actor.Dispose();
         RenderContext.RemoveLights(file.Lights);

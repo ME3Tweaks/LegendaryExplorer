@@ -192,13 +192,34 @@ public partial class LevelEditor
     private void ApplyLightEdits()
     {
         if (PendingLightEdits.Count == 0 || PreviewRefreshInProgress) return;
-        foreach (ILightProxy light in PendingLightEdits)
+        var openFiles = OpenFiles.Count > 1 ? OpenFiles.ToHashSet() : null;
+        foreach (var group in PendingLightEdits.OfType<ActorProxy>()
+            .Where(actor => !actor.IsDisposed && actor.OwningFile is { } file
+                && (openFiles is not null ? openFiles.Contains(file) : OpenFiles.Contains(file)))
+            .GroupBy(actor => actor.OwningFile))
         {
-            // Proxies replaced by a reload or closed with their file are skipped. One out of the scene that undo can bring back (a pending deletion) isn't
-            if (light is ActorProxy { OwningFile: { } file, IsDisposed: false } actor && OpenFiles.Contains(file)
-                && (file.Actors.Contains(actor) || file.RetainedActors.Contains(actor)))
+            var file = group.Key;
+            var lights = group.ToList();
+            if (lights.Count == 1)
             {
-                file.UpdateLight(light, RenderContext);
+                var actor = lights[0];
+                if (file.Actors.Contains(actor) || file.RetainedActors.Contains(actor))
+                {
+                    file.UpdateLight((ILightProxy)actor, RenderContext);
+                }
+            }
+            else
+            {
+                var activeActors = file.Actors.ToHashSet();
+                // Proxies replaced by a reload or closed with their file are skipped. One out of the scene that undo can bring back (a pending deletion) isn't
+                var validLights = lights
+                    .Where(actor => activeActors.Contains(actor) || file.RetainedActors.Contains(actor))
+                    .Cast<ILightProxy>()
+                    .ToList();
+                if (validLights.Count > 0)
+                {
+                    file.UpdateLights(validLights, RenderContext, activeActors);
+                }
             }
         }
         PendingLightEdits.Clear();
