@@ -29,18 +29,23 @@
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,6"
-                       Text="Bakes static lighting for LE1, LE2 and LE3 levels with UDK's Lightmass. Existing lightmaps keep their type; missing mappings are allocated where geometry and cooked shaders support them. Inspect the baked lighting before choosing Save or Discard. Add every level that makes up the scene: Add Streaming Levels follows their streaming references. Untick Bake for files that should only cast shadows and bounce light."/>
+                       Text="Bakes static lighting for LE1, LE2 and LE3 levels with UDK's Lightmass. Existing lightmaps keep their type; missing mappings are allocated where geometry and cooked shaders support them. Inspect the baked lighting before choosing Save or Discard. Add every level that makes up the scene: Add Streaming Levels follows their streaming references. Untick Bake for files that should only cast shadows and bounce light, or use Select Actors to bake only a subset of actors in a file."/>
 
             <DockPanel Grid.Row="1" IsEnabled="{Binding IsIdle}">
                 <StackPanel DockPanel.Dock="Right" Margin="6,0,0,0" Width="150">
                     <Button Content="Add Files..." Click="AddFiles_Click" Margin="0,0,0,4" Padding="4,2"/>
                     <Button Content="Add Streaming Levels" Click="AddStreamingLevels_Click" Margin="0,0,0,4" Padding="4,2"
                             ToolTip="Adds the levels streamed by files in the list, including LE1 area files. They're looked for next to the source level first, then among the game's files."/>
-                    <Button Content="Remove" Click="Remove_Click" Margin="0,0,0,4" Padding="4,2"/>
+                    <Button Content="Select Actors..." Click="SelectActors_Click" IsEnabled="{Binding CanSelectActors}" Margin="0,6,0,4" Padding="4,2"
+                            ToolTip="Choose a subset of actors to bake in the selected file. Unselected actors stay in the scene to cast shadows and bounce light."/>
+                    <Button Content="Clear Actor Filter" Click="ClearActorFilter_Click" IsEnabled="{Binding CanClearActorFilter}" Margin="0,0,0,4" Padding="4,2"
+                            ToolTip="Reset the selected file(s) to bake all of their actors."/>
+                    <Button Content="Remove" Click="Remove_Click" Margin="0,6,0,4" Padding="4,2"/>
                     <Button Content="Clear" Click="Clear_Click" Margin="0,0,0,4" Padding="4,2"/>
                 </StackPanel>
                 <DataGrid x:Name="FilesGrid" ItemsSource="{Binding Files}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                          HeadersVisibility="Column" SelectionMode="Extended" GridLinesVisibility="None">
+                          HeadersVisibility="Column" SelectionMode="Extended" GridLinesVisibility="None"
+                          SelectionChanged="FilesGrid_SelectionChanged" MouseDoubleClick="FilesGrid_MouseDoubleClick">
                     <DataGrid.Columns>
                         <DataGridTemplateColumn Header="Bake" Width="Auto">
                             <DataGridTemplateColumn.CellTemplate>
@@ -51,6 +56,23 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                         <DataGridTextColumn Header="File" Binding="{Binding FileName}" IsReadOnly="True" Width="Auto"/>
+                        <DataGridTextColumn Header="Actors" Binding="{Binding ActorsSummary}" IsReadOnly="True" Width="Auto">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="ToolTip" Value="{Binding ActorsToolTip}"/>
+                                    <Setter Property="Margin" Value="4,0"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Editable}" Value="False">
+                                            <Setter Property="Foreground" Value="Gray"/>
+                                            <Setter Property="FontStyle" Value="Italic"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding HasActiveActorFilter}" Value="True">
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
                         <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" IsReadOnly="True" Width="*"/>
                     </DataGrid.Columns>
                 </DataGrid>

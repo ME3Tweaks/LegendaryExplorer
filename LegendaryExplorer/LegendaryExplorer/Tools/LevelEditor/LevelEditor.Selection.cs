@@ -128,6 +128,11 @@ public partial class LevelEditor
     public string MenuUpgradeHeader { get; private set; } = "Upgrade to Actor";
     public string MenuUpgradeRefusal { get; private set; }
     public bool MenuCanUpgrade { get; private set; }
+    public string MenuBakeSelectedHeader { get; private set; } = "Bake Lighting...";
+    public string MenuBakeSelectedRefusal { get; private set; }
+    public bool MenuCanBakeSelected { get; private set; }
+    public bool BuildMenuCanBakeSelected { get; private set; }
+    public string BuildMenuBakeSelectedToolTip { get; private set; } = BakeSelectedDefaultToolTip;
     public string MenuPackageEditorRefusal { get; private set; }
 
     internal void UpdateContextMenuState(ActorProxy clicked)
@@ -153,6 +158,11 @@ public partial class LevelEditor
         MenuUpgradeRefusal = UpgradeRefusal(targets);
         MenuCanUpgrade = CanMutateScene && MenuUpgradeRefusal is null;
 
+        var (_, bakeableCount, bakeRefusal) = PlanSelectedActorBake(OpenFiles, targets, RenderContext.PackageCache);
+        MenuBakeSelectedHeader = bakeableCount > 1 ? $"Bake Lighting for {bakeableCount} Actors..." : "Bake Lighting...";
+        MenuBakeSelectedRefusal = IsMaterialEditing ? MaterialEditingRefusal : bakeRefusal;
+        MenuCanBakeSelected = CanEditScene && !IsMaterialEditing && bakeRefusal is null;
+
         MenuPackageEditorRefusal = count > 1
             ? "Select a single actor to open in Package Editor."
             : (count == 1 ? targets[0].PackageEditorRefusal : "Select an actor first.");
@@ -170,6 +180,9 @@ public partial class LevelEditor
         OnPropertyChanged(nameof(MenuUpgradeHeader));
         OnPropertyChanged(nameof(MenuUpgradeRefusal));
         OnPropertyChanged(nameof(MenuCanUpgrade));
+        OnPropertyChanged(nameof(MenuBakeSelectedHeader));
+        OnPropertyChanged(nameof(MenuBakeSelectedRefusal));
+        OnPropertyChanged(nameof(MenuCanBakeSelected));
         OnPropertyChanged(nameof(MenuPackageEditorRefusal));
     }
 

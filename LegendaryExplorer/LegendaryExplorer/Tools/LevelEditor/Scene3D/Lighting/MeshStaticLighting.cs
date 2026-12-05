@@ -1,4 +1,5 @@
 using LegendaryExplorer.Lightmaps.Game;
+using LegendaryExplorer.Lightmaps.Lightmass;
 using LegendaryExplorerCore.Gammtek;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -223,7 +224,7 @@ public sealed class MeshStaticLighting : IDisposable
     public bool CastsDynamicShadowFrom(SceneLight light) => IsDynamicShadowCaster && light.CastsDynamicShadows && (!HasStaticShadowing || !light.HasStaticShadowing);
 
     /// <summary>
-    /// Whether the bake builds static lighting for the mesh: it's a StaticMeshComponent (the bake exports that class only; skeletal meshes have none in UE3)
+    /// Whether the bake builds static lighting for the mesh: it's a StaticMeshComponent or SplineMeshComponent (the classes the bake exports; skeletal meshes have none in UE3)
     /// with static shadowing that accepts lights (UStaticMeshComponent::GetStaticLightingInfo), whether or not a light environment lights it. Only such
     /// meshes get a lightmap, or cast static shadows
     /// </summary>
@@ -350,7 +351,7 @@ public sealed class MeshStaticLighting : IDisposable
     /// <param name="bakedFrom">For a copy in its source's level, drawn from a stand-in: the saved component whose baked lighting it has (its light and shadow
     /// maps, IrrelevantLights and assignment history), as its commit copies them</param>
     public static MeshStaticLighting Create(MeshRenderContext context, ExportEntry componentExport, StaticMesh mesh, int lod, PropertyCollection condensedProps = null,
-        bool unbakedPreview = false, ExportEntry bakedFrom = null)
+        bool unbakedPreview = false, ExportEntry bakedFrom = null, string ownerClass = null)
     {
         if (!componentExport.Game.IsLEGame() || lod >= mesh.LODModels.Length)
         {
@@ -370,7 +371,7 @@ public sealed class MeshStaticLighting : IDisposable
         {
             OwnerActor = componentExport.Parent as ExportEntry,
             // (a stand-in has no class of its own)
-            IsBakedClass = baked.ClassName == "StaticMeshComponent"
+            IsBakedClass = LightmassSceneBuilder.IsStaticMeshComponent(baked)
         };
         if (!unbakedPreview)
         {
@@ -398,7 +399,7 @@ public sealed class MeshStaticLighting : IDisposable
         //FPrimitiveSceneInfo's bStaticShadowing (bUsePrecomputedShadows) and bCastDynamicShadow (CastShadow && bCastDynamicShadow, which MeshComponent defaults to true).
         //StaticMeshActor's component template sets bUsePrecomputedShadows. If it isn't found (in case the archetype chain couldn't be resolved),
         //a mesh with any precomputed lighting, or in a StaticMeshCollectionActor, is taken to have it
-        bool usesPrecomputedShadows = LightAssignment.HasStaticShadowing(baked, condensedProps, component);
+        bool usesPrecomputedShadows = LightAssignment.HasStaticShadowing(baked, condensedProps, component, ownerClass);
         staticLighting.HasStaticShadowing = usesPrecomputedShadows;
         //(the buffers hold LegendaryExplorerCore's Color, not SharpDX's)
         staticLighting.HasNonWhiteVertexColors = mesh.LODModels[lod].ColorVertexBuffer?.VertexData?.Any(c => c != OpaqueWhite) == true

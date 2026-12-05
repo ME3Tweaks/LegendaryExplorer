@@ -577,7 +577,8 @@ public class StaticMeshComponentProxy : MeshComponentProxy
                     lightingProperties.RemoveNamedProperty("IrrelevantLights");
                 }
                 MeshStaticLighting staticLighting = MeshStaticLighting.Create(context, Export, stm, LOD, lightingProperties,
-                    ChosenMesh is not null || PreviewProperties is not null && bakedLighting is null, bakedLighting);
+                    ChosenMesh is not null || PreviewProperties is not null && bakedLighting is null, bakedLighting,
+                    Actor?.MemberCollection?.ClassName ?? Actor?.ClassName ?? Export.Parent?.ClassName);
                 Mesh = new ModelPreview<VertexType>(context, stm, LOD, staticLighting, MaterialOverrides, deformation, level: Actor?.Package ?? Export.FileRef);
                 MaterialOverrides.Clear();
                 MeshIFP = meshExport.InstancedFullPath;

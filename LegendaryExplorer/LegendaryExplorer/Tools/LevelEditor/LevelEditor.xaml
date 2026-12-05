@@ -80,6 +80,7 @@
                 <MenuItem Header="{Binding Data.MenuCopyHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.CopyActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanCopy, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" InputGestureText="Ctrl+C" ToolTip="{Binding Data.MenuCopyRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Paste" Command="{Binding Data.PasteActorCommand, Source={StaticResource bindingProxy}}" IsEnabled="{Binding Data.CanPaste, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" CommandParameter="{Binding RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Ctrl+V" ToolTip="{Binding Data.PasteRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="{Binding Data.MenuUpgradeHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.UpgradeActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanUpgrade, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" Visibility="{Binding Data.MenuShowUpgrade, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding Data.MenuUpgradeRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem Header="{Binding Data.MenuBakeSelectedHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.BakeSelectedActorsCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanBakeSelected, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding Data.MenuBakeSelectedRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Focus Camera" Command="{Binding Data.FocusSelectedCommand, Source={StaticResource bindingProxy}}" InputGestureText="F"/>
                 <MenuItem Header="Open in Package Editor" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" Command="{Binding Data.OpenInPackageEditorCommand, Source={StaticResource bindingProxy}}" ToolTip="{Binding Data.MenuPackageEditorRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
             </ContextMenu>
@@ -126,9 +127,13 @@
                     <Separator/>
                     <MenuItem Header="Open Selected Actor in Package Editor" Command="{Binding OpenInPackageEditorCommand}"/>
                 </MenuItem>
-                <MenuItem Header="_Build" IsEnabled="{Binding CanEditScene}">
+                <MenuItem Header="_Build" IsEnabled="{Binding CanEditScene}" SubmenuOpened="BuildMenu_SubmenuOpened">
                     <MenuItem Header="Bake Lighting in Lightmass Baker..." Click="OpenInLightmassBaker_Click"
                               ToolTip="Opens the Lightmass Baker with the open files (read-only ones only cast shadows). It bakes the files as saved on disk."/>
+                    <MenuItem Header="Bake Lighting for Selected Actors..." Click="BakeSelectedActorsInLightmassBaker_Click"
+                              IsEnabled="{Binding BuildMenuCanBakeSelected}"
+                              ToolTip="{Binding BuildMenuBakeSelectedToolTip}"
+                              ToolTipService.ShowOnDisabled="True"/>
                 </MenuItem>
                 <MenuItem Header="_Help">
                     <MenuItem Header="Level Editor Help" Click="Help_Click"/>

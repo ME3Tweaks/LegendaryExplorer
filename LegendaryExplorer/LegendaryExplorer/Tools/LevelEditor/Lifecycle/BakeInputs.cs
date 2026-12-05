@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorer.Lightmaps.Lightmass;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.DebugTools;
+using LegendaryExplorerCore.Gammtek.Extensions;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
@@ -66,6 +68,35 @@ internal static class BakeInputs
         {
             LECLog.Warning($"Couldn't tell whether a bake reads {actor.DisplayText}, so it's taken to: {e.Message}");
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Whether the saved actor is one a bake of selected actors can take: one the Lightmass Baker's actor selection lists, by the same checks
+    /// (<see cref="LightmassBakeJob.EnumerateBakeableActors(IMEPackage, System.Threading.CancellationToken)"/>), on the package as it's open here
+    /// </summary>
+    public static bool ReceivesBakedLighting(ActorProxy actor, PackageCache cache)
+    {
+        if (actor.IsDraft) return false;
+        try
+        {
+            switch (actor)
+            {
+                case LevelModelProxy:
+                    return actor.Export.FileRef.GetLevel() is { } level
+                        && LightmassBakeJob.BakeableBspComponents(actor.Export.FileRef, ObjectBinary.From<Level>(level), actor.Export).Count > 0;
+                case TerrainProxy:
+                    return LightmassBakeJob.BakeableTerrainSections(actor.Export, cache).Count > 0;
+            }
+            // A collection member's export is its component
+            var owner = actor.MemberCollection ?? actor.Export;
+            IEnumerable<ExportEntry> components = actor.IsCollectionMember ? [actor.Export] : actor.Components.OfType<StaticMeshComponentProxy>().Select(mesh => mesh.Export);
+            return components.Any(component => LightmassSceneBuilder.IsStaticMeshComponent(component) && LightmassBakeJob.IsBakeableMesh(component, owner, cache, out _));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            LECLog.Warning($"Couldn't tell whether {actor.DisplayText} can be baked, so it isn't: {e.Message}");
+            return false;
         }
     }
 }

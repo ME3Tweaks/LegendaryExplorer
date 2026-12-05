@@ -6,11 +6,15 @@ using System.Linq;
 using System.Threading;
 using LegendaryExplorer.Lightmaps.Game;
 using LegendaryExplorer.Tools.LevelEditor;
+using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore;
+using LegendaryExplorerCore.DebugTools;
+using LegendaryExplorerCore.Gammtek.Extensions;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using System.Runtime.Serialization;
@@ -23,6 +27,26 @@ public sealed class LightmassBakeJobFile
 
     /// <summary>The file's lightmaps are baked and it's saved. Otherwise it only shadows and bounces light.</summary>
     public bool Editable { get; set; } = true;
+
+    /// <summary>
+    /// The actors to bake in this file, by InstancedFullPath (<see cref="LightmassSceneOptions.IncludedActors"/>); the rest only shadow and bounce light.
+    /// Null bakes every actor. An empty list bakes none, which <see cref="LightmassBakeJob.Problems"/> refuses. Kept, but not used, while the file isn't <see cref="Editable"/>.
+    /// </summary>
+    public List<string> Actors { get; set; }
+
+    public bool ShouldSerializeActors() => Actors != null;
+}
+
+/// <summary>A bakeable actor or collection mesh in a level package, for selecting a per-file bake subset.</summary>
+public sealed class LightmassBakeableActor
+{
+    /// <summary>Export InstancedFullPath stored in <see cref="LightmassBakeJobFile.Actors"/>.</summary>
+    public string FullPath { get; init; }
+    public string Name { get; init; }
+    public string Kind { get; init; }
+    public string Details { get; init; }
+    public int UIndex { get; init; }
+    public bool ChangedSinceBake { get; init; }
 }
 
 /// <summary>
@@ -68,13 +92,35 @@ public sealed class LightmassBakeJob
         string folder = Path.GetDirectoryName(Path.GetFullPath(path));
         string Resolve(string p) => string.IsNullOrWhiteSpace(p) ? p : Path.GetFullPath(p, folder);
         job.Files ??= [];
-        foreach (var file in job.Files) file.Path = Resolve(file.Path);
+        foreach (var file in job.Files)
+        {
+            file.Path = Resolve(file.Path);
+            file.Actors = NormalizeActorFilter(file.Actors);
+        }
         job.OutputDirectory = Resolve(job.OutputDirectory);
         job.UdkBinaries = Resolve(job.UdkBinaries);
         return job;
     }
 
+    /// <summary>An actor filter as the job keeps it: entries trimmed, blank ones and case-insensitive duplicates dropped. Null (every actor) stays null; an empty list stays empty</summary>
+    public static List<string> NormalizeActorFilter(IEnumerable<string> actors) =>
+        actors?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     public void Save(string path) => File.WriteAllText(path, JsonConvert.SerializeObject(this, Formatting.Indented));
+
+    /// <summary>The game of the package at <paramref name="path"/>, from its header; null if it can't be read as one (the bake reports why)</summary>
+    public static MEGame? TryReadPackageGame(string path)
+    {
+        try
+        {
+            using var package = MEPackageHandler.OpenMEPackage(path, quickLoad: true);
+            return package.Game;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The Binaries folder of the UDK in LEX's settings. Read from the settings rather than <see cref="UDKDirectory.DefaultGamePath"/>, which
@@ -88,7 +134,7 @@ public sealed class LightmassBakeJob
 
     /// <summary>The cache always goes beside the saved files. In-place bakes require one shared folder.</summary>
     public string ResolvedTfcDirectory => !string.IsNullOrWhiteSpace(OutputDirectory) ? OutputDirectory
-        : Files.FirstOrDefault(f => f.Editable) is { } first ? Path.GetDirectoryName(Path.GetFullPath(first.Path)) : null;
+        : Files.FirstOrDefault(f => f.Editable && !string.IsNullOrWhiteSpace(f.Path)) is { } first ? Path.GetDirectoryName(Path.GetFullPath(first.Path)) : null;
 
     public const string RequiredSwarmVersion = "1.7.6517";
 
@@ -121,16 +167,24 @@ public sealed class LightmassBakeJob
                 }
             }
         }
-        if (Files.Count == 0)
+        var files = Files;
+        if (files.Count == 0)
             problems.Add("Add the level files that make up the scene.");
-        else if (!Files.Any(f => f.Editable))
+        else if (!files.Any(f => f.Editable))
             problems.Add("Mark at least one file as baked: the others only cast shadows.");
-        foreach (var f in Files.Where(f => !File.Exists(f.Path)))
-            problems.Add($"{f.Path} doesn't exist.");
-        if (string.IsNullOrWhiteSpace(OutputDirectory) && Files.Where(f => f.Editable && File.Exists(f.Path))
+        foreach (var f in files)
+        {
+            if (string.IsNullOrWhiteSpace(f.Path))
+                problems.Add("A file entry has an empty path.");
+            else if (!File.Exists(f.Path))
+                problems.Add($"{f.Path} doesn't exist.");
+            else if (f.Editable && f.Actors is { Count: 0 })
+                problems.Add($"{Path.GetFileName(f.Path)} has no actors selected to bake: select some, or untick Bake.");
+        }
+        if (string.IsNullOrWhiteSpace(OutputDirectory) && files.Where(f => f.Editable && !string.IsNullOrWhiteSpace(f.Path) && File.Exists(f.Path))
                 .Select(f => Path.GetDirectoryName(Path.GetFullPath(f.Path))).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
             problems.Add("To save over the original files, all files marked Bake must be in the same folder so the texture cache can be saved beside them. Choose an output folder or adjust which files are marked Bake.");
-        var duplicates = Files.GroupBy(f => System.IO.Path.GetFileName(f.Path), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        var duplicates = files.Where(f => !string.IsNullOrWhiteSpace(f.Path)).GroupBy(f => System.IO.Path.GetFileName(f.Path), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         if (duplicates.Count > 0)
             problems.Add($"More than one file is named {string.Join(", ", duplicates)}: the game loads only one of each.");
         if (string.IsNullOrWhiteSpace(TfcName) || TfcName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
@@ -180,6 +234,195 @@ public sealed class LightmassBakeJob
     }
 
     /// <summary>
+    /// Lists the bakeable actors and collection meshes in a level file on disk (static/spline meshes, collection members,
+    /// terrains, and BSP), for selecting a per-file subset in the Lightmass Baker UI.
+    /// </summary>
+    public static List<LightmassBakeableActor> EnumerateBakeableActors(string packagePath, CancellationToken cancel = default)
+    {
+        cancel.ThrowIfCancellationRequested();
+        using var package = MEPackageHandler.OpenMEPackage(packagePath, forceLoadFromDisk: true);
+        return EnumerateBakeableActors(package, cancel);
+    }
+
+    /// <inheritdoc cref="EnumerateBakeableActors(string, CancellationToken)"/>
+    public static List<LightmassBakeableActor> EnumerateBakeableActors(IMEPackage package, CancellationToken cancel = default)
+    {
+        cancel.ThrowIfCancellationRequested();
+        var result = new List<LightmassBakeableActor>();
+        var levelExport = package.GetLevel();
+        if (levelExport == null) return result;
+        var level = ObjectBinary.From<Level>(levelExport);
+        using var cache = new PackageCache();
+
+        // 1. Static/spline mesh components: collection members individually, regular actors grouped by owner.
+        var regularActors = new Dictionary<ExportEntry, (List<ExportEntry> Components, List<string> MeshNames, bool Changed)>();
+        var regularOrder = new List<ExportEntry>();
+        foreach (var (component, owner) in LightmassSceneBuilder.StaticMeshComponentsWithOwners(package, level,
+            (actor, e) => LECLog.Warning($"Lightmass actor scan: couldn't read {actor.InstancedFullPath}: {e.Message}")))
+        {
+            cancel.ThrowIfCancellationRequested();
+            string mesh;
+            try
+            {
+                if (!IsBakeableMesh(component, owner, cache, out mesh)) continue;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                LECLog.Warning($"Lightmass actor scan: couldn't read {component.InstancedFullPath}: {e.Message}");
+                continue;
+            }
+
+            if (owner.ClassName == "StaticMeshCollectionActor")
+            {
+                string details = string.IsNullOrEmpty(mesh) ? owner.ObjectName.Instanced : $"{mesh} ({owner.ObjectName.Instanced})";
+                result.Add(new LightmassBakeableActor
+                {
+                    FullPath = component.InstancedFullPath,
+                    Name = component.ObjectName.Instanced,
+                    Kind = component.ClassName == "SplineMeshComponent" ? "Collection Spline" : "Collection Mesh",
+                    Details = details,
+                    UIndex = component.UIndex,
+                    ChangedSinceBake = StaticLightingChanges.IsMarked(component) || StaticLightingChanges.IsMarked(owner),
+                });
+            }
+            else
+            {
+                if (!regularActors.TryGetValue(owner, out var group))
+                {
+                    regularActors[owner] = group = ([], [], StaticLightingChanges.IsMarked(owner));
+                    regularOrder.Add(owner);
+                }
+                group.Components.Add(component);
+                if (!string.IsNullOrEmpty(mesh)) group.MeshNames.Add(mesh);
+                group.Changed |= StaticLightingChanges.IsMarked(component);
+                regularActors[owner] = group;
+            }
+        }
+        foreach (var owner in regularOrder)
+        {
+            var group = regularActors[owner];
+            var distinctMeshes = group.MeshNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            string details = distinctMeshes.Count switch
+            {
+                0 => group.Components.Count == 1 ? "" : $"{group.Components.Count} mesh components",
+                1 => group.Components.Count == 1 ? distinctMeshes[0] : $"{distinctMeshes[0]} ({group.Components.Count} components)",
+                _ => $"{distinctMeshes[0]} (+{distinctMeshes.Count - 1} more)",
+            };
+            result.Add(new LightmassBakeableActor
+            {
+                FullPath = owner.InstancedFullPath,
+                Name = owner.ObjectName.Instanced,
+                Kind = owner.ClassName,
+                Details = details,
+                UIndex = owner.UIndex,
+                ChangedSinceBake = group.Changed,
+            });
+        }
+
+        // 2. Terrain actors.
+        foreach (var terrainActor in LightmassSceneBuilder.TerrainActors(package, level))
+        {
+            cancel.ThrowIfCancellationRequested();
+            try
+            {
+                var bakeable = BakeableTerrainSections(terrainActor, cache);
+                int sections = bakeable.Count;
+                if (sections == 0) continue;
+                bool changed = StaticLightingChanges.IsMarked(terrainActor) || bakeable.Any(StaticLightingChanges.IsMarked);
+                result.Add(new LightmassBakeableActor
+                {
+                    FullPath = terrainActor.InstancedFullPath,
+                    Name = terrainActor.ObjectName.Instanced,
+                    Kind = "Terrain",
+                    Details = $"{sections} {(sections == 1 ? "section" : "sections")}",
+                    UIndex = terrainActor.UIndex,
+                    ChangedSinceBake = changed,
+                });
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                LECLog.Warning($"Lightmass actor scan: couldn't read terrain {terrainActor.InstancedFullPath}: {e.Message}");
+            }
+        }
+
+        // 3. BSP world model.
+        if (level.Model != 0 && package.TryGetUExport(level.Model, out var modelExport))
+        {
+            try
+            {
+                var components = BakeableBspComponents(package, level, modelExport);
+                int elements = components.Sum(c => c.Elements);
+                if (elements > 0)
+                {
+                    result.Add(new LightmassBakeableActor
+                    {
+                        FullPath = modelExport.InstancedFullPath,
+                        Name = modelExport.ObjectName.Instanced,
+                        Kind = "BSP",
+                        Details = $"{elements} surface {(elements == 1 ? "element" : "elements")}",
+                        UIndex = modelExport.UIndex,
+                        ChangedSinceBake = StaticLightingChanges.IsMarked(modelExport) || components.Any(c => StaticLightingChanges.IsMarked(c.Component)),
+                    });
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                LECLog.Warning($"Lightmass actor scan: couldn't read BSP {modelExport.InstancedFullPath}: {e.Message}");
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Whether an actor selection can list the static or spline mesh component: it takes part in static lighting and has a mesh, the scene builder's
+    /// first checks (<see cref="LightmassSceneBuilder"/>). Whether it then gets a lightmap depends on the lights that reach it.
+    /// </summary>
+    internal static bool IsBakeableMesh(ExportEntry component, ExportEntry owner, PackageCache cache, out string meshName)
+    {
+        meshName = null;
+        var props = EffectiveLightingProperties.ReadPrimitive(component, cache);
+        if (!LightAssignment.TakesPartInStaticLighting(component, props, ObjectBinary.From<StaticMeshComponent>(component), owner.ClassName)) return false;
+        var (meshProp, meshPropertyPackage) = EffectiveLightingProperties.Reference(component, "StaticMesh", cache, props);
+        if (meshProp is not { Value: not 0 }) return false;
+        meshName = meshPropertyPackage.GetEntry(meshProp.Value)?.ObjectName.Instanced;
+        return true;
+    }
+
+    /// <summary>
+    /// The terrain's sections a bake can rebake: those of a usable height field that take part in static lighting, with a lightmap the scene
+    /// builder rebakes (<see cref="LightmassSceneBuilder.IsRebakeableTerrainLightmap"/>)
+    /// </summary>
+    internal static List<ExportEntry> BakeableTerrainSections(ExportEntry terrain, PackageCache cache)
+    {
+        var props = EffectiveLightingProperties.Read(terrain, cache);
+        if (!LightmassSceneBuilder.HasMatchingHeightField(terrain, props)) return [];
+        var sections = new List<ExportEntry>();
+        foreach (var componentProp in props.GetProp<ArrayProperty<ObjectProperty>>("TerrainComponents") ?? Enumerable.Empty<ObjectProperty>())
+        {
+            if (terrain.FileRef.TryGetUExport(componentProp.Value, out var section)
+                && LightmassSceneBuilder.TerrainSectionExclusion(EffectiveLightingProperties.Read(section, cache)) is null
+                && LightmassSceneBuilder.IsRebakeableTerrainLightmap(ObjectBinary.From<TerrainComponent>(section).LightMap))
+                sections.Add(section);
+        }
+        return sections;
+    }
+
+    /// <summary>The level's ModelComponents with BSP surface elements, each with how many, if its Model has any nodes (a bake takes the Model whole)</summary>
+    internal static List<(ExportEntry Component, int Elements)> BakeableBspComponents(IMEPackage package, Level level, ExportEntry model)
+    {
+        var components = new List<(ExportEntry Component, int Elements)>();
+        if (ObjectBinary.From<Model>(model).Nodes.Length == 0) return components;
+        foreach (int u in level.ModelComponents)
+        {
+            if (!package.TryGetUExport(u, out var component) || component.ClassName != "ModelComponent") continue;
+            int elements = ObjectBinary.From<ModelComponent>(component).Elements.Length;
+            if (elements > 0) components.Add((component, elements));
+        }
+        return components;
+    }
+
+    /// <summary>
     /// Opens the files (fresh from disk, apart from any other tool's copy), bakes, and saves the editable files that changed.
     /// </summary>
     /// <exception cref="InvalidOperationException">The job can't run (<see cref="Problems"/>), or the bake failed</exception>
@@ -213,6 +456,13 @@ public sealed class LightmassBakeJob
                 ValidateGame(package.Game, packages[0].Game);
             }
             var contextOnly = packages.Where((p, i) => !ordered[i].Editable).ToHashSet();
+            var includedActors = new Dictionary<IMEPackage, HashSet<string>>();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                if (!ordered[i].Editable || ordered[i].Actors is not { } actors) continue;
+                includedActors[packages[i]] = actors.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                log($"{packages[i].FileNameNoExtension}: baking {actors.Count} selected {(actors.Count == 1 ? "actor" : "actors")} (all others only cast shadows and bounce light).");
+            }
             // Follow actual streaming references: LE1's persistent worlds are not named BioP_.
             var world = FindWorldPackage(packages);
             packages.Remove(world);
@@ -227,7 +477,7 @@ public sealed class LightmassBakeJob
                 TextureFormat = TextureFormat,
                 TfcDirectory = preview.TemporaryDirectory,
                 CopiedCacheSource = preview.CopiedCacheSource,
-                Scene = new LightmassSceneOptions { ContextOnly = contextOnly, AssignmentPolicy = AssignmentPolicy },
+                Scene = new LightmassSceneOptions { ContextOnly = contextOnly, IncludedActors = includedActors, AssignmentPolicy = AssignmentPolicy },
             };
             preview.Result = LightmassBake.Run(packages, settings, log, cancel);
             cancel.ThrowIfCancellationRequested();

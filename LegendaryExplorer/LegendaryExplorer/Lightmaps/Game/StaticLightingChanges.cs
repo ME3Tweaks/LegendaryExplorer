@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -23,10 +24,14 @@ public static class StaticLightingChanges
 
     /// <summary>For a bake of <paramref name="package"/>: nothing in it is changed since its last bake any more</summary>
     /// <returns>Whether anything was marked</returns>
-    public static bool ClearAll(IMEPackage package)
+    public static bool ClearAll(IMEPackage package) => Clear(package.Exports);
+
+    /// <summary>For a bake of only <paramref name="exports"/>: they aren't changed since their last bake any more</summary>
+    /// <returns>Whether any was marked</returns>
+    public static bool Clear(IEnumerable<ExportEntry> exports)
     {
         bool any = false;
-        foreach (var export in package.Exports.Where(IsMarked))
+        foreach (var export in exports.Where(IsMarked))
         {
             export.ObjectFlags &= ~Flag;
             any = true;

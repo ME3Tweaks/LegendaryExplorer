@@ -662,6 +662,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     public ICommand RedoCommand { get; set; }
     public ICommand DeleteActorCommand { get; set; }
     public ICommand UpgradeActorCommand { get; set; }
+    public ICommand BakeSelectedActorsCommand { get; set; }
     public ICommand DuplicateActorCommand { get; set; }
     public ICommand CopyActorCommand { get; set; }
     /// <summary>Pastes the copied actor (<see cref="PasteActor"/>). Its parameter is the menu it's chosen from, if any</summary>
@@ -793,6 +794,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         CopyActorCommand = new RelayCommand(parameter => CopyActor(parameter));
         PasteActorCommand = new RelayCommand(parameter => PasteActor(parameter as ContextMenu));
         UpgradeActorCommand = new RelayCommand(UpgradeActor);
+        BakeSelectedActorsCommand = new RelayCommand(parameter => OpenLightmassBakerForActors(ResolveActionTargets(parameter)));
         ToggleOrthoViewCommand = new GenericCommand(() => IsOrthographicView = !IsOrthographicView);
         FocusFileCommand = new RelayCommand(parameter =>
         {
@@ -899,24 +901,95 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     #region Lightmass Baker
 
-    private void OpenInLightmassBaker_Click(object sender, RoutedEventArgs e)
+    private const string BakeSelectedDefaultToolTip =
+        "Opens the Lightmass Baker pre-filtered to bake only the selected actors in editable files (all other actors and files only cast shadows and bounce light).";
+
+    private void BuildMenu_SubmenuOpened(object sender, RoutedEventArgs e)
     {
-        if (OpenFiles.Count is 0) return;
+        string refusal = IsMaterialEditing ? MaterialEditingRefusal : PlanSelectedActorBake(OpenFiles, RenderContext.SelectedActors, RenderContext.PackageCache).Refusal;
+        BuildMenuCanBakeSelected = CanEditScene && refusal is null;
+        BuildMenuBakeSelectedToolTip = refusal ?? BakeSelectedDefaultToolTip;
+        OnPropertyChanged(nameof(BuildMenuCanBakeSelected));
+        OnPropertyChanged(nameof(BuildMenuBakeSelectedToolTip));
+    }
+
+    private bool CanStartLightmassBaker()
+    {
+        if (OpenFiles.Count is 0) return false;
         //(it's told which files it may write, which none are meanwhile)
         if (IsMaterialEditing)
         {
             MessageBox.Show(this, MaterialEditingRefusal, "Bake Lighting");
+            return false;
+        }
+        return true;
+    }
+
+    private bool ConfirmDirtyFilesForLightmassBaker()
+    {
+        if (!IsDirty && !OpenFiles.Any(f => !f.IsReadOnly && f.Package.IsModified)) return true;
+        return MessageBox.Show(this,
+            "The Lightmass Baker bakes files from disk: you must save changes you wish to be part of the bake, and this editor won't show the new lighting until the files are reopened. Open the baker anyway?",
+            "Bake Lighting", MessageBoxButton.OKCancel) == MessageBoxResult.OK;
+    }
+
+    private void OpenInLightmassBaker_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanStartLightmassBaker() || !ConfirmDirtyFilesForLightmassBaker()) return;
+        new LightmassBaker.LightmassBakerWindow(OpenFiles.Select(f => (f.FilePath, !f.IsReadOnly))) { AssignmentPolicy = AssignmentPolicy }.Show();
+    }
+
+    private void BakeSelectedActorsInLightmassBaker_Click(object sender, RoutedEventArgs e) =>
+        OpenLightmassBakerForActors(RenderContext.SelectedActors);
+
+    private void OpenLightmassBakerForActors(IReadOnlyList<ActorProxy> targets)
+    {
+        if (!CanStartLightmassBaker()) return;
+        var (files, _, refusal) = PlanSelectedActorBake(OpenFiles, targets, RenderContext.PackageCache);
+        if (refusal is not null)
+        {
+            MessageBox.Show(this, refusal, "Bake Lighting");
             return;
         }
-        if (IsDirty || OpenFiles.Any(f => !f.IsReadOnly && f.Package.IsModified))
+        if (!ConfirmDirtyFilesForLightmassBaker()) return;
+        new LightmassBaker.LightmassBakerWindow(files) { AssignmentPolicy = AssignmentPolicy }.Show();
+    }
+
+    /// <summary>
+    /// The Lightmass Baker's files for baking the selected actors: every open file, for its shadows and bounced light, of which only the files of
+    /// selected actors it can bake (<see cref="BakeInputs.ReceivesBakedLighting"/>) are baked, each with those actors (by InstancedFullPath) as its
+    /// actor filter. The baker reads the files on disk, so a selection with a draft, or a bakeable actor in a file with unsaved changes, is refused;
+    /// so is one with a bakeable actor in a read-only file, which it can't bake
+    /// </summary>
+    internal static (List<(string Path, bool Editable, IReadOnlyList<string> Actors)> Files, int BakeableCount, string Refusal)
+        PlanSelectedActorBake(IReadOnlyList<OpenLevelFile> openFiles, IReadOnlyList<ActorProxy> targets, PackageCache cache)
+    {
+        if (targets is not { Count: > 0 }) return ([], 0, "Select one or more actors first.");
+        if (targets.Any(actor => actor.IsDraft))
+            return ([], 0, "Commit and save the selected actors first: the Lightmass Baker bakes them as they're saved on disk.");
+        var unsaved = new HashSet<OpenLevelFile>();
+        var readOnly = new HashSet<OpenLevelFile>();
+        var byFile = new Dictionary<OpenLevelFile, List<string>>();
+        foreach (var actor in targets.Distinct())
         {
-            if (MessageBox.Show(this, "The Lightmass Baker bakes files from disk: you must save changes you wish to be part of the bake, and this editor won't show the new lighting until the files are reopened. Open the baker anyway?",
-                    "Bake Lighting", MessageBoxButton.OKCancel) != MessageBoxResult.OK)
+            if (actor.OwningFile is not { } file || !BakeInputs.ReceivesBakedLighting(actor, cache)) continue;
+            if (file.IsReadOnly) readOnly.Add(file);
+            else if (file.Package.IsModified) unsaved.Add(file);
+            else
             {
-                return;
+                if (!byFile.TryGetValue(file, out var paths)) byFile[file] = paths = [];
+                paths.Add(actor.Export.InstancedFullPath);
             }
         }
-        new LightmassBaker.LightmassBakerWindow(OpenFiles.Select(f => (f.FilePath, !f.IsReadOnly))) { AssignmentPolicy = AssignmentPolicy }.Show();
+        static string Names(IEnumerable<OpenLevelFile> files) => string.Join(", ", files.Select(f => Path.GetFileName(f.FilePath)));
+        if (unsaved.Count > 0)
+            return ([], 0, $"Save {Names(unsaved)} first: the Lightmass Baker bakes the selected actors as they're saved on disk.");
+        if (readOnly.Count > 0)
+            return ([], 0, $"Some of the selected actors are in read-only files ({Names(readOnly)}), which can't be baked: deselect them first.");
+        int count = byFile.Values.Sum(p => p.Count);
+        if (count == 0)
+            return ([], 0, "None of the selected actors receive baked static lighting (select static meshes, spline meshes, terrain, or BSP).");
+        return (openFiles.Select(f => (f.FilePath, byFile.ContainsKey(f), (IReadOnlyList<string>)byFile.GetValueOrDefault(f))).ToList(), count, null);
     }
 
     #endregion

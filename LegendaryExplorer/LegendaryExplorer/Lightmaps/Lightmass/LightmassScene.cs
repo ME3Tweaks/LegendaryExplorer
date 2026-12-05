@@ -290,6 +290,12 @@ public sealed class LightmassScene
     /// </summary>
     public int UnreadPrimitives { get; private set; }
 
+    /// <summary>
+    /// The levels baked with an actor filter (<see cref="LightmassSceneOptions.IncludedActors"/>), each with the listed exports that got a mapping to
+    /// bake: only their changes are baked (<see cref="LightmassBake.ClearMarks"/>)
+    /// </summary>
+    public Dictionary<IMEPackage, HashSet<ExportEntry>> SubsetBaked { get; } = [];
+
     public void Count(string why) => Report[why] = Report.GetValueOrDefault(why) + 1;
 
     /// <summary><see cref="Count"/> for a primitive the scene couldn't read</summary>
@@ -317,6 +323,15 @@ public sealed class LightmassSceneOptions
 
     /// <summary>Levels that are part of the scene (they cast shadows and bounce light) but whose lightmaps aren't baked.</summary>
     public HashSet<IMEPackage> ContextOnly = [];
+
+    /// <summary>
+    /// Per-package subset of actors to bake, by InstancedFullPath (an actor, a collection member's component, a terrain or the level's Model).
+    /// A package absent from this dictionary bakes all of its actors unless it's in <see cref="ContextOnly"/>; one with an empty set bakes none.
+    /// Unlisted primitives in a filtered package cast shadows and bounce light, and get no new mapping, but they aren't untouched as a
+    /// context-only level's are: an atlas with any rebaked allocation is re-encoded whole, so unlisted meshes in it keep their lighting but
+    /// lose another round of compression (and are moved, when repacking).
+    /// </summary>
+    public Dictionary<IMEPackage, HashSet<string>> IncludedActors = [];
 }
 
 /// <summary>
@@ -353,8 +368,61 @@ public sealed class LightmassSceneBuilder : IDisposable
 
     /// <summary>Why lights do or don't reach primitives, tallied per light type and added to the report once the scene is built.</summary>
     readonly Dictionary<(SceneLightType Type, string Why), int> relevance = new();
+    /// <summary>Case-insensitive per-package actor filters, from <see cref="LightmassSceneOptions.IncludedActors"/> (its packages that aren't context-only).</summary>
+    readonly Dictionary<IMEPackage, HashSet<string>> includedActors = [];
 
-    public LightmassSceneBuilder(LightmassSceneOptions options = null) => this.options = options ?? new LightmassSceneOptions();
+    public LightmassSceneBuilder(LightmassSceneOptions options = null)
+    {
+        this.options = options ?? new LightmassSceneOptions();
+        foreach (var (package, actors) in this.options.IncludedActors ?? [])
+            if (!this.options.ContextOnly.Contains(package))
+                includedActors[package] = new HashSet<string>(actors, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether the primitive represented by <paramref name="candidates"/> (component and/or owning actor) only casts shadows and bounces light:
+    /// its package is context-only, or it has an actor filter that none of <paramref name="candidates"/> is in
+    /// </summary>
+    bool IsContextOnly(IMEPackage package, params ExportEntry[] candidates)
+    {
+        if (options.ContextOnly.Contains(package)) return true;
+        if (!includedActors.TryGetValue(package, out var included)) return false;
+        foreach (var export in candidates)
+            if (export != null && included.Contains(export.InstancedFullPath)) return false;
+        return true;
+    }
+
+    /// <summary>For a primitive that got a mapping to bake: records which of <paramref name="candidates"/> its package's actor filter lists (<see cref="LightmassScene.SubsetBaked"/>)</summary>
+    void RecordMatchedIncludedActors(IMEPackage package, params ExportEntry[] candidates)
+    {
+        if (!scene.SubsetBaked.TryGetValue(package, out var baked)) return;
+        var included = includedActors[package];
+        foreach (var export in candidates)
+            if (export != null && included.Contains(export.InstancedFullPath))
+                baked.Add(export);
+    }
+
+    void ReportUnmatchedIncludedActors(Action<string> log)
+    {
+        foreach (var package in scene.SubsetBaked.Keys)
+        {
+            var included = includedActors[package];
+            var matched = scene.SubsetBaked[package].Select(e => e.InstancedFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in included.Where(p => !matched.Contains(p)))
+            {
+                if (package.FindExport(path) == null)
+                {
+                    scene.Count("actor filter: actor not found in package");
+                    log?.Invoke($"Warning: {package.FileNameNoExtension}: actor '{path}' wasn't found and was skipped.");
+                }
+                else
+                {
+                    scene.Count("actor filter: actor got nothing to bake");
+                    log?.Invoke($"Note: {package.FileNameNoExtension}: '{path}' got nothing to bake (see the bake report for what was kept or left out, and why).");
+                }
+            }
+        }
+    }
 
     /// <summary>Builds the scene. A builder builds one scene: its caches are for the levels it was given.</summary>
     /// <param name="levels">The persistent level first, then its streaming levels.</param>
@@ -363,6 +431,7 @@ public sealed class LightmassSceneBuilder : IDisposable
         if (scene != null) throw new InvalidOperationException("A LightmassSceneBuilder builds one scene; use a new builder for another.");
         foreach (var package in levels) LightmassBakeJob.ValidateGame(package.Game, levels[0].Game);
         scene = new LightmassScene { Levels = levels.ToList() };
+        foreach (var package in levels.Where(includedActors.ContainsKey)) scene.SubsetBaked[package] = [];
         log?.Invoke($"Light assignment policy: {options.AssignmentPolicy.Describe()}");
         if (levels.Count > 0 && levels[0].Exports.FirstOrDefault(e => e.ClassName.EndsWith("WorldInfo") && e.ObjectName.Name.EndsWith("WorldInfo")) is { } worldInfo)
             scene.World = LightmassWorldSettings.FromWorldInfo(worldInfo);
@@ -394,9 +463,10 @@ public sealed class LightmassSceneBuilder : IDisposable
         {
             var (package, level) = levelBinaries[levelId];
             AddImportanceVolumes(package, level);
-            foreach (var (component, ownerClass) in StaticMeshComponents(package, level))
+            foreach (var (component, owner) in StaticMeshComponentsWithOwners(package, level,
+                (actor, e) => { scene.CountUnread($"collection failed to load: {e.GetType().Name}"); log?.Invoke($"{actor.InstancedFullPath}: {e.Message}"); }))
             {
-                try { AddComponent(component, ownerClass, levelId, ref meshIndex); }
+                try { AddMeshComponent(component, owner, levelId, ref meshIndex); }
                 catch (Exception e) { scene.CountUnread($"component failed to load: {e.GetType().Name}"); log?.Invoke($"{component.InstancedFullPath}: {e.Message}"); }
             }
             try { AddModel(package, level, levelId); }
@@ -404,6 +474,7 @@ public sealed class LightmassSceneBuilder : IDisposable
             try { AddTerrains(package, level, levelId); }
             catch (Exception e) { scene.CountUnread($"terrain failed to load: {e.GetType().Name}"); log?.Invoke($"{package.FileNameNoExtension} terrain: {e.Message}"); }
         }
+        ReportUnmatchedIncludedActors(log);
         scene.Meshes = meshes.Values.ToList();
         scene.Materials = materials.Values.ToList();
         foreach (var ((type, why), n) in relevance) scene.Report[$"relevance: {type} {why}"] = n;
@@ -542,29 +613,41 @@ public sealed class LightmassSceneBuilder : IDisposable
     /// <summary>Whether the component is of a class the bake reads as a static mesh</summary>
     internal static bool IsStaticMeshComponent(ExportEntry component) => component.ClassName is "StaticMeshComponent" or "SplineMeshComponent";
 
-    /// <summary>Static mesh components of the level's actors, with their owner's class (collection actors list theirs in their binary).</summary>
-    static IEnumerable<(ExportEntry Component, string OwnerClass)> StaticMeshComponents(IMEPackage package, Level level)
+    /// <summary>Static mesh components of the level's actors, with their owner export (collection actors list theirs in their binary).</summary>
+    internal static IEnumerable<(ExportEntry Component, ExportEntry Owner)> StaticMeshComponentsWithOwners(
+        IMEPackage package, Level level, Action<ExportEntry, Exception> onCollectionError = null)
     {
         var actors = level.Actors.Where(u => u != 0 && package.IsUExport(u)).Select(u => package.GetUExport(u)).ToHashSet();
         var seen = new HashSet<ExportEntry>();
         foreach (var actor in actors)
         {
             if (actor.ClassName != "StaticMeshCollectionActor") continue;
-            foreach (int u in ObjectBinary.From<StaticMeshCollectionActor>(actor).Components)
+            StaticMeshCollectionActor collection;
+            try
+            {
+                collection = ObjectBinary.From<StaticMeshCollectionActor>(actor);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                onCollectionError?.Invoke(actor, e);
+                continue;
+            }
+            foreach (int u in collection.Components)
                 if (package.TryGetUExport(u, out var c) && IsStaticMeshComponent(c) && seen.Add(c))
-                    yield return (c, actor.ClassName);
+                    yield return (c, actor);
         }
         foreach (var export in package.Exports)
         {
-            if (!IsStaticMeshComponent(export) || export.Parent is not ExportEntry owner || !actors.Contains(owner) || !seen.Add(export)) continue;
-            yield return (export, owner.ClassName);
+            if (!IsStaticMeshComponent(export) || export.Parent is not ExportEntry owner || owner.ClassName == "StaticMeshCollectionActor" || !actors.Contains(owner) || !seen.Add(export)) continue;
+            yield return (export, owner);
         }
     }
 
     MeshResolver Resolver(IMEPackage package) => meshResolvers.TryGetValue(package, out var r) ? r : meshResolvers[package] = new MeshResolver(package);
 
-    void AddComponent(ExportEntry component, string ownerClass, int levelId, ref int meshIndex)
+    void AddMeshComponent(ExportEntry component, ExportEntry owner, int levelId, ref int meshIndex)
     {
+        string ownerClass = owner.ClassName;
         var props = Properties(component);
         var smc = ObjectBinary.From<StaticMeshComponent>(component);
         bool hasLightmap = smc.LODData.Any(l => IsRebakeable(l.LightMap));
@@ -572,8 +655,8 @@ public sealed class LightmassSceneBuilder : IDisposable
         // others neither receive nor cast static shadows. Unless bUsePrecomputedShadows says otherwise, static mesh actors, collections and anything
         // BioWare baked (InterpActors that never move, ...) have static shadowing. Neither visibility nor a light environment changes that; a light
         // environment only keeps the level's lights off the primitive (ULightComponent::AffectsPrimitive).
-        bool staticShadowing = LightAssignment.HasStaticShadowing(component, props, smc);
-        bool contextOnly = options.ContextOnly.Contains(component.FileRef);
+        bool staticShadowing = LightAssignment.HasStaticShadowing(component, props, smc, ownerClass);
+        bool contextOnly = IsContextOnly(component.FileRef, component, owner);
         if (!staticShadowing || !LightAssignment.AcceptsLights(props))
         {
             // An existing lightmap stays as it is, and the report says why.
@@ -611,7 +694,7 @@ public sealed class LightmassSceneBuilder : IDisposable
         var l2w = WorldTransforms.Component(component);
         int thisMeshIndex = meshIndex++;
         string levelName = component.FileRef.FileNameNoExtension;
-        bool bakesEnvironmentLitMesh = false, castsEnvironmentLitMesh = false;
+        bool bakesEnvironmentLitMesh = false, castsEnvironmentLitMesh = false, bakedAnyLod = false;
 
         for (int lod = 0; lod < staticMesh.LODModels.Length; lod++)
         {
@@ -715,9 +798,11 @@ public sealed class LightmassSceneBuilder : IDisposable
             instance.RelevantLights = RelevantLights(receiverBounds, lightmap, vanillaShadows, primitive, shadowOnlyTarget: instance.ShadowTarget != null);
             if (instance.HasOutput) ReportUnsupportedShadowMaps(instance, materialEntries);
             scene.Instances.Add(instance);
+            bakedAnyLod |= instance.HasOutput;
             bakesEnvironmentLitMesh |= usesEnvironment && instance.Target != null;
             castsEnvironmentLitMesh |= usesEnvironment && instance.Target == null;
         }
+        if (!contextOnly && bakedAnyLod) RecordMatchedIncludedActors(component.FileRef, component, owner);
         // per exported component; level lights don't reach a primitive a light environment lights (ULightComponent::AffectsPrimitive)
         if (bakesEnvironmentLitMesh) scene.Count("mesh: lit by a light environment (baked with bounced light only)");
         else if (castsEnvironmentLitMesh) scene.Count("mesh: lit by a light environment (shadow caster only)");
@@ -927,7 +1012,7 @@ public sealed class LightmassSceneBuilder : IDisposable
         if (level.Model == 0 || !package.TryGetUExport(level.Model, out var modelExport)) return;
         var model = ObjectBinary.From<Model>(modelExport);
         if (model.Nodes.Length == 0) return;
-        bool contextOnly = options.ContextOnly.Contains(package);
+        bool contextOnly = IsContextOnly(package, modelExport);
 
         var groups = new Dictionary<(int Texture, Vector2 Scale, Vector2 Bias), (List<LightmapRef> Lightmaps, List<int> Nodes)>();
         var occluderNodes = new List<int>();
@@ -956,6 +1041,7 @@ public sealed class LightmassSceneBuilder : IDisposable
                                 PackageShadowMaps.LightGuids(allocation.Lightmaps[0]), new LightPrimitiveSettings(BspChannels(model, nodes), package.FileNameNoExtension,
                                     ForceDirectLightMap: ForcesDirectLightMap(componentExport)));
                             scene.BspMappings.Add(allocation);
+                            RecordMatchedIncludedActors(package, modelExport);
                             scene.Count("mapping: new BSP LMT_2D surface group");
                             continue;
                         }
@@ -990,6 +1076,7 @@ public sealed class LightmassSceneBuilder : IDisposable
                 lightmaps.SelectMany(PackageShadowMaps.LightGuids).ToHashSet(), new LightPrimitiveSettings(BspChannels(model, nodes), package.FileNameNoExtension,
                     ForceDirectLightMap: ForcesDirectLightMap(lightmaps[0].Owner)));
             scene.BspMappings.Add(mapping);
+            RecordMatchedIncludedActors(package, modelExport);
             scene.Count("mapping: BSP LMT_2D surface group");
         }
 
@@ -1131,10 +1218,10 @@ public sealed class LightmassSceneBuilder : IDisposable
     /// </summary>
     void AddTerrains(IMEPackage package, Level level, int levelId)
     {
-        bool contextOnly = options.ContextOnly.Contains(package);
         foreach (int u in level.Actors)
         {
             if (u == 0 || !package.TryGetUExport(u, out var actor) || actor.ClassName != "Terrain") continue;
+            bool contextOnly = IsContextOnly(package, actor);
             var props = Properties(actor);
             int Int(string name, int fallback = 0) => props.GetProp<IntProperty>(name)?.Value ?? fallback;
             var terrain = new LightmassTerrain
@@ -1202,20 +1289,22 @@ public sealed class LightmassSceneBuilder : IDisposable
                 for (int i = 0; i < mapping.PatchBounds.Length; i++)
                     mapping.PatchBounds[i] = i < component.PatchBounds.Length ? component.PatchBounds[i] : new TerrainPatchBounds();
 
-                if (!contextOnly && component.LightMap is LightMap_2D { LightMapType: ELightMapType.LMT_2D, Texture1: not 0 } lightmap)
+                if (!contextOnly)
                 {
-                    if (TextureSize(package, lightmap.Texture1) is var (w, h)
-                        && (int)MathF.Round(lightmap.CoordinateScale.X * w) == mapping.SizeX && (int)MathF.Round(lightmap.CoordinateScale.Y * h) == mapping.SizeY)
-                        mapping.Target = new LightmapRef(componentExport, "Terrain", lightmap, component);
-                    else scene.Count("mapping: terrain lightmap of another size than its section's (kept)");
-                }
-                else if (!contextOnly && component.LightMap is { LightMapType: not ELightMapType.LMT_None }) scene.Count($"mapping: terrain lightmap kept, {component.LightMap.LightMapType} isn't rebaked");
-                else if (!contextOnly && component.LightMap.LightMapType == ELightMapType.LMT_None
-                    && mapping.SizeX > 0 && mapping.SizeY > 0 && mapping.SizeX <= 4096 && mapping.SizeY <= 4096)
-                {
-                    mapping.Target = new LightmapRef(componentExport, "Terrain", component.LightMap, component);
-                    mapping.AllocateLightmap = true;
-                    scene.Count("mapping: new terrain LMT_2D");
+                    if (!IsRebakeableTerrainLightmap(component.LightMap)) scene.Count($"mapping: terrain lightmap kept, {component.LightMap.LightMapType} isn't rebaked");
+                    else if (component.LightMap is LightMap_2D { LightMapType: ELightMapType.LMT_2D } lightmap)
+                    {
+                        if (TextureSize(package, lightmap.Texture1) is var (w, h)
+                            && (int)MathF.Round(lightmap.CoordinateScale.X * w) == mapping.SizeX && (int)MathF.Round(lightmap.CoordinateScale.Y * h) == mapping.SizeY)
+                            mapping.Target = new LightmapRef(componentExport, "Terrain", lightmap, component);
+                        else scene.Count("mapping: terrain lightmap of another size than its section's (kept)");
+                    }
+                    else if (mapping.SizeX > 0 && mapping.SizeY > 0 && mapping.SizeX <= 4096 && mapping.SizeY <= 4096)
+                    {
+                        mapping.Target = new LightmapRef(componentExport, "Terrain", component.LightMap, component);
+                        mapping.AllocateLightmap = true;
+                        scene.Count("mapping: new terrain LMT_2D");
+                    }
                 }
                 if (mapping.Target == null && !mapping.CastShadow) continue;
 
@@ -1240,6 +1329,7 @@ public sealed class LightmassSceneBuilder : IDisposable
                         new LightPrimitiveSettings(channels, package.FileNameNoExtension,
                             AcceptsDynamicLights: cprops.GetProp<BoolProperty>("bAcceptsDynamicLights") is not { Value: false },
                             ForceDirectLightMap: props.GetProp<BoolProperty>("bForceDirectLightMap") is { Value: true }));
+                    RecordMatchedIncludedActors(package, actor);
                     scene.Count("mapping: terrain LMT_2D");
                 }
                 else scene.Count("terrain: shadow-casting sections without a lightmap to rebake");
@@ -1249,6 +1339,10 @@ public sealed class LightmassSceneBuilder : IDisposable
             if (added) scene.Terrains.Add(terrain);
         }
     }
+
+    /// <summary>Whether the bake rebakes a terrain section's lightmap: a 2D one, or none, for which it allocates one (<see cref="AddTerrains"/>)</summary>
+    public static bool IsRebakeableTerrainLightmap(LightMap lightmap) =>
+        lightmap is { LightMapType: ELightMapType.LMT_None } or LightMap_2D { LightMapType: ELightMapType.LMT_2D, Texture1: not 0 };
 
     /// <summary>Whether a terrain's height field has a height and info flags for each of its vertices; Lightmass can't use one that doesn't</summary>
     public static bool HasMatchingHeightField(ExportEntry terrain, PropertyCollection terrainProps) => new TerrainHeightField(terrain, terrainProps).IsValid;
