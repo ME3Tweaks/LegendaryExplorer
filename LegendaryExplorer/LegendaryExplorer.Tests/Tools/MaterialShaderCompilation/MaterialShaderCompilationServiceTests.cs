@@ -1052,7 +1052,7 @@ public class MaterialShaderCompilationServiceTests
         var backend = new FakeBackend();
         var probe = new Probe();
 
-        var result = await WithResolver(backend, new LE3MaterialInstanceResolver())
+        var result = await WithResolver(backend, new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(fixture.Child, probe));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome, string.Join("; ", result.Errors));
@@ -1083,7 +1083,7 @@ public class MaterialShaderCompilationServiceTests
         var mic = LE3InstanceFixtures.Instance(package, "Mic", material);
         var backend = new FakeBackend();
 
-        var result = await WithResolver(backend, new LE3MaterialInstanceResolver())
+        var result = await WithResolver(backend, new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(mic, new Probe()));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome, string.Join("; ", result.Errors));
@@ -1099,7 +1099,7 @@ public class MaterialShaderCompilationServiceTests
         using var fixture = new InstanceFixture();
         var backend = new FakeBackend();
 
-        var result = await WithResolver(backend, new LE3MaterialInstanceResolver())
+        var result = await WithResolver(backend, new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(fixture.Owner, new Probe()));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome, string.Join("; ", result.Errors));
@@ -1114,7 +1114,7 @@ public class MaterialShaderCompilationServiceTests
         var mic = LE3InstanceFixtures.Instance(package, "Mic", null); // no Parent
         var backend = new FakeBackend();
 
-        var result = await WithResolver(backend, new LE3MaterialInstanceResolver())
+        var result = await WithResolver(backend, new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(mic, new Probe()));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.Unsupported, result.Outcome);
@@ -1132,7 +1132,7 @@ public class MaterialShaderCompilationServiceTests
         var b = LE3InstanceFixtures.Instance(package, "B", a);
         LE3InstanceFixtures.SetParent(a, b);
 
-        var result = await WithResolver(new FakeBackend(), new LE3MaterialInstanceResolver())
+        var result = await WithResolver(new FakeBackend(), new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(a, new Probe()));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.Failed, result.Outcome);
@@ -1147,7 +1147,7 @@ public class MaterialShaderCompilationServiceTests
         var material = LE3InstanceFixtures.BaseMaterial(package, resourceId: Guid.NewGuid());
         var mic = LE3InstanceFixtures.Instance(package, "Mic", material, true, Guid.NewGuid(), LE3InstanceFixtures.StaticSet(Guid.NewGuid()));
 
-        var result = await WithResolver(new FakeBackend(), new LE3MaterialInstanceResolver())
+        var result = await WithResolver(new FakeBackend(), new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(mic, new Probe()));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome, string.Join("; ", result.Errors));
@@ -1178,7 +1178,7 @@ public class MaterialShaderCompilationServiceTests
     public async Task BaseMaterialRequest_StillRequiresResource_WhenResolverConfigured()
     {
         using var fixture = new InstanceFixture();
-        var result = await WithResolver(new FakeBackend(), new LE3MaterialInstanceResolver())
+        var result = await WithResolver(new FakeBackend(), new MaterialInstanceResolver())
             .CompileMaterialAsync(Request(fixture.Material, new Probe(), resource: false));
         Assert.AreEqual(MaterialShaderCompileOutcome.Failed, result.Outcome);
         Assert.AreEqual(MaterialShaderCompilePhase.Validation, result.Phase);
@@ -1191,7 +1191,7 @@ public class MaterialShaderCompilationServiceTests
         var backend = new FakeBackend();
         var request = Request(fixture.Material, new Probe()) with { ResolvedStaticParameters = fixture.OwnerSet };
 
-        var result = await WithResolver(backend, new LE3MaterialInstanceResolver()).CompileMaterialAsync(request);
+        var result = await WithResolver(backend, new MaterialInstanceResolver()).CompileMaterialAsync(request);
 
         Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome);
         Assert.IsTrue(fixture.OwnerSet.Equals(backend.LastInput.GetStaticParametersSnapshot()));
@@ -1233,7 +1233,7 @@ public class MaterialShaderCompilationServiceTests
         var backend = new FakeBackend();
         backend.Session.OnTranslate = () => Fail("bad graph");
 
-        var result = await WithResolver(backend, new LE3MaterialInstanceResolver())
+        var result = await WithResolver(backend, new MaterialInstanceResolver())
             .CompileMaterialAsync(InstanceRequest(fixture.Child, new Probe()));
 
         Assert.AreEqual(MaterialShaderCompileOutcome.Failed, result.Outcome);

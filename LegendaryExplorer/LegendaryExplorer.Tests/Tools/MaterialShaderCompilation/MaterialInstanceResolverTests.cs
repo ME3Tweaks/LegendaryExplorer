@@ -10,12 +10,12 @@ using F = LegendaryExplorer.Tests.Tools.MaterialShaderCompilation.LE3InstanceFix
 namespace LegendaryExplorer.Tests.Tools.MaterialShaderCompilation;
 
 [TestClass]
-public class LE3MaterialInstanceResolverTests
+public class MaterialInstanceResolverTests
 {
     [TestInitialize]
     public void Setup() => F.InitLib();
 
-    private static LE3MaterialInstanceResolver Resolver(Func<ImportEntry, ExportEntry> resolveImport = null) => new(resolveImport);
+    private static MaterialInstanceResolver Resolver(Func<ImportEntry, ExportEntry> resolveImport = null) => new(resolveImport);
 
     private static Guid ResourceIdOf(ExportEntry material) => ObjectBinary.From<LegendaryExplorerCore.Unreal.BinaryConverters.Material>(material).SM3MaterialResource.ID;
 
@@ -696,5 +696,5 @@ public class LE3MaterialInstanceResolverTests
 
     [TestMethod]
     public void Resolver_ImplementsServiceInterface() =>
-        Assert.IsInstanceOfType<IMaterialShaderInstanceResolver>(new LE3MaterialInstanceResolver());
+        Assert.IsInstanceOfType<IMaterialShaderInstanceResolver>(new MaterialInstanceResolver());
 }
