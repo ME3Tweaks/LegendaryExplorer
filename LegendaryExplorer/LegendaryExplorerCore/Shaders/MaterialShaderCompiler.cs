@@ -41,7 +41,7 @@ namespace LegendaryExplorerCore.Shaders
         private readonly Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages;
         private readonly Func<string, string, IEntry> resolveDefaultObject;
 
-        private static bool IsSupportedGame(MEGame game) => game.IsLEGame3() || game == MEGame.LE2;
+        private static bool IsSupportedGame(MEGame game) => game.IsLEGame();
 
         private static bool IsSameGameFamily(MEGame a, MEGame b) => a == b || (a.IsLEGame3() && b.IsLEGame3());
 
@@ -491,11 +491,21 @@ namespace LegendaryExplorerCore.Shaders
         public static IReadOnlyList<ShaderTypeRegistration> GetKnownShaderTypeRegistrations()
             => GetKnownShaderTypeRegistrations(MEGame.LE3);
 
-        /// <summary>Observed static material-shader registrations for <paramref name="game"/> (LE2 or LE3).</summary>
+        /// <summary>Observed static material-shader registrations for <paramref name="game"/> (LE1, LE2 or LE3).</summary>
         public static IReadOnlyList<ShaderTypeRegistration> GetKnownShaderTypeRegistrations(MEGame game)
             => Array.AsReadOnly(KnownShaderTypes.Values
-                .Where(r => game != MEGame.LE2 || IsLE2ShaderType(r.Name))
+                .Where(r => game switch
+                {
+                    MEGame.LE1 => IsLE1ShaderType(r.Name),
+                    MEGame.LE2 => IsLE2ShaderType(r.Name),
+                    _ => true
+                })
                 .OrderBy(r => r.Name, StringComparer.Ordinal).ToArray());
+
+        private static bool IsLE1ShaderType(string name) =>
+            IsLE2ShaderType(name) &&
+            name is not ("TLightPixelShaderFSFXPointLightPolicyFNoStaticShadowingPolicy" or
+                         "TLightVertexShaderFSFXPointLightPolicyFNoStaticShadowingPolicy");
 
         private static bool IsLE2ShaderType(string name) =>
             name is not ("FSFXWorldNormalVertexShader" or "FSFXWorldNormalPixelShader") &&
@@ -508,6 +518,11 @@ namespace LegendaryExplorerCore.Shaders
 
         /// <summary>Recovered vertex-factory subset; not the engine's complete registration list.</summary>
         public static IReadOnlyList<VertexFactoryRegistration> GetKnownVertexFactoryRegistrations() => KnownVertexFactories;
+
+        public static IReadOnlyList<VertexFactoryRegistration> GetKnownVertexFactoryRegistrations(MEGame game)
+            => game == MEGame.LE1
+                ? Array.AsReadOnly(KnownVertexFactories.Where(f => f.Name != "FLensFlareVertexFactory").ToArray())
+                : KnownVertexFactories;
 
         /// <summary>Observed static factory registrations for the targeted LE3 binary, including
         /// unimplemented factories and the non-material LocalShadow registration. Metadata only:
@@ -2456,7 +2471,7 @@ namespace LegendaryExplorerCore.Shaders
             }
 
             string materialHlsl = null;
-            if (includeMaterialResourceInputs && (usesSceneDepth || usesSceneColor))
+            if (includeMaterialResourceInputs && material.Game != MEGame.LE1 && (usesSceneDepth || usesSceneColor))
             {
                 string blendName = effectiveMaterialProperties.GetProp<EnumProperty>("BlendMode")?.Value.Name ?? "BLEND_Opaque";
                 if (!Enum.TryParse<EBlendMode>(blendName, out var blend) || !Enum.IsDefined(blend))
@@ -2479,7 +2494,7 @@ namespace LegendaryExplorerCore.Shaders
                 {
                     string uniformDeclarations = BuildUniformDeclarations(numericType, uniformPixelVectors.Count,
                         uniformPixelScalars.Count, uniform2DTextures.Count, uniformCubeTextures.Count,
-                        uniformVertexVectors.Count, uniformVertexScalars.Count, packedScalars: material.Game != MEGame.LE2);
+                        uniformVertexVectors.Count, uniformVertexScalars.Count, packedScalars: material.Game is not (MEGame.LE1 or MEGame.LE2));
                     // Custom implementations follow the uniform/sampler declarations in the same slot.
                     uniformDeclarations += string.Concat(customExpressionImplementations.Select(implementation => implementation + "\r\n\r\n"));
                     materialHlsl = ApplyMaterialTemplate(materialTemplate, propertyCode, numUserTexCoords, numericType,
@@ -2666,7 +2681,7 @@ namespace LegendaryExplorerCore.Shaders
                     // Native yields MCT_Unknown (INDEX_NONE), not a truncated vector.
                     // Shipping LE2 materials rely on silent INDEX_NONE propagation falling back to the
                     // material property default; keep LE3 strict unless observed in LE3.
-                    if (material.Game == MEGame.LE2) return IndexNoneValue;
+                    if (material.Game is MEGame.LE1 or MEGame.LE2) return IndexNoneValue;
                     errors.Add($"{source} AppendVector produces {width} components; only 2-4 are supported.");
                     return null;
                 }
@@ -2866,7 +2881,7 @@ namespace LegendaryExplorerCore.Shaders
             {
                 if (sample == null) return null;
                 string unpackedLocal = sample.Code;
-                if (material.Game == MEGame.LE2 && pixelFormat == "PF_G8")
+                if (material.Game is MEGame.LE1 or MEGame.LE2 && pixelFormat == "PF_G8")
                     unpackedLocal = $"{unpackedLocal}.rrrr";
                 bool canonicalNormal = normalHelper != null &&
                     unpackMin[0] == -1f && unpackMin[1] == -1f && unpackMin[2] == -1f && unpackMin[3] == 0f &&
@@ -3324,7 +3339,10 @@ namespace LegendaryExplorerCore.Shaders
                         // Unlike Alpha, Blend's missing Bias passes INDEX_NONE, not 0.5.
                         // Surface that withheld native result as an actionable managed error.
                         if (blend && bias == null && properties.GetProp<StructProperty>("Bias")?.GetProp<ObjectProperty>("Expression")?.Value is null or 0)
+                        {
+                            if (material.Game == MEGame.LE1) return IndexNoneValue;
                             errors.Add(ExpressionLabel(expression) + ".Bias is not connected.");
+                        }
                         if (alpha == null || bias == null || blend && rgb == null) return null;
 
                         if (!blend) usesSceneDepth = true;
@@ -3720,7 +3738,7 @@ namespace LegendaryExplorerCore.Shaders
                         string textureName = $"Texture2D_{textureIndex}";
                         string channelCode = channelConstant.Code, thresholdCode = threshold.Code, coordinateCode = coordinates.Code;
                         string local = $"Local{localIndex++}";
-                        statements.Add(material.Game == MEGame.LE2
+                        statements.Add(material.Game is MEGame.LE1 or MEGame.LE2
                             ? $"\t{numericType} {local} = AntialiasedTextureMask({textureName},{coordinateCode},{thresholdCode},{channelCode});\r\n"
                             : $"\t{numericType} {local} = AntialiasedTextureMask({textureName},{textureName}Sampler,{coordinateCode},{thresholdCode},{channelCode});\r\n");
                         value = new CodeValue(MaterialValueType.Scalar, local, true);
@@ -5147,7 +5165,7 @@ namespace LegendaryExplorerCore.Shaders
                 {
                     int index = FindOrAddReference(stageExpressions, uniform);
                     return type == MaterialValueType.Scalar
-                        ? material.Game == MEGame.LE2
+                        ? material.Game is MEGame.LE1 or MEGame.LE2
                             ? $"Uniform{stage}Scalar_{index}"
                             : $"Uniform{stage}Scalars_{index / 4}.{"xyzw"[index % 4]}"
                         : $"Uniform{stage}Vector_{index}" + (type == MaterialValueType.Vector4 ? "" : type == MaterialValueType.Vector3 ? ".rgb" : ".rg");
@@ -5682,7 +5700,7 @@ namespace LegendaryExplorerCore.Shaders
         public ShaderCompilePlan BuildKnownSubsetCompilePlan(TranslationResult translation, MaterialResource resource,
             ShouldCacheEnvironmentContext environmentContext = null,
             Func<ResolvedMaterialCompilationInput, ShaderCompileTarget, bool?> materialResourceShouldCache = null)
-            => BuildRegisteredSubsetCompilePlan(translation, resource, GetKnownVertexFactoryRegistrations(),
+            => BuildRegisteredSubsetCompilePlan(translation, resource, GetKnownVertexFactoryRegistrations(material.Game),
                 environmentContext, materialResourceShouldCache);
 
         /// <summary>
@@ -5694,7 +5712,10 @@ namespace LegendaryExplorerCore.Shaders
         public ShaderCompilePlan BuildObservedSubsetCompilePlan(TranslationResult translation, MaterialResource resource,
             ShouldCacheEnvironmentContext environmentContext = null,
             Func<ResolvedMaterialCompilationInput, ShaderCompileTarget, bool?> materialResourceShouldCache = null)
-            => BuildRegisteredSubsetCompilePlan(translation, resource, GetObservedVertexFactoryRegistrations(),
+            => BuildRegisteredSubsetCompilePlan(translation, resource,
+                material.Game == MEGame.LE1
+                    ? Array.AsReadOnly(GetObservedVertexFactoryRegistrations().Where(f => f.Name != "FLensFlareVertexFactory").ToArray())
+                    : GetObservedVertexFactoryRegistrations(),
                 environmentContext, materialResourceShouldCache);
 
         /// <summary>
@@ -7388,6 +7409,10 @@ namespace LegendaryExplorerCore.Shaders
                 macros.Add("MATERIAL_TWOSIDED_SEPARATE_PASS", "1");
             if (properties.GetProp<BoolProperty>("bUsedWithGammaCorrection")?.Value == true)
                 macros.Add("MATERIAL_USE_GAMMA_CORRECTION", "1");
+            if (properties.GetProp<BoolProperty>("bUsedWithScreenDoorFade")?.Value == true)
+                macros.Add("MATERIAL_USE_SCREEN_DOOR_FADE", "1");
+            if (properties.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true)
+                macros.Add("PER_PIXEL_CAMERA_VECTOR", "1");
             // The shipping environment code is stripped. Shipping bytecode selects the one-layer branch
             // from UMaterial+0x3c0 bit5 alone (no bUsesDistortion, no connected Distortion). The base-pass
             // branch only assigns a color for translucent/additive/modulate output, so other modes never set it.

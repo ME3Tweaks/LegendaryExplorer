@@ -96,7 +96,7 @@ public static class MaterialResourceBuilder
         var lookups = new List<MaterialResource.TextureLookup>();
         var expressions = material.GetProperty<ArrayProperty<ObjectProperty>>("Expressions");
         if (expressions == null) return [];
-        Dictionary<int, uint> le2PropertyMasks = material.Game == MEGame.LE2
+        Dictionary<int, uint> propertyMasks = material.Game is MEGame.LE1 or MEGame.LE2
             ? translation.Compiler.ComputeLE2TextureLookupPropertyMasks()
             : null;
         foreach (var reference in expressions)
@@ -139,7 +139,7 @@ public static class MaterialResourceBuilder
             lookups.Add(new MaterialResource.TextureLookup
             {
                 TexCoordIndex = coordinateIndex, TextureIndex = textureIndex, UScale = uScale, VScale = vScale,
-                MaterialPropertyMask = le2PropertyMasks != null ? le2PropertyMasks.GetValueOrDefault(expression.UIndex) : 0
+                MaterialPropertyMask = propertyMasks != null ? propertyMasks.GetValueOrDefault(expression.UIndex) : 0
             });
         }
         return lookups.ToArray();

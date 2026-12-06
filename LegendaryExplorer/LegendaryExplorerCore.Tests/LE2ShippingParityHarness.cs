@@ -24,38 +24,55 @@ namespace LegendaryExplorerCore.Tests;
 [DoNotParallelize]
 public partial class LE2ShippingParityHarness
 {
+    protected virtual MEGame TargetGame => MEGame.LE2;
+    protected virtual string EnvPrefix => "LE2";
+
+    private string Env(string suffix) => Environment.GetEnvironmentVariable($"{EnvPrefix}_{suffix}");
+    private string LowerPrefix => EnvPrefix.ToLowerInvariant();
+
     private static readonly Regex T3DRootHeader = new(@"^Begin Object Class=(Material|DecalMaterial) Name=(\S+)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    private static string InstalledGameRoot()
+    private string InstalledGameRoot()
     {
-        string gameRoot = Environment.GetEnvironmentVariable("LE2_PARITY_GAME");
+        string gameRoot = Env("PARITY_GAME");
         if (!string.IsNullOrWhiteSpace(gameRoot)) return Path.GetFullPath(gameRoot);
 
-        LE2Directory.DefaultGamePath = null;
-        LE2Directory.ReloadDefaultGamePath();
-        gameRoot = LE2Directory.DefaultGamePath;
-        Assert.IsFalse(string.IsNullOrWhiteSpace(gameRoot), "LEX could not find an installed LE2 game; set LE2_PARITY_GAME.");
+        if (TargetGame == MEGame.LE1)
+        {
+            LE1Directory.DefaultGamePath = null;
+            LE1Directory.ReloadDefaultGamePath();
+            gameRoot = LE1Directory.DefaultGamePath;
+        }
+        else
+        {
+            LE2Directory.DefaultGamePath = null;
+            LE2Directory.ReloadDefaultGamePath();
+            gameRoot = LE2Directory.DefaultGamePath;
+        }
+        Assert.IsFalse(string.IsNullOrWhiteSpace(gameRoot), $"LEX could not find an installed {TargetGame} game; set {EnvPrefix}_PARITY_GAME.");
         return gameRoot;
     }
 
-    private static void WithInstalledGame(Action<string> run)
+    protected void WithInstalledGame(Action<string> run)
     {
-        if (Environment.GetEnvironmentVariable("LE2_PARITY") != "1")
-            Assert.Inconclusive("Set LE2_PARITY=1 to run the LE2 shipping parity harness.");
-        string savedGameRoot = LE2Directory.DefaultGamePath;
+        if (Env("PARITY") != "1")
+            Assert.Inconclusive($"Set {EnvPrefix}_PARITY=1 to run the {TargetGame} shipping parity harness.");
+        string savedGameRoot = TargetGame == MEGame.LE1 ? LE1Directory.DefaultGamePath : LE2Directory.DefaultGamePath;
         SynchronizationContext savedContext = SynchronizationContext.Current;
         try
         {
             string gameRoot = InstalledGameRoot();
-            LE2Directory.DefaultGamePath = gameRoot;
+            if (TargetGame == MEGame.LE1) LE1Directory.DefaultGamePath = gameRoot;
+            else LE2Directory.DefaultGamePath = gameRoot;
             SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());
             LegendaryExplorerCoreLib.InitLib(TaskScheduler.FromCurrentSynchronizationContext(), _ => { });
             run(gameRoot);
         }
         finally
         {
-            LE2Directory.DefaultGamePath = savedGameRoot;
+            if (TargetGame == MEGame.LE1) LE1Directory.DefaultGamePath = savedGameRoot;
+            else LE2Directory.DefaultGamePath = savedGameRoot;
             SynchronizationContext.SetSynchronizationContext(savedContext);
         }
     }
@@ -75,17 +92,19 @@ public partial class LE2ShippingParityHarness
 
     [TestMethod]
     [TestCategory("ShippingParity")]
-    public void CensusLE2CookedMaterialsAndT3Ds()
+    public void CensusLE2CookedMaterialsAndT3Ds() => CensusCookedMaterialsAndT3DsCore();
+
+    protected void CensusCookedMaterialsAndT3DsCore()
     {
-        string t3dSource = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_SOURCE");
-        string reportPath = Environment.GetEnvironmentVariable("LE2_PARITY_CENSUS_REPORT")
-            ?? Path.Combine(Path.GetTempPath(), "le2_census_report.txt");
+        string t3dSource = Env("PARITY_GRAPH_SOURCE");
+        string reportPath = Env("PARITY_CENSUS_REPORT")
+            ?? Path.Combine(Path.GetTempPath(), $"{LowerPrefix}_census_report.txt");
 
         WithInstalledGame(gameRoot =>
         {
             var sw = Stopwatch.StartNew();
             var sb = new StringBuilder();
-            sb.AppendLine($"LE2 COOKED MATERIALS, T3Ds & REFSHADERCACHE CENSUS");
+            sb.AppendLine($"{TargetGame} COOKED MATERIALS, T3Ds & REFSHADERCACHE CENSUS");
             sb.AppendLine($"Game: {gameRoot}");
             sb.AppendLine($"T3D Source: {t3dSource ?? "(none)"}");
             sb.AppendLine();
@@ -252,9 +271,9 @@ public partial class LE2ShippingParityHarness
                 foreach (var x in cookedUniqueWithoutT3D.Take(15)) sb.AppendLine($"    {x.MemPath} ({x.ClassName}, ids={x.Ids.Count}, sample={x.SampleFile})");
             }
 
-            // 3. Scan LE2 RefShaderCache
+            // 3. Scan RefShaderCache
             sw.Restart();
-            RefShaderCacheReader.PopulateOffsets(MEGame.LE2);
+            RefShaderCacheReader.PopulateOffsets(TargetGame);
             int totalMaps = 0, baseMaps = 0, mapErrors = 0;
             var baseIdsInCache = new HashSet<Guid>();
             var shaderTypes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -262,7 +281,7 @@ public partial class LE2ShippingParityHarness
             var uniformTypes = new Dictionary<string, int>(StringComparer.Ordinal);
             var mapErrorSamples = new List<string>();
 
-            foreach (var (sps, map, err) in RefShaderCacheReader.EnumerateMaterialShaderMaps(MEGame.LE2))
+            foreach (var (sps, map, err) in RefShaderCacheReader.EnumerateMaterialShaderMaps(TargetGame))
             {
                 totalMaps++;
                 if (err != null)
@@ -312,7 +331,7 @@ public partial class LE2ShippingParityHarness
             int cookedAllWithMap = parsedCooked.Count(x => x.Ids.Any(baseIdsInCache.Contains));
 
             sb.AppendLine();
-            sb.AppendLine($"== LE2 REFSHADERCACHE ({sw.Elapsed.TotalSeconds:F1}s) ==");
+            sb.AppendLine($"== {TargetGame} REFSHADERCACHE ({sw.Elapsed.TotalSeconds:F1}s) ==");
             sb.AppendLine($"Total MaterialShaderMaps: {totalMaps} (base: {baseMaps}, parse errors: {mapErrors})");
             sb.AppendLine($"Cooked materials with a base map in RefShaderCache: {cookedAllWithMap}/{parsedCooked.Count}");
             sb.AppendLine($"  Unique (Pkg, Name) with base map: {cookedUniquePkgNameWithMap}/{uniquePkgName.Count}");

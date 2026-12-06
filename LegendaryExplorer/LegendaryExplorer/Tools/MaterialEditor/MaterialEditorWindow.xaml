@@ -35,7 +35,7 @@
     <DockPanel>
         <Menu DockPanel.Dock="Top" Padding="4,0">
             <MenuItem Header="_File">
-                <MenuItem Header="Open..." Command="{Binding OpenFileCommand}" InputGestureText="Ctrl+O" ToolTip="Open an LE2, LE3 or LMP package" />
+                <MenuItem Header="Open..." Command="{Binding OpenFileCommand}" InputGestureText="Ctrl+O" ToolTip="Open an LE1, LE2, LE3 or LMP package" />
                 <MenuItem Header="Save" Command="{Binding SaveFileCommand}" InputGestureText="Ctrl+S" ToolTip="Save the package in place"
                           IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
                 <MenuItem Header="Save As..." Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S" ToolTip="Save the package to another location"
@@ -145,7 +145,7 @@
             <StackPanel Grid.Column="2" Margin="12" Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}">
                 <TextBlock Text="Material Editor" FontWeight="Bold" Margin="0,0,0,8" />
                 <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,12">
-                    Material Editor lists the Materials and MaterialInstances in an LE2, LE3 or LMP package. Edits are temporary and undoable until Applied, at which point the ExportEntry is updated. Saving the file is a separate operation.
+                    Material Editor lists the Materials and MaterialInstances in an LE1, LE2, LE3 or LMP package. Edits are temporary and undoable until Applied, at which point the ExportEntry is updated. Saving the file is a separate operation.
                 </TextBlock>
                 <sharedToolControls:RecentsControl x:Name="RecentsController" HorizontalAlignment="Left" />
             </StackPanel>

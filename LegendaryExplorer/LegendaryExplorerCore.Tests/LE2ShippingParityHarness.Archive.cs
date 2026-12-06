@@ -73,19 +73,20 @@ public partial class LE2ShippingParityHarness
     [TestCategory("ShippingParity")]
     public void PackMaterialGraphArchive()
     {
-        string source = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_SOURCE");
-        string output = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_ARCHIVE");
+        string source = Env("PARITY_GRAPH_SOURCE");
+        string output = Env("PARITY_GRAPH_ARCHIVE");
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(output))
-            Assert.Inconclusive("Set LE2_PARITY_GRAPH_SOURCE to the T3D export directory and LE2_PARITY_GRAPH_ARCHIVE to the output archive.");
+            Assert.Inconclusive($"Set {EnvPrefix}_PARITY_GRAPH_SOURCE to the T3D export directory and {EnvPrefix}_PARITY_GRAPH_ARCHIVE to the output archive.");
 
         WithInstalledGame(gameRoot =>
         {
             var uniqueCooked = FindUniqueNamedCookedMaterials(gameRoot);
-            var matchedColliding = ResolveCollidingCookedMaterialsByGuid(gameRoot, source);
+            bool includeColliding = Env("PARITY_INCLUDE_COLLIDING") != "0";
+            var matchedColliding = includeColliding ? ResolveCollidingCookedMaterialsByGuid(gameRoot, source) : [];
             var allResolved = new Dictionary<(string Package, string Name), UniqueCookedMaterial>(uniqueCooked);
             foreach (var (k, v) in matchedColliding)
                 allResolved[k] = v;
-            Console.WriteLine($"Found {uniqueCooked.Count} uniquely named cooked LE2 materials + {matchedColliding.Count} m_Guid-matched colliding materials = {allResolved.Count} total.");
+            Console.WriteLine($"Found {uniqueCooked.Count} uniquely named cooked {TargetGame} materials + {matchedColliding.Count} m_Guid-matched colliding materials = {allResolved.Count} total.");
 
             output = Path.GetFullPath(output);
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -95,14 +96,14 @@ public partial class LE2ShippingParityHarness
                 output,
                 gameRoot,
                 block => File.WriteAllText(output + ".progress", $"{++blocks} blocks imported; latest {block.SourcePackage} [{block.Number}]"),
-                game: MEGame.LE2,
+                game: TargetGame,
                 resolveSourceGraph: (pkgDir, stem) =>
                     allResolved.TryGetValue((pkgDir.ToLowerInvariant(), stem.ToLowerInvariant()), out var match)
                         ? (match.SourcePackage, match.ObjectPath)
                         : null);
             File.WriteAllLines(output + ".import-errors.txt", result.ImportErrors);
-            Console.WriteLine($"Packed {result.MaterialCount} LE2 graphs with {result.ImportErrors.Count} import failures: {output}");
-            Assert.IsGreaterThan(0, result.MaterialCount, "No LE2 graphs were imported. See " + output + ".import-errors.txt");
+            Console.WriteLine($"Packed {result.MaterialCount} {TargetGame} graphs with {result.ImportErrors.Count} import failures: {output}");
+            Assert.IsGreaterThan(0, result.MaterialCount, $"No {TargetGame} graphs were imported. See " + output + ".import-errors.txt");
         });
     }
 
@@ -110,14 +111,14 @@ public partial class LE2ShippingParityHarness
     [TestCategory("ShippingParity")]
     public void RepackMaterialGraphArchive()
     {
-        string archivePath = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_ARCHIVE");
+        string archivePath = Env("PARITY_GRAPH_ARCHIVE");
         WithInstalledGame(_ =>
         {
             using var original = string.IsNullOrWhiteSpace(archivePath)
-                ? new MaterialGraphArchive(MEGame.LE2)
-                : new MaterialGraphArchive(MEGame.LE2, new MemoryStream(File.ReadAllBytes(archivePath)));
+                ? new MaterialGraphArchive(TargetGame)
+                : new MaterialGraphArchive(TargetGame, new MemoryStream(File.ReadAllBytes(archivePath)));
             using MemoryStream repackStream = original.Repack();
-            using var repacked = new MaterialGraphArchive(MEGame.LE2, repackStream);
+            using var repacked = new MaterialGraphArchive(TargetGame, repackStream);
             Assert.AreEqual(original.MaterialCount, repacked.MaterialCount);
             CollectionAssert.AreEqual(original.Blocks.ToArray(), repacked.Blocks.ToArray());
             foreach (var block in original.Blocks)
@@ -145,10 +146,12 @@ public partial class LE2ShippingParityHarness
 
     [TestMethod]
     [TestCategory("ShippingParity")]
-    public void InspectLE2EngineMetadata()
+    public void InspectLE2EngineMetadata() => InspectEngineMetadataCore();
+
+    protected void InspectEngineMetadataCore()
     {
-        string reportPath = Environment.GetEnvironmentVariable("LE2_PARITY_META_REPORT")
-            ?? Path.Combine(Path.GetTempPath(), "le2_engine_meta.txt");
+        string reportPath = Env("PARITY_META_REPORT")
+            ?? Path.Combine(Path.GetTempPath(), $"{LowerPrefix}_engine_meta.txt");
 
         WithInstalledGame(gameRoot =>
         {
@@ -156,8 +159,8 @@ public partial class LE2ShippingParityHarness
             // 1. Inspect RefShaderCache CRC maps
             var readerType = typeof(RefShaderCacheReader);
             const BindingFlags priv = BindingFlags.NonPublic | BindingFlags.Static;
-            RefShaderCacheReader.PopulateOffsets(MEGame.LE2);
-            string cachePath = RefShaderCacheReader.ShaderFilePath(MEGame.LE2);
+            RefShaderCacheReader.PopulateOffsets(TargetGame);
+            string cachePath = RefShaderCacheReader.ShaderFilePath(TargetGame);
             int[] shaderCrcOffsets = (int[])readerType.GetField("OffsetOfShaderTypeCRCMap", priv)!.GetValue(null)!;
             int[] vfCrcOffsets = (int[])readerType.GetField("OffsetOfVertexFactoryTypeCRCMap", priv)!.GetValue(null)!;
 
@@ -167,7 +170,7 @@ public partial class LE2ShippingParityHarness
                 readerType.GetMethod("ReadNames", priv)!.Invoke(null, [fs, pkg]);
                 var sc = new SerializingContainer(fs, pkg, true);
 
-                sc.ms.JumpTo(shaderCrcOffsets[(int)MEGame.LE2]);
+                sc.ms.JumpTo(shaderCrcOffsets[(int)TargetGame]);
                 int stCount = sc.ms.ReadInt32();
                 var shaderTypes = new List<(string Name, uint Crc)>();
                 for (int i = 0; i < stCount; i++)
@@ -179,7 +182,7 @@ public partial class LE2ShippingParityHarness
                     shaderTypes.Add((nr.Instanced, crc));
                 }
 
-                sc.ms.JumpTo(vfCrcOffsets[(int)MEGame.LE2]);
+                sc.ms.JumpTo(vfCrcOffsets[(int)TargetGame]);
                 int vfCount = sc.ms.ReadInt32();
                 var vfTypes = new List<(string Name, uint Crc)>();
                 for (int i = 0; i < vfCount; i++)
@@ -397,16 +400,16 @@ public partial class LE2ShippingParityHarness
     [TestCategory("ShippingParity")]
     public void CleanMaterialGraphArchive()
     {
-        string output = Environment.GetEnvironmentVariable("LE2_CLEAN_GRAPH_ARCHIVE");
-        if (string.IsNullOrWhiteSpace(output)) Assert.Inconclusive("Set LE2_CLEAN_GRAPH_ARCHIVE to the output archive.");
+        string output = Env("CLEAN_GRAPH_ARCHIVE");
+        if (string.IsNullOrWhiteSpace(output)) Assert.Inconclusive($"Set {EnvPrefix}_CLEAN_GRAPH_ARCHIVE to the output archive.");
 
         WithInstalledGame(gameRoot =>
         {
             var shipped = Shipped(gameRoot);
-            string inputOverride = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_ARCHIVE");
+            string inputOverride = Env("PARITY_GRAPH_ARCHIVE");
             using var original = string.IsNullOrWhiteSpace(inputOverride)
-                ? new MaterialGraphArchive(MEGame.LE2)
-                : new MaterialGraphArchive(MEGame.LE2, new MemoryStream(File.ReadAllBytes(inputOverride)));
+                ? new MaterialGraphArchive(TargetGame)
+                : new MaterialGraphArchive(TargetGame, new MemoryStream(File.ReadAllBytes(inputOverride)));
 
             int removedGraphs = 0, removedExpressions = 0;
             var corrected = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -443,7 +446,7 @@ public partial class LE2ShippingParityHarness
             File.WriteAllText(logPath, log.ToString());
             Console.WriteLine($"Removed {removedGraphs} graphs and {removedExpressions} expressions, corrected {corrected.Count} graphs: {output}");
 
-            using var result = new MaterialGraphArchive(MEGame.LE2, new MemoryStream(File.ReadAllBytes(output)));
+            using var result = new MaterialGraphArchive(TargetGame, new MemoryStream(File.ReadAllBytes(output)));
             Assert.AreEqual(original.MaterialCount - removedGraphs, result.MaterialCount);
         });
     }
@@ -555,7 +558,7 @@ public partial class LE2ShippingParityHarness
         for (int i = 0; i < keptImports.Count; i++) map[keptImports[i].UIndex] = -(i + 1);
         for (int i = 0; i < kept.Count; i++) map[kept[i].UIndex] = i + 1;
 
-        IMEPackage package = MEPackageHandler.CreateMemoryEmptyPackage(source.FileNameNoExtension + ".pcc", MEGame.LE2);
+        IMEPackage package = MEPackageHandler.CreateMemoryEmptyPackage(source.FileNameNoExtension + ".pcc", source.Game);
         try
         {
             int Name(byte[] header, int offset) => package.FindNameOrAdd(source.GetNameEntry(BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(offset))));

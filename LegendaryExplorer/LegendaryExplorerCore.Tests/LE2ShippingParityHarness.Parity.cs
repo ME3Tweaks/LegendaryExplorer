@@ -32,9 +32,9 @@ public partial class LE2ShippingParityHarness
         ShippingTexturePaths.AddOrUpdate(resource, (resource.UniformExpressionTextures ?? [])
             .Select(u => cookedPackage.GetEntry(u)?.InstancedFullPath ?? $"<missing {u}>").ToArray());
 
-    private static readonly bool ResourceOnly = Environment.GetEnvironmentVariable("LE2_PARITY_RESOURCE_ONLY") == "1";
-    private static readonly bool MembershipOnly = Environment.GetEnvironmentVariable("LE2_PARITY_MEMBERSHIP_ONLY") == "1";
-    private static readonly bool CheckBindings = Environment.GetEnvironmentVariable("LE2_PARITY_CHECK_BINDINGS") == "1";
+    private bool ResourceOnly => Env("PARITY_RESOURCE_ONLY") == "1";
+    private bool MembershipOnly => Env("PARITY_MEMBERSHIP_ONLY") == "1";
+    private bool CheckBindings => Env("PARITY_CHECK_BINDINGS") == "1";
 
     private enum JobKind
     {
@@ -150,27 +150,27 @@ public partial class LE2ShippingParityHarness
     {
         WithInstalledGame(gameRoot =>
         {
-            string archiveOverride = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_ARCHIVE");
+            string archiveOverride = Env("PARITY_GRAPH_ARCHIVE");
             using var archive = string.IsNullOrWhiteSpace(archiveOverride)
-                ? new MaterialGraphArchive(MEGame.LE2)
-                : new MaterialGraphArchive(MEGame.LE2, new MemoryStream(File.ReadAllBytes(archiveOverride)));
+                ? new MaterialGraphArchive(TargetGame)
+                : new MaterialGraphArchive(TargetGame, new MemoryStream(File.ReadAllBytes(archiveOverride)));
             CompareOfflineCompilerWithShippingShaderMaps(gameRoot, archive);
         });
     }
 
-    private static void CompareOfflineCompilerWithShippingShaderMaps(string gameRoot, MaterialGraphArchive archive)
+    private void CompareOfflineCompilerWithShippingShaderMaps(string gameRoot, MaterialGraphArchive archive)
     {
-        int maxPackages = EnvInt("LE2_PARITY_MAX_PACKAGES", int.MaxValue);
-        int maxMaterials = EnvInt("LE2_PARITY_MAX_MATERIALS", int.MaxValue);
-        int skipPackages = EnvInt("LE2_PARITY_SKIP_PACKAGES", 0);
-        int threads = EnvInt("LE2_PARITY_THREADS", 4);
-        int packageThreads = EnvInt("LE2_PARITY_PACKAGE_THREADS", Math.Max(1, Environment.ProcessorCount / 2));
-        double maxMinutes = EnvInt("LE2_PARITY_MAX_MINUTES", 30);
-        string reportPath = Environment.GetEnvironmentVariable("LE2_PARITY_REPORT");
-        if (string.IsNullOrWhiteSpace(reportPath)) reportPath = Path.Combine(Path.GetTempPath(), "le2_parity_report.txt");
-        string dumpDir = Environment.GetEnvironmentVariable("LE2_PARITY_DUMP_DIR");
+        int maxPackages = EnvInt($"{EnvPrefix}_PARITY_MAX_PACKAGES", int.MaxValue);
+        int maxMaterials = EnvInt($"{EnvPrefix}_PARITY_MAX_MATERIALS", int.MaxValue);
+        int skipPackages = EnvInt($"{EnvPrefix}_PARITY_SKIP_PACKAGES", 0);
+        int threads = EnvInt($"{EnvPrefix}_PARITY_THREADS", 4);
+        int packageThreads = EnvInt($"{EnvPrefix}_PARITY_PACKAGE_THREADS", Math.Max(1, Environment.ProcessorCount / 2));
+        double maxMinutes = EnvInt($"{EnvPrefix}_PARITY_MAX_MINUTES", 30);
+        string reportPath = Env("PARITY_REPORT");
+        if (string.IsNullOrWhiteSpace(reportPath)) reportPath = Path.Combine(Path.GetTempPath(), $"{LowerPrefix}_parity_report.txt");
+        string dumpDir = Env("PARITY_DUMP_DIR");
 
-        string cachePath = RefShaderCacheReader.ShaderFilePath(MEGame.LE2);
+        string cachePath = RefShaderCacheReader.ShaderFilePath(TargetGame);
         Assert.IsTrue(cachePath != null && File.Exists(cachePath), "Shipping shader cache not found: " + cachePath);
         string shaderDir = Path.Combine(gameRoot, "Engine", "Shaders");
         Assert.IsTrue(Directory.Exists(shaderDir), "Shader sources not found: " + shaderDir);
@@ -179,21 +179,21 @@ public partial class LE2ShippingParityHarness
         var snapshot = LE3ShaderSourceSnapshot.FromDirectory(shaderDir, 1252);
 
         var sw = Stopwatch.StartNew();
-        RefShaderCacheReader.PopulateOffsets(MEGame.LE2);
-        var index = ShippingIndex.Build();
+        RefShaderCacheReader.PopulateOffsets(TargetGame);
+        var index = ShippingIndex.Build(TargetGame);
         long setupMs = sw.ElapsedMilliseconds;
 
-        bool instanceMode = Environment.GetEnvironmentVariable("LE2_PARITY_INSTANCES") == "1";
-        using var cooked = new CookedResolver(gameRoot, archive);
+        bool instanceMode = Env("PARITY_INSTANCES") == "1";
+        using var cooked = new CookedResolver(gameRoot, archive, TargetGame, EnvPrefix);
         var graphBlocks = archive.Blocks.ToDictionary(block => $"{block.Number}/{block.SourcePackage}.pcc",
             StringComparer.OrdinalIgnoreCase);
         IMEPackage OpenGraphs(string path) => archive.OpenGraphPackage(graphBlocks[path]);
         IEnumerable<string> allPackagePaths = (instanceMode ? cooked.InstalledPackages : graphBlocks.Keys)
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.OrdinalIgnoreCase);
 
-        var onlyPackages = Environment.GetEnvironmentVariable("LE2_PARITY_PACKAGES")?
+        var onlyPackages = Env("PARITY_PACKAGES")?
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var onlyMaterials = Environment.GetEnvironmentVariable("LE2_PARITY_MATERIALS")?
+        var onlyMaterials = Env("PARITY_MATERIALS")?
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         IEnumerable<string> selected = allPackagePaths;
@@ -210,7 +210,7 @@ public partial class LE2ShippingParityHarness
         var firstShippingInfo = new FirstShaderInfo();
         var compileCache = instanceMode ? new InstanceCompileCache() : null;
         using var resolver = new TextureResolver(gameRoot, cooked.FindTextureDonorFiles, findPrimaryFile: cooked.FindInstalledFile);
-        using var shippingShaders = CheckBindings ? new ShippingShaderComparer() : null;
+        using var shippingShaders = CheckBindings ? new ShippingShaderComparer(TargetGame) : null;
         string progressPath = reportPath + ".progress";
         bool budgetHit = false;
         int materialsStarted = 0, packagesDone = 0;
@@ -235,9 +235,9 @@ public partial class LE2ShippingParityHarness
                 using var imports = instanceMode ? new PackageCache() : null;
                 var localCache = new Lazy<ShaderCache>(() => package.FindExport("SeekFreeShaderCache", "ShaderCache") is { } export
                     ? ObjectBinary.From<ShaderCache>(export) : null);
-                if (package.Game != MEGame.LE2)
+                if (package.Game != TargetGame)
                 {
-                    l.SkippedReasons.Add("not LE2: " + Path.GetFileName(packagePath));
+                    l.SkippedReasons.Add($"not {TargetGame}: " + Path.GetFileName(packagePath));
                 }
                 else
                 {
@@ -342,7 +342,7 @@ public partial class LE2ShippingParityHarness
         return null;
     }
 
-    private static void ProcessInstance(ExportEntry instance, PackageCache imports, Lazy<ShaderCache> localCache,
+    private void ProcessInstance(ExportEntry instance, PackageCache imports, Lazy<ShaderCache> localCache,
         MaterialGraphArchive archive, ShippingIndex index,
         CookedResolver cooked, LE3ShaderSourceSnapshot snapshot, TextureResolver resolver, ShippingShaderComparer shippingShaders, Stats look, Stats target, FirstShaderInfo first,
         int threads, string dumpDir, DumpCounter dump, InstanceCompileCache compileCache)
@@ -446,7 +446,7 @@ public partial class LE2ShippingParityHarness
         return (null, null, null);
     }
 
-    private static void ProcessMaterial(ExportEntry export, LE3ShaderSourceSnapshot snapshot, MaterialShaderMap map,
+    private void ProcessMaterial(ExportEntry export, LE3ShaderSourceSnapshot snapshot, MaterialShaderMap map,
         MaterialResource resource, TextureResolver resolver, ShippingShaderComparer shippingShaders, Stats stats, FirstShaderInfo first, int threads,
         string dumpDir, DumpCounter dump, InstanceTarget instance = null, InstanceCompileCache compileCache = null,
         bool? effectsOwnerSupportsStaticMeshes = null)
@@ -618,14 +618,14 @@ public partial class LE2ShippingParityHarness
     private readonly record struct CompiledShader(ShaderCompilationResult Result, string Failure, Shader ConstructedShader, string BindError)
     {
         public static CompiledShader Compile(MaterialShaderCompiler compiler, TranslationResult translation,
-            ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
+            ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot, bool checkBindings = false)
         {
             var result = compiler.CompileShader(job, snapshot);
             if (!result.Success)
                 return new CompiledShader(result, Normalize(FirstErrorLine(result.Diagnostics)), null, null);
             Shader constructedShader = null;
             string bindError = null;
-            if (CheckBindings)
+            if (checkBindings)
             {
                 try
                 {
@@ -674,16 +674,16 @@ public partial class LE2ShippingParityHarness
     {
         private readonly ConcurrentDictionary<(ShaderCompileTarget Target, string Macros), CompiledShader> jobs = new();
 
-        public CompiledShader GetOrCompile(MaterialShaderCompiler compiler, TranslationResult translation, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
+        public CompiledShader GetOrCompile(MaterialShaderCompiler compiler, TranslationResult translation, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot, bool checkBindings = false)
         {
             var macros = new StringBuilder();
             foreach (var (name, value) in job.Macros)
                 macros.Append(name.Length).Append(':').Append(name).Append(value?.Length ?? -1).Append(':').Append(value);
-            return jobs.GetOrAdd((job.Target, macros.ToString()), _ => CompiledShader.Compile(compiler, translation, job, snapshot));
+            return jobs.GetOrAdd((job.Target, macros.ToString()), _ => CompiledShader.Compile(compiler, translation, job, snapshot, checkBindings));
         }
     }
 
-    private static JobOutcome ProcessJob(MaterialShaderCompiler compiler, TranslationResult translation, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot,
+    private JobOutcome ProcessJob(MaterialShaderCompiler compiler, TranslationResult translation, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot,
         Dictionary<string, ShippingShaderEntry> lookup, FirstShaderInfo first, ShaderCache localShaders, ShippingShaderComparer shippingShaders, ShaderJobCache cachedJobs)
     {
         string type = job.Target.ShaderTypeName, vf = job.Target.VertexFactoryTypeName;
@@ -691,7 +691,7 @@ public partial class LE2ShippingParityHarness
         CompiledShader compiled;
         try
         {
-            compiled = cachedJobs?.GetOrCompile(compiler, translation, job, snapshot) ?? CompiledShader.Compile(compiler, translation, job, snapshot);
+            compiled = cachedJobs?.GetOrCompile(compiler, translation, job, snapshot, CheckBindings) ?? CompiledShader.Compile(compiler, translation, job, snapshot, CheckBindings);
         }
         catch (Exception e)
         {
@@ -720,7 +720,7 @@ public partial class LE2ShippingParityHarness
         }
         Shader localShaderObj = null;
         byte[] theirs = localShaders?.Shaders.TryGetValue(shipping.Guid, out localShaderObj) == true
-            ? localShaderObj.ShaderByteCode : RefShaderCacheReader.GetShaderBytecode(MEGame.LE2, shipping.Guid);
+            ? localShaderObj.ShaderByteCode : RefShaderCacheReader.GetShaderBytecode(TargetGame, shipping.Guid);
         if (theirs == null || theirs.Length == 0)
         {
             outcome.Kind = JobKind.ShippingBytecodeMissing;
@@ -775,10 +775,10 @@ public partial class LE2ShippingParityHarness
         public readonly Dictionary<Guid, MaterialShaderMap> ById = new();
         public readonly Dictionary<StaticParameterSet, MaterialShaderMap> ByStaticKey = new();
 
-        public static ShippingIndex Build()
+        public static ShippingIndex Build(MEGame game)
         {
             var index = new ShippingIndex();
-            foreach (var (sps, map, err) in RefShaderCacheReader.EnumerateMaterialShaderMaps(MEGame.LE2))
+            foreach (var (sps, map, err) in RefShaderCacheReader.EnumerateMaterialShaderMaps(game))
             {
                 if (err != null || map == null) continue;
                 index.TotalMaps++;
@@ -801,18 +801,18 @@ public partial class LE2ShippingParityHarness
         private readonly Dictionary<Guid, int> offsets;
         private readonly IMEPackage writePkg;
 
-        public ShippingShaderComparer()
+        public ShippingShaderComparer(MEGame game)
         {
             var readerType = typeof(RefShaderCacheReader);
             const BindingFlags priv = BindingFlags.NonPublic | BindingFlags.Static;
-            RefShaderCacheReader.PopulateOffsets(MEGame.LE2);
-            offsets = (Dictionary<Guid, int>)readerType.GetField("LE2ShaderOffsets", priv)!.GetValue(null)!;
-            string cachePath = RefShaderCacheReader.ShaderFilePath(MEGame.LE2);
+            RefShaderCacheReader.PopulateOffsets(game);
+            offsets = (Dictionary<Guid, int>)readerType.GetField($"{game}ShaderOffsets", priv)!.GetValue(null)!;
+            string cachePath = RefShaderCacheReader.ShaderFilePath(game);
             fs = File.OpenRead(cachePath);
             refPkg = MEPackageHandler.OpenMEPackageFromStream(fs, quickLoad: true);
             readerType.GetMethod("ReadNames", priv)!.Invoke(null, [fs, refPkg]);
             reader = new SerializingContainer(fs, refPkg, true);
-            writePkg = MEPackageHandler.CreateMemoryEmptyPackage("le2_shader_cmp.pcc", MEGame.LE2);
+            writePkg = MEPackageHandler.CreateMemoryEmptyPackage($"{game.ToString().ToLowerInvariant()}_shader_cmp.pcc", game);
         }
 
         public Shader LoadShipping(Guid shippingGuid)
@@ -954,18 +954,19 @@ public partial class LE2ShippingParityHarness
         public int CandidateFilesTotal, MaterialsWithMultipleFiles, DistinctOpened;
         public int FlagOverlayMaterials, FlagOverlayCount;
         public readonly ConcurrentDictionary<string, int> FlagOverlayNames = new();
-        private static readonly bool OverlayCookedFlags = Environment.GetEnvironmentVariable("LE2_PARITY_COOKED_FLAGS") != "0";
+        private readonly bool overlayCookedFlags;
 
-        public CookedResolver(string gameRoot, MaterialGraphArchive archive)
+        public CookedResolver(string gameRoot, MaterialGraphArchive archive, MEGame game, string envPrefix)
         {
             this.gameRoot = gameRoot;
             this.archive = archive;
-            installedFiles = MELoadedFiles.GetFilesLoadedInGame(MEGame.LE2, gameRootOverride: gameRoot, includeModDLC: false)
+            overlayCookedFlags = Environment.GetEnvironmentVariable($"{envPrefix}_PARITY_COOKED_FLAGS") != "0";
+            installedFiles = MELoadedFiles.GetFilesLoadedInGame(game, gameRootOverride: gameRoot, includeModDLC: false)
                 .Where(pair => pair.Key.EndsWith(".pcc", StringComparison.OrdinalIgnoreCase))
                 .ToDictionary(pair => pair.Key, pair => Path.GetFullPath(pair.Value), StringComparer.OrdinalIgnoreCase);
             installedPaths = installedFiles.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            string cacheDb = Environment.GetEnvironmentVariable("LE2_PARITY_OBJDB") ?? Path.Combine(Path.GetTempPath(), "le2_parity_objidx.txt");
+            string cacheDb = Environment.GetEnvironmentVariable($"{envPrefix}_PARITY_OBJDB") ?? Path.Combine(Path.GetTempPath(), $"{envPrefix.ToLowerInvariant()}_parity_objidx.txt");
             if (File.Exists(cacheDb))
             {
                 foreach (string line in File.ReadLines(cacheDb))
@@ -1085,7 +1086,7 @@ public partial class LE2ShippingParityHarness
         public void PrepareGraph(ExportEntry cookedBase, ExportEntry graph, MaterialResource baseResource)
         {
             if (baseResource != null) archive.ResolveLocalTextureGroups(graph, cookedBase, baseResource);
-            if (OverlayCookedFlags) OverlayUsageFlags(cookedBase, graph);
+            if (overlayCookedFlags) OverlayUsageFlags(cookedBase, graph);
         }
 
         private void OverlayUsageFlags(ExportEntry cookedExport, ExportEntry graph)
@@ -1354,12 +1355,12 @@ public partial class LE2ShippingParityHarness
         }
     }
 
-    private static string BuildReport(Stats look, Stats compared, FirstShaderInfo first, TextureResolver resolver, CookedResolver cooked,
+    private string BuildReport(Stats look, Stats compared, FirstShaderInfo first, TextureResolver resolver, CookedResolver cooked,
         string mode, int packagesPlanned, TimeSpan elapsed, long setupMs,
         ShippingIndex index, bool budgetHit, int threads, string gameRoot, bool partial, bool instanceMode, int archiveMaterialCount)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("LE2 OFFLINE COMPILER vs SHIPPING SHADER MAPS - PARITY REPORT" + (partial ? "  [PARTIAL SNAPSHOT - run still in progress]" : ""));
+        sb.AppendLine($"{TargetGame} OFFLINE COMPILER vs SHIPPING SHADER MAPS - PARITY REPORT" + (partial ? "  [PARTIAL SNAPSHOT - run still in progress]" : ""));
         sb.AppendLine($"Game: {gameRoot}  compile threads/material: {threads}  scope: {mode}");
         sb.AppendLine($"Elapsed {elapsed.TotalMinutes:F1} min (setup {setupMs} ms){(budgetHit ? "  [STOPPED: time budget reached]" : "")}");
         sb.AppendLine($"Reference shader maps: {index.TotalMaps} ({index.BaseMaps} base; duplicate keys {index.DuplicateIds}). Archived base graphs: {archiveMaterialCount}.");
@@ -1401,7 +1402,7 @@ public partial class LE2ShippingParityHarness
         return sb.ToString();
     }
 
-    private static void AppendGroup(StringBuilder sb, string title, Stats s, int topFailures, int topDiffs)
+    private void AppendGroup(StringBuilder sb, string title, Stats s, int topFailures, int topDiffs)
     {
         sb.AppendLine($"=========== {title} ===========");
         sb.AppendLine($"Materials: {s.Materials}; harness exceptions {s.Exceptions}");

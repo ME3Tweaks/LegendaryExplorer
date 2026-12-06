@@ -53,7 +53,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
 
     public sealed record MaterialShaderCompileRequest
     {
-        /// <summary>The requested export: an LE2, LE3 or LMP base Material (including DecalMaterial), or a MaterialInstance
+        /// <summary>The requested export: an LE1, LE2, LE3 or LMP base Material (including DecalMaterial), or a MaterialInstance
         /// when an instance resolver is configured. For instances, default textures, metadata and font pages
         /// must refer to the resolved base Material's package.</summary>
         public ExportEntry Material { get; init; }
@@ -375,8 +375,8 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         {
             invalid = null;
             if (request?.Material == null) { invalid = "A material export is required."; return null; }
-            if (request.Material.Game != MEGame.LE2 && !request.Material.Game.IsLEGame3())
-                return $"Only LE2, LE3 and LMP materials are supported, not {request.Material.Game}.";
+            if (!request.Material.Game.IsLEGame())
+                return $"Only LE1, LE2, LE3 and LMP materials are supported, not {request.Material.Game}.";
             bool isInstance = request.Material.IsA("MaterialInstance");
             if (isInstance && !canResolveInstances)
                 return "MaterialInstance compilation requires an instance resolver, and none is configured.";

@@ -513,7 +513,7 @@ internal static class MaterialInstanceParameters
     private static PropertyCollection Converted(ExportEntry instance, List<string> losses, out string newClass)
     {
         if (!MaterialGraphDocument.Supports(instance) || !instance.IsA("MaterialInstance"))
-            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE2, LE3 or LMP material instance.");
+            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE1, LE2, LE3 or LMP material instance.");
         // (one made from a template: what it inherits from that is of its class)
         if (instance.Archetype is not null)
             throw new InvalidOperationException($"{instance.ObjectName.Instanced} is made from the template {instance.Archetype.InstancedFullPath}, so it can't change class.");

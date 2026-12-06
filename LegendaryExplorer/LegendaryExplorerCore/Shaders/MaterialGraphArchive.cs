@@ -22,8 +22,18 @@ namespace LegendaryExplorerCore.Shaders;
 /// </summary>
 public sealed class MaterialGraphArchive : IDisposable
 {
-    private static string IndexName(MEGame game) => game == MEGame.LE2 ? "LE2Graphs-v4/index.br" : "LE3Graphs-v4/index.br";
-    private static string GraphsName(MEGame game) => game == MEGame.LE2 ? "LE2Graphs-v4/graphs.br" : "LE3Graphs-v4/graphs.br";
+    private static string IndexName(MEGame game) => game switch
+    {
+        MEGame.LE1 => "LE1Graphs-v4/index.br",
+        MEGame.LE2 => "LE2Graphs-v4/index.br",
+        _ => "LE3Graphs-v4/index.br"
+    };
+    private static string GraphsName(MEGame game) => game switch
+    {
+        MEGame.LE1 => "LE1Graphs-v4/graphs.br",
+        MEGame.LE2 => "LE2Graphs-v4/graphs.br",
+        _ => "LE3Graphs-v4/graphs.br"
+    };
     private const int GraphsPerBlock = 64;
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
     private static readonly Regex RootHeader = new(@"^Begin Object Class=(Material|DecalMaterial) Name=(\S+)\s*$",
@@ -50,9 +60,10 @@ public sealed class MaterialGraphArchive : IDisposable
     public MaterialGraphArchive(MEGame game) : this(game, LegendaryExplorerCoreUtilities.LoadEmbeddedFile(
         game switch
         {
+            MEGame.LE1 => "LE1MaterialGraphArchive.zip",
             MEGame.LE2 => "LE2MaterialGraphArchive.zip",
             _ when game.IsLEGame3() => "LE3MaterialGraphArchive.zip",
-            _ => throw new ArgumentException("Material graph archives are only supported for LE2, LE3 and LMP right now.", nameof(game))
+            _ => throw new ArgumentException("Material graph archives are only supported for LE1, LE2, LE3 and LMP right now.", nameof(game))
         })){}
 
     internal MaterialGraphArchive(MEGame game, Stream archiveStream)

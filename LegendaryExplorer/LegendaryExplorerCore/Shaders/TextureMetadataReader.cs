@@ -38,8 +38,8 @@ public sealed class TextureMetadataReader : IDisposable
         try
         {
             package = MEPackageHandler.UnsafeLazyLoadFromStream(source, packagePath);
-            if (!(package.Game.IsLEGame3() || package.Game == MEGame.LE2) || package.Platform != MEPackage.GamePlatform.PC)
-                throw new NotSupportedException("Texture metadata reading is currently limited to LE2 and LE3 PC packages.");
+            if (!package.Game.IsLEGame() || package.Platform != MEPackage.GamePlatform.PC)
+                throw new NotSupportedException("Texture metadata reading is currently limited to LE1, LE2 and LE3 PC packages.");
         }
         catch
         {

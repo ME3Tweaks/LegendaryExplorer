@@ -25,7 +25,7 @@ internal static class MaterialGraphEditableProperties
     // (read with the classes whose properties they're the types of)
     private static readonly Dictionary<(MEGame, string), IReadOnlyList<Editable>> ByStruct = [];
 
-    private static MEGame KeyGame(MEGame game) => game == MEGame.LE2 ? MEGame.LE2 : MEGame.LE3;
+    private static MEGame KeyGame(MEGame game) => game is MEGame.LE1 or MEGame.LE2 ? game : MEGame.LE3;
 
     // A material's categories, in the order the details pane lists them; any other comes after them
     private static readonly string[] MaterialCategories = ["Material", "Usage", "MutuallyExclusiveUsage", "Translucency", "Misc", "Lightmass", "PhysicalMaterialMask"];
@@ -86,8 +86,8 @@ internal static class MaterialGraphEditableProperties
     {
         var keyGame = KeyGame(game);
         if (ByClass.TryGetValue((keyGame, node.ClassName), out var read)) return read;
-        var info = keyGame == MEGame.LE2
-            ? GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LE2, node.ClassName, BaseClass(node))
+        var info = keyGame is MEGame.LE1 or MEGame.LE2
+            ? GlobalUnrealObjectInfo.GetEditableClassInfo(keyGame, node.ClassName, BaseClass(node))
             : GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LE3, node.ClassName, BaseClass(node)) ??
               GlobalUnrealObjectInfo.GetEditableClassInfo(MEGame.LMP, node.ClassName, BaseClass(node));
         if (info == null) return null;

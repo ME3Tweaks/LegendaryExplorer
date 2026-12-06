@@ -494,9 +494,9 @@ public static class ToolSet
             {
                 (new Tools.MaterialEditor.MaterialEditorWindow()).Show();
             },
-            tags = ["developer", "material", "shader", "graph", "expression", "decal", "le2", "le3", "lmp"],
+            tags = ["developer", "material", "shader", "graph", "expression", "decal", "le1", "le2", "le3", "lmp"],
             category = "Meshes + Textures",
-            description = "Material Editor lists the materials in an LE2, LE3 or LMP package and edits their expression graphs, with a live preview. It compiles the edited material's shaders into the package.",
+            description = "Material Editor lists the materials in a Legendary Edition package and edits their expression graphs, with a live preview. It compiles the edited material's shaders into the package.",
         });
         set.Add(new Tool
         {

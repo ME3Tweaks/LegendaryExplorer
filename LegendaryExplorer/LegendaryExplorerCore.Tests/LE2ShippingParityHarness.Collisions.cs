@@ -364,11 +364,11 @@ public partial class LE2ShippingParityHarness
     [TestCategory("ShippingParity")]
     public void MatchCollidingMaterials()
     {
-        string source = Environment.GetEnvironmentVariable("LE2_PARITY_GRAPH_SOURCE");
+        string source = Env("PARITY_GRAPH_SOURCE");
         if (string.IsNullOrWhiteSpace(source))
-            Assert.Inconclusive("Set LE2_PARITY_GRAPH_SOURCE to the T3D export directory.");
-        string reportPath = Environment.GetEnvironmentVariable("LE2_COLLISION_REPORT")
-            ?? Path.Combine(Path.GetTempPath(), "le2_collision_match.txt");
+            Assert.Inconclusive($"Set {EnvPrefix}_PARITY_GRAPH_SOURCE to the T3D export directory.");
+        string reportPath = Env("COLLISION_REPORT")
+            ?? Path.Combine(Path.GetTempPath(), $"{LowerPrefix}_collision_match.txt");
 
         WithInstalledGame(gameRoot =>
         {
@@ -377,15 +377,15 @@ public partial class LE2ShippingParityHarness
             var groupByKey = groups.ToDictionary(g => (g.PackageLower, g.NameLower));
             Console.WriteLine($"Loaded {groups.Count} colliding groups ({groups.Sum(g => g.Candidates.Count)} candidates) in {sw.Elapsed.TotalSeconds:F1}s.");
 
-            // Pack the 148 colliding T3Ds into a temporary archive using MaterialGraphArchive's exact pipeline
-            string tempZip = Path.Combine(Path.GetTempPath(), $"le2_colliding_tmp_{Guid.NewGuid():N}.zip");
+            // Pack the colliding T3Ds into a temporary archive using MaterialGraphArchive's exact pipeline
+            string tempZip = Path.Combine(Path.GetTempPath(), $"{LowerPrefix}_colliding_tmp_{Guid.NewGuid():N}.zip");
             try
             {
                 var packRes = MaterialGraphArchive.CreateFromT3DDirectory(
                     source,
                     tempZip,
                     gameRoot,
-                    game: MEGame.LE2,
+                    game: TargetGame,
                     resolveSourceGraph: (pkgDir, stem) =>
                         groupByKey.TryGetValue((pkgDir.ToLowerInvariant(), stem.ToLowerInvariant()), out var grp)
                             ? (grp.SourcePackage, grp.MaterialName)
@@ -394,7 +394,7 @@ public partial class LE2ShippingParityHarness
 
                 // Clean the temp archive's unshipped textures + unambiguous local texture paths
                 var shipped = Shipped(gameRoot);
-                using var rawArchive = new MaterialGraphArchive(MEGame.LE2, new MemoryStream(File.ReadAllBytes(tempZip)));
+                using var rawArchive = new MaterialGraphArchive(TargetGame, new MemoryStream(File.ReadAllBytes(tempZip)));
                 using MemoryStream cleanedStream = rawArchive.Repack((block, package) =>
                 {
                     var removed = new HashSet<int>();
@@ -403,13 +403,13 @@ public partial class LE2ShippingParityHarness
                     CorrectReferences(block, package, removed, shipped);
                     return Without(package, removed);
                 });
-                using var archive = new MaterialGraphArchive(MEGame.LE2, cleanedStream);
+                using var archive = new MaterialGraphArchive(TargetGame, cleanedStream);
 
-                RefShaderCacheReader.PopulateOffsets(MEGame.LE2);
-                var index = ShippingIndex.Build();
+                RefShaderCacheReader.PopulateOffsets(TargetGame);
+                var index = ShippingIndex.Build(TargetGame);
                 string shaderDir = Path.Combine(gameRoot, "Engine", "Shaders");
                 var snapshot = LE3ShaderSourceSnapshot.FromDirectory(shaderDir, 1252);
-                using var cooked = new CookedResolver(gameRoot, archive);
+                using var cooked = new CookedResolver(gameRoot, archive, TargetGame, EnvPrefix);
                 using var texResolver = new TextureResolver(gameRoot, cooked.FindTextureDonorFiles, findPrimaryFile: cooked.FindInstalledFile);
 
                 var compileCache = new InstanceCompileCache();
@@ -417,7 +417,7 @@ public partial class LE2ShippingParityHarness
                 int doneGroups = 0;
 
                 var sb = new StringBuilder();
-                sb.AppendLine("LE2 COLLIDING (SourcePackage, MaterialName) T3D MATCHING REPORT");
+                sb.AppendLine($"{TargetGame} COLLIDING (SourcePackage, MaterialName) T3D MATCHING REPORT");
                 sb.AppendLine($"Colliding groups: {groups.Count} ({groups.Sum(g => g.Candidates.Count)} cooked candidates); T3Ds packed: {packRes.MaterialCount}");
                 sb.AppendLine();
 
@@ -572,7 +572,7 @@ public partial class LE2ShippingParityHarness
                                                 ? job.Target.ShaderTypeName
                                                 : job.Target.VertexFactoryTypeName + "|" + job.Target.ShaderTypeName;
                                             if (!lookup.TryGetValue(lk, out var sh)) return;
-                                            byte[] shipBc = RefShaderCacheReader.GetShaderBytecode(MEGame.LE2, sh.Guid);
+                                            byte[] shipBc = RefShaderCacheReader.GetShaderBytecode(TargetGame, sh.Guid);
                                             if (shipBc != null && compiled.Result.Bytecode.AsSpan().SequenceEqual(shipBc))
                                                 System.Threading.Interlocked.Increment(ref matchedCount);
                                         });
