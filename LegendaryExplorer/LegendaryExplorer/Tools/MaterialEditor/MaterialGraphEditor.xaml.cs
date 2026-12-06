@@ -1222,7 +1222,6 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             draggingScreenSplit = false;
             ScreenSplitHandle.ReleaseMouseCapture();
         }
-        PreviewViewer.RenderNow();
     }
 
     private void ShowPreview(bool preserveCamera = false)
