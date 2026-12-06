@@ -247,6 +247,7 @@ public partial class MaterialGraphEditor
             return;
         }
         var edited = document;
+        int request = openRequest;
         int revisionShown = shaderRevision;
         IMEPackage stage = null;
         string error = null;
@@ -287,7 +288,7 @@ public partial class MaterialGraphEditor
         bool queued = instancePreviewQueued;
         try
         {
-            if (disposed || document != edited) return;
+            if (disposed || opening || request != openRequest || document != edited) return;
             if (edited.Draft.InstanceStaticsChanged || shaderRevision != revisionShown) return;
             previewRevision = previewAttempt = revisionShown;
             previewError = error;
@@ -308,7 +309,8 @@ public partial class MaterialGraphEditor
             if (!disposed)
             {
                 RefreshPreviewStatus();
-                if (queued && document is { IsInstance: true, Draft.InstanceStaticsChanged: false }) _ = UpdateInstancePreviewAsync();
+                if (queued && !opening && request == openRequest && document is { IsInstance: true, Draft.InstanceStaticsChanged: false })
+                    _ = UpdateInstancePreviewAsync();
             }
         }
     }

@@ -351,6 +351,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         Loading.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
         LoadingText.Text = source == null ? "Creating material graph…" : $"Loading {source.ObjectName.Instanced}…";
         Root.IsEnabled = !opening;
+        pendingInstancePreview?.Abort();
+        pendingInstancePreview = null;
+        ClearPreview();
+        RefreshPreviewState();
         bool loaded = false;
         try
         {
@@ -378,7 +382,16 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
                 if (!loaded && open != null && !disposed)
                 {
                     if (initialPreviewPending) QueueInitialPreview(request);
-                    else QueuePreviewCompile();
+                    else
+                    {
+                        if (document != null)
+                        {
+                            ShowPreview();
+                            if (document.IsInstance && !document.Draft.InstanceStaticsChanged && IsDirty) QueueInstancePreview();
+                        }
+                        QueuePreviewCompile();
+                    }
+                    RefreshPreviewStatus();
                 }
             }
         }
@@ -953,9 +966,10 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void RefreshPreviewState()
     {
         //when it isn't updating, an out-of-date preview is of a graph that doesn't compile
-        PreviewState.Text = previewQueued || cancellation != null || updatingInstancePreview ||
-                            pendingInstancePreview?.Status == DispatcherOperationStatus.Pending ? "Updating preview…" :
-            initialPreviewPending || (PreviewViewer.IsLoaded && preview.IsUpdatingPreview) ? "Loading preview…" :
+        PreviewState.Text = opening || initialPreviewPending ? "Loading preview…" :
+            previewQueued || cancellation != null || updatingInstancePreview ||
+            pendingInstancePreview?.Status == DispatcherOperationStatus.Pending ? "Updating preview…" :
+            PreviewViewer.IsLoaded && preview.IsUpdatingPreview ? "Loading preview…" :
             PackageShape.IsChecked == true && PackagePreviewTargets.SelectedItem == null ? packagePreviewStatus :
             previewMaterial == null ? "No preview: the graph doesn't compile" :
             previewRevision != shaderRevision ? document?.IsInstance == true ? "Preview shows the last instance that compiled" : "Preview shows the last graph that compiled" :
@@ -1127,7 +1141,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private void UpdateScreenSplitOverlay()
     {
         if (ScreenSplitOverlay == null) return;
-        bool show = ScreenShape.IsChecked == true && previewMaterial != null;
+        bool show = !opening && !initialPreviewPending && ScreenShape.IsChecked == true && previewMaterial != null;
         ScreenSplitOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show)
         {
@@ -1198,6 +1212,18 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     }
 
     private void MaterialTime_Changed(object sender, RoutedEventArgs e) => preview.Context.MaterialTimeTicks = ((ToggleButton)sender).IsChecked == true;
+
+    private void ClearPreview()
+    {
+        preview.Clear(int.MaxValue);
+        if (ScreenSplitOverlay != null) ScreenSplitOverlay.Visibility = Visibility.Collapsed;
+        if (draggingScreenSplit)
+        {
+            draggingScreenSplit = false;
+            ScreenSplitHandle.ReleaseMouseCapture();
+        }
+        PreviewViewer.RenderNow();
+    }
 
     private void ShowPreview(bool preserveCamera = false)
     {
