@@ -262,7 +262,7 @@ internal static class MaterialGraphClipboard
     private static IEnumerable<ObjectProperty> OtherReferences(MaterialGraphDocument.Node node)
     {
         var wires = MaterialGraphDocument.ExistingInputs(node, node.Properties, "")
-            .Select(input => input.Value?.GetProp<ObjectProperty>("Expression")).OfType<ObjectProperty>()
+            .Select(input => input.ExpressionProperty).OfType<ObjectProperty>()
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return MaterialGraphDocument.ObjectReferences(node.Properties).Where(reference => reference.Value != 0 && !wires.Contains(reference)).ToList();
     }

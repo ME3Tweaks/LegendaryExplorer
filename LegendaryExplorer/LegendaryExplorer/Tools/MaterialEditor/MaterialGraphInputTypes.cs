@@ -375,9 +375,58 @@ internal static class MaterialGraphInputTypes
                 case "MaterialExpressionLightmassReplace":
                     return Pin(node, "Lightmass") is not null ? Pin(node, "Realtime") : null;
 
+                // Direct UMaterialExpression* link cast to the selected base material property's width (MaterialShaderCompiler)
+                case "BioMaterialExpressionEffectMatBaseProperty":
+                    return BioEffectMatBaseProperty(node);
+
                 default:
                     return null;
             }
+        }
+
+        private Value? BioEffectMatBaseProperty(MaterialGraphDocument.Node node)
+        {
+            int propertyId = node.Properties.GetProp<Property>("BaseProperty") switch
+            {
+                null => 0,
+                ByteProperty raw => raw.Value,
+                EnumProperty named when named.Value.Number == 0 => named.Value.Name switch
+                {
+                    "MP_EmissiveColor" => 0, "MP_Opacity" => 1, "MP_OpacityMask" => 2,
+                    "MP_Distortion" => 3, "MP_TwoSidedLightingMask" => 4, "MP_DiffuseColor" => 5,
+                    "MP_DiffusePower" => 6, "MP_SpecularColor" => 7, "MP_SpecularPower" => 8,
+                    "MP_Normal" => 9, "MP_CustomLighting" => 10, "MP_CustomLightingDiffuse" => 11,
+                    "MP_AnisotropicDirection" => 12, "MP_WorldPositionOffset" => 13,
+                    "MP_TMissionMask" => 14, "MP_TMissionColor" => 15,
+                    "MP_CustomSkylightDiffuse" => 16, "MP_WrapLightingCoefficients" => 17,
+                    "MP_MAX" => 18, _ => -1
+                },
+                _ => -1
+            };
+            if (propertyId < 0) return null;
+            var authoredInput = node.Properties.GetProp<Property>("Input");
+            if (authoredInput != null && authoredInput is not ObjectProperty) return null;
+            int source = (authoredInput as ObjectProperty)?.Value ?? 0;
+            if (source == 0)
+            {
+                return propertyId switch
+                {
+                    0 or 4 or 5 or 7 or 9 or 10 or 15 => new(Float3, true),
+                    3 => new(Float2, true),
+                    _ => UniformFloat
+                };
+            }
+            if (Input(source, 0, masked: false, mask: 0) is not { IsNumeric: true } input) return null;
+            int? target = propertyId switch
+            {
+                0 or 4 or 5 or 7 or 9 or 10 or 15 => Float3,
+                1 or 2 or 8 or 14 => Float1,
+                3 => Float2,
+                _ => null
+            };
+            if (target is not { } targetNative) return null;
+            // Matches MaterialShaderCompiler.ForceCastAccessed / ForceCastDefault: compatible types (including plain Float 0xF) pass through unchanged
+            return new((input.Native & targetNative) != 0 ? input.Native : targetNative);
         }
 
         //a Panner's or Rotator's time: the game time when unwired

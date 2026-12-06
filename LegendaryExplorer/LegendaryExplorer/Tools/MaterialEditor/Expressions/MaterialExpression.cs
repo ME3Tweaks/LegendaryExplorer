@@ -27,6 +27,12 @@ internal abstract class MaterialExpression(MaterialGraphDocument.Node node, Mate
         Inputs.Add(new(this, name, new(Node, name, name, "ExpressionInput", value)));
     }
 
+    protected void AddDirectInput(string name)
+    {
+        var value = Node.Properties.GetProp<Property>(name) as ObjectProperty;
+        Inputs.Add(new(this, name, new(Node, name, name, MaterialGraphDocument.DirectExpressionType, null, DirectValue: value)));
+    }
+
     protected MaterialFloatEditor FloatField(string property, string serialized = null) =>
         new(this, MaterialGraphPropertyEditor.Template(this, serialized ?? property)) { PropertyName = property };
     protected MaterialIntegerEditor IntegerField(string property) =>

@@ -72,6 +72,12 @@ internal sealed class BioMaterialExpressionEffectMatBaseProperty(MaterialGraphDo
 
     internal override IEnumerable<MaterialGraphPropertyEditor> CreateEditors() =>
         [..base.CreateEditors(), EnumField(nameof(BaseProperty))];
+
+    protected override void CreatePins()
+    {
+        base.CreatePins();
+        AddDirectInput("Input");
+    }
 }
 
 internal sealed class BioMaterialExpressionEffectMatFractionEnabled(MaterialGraphDocument.Node node, MaterialGraphNodeContext context) : MaterialExpressionScalarParameter(node, context)

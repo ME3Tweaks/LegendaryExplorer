@@ -570,13 +570,29 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             return;
         }
 
-        if (input.Input.Source == output.Owner.Node.Id && input.Input.OutputIndex == output.Index && input.Input.Mask == output.Mask &&
-            input.Input.Value?.GetProp<Property>("UseConstant") is not (BoolProperty { Value: true } or IntProperty { Value: not 0 }))
+        if (RejectUnsupportedDirectOutput(input.Input, output))
+            return;
+
+        if (input.Input.Source == output.Owner.Node.Id &&
+            (input.Input.IsDirectReference ||
+             (input.Input.OutputIndex == output.Index && input.Input.Mask == output.Mask &&
+              input.Input.Value?.GetProp<Property>("UseConstant") is not (BoolProperty { Value: true } or IntProperty { Value: not 0 }))))
             return;
 
         var before = document.Snapshot();
         MaterialGraphDocument.Connect(input.Input, output.Owner.Node.Id, output.Index, output.Mask, document.Game);
         RecordEdit(before, input.Owner.Node.Id);
+    }
+
+    private static bool IsSupportedDirectOutput(MaterialGraphPin output) =>
+        output.Index == 0 && (!output.Owner.HasChannelOutputs || output.Mask is 0 or 7);
+
+    private bool RejectUnsupportedDirectOutput(MaterialGraphDocument.Input input, MaterialGraphPin output)
+    {
+        if (input is not { IsDirectReference: true } || IsSupportedDirectOutput(output))
+            return false;
+        Status.Text = $"{MaterialGraphNode.ShortName(input.Node.ClassName)}.{input.Label} only accepts an unmasked primary output; insert a ComponentMask to select a channel.";
+        return true;
     }
 
     private bool WouldCycle(MaterialGraphNode target, MaterialGraphNode source)

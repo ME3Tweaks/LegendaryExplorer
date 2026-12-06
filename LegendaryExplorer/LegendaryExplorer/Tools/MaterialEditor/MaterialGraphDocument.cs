@@ -88,13 +88,15 @@ internal sealed class MaterialGraphDocument : IDisposable
     }
 
     internal sealed record Input(Node Node, string Label, NameReference Name, NameReference Type, StructProperty Value,
-        PropertyCollection Container = null)
+        PropertyCollection Container = null, ObjectProperty DirectValue = null)
     {
-        public int Source => Value?.GetProp<ObjectProperty>("Expression")?.Value ?? 0;
-        public int OutputIndex => Value?.GetProp<IntProperty>("OutputIndex")?.Value ?? 0;
+        public bool IsDirectReference => Type == DirectExpressionType;
+        public ObjectProperty ExpressionProperty => IsDirectReference ? DirectValue : Value?.GetProp<ObjectProperty>("Expression");
+        public int Source => ExpressionProperty?.Value ?? 0;
+        public int OutputIndex => IsDirectReference ? 0 : Value?.GetProp<IntProperty>("OutputIndex")?.Value ?? 0;
         /// <summary>Whether the input applies a component mask: <see cref="Mask"/> is then its channels, which may be none</summary>
-        public bool IsMasked => ReadFlag("Mask");
-        public int Mask => ReadFlag("Mask") ? (ReadFlag("MaskR") ? 1 : 0) |
+        public bool IsMasked => !IsDirectReference && ReadFlag("Mask");
+        public int Mask => IsMasked ? (ReadFlag("MaskR") ? 1 : 0) |
             (ReadFlag("MaskG") ? 2 : 0) | (ReadFlag("MaskB") ? 4 : 0) | (ReadFlag("MaskA") ? 8 : 0) : 0;
 
         private bool ReadFlag(string name) => Value?.GetProp<Property>(name) is IntProperty { Value: > 0 } or BoolProperty { Value: true };
@@ -375,7 +377,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             if (input.Source == 0) continue;
             int source = map(input.Source);
             if (source == 0) Connect(input, 0, 0, 0);
-            else input.Value.GetProp<ObjectProperty>("Expression").Value = source;
+            else input.ExpressionProperty.Value = source;
         }
     }
 
@@ -393,7 +395,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         Draft.Nodes[index] = replacement;
         // (only an input that's set has a source)
         foreach (var input in Draft.AllNodes.SelectMany(n => ExistingInputs(n, n.Properties, "")).Where(input => input.Source == node.Id))
-            input.Value.GetProp<ObjectProperty>("Expression").Value = replacement.Id;
+            input.ExpressionProperty.Value = replacement.Id;
         return replacement;
     }
 
@@ -410,7 +412,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         Draft.Nodes.RemoveAll(n => removed.Contains(n.Id));
         foreach (var input in Draft.AllNodes.SelectMany(n => ExistingInputs(n, n.Properties, "")))
             if (removed.Contains(input.Source))
-                input.Value.GetProp<ObjectProperty>("Expression").Value = 0;
+                input.ExpressionProperty.Value = 0;
     }
 
     public static IEnumerable<Input> Inputs(Node node) => Inputs(node, MEGame.LE3);
@@ -426,8 +428,16 @@ internal sealed class MaterialGraphDocument : IDisposable
             if (info.Type == PropertyType.StructProperty && IsInput(info.Reference) &&
                 node.Properties.GetProp<StructProperty>(name) == null)
                 yield return new(node, name.Instanced, name, info.Reference, null);
+            else if (info.Type == PropertyType.ObjectProperty && IsDirectExpressionInput(node.ClassName, name) &&
+                node.Properties.GetProp<Property>(name) is not ObjectProperty)
+                yield return new(node, name.Instanced, name, DirectExpressionType, null);
         }
     }
+
+    internal const string DirectExpressionType = "MaterialExpression";
+
+    internal static bool IsDirectExpressionInput(string className, NameReference propertyName) =>
+        className == "BioMaterialExpressionEffectMatBaseProperty" && propertyName == "Input";
 
     /// <summary>A Custom expression input's pin label: its name, or its 1-based slot when unnamed</summary>
     internal static string CustomInputLabel(string inputName, int slot) => !string.IsNullOrEmpty(inputName) ? inputName : $"Input {slot + 1}";
@@ -436,7 +446,11 @@ internal sealed class MaterialGraphDocument : IDisposable
     {
         foreach (var prop in properties)
         {
-            if (prop is StructProperty s)
+            if (prop is ObjectProperty direct && prefix.Length == 0 && IsDirectExpressionInput(node.ClassName, direct.Name))
+            {
+                yield return new(node, direct.Name.Instanced, direct.Name, DirectExpressionType, null, DirectValue: direct);
+            }
+            else if (prop is StructProperty s && !(prefix.Length == 0 && IsDirectExpressionInput(node.ClassName, s.Name)))
             {
                 if (IsInput(s.StructType) || s.GetProp<ObjectProperty>("Expression") != null)
                     yield return new(node, prefix + s.Name.Instanced, s.Name, s.StructType, s);
@@ -469,6 +483,25 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     public static void Connect(Input input, int source, int outputIndex, int mask, MEGame game = MEGame.LE3)
     {
+        if (input.IsDirectReference)
+        {
+            // Direct expression references (BioMaterialExpressionEffectMatBaseProperty.Input) store UMaterialExpression*
+            // with no OutputIndex or component mask; always write/clear the ObjectProperty directly.
+            var container = input.Container ?? input.Node.Properties;
+            if (input.DirectValue != null)
+            {
+                input.DirectValue.Value = source;
+                return;
+            }
+            if (source == 0)
+            {
+                container.RemoveNamedProperty(input.Name);
+                return;
+            }
+            container.AddOrReplaceProp(new ObjectProperty(source, input.Name));
+            return;
+        }
+
         var s = input.Value;
         if (s == null)
         {
@@ -754,7 +787,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             var expressionReferences = new HashSet<ObjectProperty>(ReferenceEqualityComparer.Instance);
             foreach (var input in ExistingInputs(node with { Properties = props }, props, ""))
             {
-                if (input.Value?.GetProp<ObjectProperty>("Expression") is not { Value: not 0 } expression) continue;
+                if (input.ExpressionProperty is not { Value: not 0 } expression) continue;
                 expression.Value = byNode[input.Source].UIndex;
                 expressionReferences.Add(expression);
             }
