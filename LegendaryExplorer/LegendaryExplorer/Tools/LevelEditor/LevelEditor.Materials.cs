@@ -27,8 +27,8 @@ internal sealed record MaterialTarget(ActorProxy Actor, AssetReference Current, 
 {
     public IMEPackage Package => Actor.Package;
 
-    /// <summary>Whether the material editor edits <paramref name="package"/>'s materials: it's an LE3 or LMP PC package</summary>
-    public static bool IsSupported(IMEPackage package) => package is { Platform: MEPackage.GamePlatform.PC } && package.Game.IsLEGame3();
+    /// <summary>Whether the material editor edits <paramref name="package"/>'s materials: it's an LE2, LE3 or LMP PC package</summary>
+    public static bool IsSupported(IMEPackage package) => package is { Platform: MEPackage.GamePlatform.PC } && MaterialGraphDocument.IsSupportedGame(package.Game);
 }
 
 public partial class LevelEditor
@@ -181,7 +181,7 @@ public partial class LevelEditor
     //says why the material editor can't be opened for target now, if it can't: its material is needed to edit it or make an instance of it
     private bool MaterialToolRefused(MaterialTarget target, bool needsMaterial, string caption)
     {
-        string refusal = !MaterialTarget.IsSupported(target.Package) ? "The material editor edits LE3 and LMP levels' materials."
+        string refusal = !MaterialTarget.IsSupported(target.Package) ? "The material editor edits LE2, LE3 and LMP levels' materials."
             : SceneMutationRefusal is { } busy ? busy
             : target.Actor.IsDisposed ? "It isn't in the scene."
             : target.Actor.PendingDeletion is not null ? "It's being deleted."
@@ -241,6 +241,15 @@ public partial class LevelEditor
         if (MaterialToolRefused(target, needsMaterial: true, caption)) return;
         var actor = target.Actor;
         var level = target.Package;
+        var parentRef = actor.OwningFile.Materials is { } existingWorkspace
+            ? Committed(target, existingWorkspace, RenderContext.PackageCache)
+            : target.Current;
+        if (parentRef?.Find(RenderContext.PackageCache) is { } parentEntry &&
+            !MaterialInstanceParameters.CanCreateInstance(parentEntry, out string refusal, RenderContext.PackageCache))
+        {
+            MessageBox.Show(this, refusal, caption, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         var answer = MessageBox.Show(this, $"Make the instance of {target.Current.Name} local to {actor.ActorName}?\n\n" +
             $"Yes: it's saved inside {actor.ActorName}.\n" +
             $"No: it's saved as an asset in {TemporaryPackages.FileName(level.FilePath)}, where other actors can use it.",

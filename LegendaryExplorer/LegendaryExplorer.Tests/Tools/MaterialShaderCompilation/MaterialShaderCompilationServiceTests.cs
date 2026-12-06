@@ -9,7 +9,7 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Compiler = LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using Compiler = LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorer.Tests.Tools.MaterialShaderCompilation;
 
@@ -218,10 +218,10 @@ public class MaterialShaderCompilationServiceTests
     }
 
     [TestMethod]
-    [DataRow(MEGame.LE2)]
     [DataRow(MEGame.ME3)]
+    [DataRow(MEGame.ME2)]
     [DataRow(MEGame.LE1)]
-    public async Task NonLE3Material_IsUnsupported(MEGame game)
+    public async Task UnsupportedGameMaterial_IsUnsupported(MEGame game)
     {
         var probe = new Probe();
         var backend = new FakeBackend();
@@ -230,6 +230,16 @@ public class MaterialShaderCompilationServiceTests
         Assert.AreEqual(MaterialShaderCompilePhase.Validation, result.Phase);
         Assert.AreEqual(0, probe.SourceProviderCalls);
         Assert.AreEqual(0, backend.CreateSessionCalls);
+    }
+
+    [TestMethod]
+    public async Task LE2Material_IsSupported()
+    {
+        var probe = new Probe();
+        var backend = new FakeBackend();
+        var result = await Enabled(backend).CompileMaterialAsync(Request(CreateMaterial(MEGame.LE2), probe));
+        Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome);
+        Assert.AreEqual(1, backend.CreateSessionCalls);
     }
 
     [TestMethod]

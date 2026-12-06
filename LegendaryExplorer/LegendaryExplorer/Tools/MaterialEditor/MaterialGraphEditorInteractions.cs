@@ -304,7 +304,7 @@ public partial class MaterialGraphEditor
             _ => "Add Expression"
         };
 
-        bool showPaste = session.Mode == QuickAddMode.EmptyCanvas && MaterialGraphClipboard.HasContent;
+        bool showPaste = session.Mode == QuickAddMode.EmptyCanvas && MaterialGraphClipboard.CanPasteInto(document.Game);
         QuickAddPasteButton.Visibility = showPaste ? Visibility.Visible : Visibility.Collapsed;
         if (showPaste)
         {
@@ -494,13 +494,13 @@ public partial class MaterialGraphEditor
             if (probe.Outputs.Count > 0)
             {
                 var output = probe.Outputs[0];
-                MaterialGraphDocument.Connect(sourcePin.Input, created.Id, output.Index, output.Mask);
+                MaterialGraphDocument.Connect(sourcePin.Input, created.Id, output.Index, output.Mask, document.Game);
             }
         }
         else
         {
             if (probe.Inputs.Count > 0)
-                MaterialGraphDocument.Connect(probe.Inputs[0].Input, sourcePin.Owner.Node.Id, sourcePin.Index, sourcePin.Mask);
+                MaterialGraphDocument.Connect(probe.Inputs[0].Input, sourcePin.Owner.Node.Id, sourcePin.Index, sourcePin.Mask, document.Game);
         }
         RecordEdit(before, created.Id);
     }
@@ -643,8 +643,8 @@ public partial class MaterialGraphEditor
         var created = document.Add(className, graphLocation - new Vector(80, 35));
         // (CanInsertOnWire: it has both)
         using var probe = CreateProbeNode(created);
-        MaterialGraphDocument.Connect(probe.Inputs[0].Input, wire.From.Owner.Node.Id, wire.From.Index, wire.From.Mask);
-        MaterialGraphDocument.Connect(wire.To.Input, created.Id, probe.Outputs[0].Index, probe.Outputs[0].Mask);
+        MaterialGraphDocument.Connect(probe.Inputs[0].Input, wire.From.Owner.Node.Id, wire.From.Index, wire.From.Mask, document.Game);
+        MaterialGraphDocument.Connect(wire.To.Input, created.Id, probe.Outputs[0].Index, probe.Outputs[0].Mask, document.Game);
         RecordEdit(before, created.Id);
     }
 
@@ -662,8 +662,8 @@ public partial class MaterialGraphEditor
             return;
         }
         var before = document.Snapshot();
-        MaterialGraphDocument.Connect(fromInput.Input, 0, 0, 0);
-        MaterialGraphDocument.Connect(toInput.Input, existing.From.Owner.Node.Id, existing.From.Index, existing.From.Mask);
+        MaterialGraphDocument.Connect(fromInput.Input, 0, 0, 0, document.Game);
+        MaterialGraphDocument.Connect(toInput.Input, existing.From.Owner.Node.Id, existing.From.Index, existing.From.Mask, document.Game);
         RecordEdit(before, toInput.Owner.Node.Id);
     }
 
@@ -800,8 +800,8 @@ public partial class MaterialGraphEditor
                 return;
             }
             var before = document.Snapshot();
-            MaterialGraphDocument.Connect(wire.To.Input, 0, 0, 0);
-            MaterialGraphDocument.Connect(target.Input, wire.From.Owner.Node.Id, wire.From.Index, wire.From.Mask);
+            MaterialGraphDocument.Connect(wire.To.Input, 0, 0, 0, document.Game);
+            MaterialGraphDocument.Connect(target.Input, wire.From.Owner.Node.Id, wire.From.Index, wire.From.Mask, document.Game);
             RecordEdit(before, target.Owner.Node.Id);
         }
         else
@@ -813,7 +813,7 @@ public partial class MaterialGraphEditor
                 return;
             }
             var before = document.Snapshot();
-            MaterialGraphDocument.Connect(wire.To.Input, target.Owner.Node.Id, target.Index, target.Mask);
+            MaterialGraphDocument.Connect(wire.To.Input, target.Owner.Node.Id, target.Index, target.Mask, document.Game);
             RecordEdit(before, wire.To.Owner.Node.Id);
         }
     }
@@ -880,6 +880,11 @@ public partial class MaterialGraphEditor
     internal void PasteNodes(Point? graphOrigin = null)
     {
         if (!CanEditGraph || !MaterialGraphClipboard.HasContent) return;
+        if (!MaterialGraphClipboard.CanPasteInto(document.Game))
+        {
+            Status.Text = $"The copied expressions couldn't be pasted. {MaterialGraphClipboard.CrossGamePasteMessage(MaterialGraphClipboard.Current.Game, document.Game)}";
+            return;
+        }
         Point origin;
         if (graphOrigin is { } given)
         {

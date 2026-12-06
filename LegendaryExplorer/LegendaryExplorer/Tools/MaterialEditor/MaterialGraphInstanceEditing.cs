@@ -50,6 +50,7 @@ public partial class MaterialGraphEditor
         // (of the same instance: saving it reopens its document)
         curveHost.Restore(instanceRows.SelectMany(row => row.Editors.OfType<MaterialCurveEditor>()), material);
         RefreshCurveTimelineLength();
+        RefreshResetInstanceParameterButton();
     }
 
     // (its parameters' curves, inherited ones too, which play as the instance's: the preview's)
@@ -68,7 +69,7 @@ public partial class MaterialGraphEditor
             Package = destination,
             Edit = (_, mutation, _) =>
             {
-                if (disposed || opening || document != openedDocument) return;
+                if (disposed || opening || document != openedDocument || parameter.IsReadOnly) return;
                 var before = document.Snapshot();
                 mutation();
                 if (parameter.IsStatic)
@@ -101,6 +102,8 @@ public partial class MaterialGraphEditor
     {
         private readonly MaterialTexturePreview texturePreview = parameter.Kind == MaterialInstanceParameters.ParameterKind.Texture ? new(context) : null;
         public bool IsOverride { get; set; } = parameter.IsOverride;
+        public bool IsEditable => !parameter.IsReadOnly;
+        public string ReadOnlyReason => parameter.IsReadOnly ? "Unable to reconstruct the base material's graph; static parameters cannot be edited." : null;
         public MaterialInstanceParameters.Parameter Parameter => parameter;
         public string Name => parameter.Name.Instanced;
         public string Kind => MaterialInstanceParameters.DisplayName(parameter.Kind);
@@ -209,9 +212,17 @@ public partial class MaterialGraphEditor
             e.Handled = true;
     }
 
+    private void InstanceParameters_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshResetInstanceParameterButton();
+
+    private void RefreshResetInstanceParameterButton()
+    {
+        if (ResetInstanceParameterButton == null) return;
+        ResetInstanceParameterButton.IsEnabled = InstanceParameters.SelectedItem is not InstanceParameterRow { IsEditable: false };
+    }
+
     private void ResetInstanceParameter_Click(object sender, RoutedEventArgs e)
     {
-        if (InstanceParameters.SelectedItem is not InstanceParameterRow row) return;
+        if (InstanceParameters.SelectedItem is not InstanceParameterRow row || !row.IsEditable) return;
         var array = (row.Parameter.IsStatic ? document.Draft.InstanceStatics : document.Draft.Root.Properties)
             .GetProp<ArrayProperty<StructProperty>>(row.Parameter.ArrayName);
         if (array == null || !array.Any(p => p.GetProp<NameProperty>("ParameterName")?.Value == row.Parameter.Name)) return;

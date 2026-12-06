@@ -12,7 +12,7 @@ using Compiler = LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorer.Tools.MaterialShaderCompilation
 {
-    // Host-side adapter for the offline LE3 material shader compiler. Production use is disabled
+    // Host-side adapter for the offline material shader compiler. Production use is disabled
     // by default: there is no UI or setting that enables it. A successful outcome is a detached,
     // incomplete shader-cache fragment and never permission to install it into a package.
 
@@ -53,7 +53,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
 
     public sealed record MaterialShaderCompileRequest
     {
-        /// <summary>The requested export: an LE3 base Material (including DecalMaterial), or a MaterialInstance
+        /// <summary>The requested export: an LE2, LE3 or LMP base Material (including DecalMaterial), or a MaterialInstance
         /// when an instance resolver is configured. For instances, default textures, metadata and font pages
         /// must refer to the resolved base Material's package.</summary>
         public ExportEntry Material { get; init; }
@@ -187,7 +187,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                 {
                     Outcome = MaterialShaderCompileOutcome.Disabled,
                     Phase = MaterialShaderCompilePhase.Gate,
-                    Errors = ["Offline LE3 material shader compilation is disabled."]
+                    Errors = ["Offline material shader compilation is disabled."]
                 });
             // One background task per request; its jobs run up to MaxParallelJobs at a time (CompileJobs).
             return Task.Run(() => Compile(request, progress, cancellationToken), CancellationToken.None);
@@ -372,7 +372,8 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         {
             invalid = null;
             if (request?.Material == null) { invalid = "A material export is required."; return null; }
-            if (!request.Material.Game.IsLEGame3()) return $"Only LE3/LMP materials are supported, not {request.Material.Game}.";
+            if (request.Material.Game != MEGame.LE2 && !request.Material.Game.IsLEGame3())
+                return $"Only LE2, LE3 and LMP materials are supported, not {request.Material.Game}.";
             bool isInstance = request.Material.IsA("MaterialInstance");
             if (isInstance && !canResolveInstances)
                 return "MaterialInstance compilation requires an instance resolver, and none is configured.";

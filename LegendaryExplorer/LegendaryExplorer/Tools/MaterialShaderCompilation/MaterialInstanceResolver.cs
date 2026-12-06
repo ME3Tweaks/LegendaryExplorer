@@ -9,7 +9,7 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 namespace LegendaryExplorer.Tools.MaterialShaderCompilation
 {
     /// <summary>
-    /// Result of resolving a requested LE3 MaterialInstance to the shader permutation the game uses.
+    /// Result of resolving a requested LE MaterialInstance to the shader permutation the game uses.
     /// </summary>
     public sealed class MaterialInstanceResolution
     {
@@ -35,18 +35,18 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
     }
 
     /// <summary>
-    /// Resolves a cooked LE3 MaterialInstance chain without recomputing static parameters, as the
+    /// Resolves a cooked LE MaterialInstance chain without recomputing static parameters, as the
     /// shipping game does: the serialized static parameter set of the nearest instance with
     /// bHasStaticPermutationResource is authoritative; otherwise the base Material's resource is used.
     /// </summary>
-    public sealed class LE3MaterialInstanceResolver : IMaterialShaderInstanceResolver
+    public sealed class MaterialInstanceResolver : IMaterialShaderInstanceResolver
     {
         private const int MaxChainLength = 64;
         private readonly Func<ImportEntry, ExportEntry> resolveImport;
 
         /// <param name="resolveImport">Optional caller-owned resolution of an imported parent to its loaded
         /// export. Without it, imported parents are unsupported. No package discovery happens here.</param>
-        public LE3MaterialInstanceResolver(Func<ImportEntry, ExportEntry> resolveImport = null)
+        public MaterialInstanceResolver(Func<ImportEntry, ExportEntry> resolveImport = null)
         {
             this.resolveImport = resolveImport;
         }
@@ -62,7 +62,8 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             };
 
             if (materialInstance == null) return Fail("A MaterialInstance export is required.", false);
-            if (!materialInstance.Game.IsLEGame3()) return Fail($"Only LE3/LMP material instances are supported, not {materialInstance.Game}.", true);
+            if (materialInstance.Game != MEGame.LE2 && !materialInstance.Game.IsLEGame3())
+                return Fail($"Only LE2, LE3 and LMP material instances are supported, not {materialInstance.Game}.", true);
             if (!materialInstance.IsA("MaterialInstance")) return Fail($"{materialInstance.ClassName} is not a MaterialInstance.", true);
 
             var chain = new List<ExportEntry>();
@@ -91,7 +92,8 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                     var resolved = resolveImport?.Invoke(import);
                     if (resolved == null)
                         return Fail($"{current.InstancedFullPath} has imported Parent {import.InstancedFullPath}, which was not resolved.", true, chain);
-                    if (!resolved.Game.IsLEGame3() || !string.Equals(resolved.InstancedFullPath, import.InstancedFullPath, StringComparison.OrdinalIgnoreCase))
+                    bool sameGame = materialInstance.Game == MEGame.LE2 ? resolved.Game == MEGame.LE2 : resolved.Game.IsLEGame3();
+                    if (!sameGame || !string.Equals(resolved.InstancedFullPath, import.InstancedFullPath, StringComparison.OrdinalIgnoreCase))
                         return Fail($"Imported Parent {import.InstancedFullPath} resolved to an unrelated export {resolved.InstancedFullPath}.", false, chain);
                     current = resolved;
                 }

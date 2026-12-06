@@ -191,10 +191,11 @@
                     <TextBlock x:Name="InstanceParent" DockPanel.Dock="Top" Margin="9,0,9,9" TextWrapping="Wrap"
                                Foreground="{StaticResource EditorMuted}" />
                     <StackPanel DockPanel.Dock="Bottom" Margin="9" Orientation="Horizontal">
-                        <Button Content="Reset selected override" Click="ResetInstanceParameter_Click" />
+                        <Button x:Name="ResetInstanceParameterButton" Content="Reset selected override" Click="ResetInstanceParameter_Click" />
                     </StackPanel>
                     <!-- (scrolled by pixel, not by row: a row with its curve editor expanded is taller than the list) -->
                     <ListBox x:Name="InstanceParameters" SelectionMode="Single" ScrollViewer.CanContentScroll="False"
+                             SelectionChanged="InstanceParameters_SelectionChanged"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="{StaticResource EditorPanel}"
                              Foreground="{StaticResource EditorText}" BorderThickness="0,1,0,0" BorderBrush="{StaticResource EditorBorder}"
                              AutomationProperties.Name="Material instance parameters">
@@ -242,7 +243,9 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="1">
                                         <ContentControl Content="{Binding Preview}" HorizontalAlignment="Left" />
-                                        <ItemsControl ItemsSource="{Binding ValueEditors}" HorizontalAlignment="Left" Focusable="False" />
+                                        <ItemsControl ItemsSource="{Binding ValueEditors}" HorizontalAlignment="Left" Focusable="False"
+                                                      IsEnabled="{Binding IsEditable, Mode=OneWay}"
+                                                      ToolTip="{Binding ReadOnlyReason}" ToolTipService.ShowOnDisabled="True" />
                                         <ContentControl Content="{Binding Curve}" Focusable="False" />
                                     </StackPanel>
                                     <!-- The expanded curve's editor, and how it plays -->
@@ -285,7 +288,7 @@
                 <Border x:Name="GraphPanel" Grid.Column="2" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1"
                         Background="#232529" ClipToBounds="True">
                     <Grid>
-                        <local:MaterialGraphGrid IsHitTestVisible="False" Origin="{Binding ViewportLocation, ElementName=Canvas}"
+                        <local:MaterialGraphGrid x:Name="GraphGrid" IsHitTestVisible="False" Origin="{Binding ViewportLocation, ElementName=Canvas}"
                                                  Zoom="{Binding ViewportZoom, ElementName=Canvas}" />
                         <nodify:NodifyEditor x:Name="Canvas" ItemsSource="{Binding Nodes}"
                                                Connections="{Binding Connections}" SelectedItems="{Binding SelectedNodes}"
@@ -451,6 +454,15 @@
                                 </DockPanel>
                             </Border>
                         </Popup>
+                        <Border x:Name="GraphUnavailablePanel" Visibility="Collapsed" Background="#232529" Padding="24">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                                <fa:ImageAwesome Icon="Solid_ExclamationTriangle" Width="28" Height="28" Foreground="#E5A93B"
+                                                 HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                <TextBlock x:Name="GraphUnavailableText"
+                                           Foreground="{StaticResource EditorText}" FontSize="14" FontWeight="SemiBold"
+                                           TextAlignment="Center" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                     </Grid>
                 </Border>
                 <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" />

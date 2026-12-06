@@ -32,7 +32,7 @@ internal static class MaterialGraphClipboard
     /// values their properties have for it (<see cref="ReferenceMarkerBase"/>)
     /// </summary>
     internal sealed record Snippet(IReadOnlyList<MaterialGraphDocument.Node> Nodes, IReadOnlyDictionary<int, CopiedReference> References, Point Origin,
-        IMEPackage Package)
+        IMEPackage Package, MEGame Game)
     {
         internal void Release()
         {
@@ -47,6 +47,11 @@ internal static class MaterialGraphClipboard
 
     internal static Snippet Current { get; private set; }
     internal static bool HasContent => Current is { Nodes.Count: > 0 };
+    internal static bool CanPasteInto(MEGame game) => HasContent && SameGameFamily(Current.Game, game);
+    internal static string CrossGamePasteMessage(MEGame source, MEGame destination) =>
+        $"Expressions copied from {source} can't be pasted into a {destination} material.";
+
+    private static bool SameGameFamily(MEGame a, MEGame b) => a == b || (a.IsLEGame3() && b.IsLEGame3());
 
     internal static void Clear()
     {
@@ -92,7 +97,7 @@ internal static class MaterialGraphClipboard
         if (whole && capture.Issues.Count > 0) return false;
         var origin = new Point(selected.Min(n => n.Position.X), selected.Min(n => n.Position.Y));
         var previous = Current;
-        Current = new Snippet(copiedNodes, references, origin, capture.Keep());
+        Current = new Snippet(copiedNodes, references, origin, capture.Keep(), home.Game);
         previous?.Release();
         return true;
     }
@@ -231,6 +236,8 @@ internal static class MaterialGraphClipboard
         issues = problems;
         var snippet = Current;
         if (snippet is not { Nodes.Count: > 0 }) return [];
+        if (!SameGameFamily(snippet.Game, destination.Game))
+            throw new InvalidOperationException(CrossGamePasteMessage(snippet.Game, destination.Game));
 
         // (what they refer to is resolved on copies of them, which are then added: the document gets them only once they refer to what it has)
         var nodes = snippet.Nodes.Select(n => new MaterialGraphDocument.Node(n.Id, 0, n.ClassName, n.Properties.DeepClone())).ToList();

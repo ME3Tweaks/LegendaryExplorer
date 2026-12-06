@@ -9,11 +9,13 @@ internal sealed class MaterialReferenceRequirement
 {
     private readonly string[] exactly;
     private readonly string[] derivedFrom;
+    private readonly MEGame game;
 
-    private MaterialReferenceRequirement(string[] exactly, string[] derivedFrom)
+    private MaterialReferenceRequirement(string[] exactly, string[] derivedFrom, MEGame game)
     {
         this.exactly = exactly;
         this.derivedFrom = derivedFrom;
+        this.game = game;
         Description = string.Join(" or ", exactly.Concat(derivedFrom));
     }
 
@@ -25,26 +27,26 @@ internal sealed class MaterialReferenceRequirement
 
     /// <summary>Whether it takes an object of <paramref name="className"/>, a class of the game's</summary>
     public bool Accepts(string className) => exactly.Contains(className) ||
-        derivedFrom.Any(baseClass => GlobalUnrealObjectInfo.IsA(className, baseClass, MEGame.LE3));
+        derivedFrom.Any(baseClass => GlobalUnrealObjectInfo.IsA(className, baseClass, game));
 
-    public static MaterialReferenceRequirement OfClass(string className) => new([], [className]);
+    public static MaterialReferenceRequirement OfClass(string className, MEGame game = MEGame.LE3) => new([], [className], game);
 
     /// <summary>
     /// What <paramref name="property"/> of a <paramref name="ownerClass"/> takes: objects of <paramref name="declaredClass"/>, or for a texture parameter's
     /// texture, UE3's TextureIsValid, which wants exact classes (a TextureFlipBook is a Texture2D, but not one a 2D parameter takes); a flip book sample's,
     /// a TextureFlipBook, which it compiles with
     /// </summary>
-    public static MaterialReferenceRequirement For(string ownerClass, string property, string declaredClass)
+    public static MaterialReferenceRequirement For(string ownerClass, string property, string declaredClass, MEGame game = MEGame.LE3)
     {
         if (property == "Texture")
         {
-            bool Is(string expressionClass) => GlobalUnrealObjectInfo.IsA(ownerClass, expressionClass, MEGame.LE3);
-            if (Is("MaterialExpressionTextureSampleParameterNormal")) return new(["Texture2D"], []);
-            if (Is("MaterialExpressionTextureSampleParameter2D")) return new(["Texture2D"], ["TextureRenderTarget2D"]);
-            if (Is("MaterialExpressionTextureSampleParameterCube")) return new(["TextureCube"], ["TextureRenderTargetCube"]);
-            if (Is("MaterialExpressionTextureSampleParameterMovie")) return new(["TextureMovie"], []);
-            if (Is("MaterialExpressionFlipBookSample")) return OfClass("TextureFlipBook");
+            bool Is(string expressionClass) => GlobalUnrealObjectInfo.IsA(ownerClass, expressionClass, game);
+            if (Is("MaterialExpressionTextureSampleParameterNormal")) return new(["Texture2D"], [], game);
+            if (Is("MaterialExpressionTextureSampleParameter2D")) return new(["Texture2D"], ["TextureRenderTarget2D"], game);
+            if (Is("MaterialExpressionTextureSampleParameterCube")) return new(["TextureCube"], ["TextureRenderTargetCube"], game);
+            if (Is("MaterialExpressionTextureSampleParameterMovie")) return new(["TextureMovie"], [], game);
+            if (Is("MaterialExpressionFlipBookSample")) return OfClass("TextureFlipBook", game);
         }
-        return OfClass(declaredClass);
+        return OfClass(declaredClass, game);
     }
 }

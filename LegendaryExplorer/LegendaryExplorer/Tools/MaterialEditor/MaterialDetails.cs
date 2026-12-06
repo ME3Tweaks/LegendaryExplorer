@@ -29,7 +29,7 @@ internal sealed class MaterialDetails
 
         var used = new HashSet<MaterialGraphPropertyEditor>();
         var sections = new List<(string Title, string Category, List<MaterialDetailsRow> Rows)>();
-        foreach (var editable in MaterialGraphEditableProperties.For(view.Node))
+        foreach (var editable in MaterialGraphEditableProperties.For(view.Node, view.Context.Package?.Game ?? LegendaryExplorerCore.Packages.MEGame.LE3))
         {
             var editors = own.Contains(editable.Name.Instanced) ? own[editable.Name.Instanced] : view.PaneEditors(editable);
             string title = view.IsExpression ? null : editable.Category;

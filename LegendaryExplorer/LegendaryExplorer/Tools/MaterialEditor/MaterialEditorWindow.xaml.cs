@@ -21,7 +21,7 @@ using Microsoft.Win32;
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
 /// <summary>
-/// Lists the materials in an LE3 or LMP package, and edits the one selected, or a new one, in a <see cref="MaterialGraphEditor"/>
+/// Lists the materials in an LE2, LE3 or LMP package, and edits the one selected, or a new one, in a <see cref="MaterialGraphEditor"/>
 /// </summary>
 public partial class MaterialEditorWindow : WPFBase, IRecents
 {
@@ -38,6 +38,8 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     public ICommand MakeTimeVaryingInstanceCommand { get; }
     /// <summary>Makes a constant instance time-varying, or a time-varying one constant</summary>
     public ICommand ConvertInstanceCommand { get; }
+    /// <summary>The Tag of the list's context menu's item that runs <see cref="CloneCommand"/></summary>
+    public static readonly object CloneMenuItemMarker = new();
     /// <summary>The Tag of the list's context menu's item that runs <see cref="ConvertInstanceCommand"/>, which its class says the text of</summary>
     public static readonly object ConvertMenuItemMarker = new();
     public string Toolname => "MaterialEditor";
@@ -125,10 +127,10 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
             Title = "Material Editor";
         }
 
-        if (Pcc is not { Platform: MEPackage.GamePlatform.PC } || !Pcc.Game.IsLEGame3())
+        if (Pcc is not { Platform: MEPackage.GamePlatform.PC } || !MaterialGraphDocument.IsSupportedGame(Pcc.Game))
         {
             UnLoadMEPackage();
-            MessageBox.Show(this, "Material Editor edits LE3 and LMP PC packages.", "Material Editor", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Material Editor edits LE2, LE3 and LMP PC packages.", "Material Editor", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         Title = $"Material Editor - {Pcc.FilePath}";
@@ -181,6 +183,11 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     private async Task MakeInstanceAsync(ExportEntry parent, string className, string caption)
     {
         if (parent == null || parent.FileRef != Pcc) return;
+        if (!MaterialInstanceParameters.CanCreateInstance(parent, out string reason))
+        {
+            MessageBox.Show(this, reason, caption, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         var package = Pcc;
         string path = parent.Parent is ExportEntry { ClassName: "Package" } outer ? outer.InstancedFullPath :
             NewExportPath.IsLevel(package) ? NewExportPath.DefaultPackage : "";
@@ -341,6 +348,8 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     {
         if (sender is not ListBoxItem { DataContext: ExportEntry material, ContextMenu: { } menu }) return;
         // (by its marker: its bindings, to the item it opens on, are resolved only once it's open)
+        menu.Items.OfType<MenuItem>().Single(item => item.Tag == CloneMenuItemMarker).IsEnabled =
+            material != Editor.Material || Editor.CanSaveCopy;
         ShowConversion(menu.Items.OfType<MenuItem>().Single(item => item.Tag == ConvertMenuItemMarker), material);
     }
 
@@ -351,8 +360,10 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         //(not a submenu's)
         if (e.OriginalSource != sender) return;
         var edited = Editor.Material;
-        foreach (var item in new[] { OpenInPackageEditorMenuItem, CloneMenuItem, CreateConstantInstanceMenuItem, CreateTimeVaryingInstanceMenuItem })
-            item.IsEnabled = edited != null;
+        OpenInPackageEditorMenuItem.IsEnabled = edited != null;
+        CloneMenuItem.IsEnabled = edited != null && Editor.CanSaveCopy;
+        CreateConstantInstanceMenuItem.IsEnabled = edited != null;
+        CreateTimeVaryingInstanceMenuItem.IsEnabled = edited != null;
         ShowConversion(ConvertInstanceMenuItem, edited);
     }
 

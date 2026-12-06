@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
@@ -91,12 +93,12 @@ internal static class MaterialInstanceParameters
     };
 
     internal sealed record Parameter(NameReference Name, ParameterKind Kind, StructProperty Template, IMEPackage Package,
-        bool IsOverride)
+        bool IsOverride, bool IsReadOnly = false)
     {
         public string ArrayName => MaterialInstanceParameters.ArrayName(Kind);
         public bool IsStatic => Kind is ParameterKind.StaticSwitch or ParameterKind.StaticMask;
         //what a texture parameter's value can be
-        public MaterialReferenceRequirement Requirement { get; init; } = MaterialReferenceRequirement.OfClass("Texture");
+        public MaterialReferenceRequirement Requirement { get; init; } = MaterialReferenceRequirement.OfClass("Texture", Package?.Game ?? MEGame.LE3);
         public string Value => Format(Template.GetProp<Property>("ParameterValue"), Package);
     }
 
@@ -105,6 +107,8 @@ internal static class MaterialInstanceParameters
     {
         var result = new Dictionary<(ParameterKind, NameReference), Parameter>();
         var visited = new HashSet<ExportEntry>();
+        bool baseGraphAvailable = false;
+        var fallbackSets = new List<(StaticParameterSet Key, IMEPackage Package)>();
         for (var current = source; current != null && visited.Add(current);)
         {
             bool local = current == source;
@@ -121,6 +125,7 @@ internal static class MaterialInstanceParameters
                 // Cooked materials can omit static expressions entirely. The archived graph supplies
                 // their names, GUIDs and defaults just as it does when opening the base material.
                 using var baseDocument = new MaterialGraphDocument(current);
+                baseGraphAvailable = baseDocument.GraphAvailable;
                 foreach (var node in baseDocument.Draft.Nodes)
                 {
                     var values = node.Properties;
@@ -171,22 +176,45 @@ internal static class MaterialInstanceParameters
                     if (kind == ParameterKind.Texture)
                         result[(kind, name.Value)] = result[(kind, name.Value)] with
                         {
-                            Requirement = MaterialReferenceRequirement.For(expression.ClassName, "Texture", "Texture")
+                            Requirement = MaterialReferenceRequirement.For(expression.ClassName, "Texture", "Texture", current.Game)
                         };
                 }
                 break;
             }
-            var statics = local && staticOverrides != null ? staticOverrides : ReadStaticOverrides(current);
+            var permutationKey = TryStaticPermutation(current)?.SM3StaticParameterSet;
+            var statics = local && staticOverrides != null ? staticOverrides : ReadStaticOverrides(permutationKey, current.FileRef);
             foreach (var kind in new[] { ParameterKind.StaticSwitch, ParameterKind.StaticMask })
                 foreach (var p in statics.GetProp<ArrayProperty<StructProperty>>(ArrayName(kind))?.ToArray() ?? [])
                 {
                     var name = p.GetProp<NameProperty>("ParameterName").Value;
                     result.TryAdd((kind, name), new(name, kind, p, current.FileRef, local));
                 }
+            if (permutationKey != null)
+                fallbackSets.Add((permutationKey, current.FileRef));
             current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
         }
+        if (!baseGraphAvailable)
+        {
+            foreach (var (key, package) in fallbackSets)
+            {
+                foreach (var p in key.StaticSwitchParameters.Where(p => !p.bOverride))
+                    result.TryAdd((ParameterKind.StaticSwitch, p.ParameterName), StaticParameter(p.ParameterName, ParameterKind.StaticSwitch,
+                        new BoolProperty(p.Value, "ParameterValue"), CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), package, false));
+                foreach (var p in key.StaticComponentMaskParameters.Where(p => !p.bOverride))
+                {
+                    var value = new StructProperty("StaticComponentMaskParameter", [new BoolProperty(p.R, "R"), new BoolProperty(p.G, "G"),
+                        new BoolProperty(p.B, "B"), new BoolProperty(p.A, "A")], "ParameterValue");
+                    result.TryAdd((ParameterKind.StaticMask, p.ParameterName), StaticParameter(p.ParameterName, ParameterKind.StaticMask,
+                        value, CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), package, false));
+                }
+            }
+        }
         // (an inherited one is what overriding it writes: as the instance's array holds one, which a parent of the other class's doesn't)
-        return result.Values.Select(p => p.IsStatic ? p : p with { Template = Shape(p.Template, p.Kind, source) })
+        return result.Values.Select(p =>
+            {
+                var shaped = p.IsStatic ? p : p with { Template = Shape(p.Template, p.Kind, source) };
+                return p.IsStatic && !baseGraphAvailable ? shaped with { IsReadOnly = true } : shaped;
+            })
             .OrderBy(p => p.Kind).ThenBy(p => p.Name.Instanced, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -274,14 +302,29 @@ internal static class MaterialInstanceParameters
     internal static MaterialInstance StaticPermutation(ExportEntry instance) =>
         instance.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true ? instance.GetBinaryData<MaterialInstance>() : null;
 
-    internal static PropertyCollection ReadStaticOverrides(ExportEntry instance)
+    private static MaterialInstance TryStaticPermutation(ExportEntry instance)
+    {
+        try
+        {
+            return StaticPermutation(instance);
+        }
+        catch (EndOfStreamException)
+        {
+            return null;
+        }
+    }
+
+    internal static PropertyCollection ReadStaticOverrides(ExportEntry instance) =>
+        ReadStaticOverrides(TryStaticPermutation(instance)?.SM3StaticParameterSet, instance.FileRef);
+
+    private static PropertyCollection ReadStaticOverrides(StaticParameterSet key, IMEPackage package)
     {
         PropertyCollection result = [];
-        if (StaticPermutation(instance)?.SM3StaticParameterSet is not { } key) return result;
+        if (key == null) return result;
         foreach (var p in key.StaticSwitchParameters.Where(p => p.bOverride))
         {
             var parameter = StaticParameter(p.ParameterName, ParameterKind.StaticSwitch, new BoolProperty(p.Value, "ParameterValue"),
-                CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), instance.FileRef, true);
+                CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), package, true);
             Set(result, parameter, parameter.Template.GetProp<Property>("ParameterValue"));
         }
         foreach (var p in key.StaticComponentMaskParameters.Where(p => p.bOverride))
@@ -289,7 +332,7 @@ internal static class MaterialInstanceParameters
             var value = new StructProperty("StaticComponentMaskParameter", [new BoolProperty(p.R, "R"), new BoolProperty(p.G, "G"),
                 new BoolProperty(p.B, "B"), new BoolProperty(p.A, "A")], "ParameterValue");
             var parameter = StaticParameter(p.ParameterName, ParameterKind.StaticMask, value,
-                CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), instance.FileRef, true);
+                CommonStructs.GuidProp(p.ExpressionGUID, "ExpressionGUID"), package, true);
             Set(result, parameter, value);
         }
         return result;
@@ -333,12 +376,73 @@ internal static class MaterialInstanceParameters
     internal static void CheckNewPath(IMEPackage destination, string typed) => NewExportPath.ForCopy(destination, typed, null, out _, out _);
 
     /// <summary>
+    /// Whether a new material instance can be created with <paramref name="parent"/> as its Parent. Materials whose source graph is unavailable
+    /// can still have instances created from them, as long as they do not have static switch or static component mask parameters.
+    /// </summary>
+    internal static bool CanCreateInstance(IEntry parent, out string reason, PackageCache cache = null)
+    {
+        reason = null;
+        if (parent == null) return true;
+        PackageCache ownedCache = null;
+        try
+        {
+            var resolveCache = cache ?? (ownedCache = new PackageCache());
+            var resolved = parent as ExportEntry ?? (parent is ImportEntry import ? EntryImporter.ResolveImport(import, resolveCache) : null);
+            if (resolved == null) return true;
+
+            bool hasStaticSwitches = false;
+            ExportEntry baseMaterial = null;
+            var visited = new HashSet<ExportEntry>();
+            for (var current = resolved; current != null && visited.Add(current);)
+            {
+                if (!current.IsA("MaterialInstance"))
+                {
+                    if (current.IsA("Material")) baseMaterial = current;
+                    break;
+                }
+                if (TryStaticPermutation(current)?.SM3StaticParameterSet is { } key &&
+                    (key.StaticSwitchParameters.Length > 0 || key.StaticComponentMaskParameters.Length > 0))
+                    hasStaticSwitches = true;
+                current = EffectiveLightingProperties.ResolveReference(current, "Parent", resolveCache);
+            }
+
+            if (baseMaterial != null && MaterialGraphDocument.Supports(baseMaterial))
+            {
+                if (MaterialGraphDocument.ArchiveFor(baseMaterial.Game).ContainsMaterialPath(baseMaterial.MemoryFullPath))
+                    return true;
+                using var baseDocument = new MaterialGraphDocument(baseMaterial);
+                if (baseDocument.GraphAvailable) return true;
+                if (baseDocument.Draft.Nodes.Any(n => n.ClassName is "MaterialExpressionStaticSwitchParameter" or "MaterialExpressionStaticComponentMaskParameter"))
+                    hasStaticSwitches = true;
+            }
+
+            if (hasStaticSwitches)
+            {
+                reason = $"Cannot create an instance of {parent.ObjectName.Instanced} because its base material's graph is unavailable and it has static switches.";
+                return false;
+            }
+            return true;
+        }
+        finally
+        {
+            ownedCache?.Dispose();
+        }
+    }
+
+    internal static void ThrowIfCannotCreateInstance(IEntry parent, PackageCache cache = null)
+    {
+        if (!CanCreateInstance(parent, out string reason, cache))
+            throw new InvalidOperationException(reason);
+    }
+
+    /// <summary>
     /// Makes an instance of <paramref name="parent"/>, of <paramref name="className"/> (a MaterialInstanceConstant or MaterialInstanceTimeVarying), at
     /// <paramref name="typed"/> (<see cref="NewExportPath.Combine"/>) in its package, overriding nothing, as the Level Editor makes one
     /// (<see cref="MaterialWorkspace.CreateInstance"/>). All or nothing
     /// </summary>
     internal static ExportEntry Create(ExportEntry parent, string className, string typed)
     {
+        ThrowIfCannotCreateInstance(parent);
         var destination = parent.FileRef;
         var place = NewExportPath.ForCopy(destination, typed, null, out _, out _);
         using var edit = PackageEditScope.Begin(destination);
@@ -409,7 +513,7 @@ internal static class MaterialInstanceParameters
     private static PropertyCollection Converted(ExportEntry instance, List<string> losses, out string newClass)
     {
         if (!MaterialGraphDocument.Supports(instance) || !instance.IsA("MaterialInstance"))
-            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE3 or LMP material instance.");
+            throw new ArgumentException($"{instance.ObjectName.Instanced} isn't an LE2, LE3 or LMP material instance.");
         // (one made from a template: what it inherits from that is of its class)
         if (instance.Archetype is not null)
             throw new InvalidOperationException($"{instance.ObjectName.Instanced} is made from the template {instance.Archetype.InstancedFullPath}, so it can't change class.");

@@ -48,12 +48,13 @@ internal static class MaterialGraphNodeConversion
         // The node's properties but those of its class that the new class hasn't got (a Constant's R); its texture is placed as the package has it
         // (CopyTexture), and its material, which writing sets, is dropped, as a copy's is (MaterialGraphClipboard.Copy). One the class information
         // doesn't list for either (an editor-only Desc) is a MaterialExpression's, which both have
+        var game = destination?.Game ?? document.Game;
         var newProps = new PropertyCollection();
         foreach (var property in node.Properties)
         {
             if (property is NoneProperty || property.Name == "Texture" || property.Name == "Material" ||
-                GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, node.ClassName) != null &&
-                GlobalUnrealObjectInfo.GetPropertyInfo(MEGame.LE3, property.Name, targetClassName) == null)
+                GlobalUnrealObjectInfo.GetPropertyInfo(game, property.Name, node.ClassName) != null &&
+                GlobalUnrealObjectInfo.GetPropertyInfo(game, property.Name, targetClassName) == null)
                 continue;
             newProps.Add(property.DeepClone());
         }
@@ -103,7 +104,7 @@ internal static class MaterialGraphNodeConversion
         string label = $"Convert to {MaterialGraphNode.ShortName(targetClass)}";
         if (texture != null)
         {
-            var requirement = MaterialReferenceRequirement.For(targetClass, "Texture", "Texture");
+            var requirement = MaterialReferenceRequirement.For(targetClass, "Texture", "Texture", destination?.Game ?? document.Game);
             if (!requirement.Accepts(texture))
                 return [new(targetClass, label, IsEnabled: false,
                     ToolTip: $"{texture.ClassName} is not valid for {MaterialGraphNode.ShortName(targetClass)}.")];

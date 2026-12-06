@@ -30,10 +30,14 @@ internal sealed class MaterialGraphDocument : IDisposable
     internal const double DefaultCommentHeight = 200;
     internal const double MinCommentWidth = 150;
     internal const double MinCommentHeight = 60;
-    private static readonly Lazy<MaterialGraphArchive> Archive = new(() => new(MEGame.LE3));
-    private static readonly Lazy<Task> ArchivePreload = new(() => Task.Run(() => Archive.Value.Preload()));
+    internal const string GraphUnavailableMessage = "Unable to reconstruct material graph, editing disabled";
+    private static readonly Lazy<MaterialGraphArchive> LE2Archive = new(() => new(MEGame.LE2));
+    private static readonly Lazy<MaterialGraphArchive> LE3Archive = new(() => new(MEGame.LE3));
+    private static readonly Lazy<Task> LE2ArchivePreload = new(() => Task.Run(() => LE2Archive.Value.Preload()));
+    private static readonly Lazy<Task> LE3ArchivePreload = new(() => Task.Run(() => LE3Archive.Value.Preload()));
 
-    internal static Task PreloadArchiveAsync() => ArchivePreload.Value;
+    internal static MaterialGraphArchive ArchiveFor(MEGame game) => game == MEGame.LE2 ? LE2Archive.Value : LE3Archive.Value;
+    internal static Task PreloadArchiveAsync(MEGame game = MEGame.LE3) => game == MEGame.LE2 ? LE2ArchivePreload.Value : LE3ArchivePreload.Value;
 
     internal sealed record Node(int Id, int SourceIndex, string ClassName, PropertyCollection Properties)
     {
@@ -123,18 +127,21 @@ internal sealed class MaterialGraphDocument : IDisposable
     //an instance's base material's, while it's the base's package's and unchanged: what static parameters are compiled from (BaseDocument)
     private MaterialGraphDocument baseDocument;
 
+    public MEGame Game { get; }
     public bool IsStock { get; }
     public bool HasSource => originalIndex != 0;
     internal int SourceIndex => originalIndex;
     public bool GraphAvailable { get; }
-    public bool IsInstance => IsInstanceClass(ClassName);
+    public bool IsInstance => IsInstanceClass(ClassName, Game);
     public bool IsDecal { get; }
     public bool IsMaterialEffect { get; }
     public string ClassName { get; }
     public State Draft { get; private set; }
 
+    public static bool IsSupportedGame(MEGame game) => game == MEGame.LE2 || game.IsLEGame3();
+
     public static bool Supports(ExportEntry entry) => entry is { IsDefaultObject: false } &&
-        entry.Game.IsLEGame3() &&
+        IsSupportedGame(entry.Game) &&
         entry.FileRef.Platform == MEPackage.GamePlatform.PC &&
         (entry.ClassName is "Material" or "DecalMaterial" || IsInstanceClass(entry.ClassName, entry.Game));
 
@@ -144,10 +151,11 @@ internal sealed class MaterialGraphDocument : IDisposable
         GlobalUnrealObjectInfo.IsA(className, "MaterialInstanceConstant", game);
 
     /// <param name="newProperties">For a new material: the properties it starts with (what it's used with, say); null for none</param>
-    public MaterialGraphDocument(ExportEntry source, string newClass = "Material", PropertyCollection newProperties = null)
+    public MaterialGraphDocument(ExportEntry source, string newClass = "Material", PropertyCollection newProperties = null, MEGame game = MEGame.LE3)
     {
         if (source == null)
         {
+            Game = game;
             ClassName = newClass;
             IsDecal = newClass == "DecalMaterial";
             IsMaterialEffect = newProperties?.GetProp<BoolProperty>("bUsedWithMaterialEffect")?.Value == true;
@@ -156,7 +164,8 @@ internal sealed class MaterialGraphDocument : IDisposable
             return;
         }
 
-        if (!Supports(source)) throw new ArgumentException("Select an LE3 or LMP material or material instance.");
+        if (!Supports(source)) throw new ArgumentException("Select an LE2, LE3 or LMP material or material instance.");
+        Game = source.Game;
         originalIndex = source.UIndex;
         homePackage = source.FileRef;
         originalName = source.ObjectName.Instanced;
@@ -176,19 +185,20 @@ internal sealed class MaterialGraphDocument : IDisposable
             return;
         }
 
-        if (Archive.Value.ContainsMaterialPath(originalPath))
-            archivedPackage = Archive.Value.OpenGraphPackage(source, out graphSource);
+        var archive = ArchiveFor(source.Game);
+        if (archive.ContainsMaterialPath(originalPath))
+            archivedPackage = archive.OpenGraphPackage(source, out graphSource);
 
         IsStock = graphSource != null;
         if (IsStock && source.GetBinaryData<Material>()?.SM3MaterialResource is { } resource)
-            Archive.Value.ResolveLocalTextureGroups(graphSource, source, resource);
+            archive.ResolveLocalTextureGroups(graphSource, source, resource);
         graphSource ??= source;
 
         var props = graphSource.GetProperties().DeepClone();
         if (IsStock)
         {
             var root = new Node(0, 0, ClassName, props);
-            var inputs = Inputs(root).Select(input => input.Name).ToHashSet();
+            var inputs = Inputs(root, source.Game).Select(input => input.Name).ToHashSet();
             foreach (var name in props.Select(p => p.Name).Where(name => !inputs.Contains(name) &&
                          name != "Expressions" && name != "EditorComments").Distinct().ToArray())
                 props.RemoveNamedProperty(name);
@@ -251,10 +261,11 @@ internal sealed class MaterialGraphDocument : IDisposable
             }
         }
 
+        bool hasNullExpressions = expressions?.Any(r => r.Value == 0) == true;
         bool hasWiring = props.OfType<StructProperty>().Any(p => p.GetProp<ObjectProperty>("Expression")?.Value is > 0);
-        bool looksStripped = nodes.Count > 0 && !hasWiring &&
+        bool looksStripped = hasNullExpressions || (nodes.Count > 0 && !hasWiring &&
             nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(source.Game, "ParameterName", n.ClassName) != null &&
-                graphSource.FileRef.GetUExport(n.SourceIndex).GetProperty<IntProperty>(PositionX) == null);
+                graphSource.FileRef.GetUExport(n.SourceIndex).GetProperty<IntProperty>(PositionX) == null));
         GraphAvailable = IsStock || ((expressions != null || editorComments != null || hasWiring) && !looksStripped);
         Draft = new(new(0, 0, ClassName, props), nodes, nextId, errors);
     }
@@ -389,7 +400,7 @@ internal sealed class MaterialGraphDocument : IDisposable
     //a new parameter's GUID, which parameters are told apart by: a texture or font parameter has one too, though it isn't a MaterialExpressionParameter
     private void AssignFreshGuid(string className, PropertyCollection properties)
     {
-        if (GlobalUnrealObjectInfo.GetPropertyInfo(homePackage?.Game ?? MEGame.LE3, "ExpressionGUID", className) != null)
+        if (GlobalUnrealObjectInfo.GetPropertyInfo(Game, "ExpressionGUID", className) != null)
             properties.AddOrReplaceProp(CommonStructs.GuidProp(Guid.NewGuid(), "ExpressionGUID"));
     }
 
@@ -402,12 +413,14 @@ internal sealed class MaterialGraphDocument : IDisposable
                 input.Value.GetProp<ObjectProperty>("Expression").Value = 0;
     }
 
-    public static IEnumerable<Input> Inputs(Node node)
+    public static IEnumerable<Input> Inputs(Node node) => Inputs(node, MEGame.LE3);
+
+    public static IEnumerable<Input> Inputs(Node node, MEGame game)
     {
         foreach (var input in ExistingInputs(node, node.Properties, ""))
             yield return input;
 
-        foreach (var (name, info) in GlobalUnrealObjectInfo.GetAllProperties(MEGame.LE3, node.ClassName)
+        foreach (var (name, info) in GlobalUnrealObjectInfo.GetAllProperties(game, node.ClassName)
                      .DistinctBy(p => p.Key))
         {
             if (info.Type == PropertyType.StructProperty && IsInput(info.Reference) &&
@@ -454,16 +467,16 @@ internal sealed class MaterialGraphDocument : IDisposable
     private static bool IsInput(string type) => type != null &&
         (type == "ExpressionInput" || type.EndsWith("MaterialInput", StringComparison.Ordinal));
 
-    public static void Connect(Input input, int source, int outputIndex, int mask)
+    public static void Connect(Input input, int source, int outputIndex, int mask, MEGame game = MEGame.LE3)
     {
         var s = input.Value;
         if (s == null)
         {
             if (source == 0) return;
-            var defaults = GlobalUnrealObjectInfo.getDefaultStructValue(MEGame.LE3, input.Type, true, null);
+            var defaults = GlobalUnrealObjectInfo.getDefaultStructValue(game, input.Type, true, null);
             defaults?.RemoveAll(property => property is NoneProperty);
             s = new StructProperty(input.Type, defaults ?? [], input.Name,
-                GlobalUnrealObjectInfo.IsImmutable(input.Type, MEGame.LE3));
+                GlobalUnrealObjectInfo.IsImmutable(input.Type, game));
             (input.Container ?? input.Node.Properties).AddOrReplaceProp(s);
         }
 
@@ -490,11 +503,13 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
     }
 
-    public static IEnumerable<string> Validate(State state)
+    public static IEnumerable<string> Validate(State state) => Validate(state, MEGame.LE3);
+
+    public static IEnumerable<string> Validate(State state, MEGame game)
     {
         foreach (var error in state.LoadErrors) yield return error;
         var ids = state.Nodes.Select(node => node.Id).ToHashSet();
-        foreach (var input in state.AllNodes.SelectMany(Inputs))
+        foreach (var input in state.AllNodes.SelectMany(node => Inputs(node, game)))
             if (input.Source != 0 && !ids.Contains(input.Source))
                 yield return $"{input.Node.ClassName}.{input.Label} references missing expression {input.Source}.";
     }
@@ -646,9 +661,9 @@ internal sealed class MaterialGraphDocument : IDisposable
 
     private void ThrowIfUnwritable(State state)
     {
-        var errors = Validate(state).ToArray();
+        if (!GraphAvailable) throw new InvalidOperationException(GraphUnavailableMessage);
+        var errors = Validate(state, Game).ToArray();
         if (errors.Length != 0) throw new InvalidDataException(string.Join(Environment.NewLine, errors));
-        if (!GraphAvailable) throw new InvalidOperationException("The source graph is unavailable.");
     }
 
     //the opened material, in home, the package it was opened from; null for a new one
@@ -665,7 +680,7 @@ internal sealed class MaterialGraphDocument : IDisposable
     {
         var target = NewExportPath.ForCopy(destination, newName, source, out ownForcedExport, out string memoryPath);
         // Where the game finds a stock material, it loads that one.
-        if (Archive.Value.ContainsMaterialPath(memoryPath)) throw new ArgumentException($"'{memoryPath}' already exists.");
+        if (ArchiveFor(destination.Game).ContainsMaterialPath(memoryPath)) throw new ArgumentException($"'{memoryPath}' already exists.");
         return target;
     }
 

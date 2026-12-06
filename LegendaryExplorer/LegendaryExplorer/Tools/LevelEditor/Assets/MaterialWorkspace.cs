@@ -216,6 +216,7 @@ public sealed class MaterialWorkspace : IDisposable
     public ExportEntry CreateInstance(IEntry parent, string path, ExportEntry localTo)
     {
         if (!parent.IsA("MaterialInterface")) throw new ArgumentException($"{parent.InstancedFullPath} is a {parent.ClassName}, not a material, so it can't have an instance.");
+        Tools.MaterialEditor.MaterialInstanceParameters.ThrowIfCannotCreateInstance(parent, sources);
         CheckNewPath(path, localTo is not null);
         string[] segments = path.Split('.');
         using var edit = PackageEditScope.Begin(Package);
