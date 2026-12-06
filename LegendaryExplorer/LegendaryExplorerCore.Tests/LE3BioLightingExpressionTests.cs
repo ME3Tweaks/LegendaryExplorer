@@ -280,11 +280,11 @@ public class LE3BioLightingExpressionTests
         return (package, material, node);
     }
 
-    private static LE3MaterialShaderCompiler.TranslationResult Translate(ExportEntry material, bool half = false) =>
-        new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
-    private static void Success(LE3MaterialShaderCompiler.TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
-    private static void Failure(LE3MaterialShaderCompiler.TranslationResult result) { Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); }
-    private static int VectorUniforms(LE3MaterialShaderCompiler.TranslationResult result) => result.UniformPixelVectorExpressions.Count + result.UniformVertexVectorExpressions.Count;
+    private static MaterialShaderCompiler.TranslationResult Translate(ExportEntry material, bool half = false) =>
+        new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+    private static void Success(MaterialShaderCompiler.TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+    private static void Failure(MaterialShaderCompiler.TranslationResult result) { Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); }
+    private static int VectorUniforms(MaterialShaderCompiler.TranslationResult result) => result.UniformPixelVectorExpressions.Count + result.UniformVertexVectorExpressions.Count;
     private static int Count(string value, string needle) => value.Split(new[] { needle }, StringSplitOptions.None).Length - 1;
     private static IMEPackage Package() => MEPackageHandler.CreateMemoryEmptyPackage("LE3BioLightingExpression.pcc", MEGame.LE3);
     private static ExportEntry Material(IMEPackage package) => package.CreateExport("Material", "Material", indexed: false);

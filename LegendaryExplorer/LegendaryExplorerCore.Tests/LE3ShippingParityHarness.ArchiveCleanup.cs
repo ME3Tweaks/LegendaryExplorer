@@ -14,7 +14,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -463,7 +463,7 @@ public partial class LE3ShippingParityHarness
         var (outcome, _, resource, _) = cooked.Resolve(graph, index);
         text.Append("cooked ").Append(outcome).Append('\n');
         TranslationResult translation;
-        var compiler = new LE3MaterialShaderCompiler(new ResolvedMaterialCompilationInput(graph), null, resolver.Get, null);
+        var compiler = new MaterialShaderCompiler(new ResolvedMaterialCompilationInput(graph), null, resolver.Get, null);
         try { translation = compiler.TranslateMaterialResourceHlsl(snapshot); }
         catch (Exception e) { return (text.Append("translate exception ").Append(e.GetType().Name).Append(' ').Append(e.Message).ToString(), false, false); }
         IMEPackage package = graph.FileRef;
@@ -503,12 +503,12 @@ public partial class LE3ShippingParityHarness
             $"lightmap {translation.UsesLightmapUVs} dynamic {translation.UsesDynamicParameter} time {translation.UsesTime} depth {translation.UsesSceneDepth} " +
             $"color {translation.UsesSceneColor}\n");
 
-        var built = LE3MaterialResourceBuilder.Build(translation, Guid.Empty);
+        var built = MaterialResourceBuilder.Build(translation, Guid.Empty);
         text.Append($"resource {built.NumUserTexCoords} {built.MaxTextureDependencyLength} {built.UsingTransforms} {built.bUsesSceneColor} " +
             $"{built.bUsesSceneDepth} {built.bUsesDynamicParameter} {built.bUsesLightmapUVs} {built.bUsesMaterialVertexPositionOffset} {built.bUsesVertexColor}\n");
         text.Append("resource textures ").AppendJoin(", ", built.UniformExpressionTextures.Select(texture => Path(texture))).Append('\n');
         foreach (var lookup in built.TextureLookups)
-            text.Append($"lookup {lookup.TexCoordIndex} {lookup.TextureIndex} {lookup.UScale:R} {lookup.VScale:R} {lookup.Unk}\n");
+            text.Append($"lookup {lookup.TexCoordIndex} {lookup.TextureIndex} {lookup.UScale:R} {lookup.VScale:R} {lookup.MaterialPropertyMask}\n");
         if (resource == null) return (text.ToString(), false, true);
 
         var plan = compiler.BuildKnownSubsetCompilePlan(translation, resource);

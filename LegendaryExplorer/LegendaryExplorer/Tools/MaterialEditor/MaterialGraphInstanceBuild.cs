@@ -156,7 +156,7 @@ internal sealed partial class MaterialGraphBuild
                         value.GetProp<ObjectProperty>("ParameterValue") is { Value: not 0 } reference)
                         textureOverrides.TryAdd(name.Value, reference.ResolveToEntry(parent.FileRef)
                             ?? throw new InvalidDataException($"{parent.InstancedFullPath} has an invalid texture override for {name.Value}."));
-            int[] instanceTextures = LE3MaterialResourceBuilder.GetInstanceTextureParameterOrder(result.Translation)
+            int[] instanceTextures = MaterialResourceBuilder.GetInstanceTextureParameterOrder(result.Translation)
                 .Select(name => textureOverrides.TryGetValue(NameReference.FromInstancedString(name), out var entry) && entry != null
                     ? mirror.Bring(entry).UIndex : 0).Where(index => index != 0).ToArray();
             resources.Add(new(instance.UIndex, id, key, result, instanceTextures, textures));

@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.Collections;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -24,7 +24,7 @@ public class LE3ShaderMapPermutationComparisonTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3MapComparison.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(new BoolProperty(true, "bUsedAsLightFunction"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         TryGetKnownPermutationEnvironment(VertexType, Factory, out var vertex);
         TryGetKnownPermutationEnvironment(PixelType, Factory, out var pixel);
         TryGetKnownPermutationEnvironment("FLightFunctionVertexShader", null, out var lightFunction);
@@ -123,7 +123,7 @@ public class LE3ShaderMapPermutationComparisonTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3EmptyMapComparison.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(Template()), MaterialResource.Create(), []);
         var map = EmptyMap();
         map.MeshShaderMaps = [new() { VertexFactoryType = "FutureNativeFactory", Shaders = new() }];
@@ -139,7 +139,7 @@ public class LE3ShaderMapPermutationComparisonTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FailedMapComparison.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(VertexType, Factory, out var environment);
         var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(Template()), MaterialResource.Create(),
             [environment.CreateCandidate() with { IsCompilationEnvironmentResolved = false }]);
@@ -150,7 +150,7 @@ public class LE3ShaderMapPermutationComparisonTests
 
     private static ShaderCompilePlan LocalPlan(IMEPackage package)
     {
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(VertexType, Factory, out var environment);
         var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(Template()), MaterialResource.Create(), [environment.CreateCandidate()]);
         Assert.IsTrue(plan.Success, string.Join("; ", plan.Errors)); Assert.AreEqual(1, plan.Jobs.Count);

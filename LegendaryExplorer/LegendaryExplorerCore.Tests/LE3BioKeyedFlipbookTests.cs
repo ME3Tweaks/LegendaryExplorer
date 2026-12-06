@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -151,7 +151,7 @@ public class LE3BioKeyedFlipbookTests
         flipbook.WriteProperty(Input("Time", Time(package, material)));
         var import = new ImportEntry(package, 0, "DonorFlip") { ClassName = "Texture2D", PackageFile = "DonorPackage" }; package.AddImport(import);
         flipbook.WriteProperty(new ObjectProperty(import.UIndex, "FlipTex")); material.WriteProperty(Input("Opacity", flipbook)); int reads = 0;
-        var result = new LE3MaterialShaderCompiler(material,
+        var result = new MaterialShaderCompiler(material,
             resolveTextureImport: _ => throw new AssertFailedException("Provider metadata must bypass donor resolution."),
             getTextureMetadata: entry => { reads++; Assert.AreSame(import, entry); return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template());
         Success(result); Assert.AreEqual(1, reads); CollectionAssert.Contains(result.UniformExpressionTextures.ToArray(), import.UIndex);
@@ -247,7 +247,7 @@ public class LE3BioKeyedFlipbookTests
         new("ExpressionInput", new PropertyCollection { new ObjectProperty(expression?.UIndex ?? 0, "Expression") }, name);
 
     private static TranslationResult Compile(ExportEntry material, Func<IEntry, TextureCompilationMetadata> metadata, bool half = false) =>
-        new LE3MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template(), half);
+        new MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template(), half);
 
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static UniformExpressionRenderContext Context() => new(new(), new(), 0f, 0f, (_, _) => LinearColor.Black);

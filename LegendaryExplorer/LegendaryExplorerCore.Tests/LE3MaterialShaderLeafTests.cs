@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -26,7 +26,7 @@ public class LE3MaterialShaderLeafTests
         material.WriteProperty(new BoolProperty(perPixel, "bPerPixelCameraVector"));
         var reflection = package.CreateExport("Reflection", "MaterialExpressionReflectionVector", material, indexed: false);
         material.WriteProperty(Input("EmissiveColor", reflection.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn Parameters.TangentReflectionVector", result.PropertyCode["EmissiveColor"]);
@@ -54,7 +54,7 @@ public class LE3MaterialShaderLeafTests
         mesh.WriteProperty(new NameProperty("Wrong", "ParameterName"));
         material.WriteProperty(Input("EmissiveColor", mesh.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", mesh.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn UniformPixelVector_0.rgb", result.PropertyCode["EmissiveColor"]);
         Assert.AreEqual("\treturn UniformVertexVector_0.rgb", result.PropertyCode["WorldPositionOffset"]);
@@ -64,7 +64,7 @@ public class LE3MaterialShaderLeafTests
         Assert.AreEqual(LinearColor.White, uniform.DefaultValue);
         Assert.AreSame(uniform, result.UniformVertexVectorExpressions.Single());
         Assert.IsFalse(result.UsesVertexColor);
-        Assert.IsFalse(new LE3MaterialShaderCompiler(material).BuildProvisionalMaterialMacros(MaterialResource.Create(), result.Graph).ContainsKey("MATERIAL_USES_VERTEX_COLOR"));
+        Assert.IsFalse(new MaterialShaderCompiler(material).BuildProvisionalMaterialMacros(MaterialResource.Create(), result.Graph).ContainsKey("MATERIAL_USES_VERTEX_COLOR"));
         LinearColor value = default;
         uniform.GetNumberValue(new UniformExpressionRenderContext(new(), new() { [uniform.ParameterName] = new LinearColor(2, 3, 4, 5) }, 0, 0, null), ref value);
         Assert.AreEqual(new LinearColor(2, 3, 4, 5), value);
@@ -103,7 +103,7 @@ public class LE3MaterialShaderLeafTests
             foreach (string channel in new[] { "MaskR", "MaskG", "MaskB" }) connection.Properties.Add(new BoolProperty(true, channel));
         }
         material.WriteProperty(connection);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         foreach (bool half in new[] { false, true })
         {
             var result = compiler.TranslateMaterialHlsl(Template(), half);
@@ -147,7 +147,7 @@ public class LE3MaterialShaderLeafTests
         branch.WriteProperty(Input("A", world.UIndex)); branch.WriteProperty(Input("B", camera.UIndex));
         material.WriteProperty(Input("DiffuseColor", branch.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", world.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success);
         Assert.AreEqual(selected ? 8u : 0u, result.UsingTransforms);
@@ -173,7 +173,7 @@ public class LE3MaterialShaderLeafTests
         add.WriteProperty(Input("A", camera.UIndex)); add.WriteProperty(Input("B", one.UIndex));
         material.WriteProperty(Input("DiffuseColor", add.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", add.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         string declarations = "float3 CameraWorldPos; float4 ObjectWorldPositionAndRadius; float3 ObjectOrientation; ";
         string returned = type == "float" ? "(" + code + ").xxx" : code;
         var sources = new LE3ShaderSourceSnapshot(new Dictionary<string, string>
@@ -222,14 +222,14 @@ public class LE3MaterialShaderLeafTests
         input.Properties.Add(new BoolProperty(true, "Mask"));
         foreach (string channel in new[] { "MaskR", "MaskG", "MaskB" }) input.Properties.Add(new BoolProperty(true, channel));
         material.WriteProperty(input);
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(aligned ? $"\t{(half ? "half" : "float")}4 Local0 = ScreenAlignedPosition(Parameters.ScreenPosition);\r\n\treturn Local0.rgb"
             : "\treturn Parameters.ScreenPosition.rgb", result.PropertyCode["DiffuseColor"]);
         Assert.AreEqual(0u, result.UsingTransforms);
         Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
         material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-        var invalid = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var invalid = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(invalid.Success);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, invalid.Errors.ToArray());
     }
@@ -267,7 +267,7 @@ public class LE3MaterialShaderLeafTests
         foreach (string field in new[] { "B", "AGreaterThanB", "AEqualsB", "ALessThanB" })
             node.WriteProperty(Input(field, one.UIndex));
         material.WriteProperty(Input("Opacity", node.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["Opacity"], "ObjectWorldPositionAndRadius.w >= float(1.00000000)");
         Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);

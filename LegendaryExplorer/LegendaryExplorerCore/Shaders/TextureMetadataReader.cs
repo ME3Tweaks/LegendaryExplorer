@@ -4,18 +4,18 @@ using System.IO;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
-using Metadata = LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler.TextureCompilationMetadata;
-using Dimension = LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler.TextureDimension;
+using Metadata = LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TextureCompilationMetadata;
+using Dimension = LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TextureDimension;
 
 namespace LegendaryExplorerCore.Shaders;
 
 /// <summary>
-/// Read-only LE3 package session that reads texture properties without loading texture export
+/// Read-only LE package session that reads texture properties without loading texture export
 /// payloads. Successful metadata is cached per export for this session. Caller resolves imports
 /// to the appropriate donor session/export. No automatic package discovery or persistent cache.
 /// Not thread-safe; do not edit/save the exposed header-only package or share its source stream.
 /// </summary>
-public sealed class LE3TextureMetadataReader : IDisposable
+public sealed class TextureMetadataReader : IDisposable
 {
     private readonly Stream source;
     private readonly bool leaveOpen;
@@ -28,7 +28,7 @@ public sealed class LE3TextureMetadataReader : IDisposable
     /// must start at position zero. Compressed package blocks may contain some adjacent binary
     /// data; this avoids export-sized buffers, not all compression-block I/O/decompression.
     /// </summary>
-    public LE3TextureMetadataReader(Stream source, string packagePath = null, bool leaveOpen = true)
+    public TextureMetadataReader(Stream source, string packagePath = null, bool leaveOpen = true)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead || !source.CanSeek || source.Position != 0)
@@ -38,8 +38,8 @@ public sealed class LE3TextureMetadataReader : IDisposable
         try
         {
             package = MEPackageHandler.UnsafeLazyLoadFromStream(source, packagePath);
-            if (!package.Game.IsLEGame3() || package.Platform != MEPackage.GamePlatform.PC)
-                throw new NotSupportedException("Texture metadata reading is currently limited to LE3 PC packages.");
+            if (!(package.Game.IsLEGame3() || package.Game == MEGame.LE2) || package.Platform != MEPackage.GamePlatform.PC)
+                throw new NotSupportedException("Texture metadata reading is currently limited to LE2 and LE3 PC packages.");
         }
         catch
         {
@@ -50,11 +50,11 @@ public sealed class LE3TextureMetadataReader : IDisposable
         }
     }
 
-    public static LE3TextureMetadataReader Open(string packagePath)
+    public static TextureMetadataReader Open(string packagePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         var stream = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        return new LE3TextureMetadataReader(stream, packagePath, leaveOpen: false);
+        return new TextureMetadataReader(stream, packagePath, leaveOpen: false);
     }
 
     public Metadata Read(int exportUIndex)
@@ -80,7 +80,7 @@ public sealed class LE3TextureMetadataReader : IDisposable
         ArgumentNullException.ThrowIfNull(export);
         if (!ReferenceEquals(export.FileRef, package) || !package.TryGetUExport(export.UIndex, out var owned) || !ReferenceEquals(owned, export))
             throw new ArgumentException("The texture export must belong to this reader's package.", nameof(export));
-        if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(export) is not { } dimension)
+        if (MaterialShaderCompiler.GetMaterialTextureDimension(export) is not { } dimension)
             throw new ArgumentException("A texture export of a class a texture sample takes is required.", nameof(export));
         if (cache.TryGetValue(export.UIndex, out var metadata)) return metadata;
 
@@ -95,7 +95,7 @@ public sealed class LE3TextureMetadataReader : IDisposable
             throw new InvalidDataException($"Texture properties are malformed or unterminated: {export.InstancedFullPath}");
         foreach (var property in properties)
         {
-            if (property.Name.Name == "CompressionSettings" && property is not EnumProperty ||
+            if (property.Name.Name is "CompressionSettings" or "Format" && property is not EnumProperty ||
                 property.Name.Name is "UnpackMin" or "UnpackMax" && property is not FloatProperty)
                 throw new InvalidDataException($"Unexpected texture metadata property type: {export.InstancedFullPath}.{property.Name}");
         }

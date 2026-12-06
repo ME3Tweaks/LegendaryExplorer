@@ -5,7 +5,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -255,7 +255,7 @@ public class LE3TextureCoordinateCoercionTests
         }
     }
 
-    private static void AssertCoercionFailure(LE3MaterialShaderCompiler.TranslationResult result, string expectedWidth)
+    private static void AssertCoercionFailure(MaterialShaderCompiler.TranslationResult result, string expectedWidth)
     {
         Assert.IsFalse(result.Success);
         StringAssert.Contains(string.Join("; ", result.Errors), "Coercion failed:");
@@ -345,8 +345,8 @@ public class LE3TextureCoordinateCoercionTests
             return sample;
         }
 
-        public LE3MaterialShaderCompiler.TranslationResult Translate(bool half = false) =>
-            new LE3MaterialShaderCompiler(Material, getTextureMetadata: export =>
+        public MaterialShaderCompiler.TranslationResult Translate(bool half = false) =>
+            new MaterialShaderCompiler(Material, getTextureMetadata: export =>
             {
                 Assert.AreSame(Texture, export);
                 Assert.AreEqual(cube ? TextureDimension.TextureCube : TextureDimension.Texture2D, metadata.Dimension);

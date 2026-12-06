@@ -19,7 +19,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var node = Node(package, material, Vector(package, material, "Axis", 4), Vector(package, material, "Pivot", 3), Vector(package, material, "Position", 3));
         material.WriteProperty(Input("EmissiveColor", node)); material.WriteProperty(Input("WorldPositionOffset", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
         string t = half ? "half" : "float";
         Assert.AreEqual($"\t{t}3 Local0 = RotateAboutAxis({t}4(1.00000000,2.00000000,3.00000000,4.00000000),{t}3(1.00000000,2.00000000,3.00000000),{t}3(1.00000000,2.00000000,3.00000000));\r\n\treturn Local0", result.PropertyCode["EmissiveColor"]);
         StringAssert.Contains(result.PropertyCode["WorldPositionOffset"], "Local1 = RotateAboutAxis(");
@@ -45,7 +45,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var node = Node(package, material, Vector(package, material, "Axis", 4), Vector(package, material, "Pivot", 3), Vector(package, material, "Position", 3));
         node.WriteProperty(Input(input, Vector(package, material, "Replacement", width))); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.AreEqual(success, result.Success, string.Join("; ", result.Errors));
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.AreEqual(success, result.Success, string.Join("; ", result.Errors));
         if (!success) { Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "Coercion failed:"); }
         else if (width == 1) StringAssert.Contains(result.PropertyCode["EmissiveColor"], input == "NormalizedRotationAxisAndAngle"
             ? "float4(float(1.00000000),float(1.00000000),float(1.00000000),float(1.00000000))"
@@ -60,7 +60,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var node = Node(package, material, Parameter(package, material, "Axis"), Parameter(package, material, "Pivot"), Parameter(package, material, "Position"));
         material.WriteProperty(Input("EmissiveColor", node)); material.WriteProperty(Input("WorldPositionOffset", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
         CollectionAssert.AreEqual(new[] { "Position", "Pivot", "Axis" }, result.UniformPixelScalarExpressions.Cast<MaterialUniformExpressionScalarParameter>().Select(p => p.ParameterName.Name).ToArray());
         CollectionAssert.AreEqual(new[] { "Position", "Pivot", "Axis" }, result.UniformVertexScalarExpressions.Cast<MaterialUniformExpressionScalarParameter>().Select(p => p.ParameterName.Name).ToArray());
         string t = half ? "half" : "float";
@@ -77,7 +77,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var time = package.CreateExport("Time", "MaterialExpressionTime", material, indexed: false); var node = Node(package, material, time, time, time);
         node.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(0, "Expression") }, missing)); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsFalse(result.UsesTime);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsFalse(result.UsesTime);
         CollectionAssert.AreEqual(new[] { "Missing RotateAboutAxis input " + missing }, result.Errors.ToArray());
     }
 
@@ -90,7 +90,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var axis = Vector(package, material, "Axis", 4); var pivot = Vector(package, material, "Pivot", 3); var position = Vector(package, material, "Position", 3);
         var node = Node(package, material, axis, pivot, position); node.WriteProperty(Input(input, node)); material.WriteProperty(Input("EmissiveColor", node));
-        var compiler = new LE3MaterialShaderCompiler(material); var failed = compiler.TranslateMaterialHlsl(Template()); Assert.IsFalse(failed.Success); Assert.IsNull(failed.MaterialHlsl);
+        var compiler = new MaterialShaderCompiler(material); var failed = compiler.TranslateMaterialHlsl(Template()); Assert.IsFalse(failed.Success); Assert.IsNull(failed.MaterialHlsl);
         node.WriteProperty(Input(input, input == "Position" ? position : input == "PositionOnAxis" ? pivot : axis)); Success(compiler.TranslateMaterialHlsl(Template()));
     }
 
@@ -103,7 +103,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var node = Node(package, material, Vector(package, material, "Axis", 4), Vector(package, material, "Pivot", 3), Vector(package, material, "Position", 3));
         var depth = package.CreateExport("Depth", "MaterialExpressionPixelDepth", material, indexed: false); node.WriteProperty(Input(input, depth)); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "Coercion failed:");
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "Coercion failed:");
     }
 
     [TestMethod]
@@ -112,7 +112,7 @@ public class LE3RotateAboutAxisTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var vector = package.CreateExport("Position", "MaterialExpressionVectorParameter", material, indexed: false); vector.WriteProperty(new NameProperty("Position", "ParameterName"));
         var node = Node(package, material, Vector(package, material, "Axis", 4), Vector(package, material, "Pivot", 3), vector); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
     }
 
     [TestMethod]
@@ -122,7 +122,7 @@ public class LE3RotateAboutAxisTests
         var axis = package.CreateExport("Axis", "MaterialExpressionTime", material, indexed: false);
         var bad = package.CreateExport("Position", "MaterialExpressionComment", material, indexed: false);
         var node = Node(package, material, axis, Vector(package, material, "Pivot", 3), bad); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsTrue(result.UsesTime);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsTrue(result.UsesTime);
     }
 
     [TestMethod]
@@ -132,7 +132,7 @@ public class LE3RotateAboutAxisTests
         var world = package.CreateExport("Position", "MaterialExpressionWorldPosition", material, indexed: false);
         var axis = package.CreateExport("Axis", "MaterialExpressionTime", material, indexed: false);
         var node = Node(package, material, axis, Vector(package, material, "Pivot", 3), world); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result); Assert.IsTrue(result.UsesTime); Assert.AreEqual(8u, result.UsingTransforms);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result); Assert.IsTrue(result.UsesTime); Assert.AreEqual(8u, result.UsingTransforms);
         StringAssert.Contains(result.PropertyCode["EmissiveColor"], ",Parameters.WorldPosition)");
     }
 
@@ -146,5 +146,5 @@ public class LE3RotateAboutAxisTests
     { var node = package.CreateExport(name, "MaterialExpressionScalarParameter", material, indexed: false); node.WriteProperty(new NameProperty(name, "ParameterName")); return node; }
     private static StructProperty Input(string name, ExportEntry expression) => new("ExpressionInput", new PropertyCollection { new ObjectProperty(expression.UIndex, "Expression") }, name);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
-    private static void Success(LE3MaterialShaderCompiler.TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+    private static void Success(MaterialShaderCompiler.TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
 }

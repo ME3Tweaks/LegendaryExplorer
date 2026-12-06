@@ -27,7 +27,7 @@ public class LE3TimePrecisionTests
         var clock = package.CreateExport("Clock", "MaterialExpressionTime", material, indexed: false);
         clock.WriteProperty(new BoolProperty(realTime, "bIgnorePause"));
         material.WriteProperty(Input(vertex ? "WorldPositionOffset" : "Opacity", clock));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialHlsl(Template(), useHalfTypes: half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.ForcesFloatTexCoords); Assert.IsTrue(result.UsesTime);
@@ -62,7 +62,7 @@ public class LE3TimePrecisionTests
         branch.WriteProperty(new BoolProperty(selected, "DefaultValue"));
         material.WriteProperty(Input("Opacity", branch));
         material.WriteProperty(new ArrayProperty<ObjectProperty>([new(clock.UIndex), new(literal.UIndex), new(branch.UIndex)], "Expressions"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var first = Translate(); Assert.IsTrue(first.Success, string.Join("; ", first.Errors));
         Assert.AreEqual(selected, first.ForcesFloatTexCoords); Assert.AreEqual(selected, first.UsesTime);
         branch.WriteProperty(new BoolProperty(false, "DefaultValue"));
@@ -70,7 +70,7 @@ public class LE3TimePrecisionTests
         Assert.IsFalse(second.ForcesFloatTexCoords); Assert.IsFalse(second.UsesTime);
         StringAssert.Contains(second.MaterialHlsl, "half2 TexCoords[NUM_MATERIAL_TEXCOORDS];");
 
-        LE3MaterialShaderCompiler.TranslationResult Translate() => resourceMode
+        MaterialShaderCompiler.TranslationResult Translate() => resourceMode
             ? compiler.TranslateMaterialResourceHlsl(Template()) : compiler.TranslateMaterialHlsl(Template());
     }
 

@@ -22,7 +22,7 @@ public class LE3RotatorTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var rotator = package.CreateExport("Rotator", "MaterialExpressionRotator", material, indexed: false);
         material.WriteProperty(Input("Distortion", rotator));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.UsesTime); Assert.IsTrue(result.ForcesFloatTexCoords); Assert.AreEqual(1u, result.NumUserTexCoords);
         string type = half ? "half" : "float";
@@ -38,7 +38,7 @@ public class LE3RotatorTests
             .Single(e => e.A is MaterialUniformExpressionConstant c && c.Value.R == -1f);
         Assert.AreEqual(-1f, ((MaterialUniformExpressionConstant)negated.A).Value.R); Assert.AreSame(sin, negated.B);
         material.WriteProperty(Input("WorldPositionOffset", rotator));
-        var rejected = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var rejected = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(rejected.Success); StringAssert.Contains(string.Join("; ", rejected.Errors), "Invalid node used in vertex shader input!");
     }
 
@@ -59,7 +59,7 @@ public class LE3RotatorTests
         var time = package.CreateExport("TimeValue", "MaterialExpressionConstant", material, indexed: false); time.WriteProperty(new FloatProperty(2f, "R"));
         var rotator = Rotator(package, material, coordinate, time); rotator.WriteProperty(new FloatProperty(1f, "Speed"));
         material.WriteProperty(Input(width == 3 ? "DiffuseColor" : "Distortion", rotator));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsFalse(result.UsesTime); Assert.IsFalse(result.ForcesFloatTexCoords); Assert.AreEqual(0u, result.NumUserTexCoords);
         string code = result.PropertyCode[width == 3 ? "DiffuseColor" : "Distortion"];
@@ -84,7 +84,7 @@ public class LE3RotatorTests
         var time = package.CreateExport("Clock", "MaterialExpressionTime", material, indexed: false); time.WriteProperty(new BoolProperty(realTime, "bIgnorePause"));
         var rotator = Rotator(package, material, coordinate, time); rotator.WriteProperty(new FloatProperty(1f, "Speed"));
         material.WriteProperty(Input(vertex ? "WorldPositionOffset" : "Distortion", rotator));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.UsesTime); Assert.IsTrue(result.ForcesFloatTexCoords); Assert.AreEqual(0u, result.NumUserTexCoords);
         var vectors = vertex ? result.UniformVertexVectorExpressions : result.UniformPixelVectorExpressions;
@@ -106,7 +106,7 @@ public class LE3RotatorTests
         var coordinate = package.CreateExport("Coordinate", "MaterialExpressionTextureCoordinate", material, indexed: false);
         var time = package.CreateExport("TimeValue", "MaterialExpressionScalarParameter", material, indexed: false); time.WriteProperty(new NameProperty("Angle", "ParameterName"));
         var rotator = Rotator(package, material, coordinate, time); material.WriteProperty(Input("Distortion", rotator));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsFalse(result.UsesTime); Assert.IsFalse(result.ForcesFloatTexCoords);
         Assert.AreEqual(1, result.PropertyCode["Distortion"].Split("Parameters.TexCoords[0].xy").Length - 1);
@@ -128,7 +128,7 @@ public class LE3RotatorTests
         if (shape == "coordinateCycle") rotator.WriteProperty(Input("Coordinate", rotator));
         if (shape == "timeCycle") rotator.WriteProperty(Input("Time", rotator));
         material.WriteProperty(Input("Distortion", rotator));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
     }
 

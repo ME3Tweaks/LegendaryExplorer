@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -98,7 +98,7 @@ public class LE3ShaderSetCompletenessTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompletenessLegacy.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var legacy = compiler.TranslateMaterialHlsl(Template());
         Assert.IsFalse(legacy.IncludesMaterialResourceInputs);
         var plan = Plan(planner, compiler, legacy);
@@ -119,7 +119,7 @@ public class LE3ShaderSetCompletenessTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompletenessHalf.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         // Resource translations are always float; only the legacy path can request half types.
         var half = compiler.TranslateMaterialHlsl(Template(), useHalfTypes: true);
         Assert.IsTrue(half.UsesHalfTypes);
@@ -163,7 +163,7 @@ public class LE3ShaderSetCompletenessTests
         var owner = package.CreateExport("Owner", "RvrEffectsMaterialUser", indexed: false);
         var effectsMaterial = package.CreateExport("Material", "Material", owner, indexed: false);
         effectsMaterial.WriteProperty(new BoolProperty(true, "bUsedWithSkeletalMesh"));
-        var compiler = new LE3MaterialShaderCompiler(effectsMaterial);
+        var compiler = new MaterialShaderCompiler(effectsMaterial);
         var translation = compiler.TranslateMaterialResourceHlsl(Template());
         var plan = Plan(planner, compiler, translation);
         Assert.IsTrue(plan.Success, string.Join("; ", plan.Errors)); Assert.IsTrue(plan.Jobs.Count > 0);
@@ -190,7 +190,7 @@ public class LE3ShaderSetCompletenessTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompletenessFailedTranslation.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var failed = compiler.TranslateMaterialResourceHlsl("not a material template");
         Assert.IsFalse(failed.Success);
         Assert.ThrowsExactly<InvalidOperationException>(() => Plan(planner, compiler, failed));
@@ -218,7 +218,7 @@ public class LE3ShaderSetCompletenessTests
             material.WriteProperty(new EnumProperty("BLEND_Translucent", "EBlendMode", MEGame.LE3, "BlendMode"));
             material.WriteProperty(new BoolProperty(true, "bUsesDistortion"));
         }
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var translation = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
         var known = Plan("known", compiler, translation); var observed = Plan("observed", compiler, translation);
@@ -247,7 +247,7 @@ public class LE3ShaderSetCompletenessTests
         foreach (string flag in new[] { "bUsesDistortion", "bUsedWithSkeletalMesh", "bUsedWithStaticLighting",
             "bUseLitTranslucencyPostRenderDepthPass", "bCastLitTranslucencyShadowAsMasked" })
             material.WriteProperty(new BoolProperty(true, flag));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var translation = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
         var plan = Plan(planner, compiler, translation);
@@ -386,7 +386,7 @@ public class LE3ShaderSetCompletenessTests
         Assert.IsFalse(uniforms.IsCompleteShaderSet);
     }
 
-    private static void AssertFragments(LE3MaterialShaderCompiler compiler, TranslationResult translation, ShaderCompilePlan plan,
+    private static void AssertFragments(MaterialShaderCompiler compiler, TranslationResult translation, ShaderCompilePlan plan,
         bool success, bool complete, LE3ShaderSourceSnapshot sources = null)
     {
         sources ??= translation.SourceSnapshot;
@@ -404,19 +404,19 @@ public class LE3ShaderSetCompletenessTests
         return plan;
     }
 
-    private static ShaderCompilePlan Plan(string planner, LE3MaterialShaderCompiler compiler, TranslationResult translation,
+    private static ShaderCompilePlan Plan(string planner, MaterialShaderCompiler compiler, TranslationResult translation,
         ShouldCacheEnvironmentContext environment = null, Func<ResolvedMaterialCompilationInput, ShaderCompileTarget, bool?> callback = null)
         => planner == "known"
             ? compiler.BuildKnownSubsetCompilePlan(translation, MaterialResource.Create(), environment, callback)
             : compiler.BuildObservedSubsetCompilePlan(translation, MaterialResource.Create(), environment, callback);
 
-    private static (LE3MaterialShaderCompiler, TranslationResult) Ordinary(string name)
+    private static (MaterialShaderCompiler, TranslationResult) Ordinary(string name)
     {
         var (compiler, translation, _) = OrdinarySnapshot(name);
         return (compiler, translation);
     }
 
-    private static (LE3MaterialShaderCompiler, TranslationResult, LE3ShaderSourceSnapshot) OrdinarySnapshot(string name)
+    private static (MaterialShaderCompiler, TranslationResult, LE3ShaderSourceSnapshot) OrdinarySnapshot(string name)
     {
         GlobalTest.Init();
         // The package must outlive the translation; the memory package is intentionally not disposed per test.
@@ -426,7 +426,7 @@ public class LE3ShaderSetCompletenessTests
         color.WriteProperty(new NameProperty("Tint", "ParameterName"));
         material.WriteProperty(new StructProperty("ExpressionInput",
             new PropertyCollection { new ObjectProperty(color.UIndex, "Expression") }, "DiffuseColor"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var sources = MinimalSources();
         var translation = compiler.TranslateMaterialResourceHlsl(sources);
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));

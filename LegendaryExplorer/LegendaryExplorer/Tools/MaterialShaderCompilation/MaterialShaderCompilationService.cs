@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
-using Compiler = LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using Compiler = LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorer.Tools.MaterialShaderCompilation
 {

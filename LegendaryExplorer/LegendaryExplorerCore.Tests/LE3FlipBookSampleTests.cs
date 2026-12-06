@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -93,7 +93,7 @@ public class LE3FlipBookSampleTests
         var imported = new ImportEntry(f.Package, 0, "ImportedFlipBook") { ClassName = "TextureFlipBook", PackageFile = "Donor" };
         f.Package.AddImport(imported); f.Node.WriteProperty(new ObjectProperty(imported.UIndex, "Texture"));
         f.Material.WriteProperty(Input("Opacity", f.Node)); int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material,
+        var compiler = new MaterialShaderCompiler(f.Material,
             resolveTextureImport: _ => throw new AssertFailedException("FlipBook metadata comes from the provider."),
             getTextureMetadata: texture => { reads++; Assert.AreSame(imported, texture); return Metadata(flipBookScale: new Vector2(.25f, .5f)); });
         var result = compiler.TranslateMaterialHlsl(Template());
@@ -107,7 +107,7 @@ public class LE3FlipBookSampleTests
         f.Material.WriteProperty(new ArrayProperty<ObjectProperty>([new(f.Node.UIndex), new(second.UIndex)], "Expressions"));
         f.Material.WriteProperty(Input("EmissiveColor", f.Node)); f.Material.WriteProperty(Input("Opacity", second));
         int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material, getTextureMetadata: texture =>
+        var compiler = new MaterialShaderCompiler(f.Material, getTextureMetadata: texture =>
         { Assert.AreSame(f.Texture, texture); reads++; return Metadata(flipBookScale: new Vector2(.125f, .75f)); });
         var first = compiler.TranslateMaterialHlsl(Template()); Success(first); Assert.AreEqual(1, reads);
         var secondTranslation = compiler.TranslateMaterialHlsl(Template()); Success(secondTranslation); Assert.AreEqual(2, reads);
@@ -243,7 +243,7 @@ public class LE3FlipBookSampleTests
         var sample = f.Package.CreateExport("OrdinarySample", "MaterialExpressionTextureSample", f.Material, indexed: false);
         sample.WriteProperty(new ObjectProperty(f.Texture.UIndex, "Texture"));
         f.Material.WriteProperty(Input("Opacity", sample));
-        var result = new LE3MaterialShaderCompiler(f.Material, getTextureMetadata: _ => Metadata(flipBookScale: new(float.NaN, float.PositiveInfinity)))
+        var result = new MaterialShaderCompiler(f.Material, getTextureMetadata: _ => Metadata(flipBookScale: new(float.NaN, float.PositiveInfinity)))
             .TranslateMaterialHlsl(Template());
         Success(result); Assert.AreEqual(1, result.Uniform2DTextureExpressions.Count);
     }
@@ -256,7 +256,7 @@ public class LE3FlipBookSampleTests
         f.Texture.WriteProperty(new IntProperty(2, "VerticalImages"));
         f.Material.WriteProperty(Input("Opacity", f.Node));
         int resolverCalls = 0;
-        var result = new LE3MaterialShaderCompiler(f.Material, resolveTextureImport: _ => { resolverCalls++; throw new AssertFailedException(); })
+        var result = new MaterialShaderCompiler(f.Material, resolveTextureImport: _ => { resolverCalls++; throw new AssertFailedException(); })
             .TranslateMaterialHlsl(Template());
         Failed(result, "requires effective FlipBookScale");
         Assert.AreEqual(0, resolverCalls);
@@ -313,7 +313,7 @@ public class LE3FlipBookSampleTests
             UniformPixelVectorExpressions = [loaded], UniformPixelScalarExpressions = [], Uniform2DTextureExpressions = result.Uniform2DTextureExpressions.ToArray(),
             UniformCubeTextureExpressions = [], UniformVertexVectorExpressions = [], UniformVertexScalarExpressions = []
         };
-        var comparison = LE3MaterialShaderCompiler.CompareUniformExpressionsWithShaderMap(result, expected);
+        var comparison = MaterialShaderCompiler.CompareUniformExpressionsWithShaderMap(result, expected);
         Assert.IsTrue(comparison.MatchesExpectedUniformExpressions, string.Join("; ", comparison.Errors.Concat(comparison.Differences)));
     }
 
@@ -432,7 +432,7 @@ public class LE3FlipBookSampleTests
         Vector4? unpackMax = null, Vector2? flipBookScale = null) =>
         new(TextureDimension.Texture2D, compression, unpackMin, unpackMax, flipBookScale ?? new Vector2(.25f, .5f));
 
-    private static LE3MaterialShaderCompiler Compiler(TestFixture f, Func<IEntry, TextureCompilationMetadata> getTextureMetadata = null) =>
+    private static MaterialShaderCompiler Compiler(TestFixture f, Func<IEntry, TextureCompilationMetadata> getTextureMetadata = null) =>
         new(f.Material, getTextureMetadata: getTextureMetadata ?? (_ => f.CompilationMetadata));
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static void Success(TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));

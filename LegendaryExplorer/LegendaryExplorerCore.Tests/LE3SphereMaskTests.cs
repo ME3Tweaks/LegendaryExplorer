@@ -24,7 +24,7 @@ public class LE3SphereMaskTests
         var b = package.CreateExport("B", "MaterialExpressionConstant", material, indexed: false); b.WriteProperty(new FloatProperty(1f, "R"));
         var mask = Sphere(package, material, a, b);
         material.WriteProperty(Input("Opacity", mask)); material.WriteProperty(Input("WorldPositionOffset", mask));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(result.PropertyCode["Opacity"], result.PropertyCode["WorldPositionOffset"]);
         string type = half ? "half" : "float";
@@ -46,7 +46,7 @@ public class LE3SphereMaskTests
         var a = Parameter(package, material, "A", 4f); var b = Parameter(package, material, "B", 1f);
         var sphere = Sphere(package, material, a, b); sphere.WriteProperty(new FloatProperty(4f, "AttenuationRadius")); sphere.WriteProperty(new FloatProperty(50f, "HardnessPercent"));
         material.WriteProperty(Input("Opacity", sphere)); material.WriteProperty(Input("WorldPositionOffset", sphere));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var final = (MaterialUniformExpressionClamp)result.UniformPixelScalarExpressions.Last();
         Assert.AreSame(final, result.UniformVertexScalarExpressions.Last());
@@ -87,7 +87,7 @@ public class LE3SphereMaskTests
         var a = Parameter(package, material, "A", 4f); var b = Parameter(package, material, "B", 1f);
         var sphere = Sphere(package, material, a, b); sphere.WriteProperty(new FloatProperty(radius, "AttenuationRadius")); sphere.WriteProperty(new FloatProperty(hardness, "HardnessPercent"));
         material.WriteProperty(Input("Opacity", sphere));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var output = LinearColor.Black; result.UniformPixelScalarExpressions.Last().GetNumberValue(Context(), ref output);
         Assert.AreEqual(expected, output.R);
@@ -104,7 +104,7 @@ public class LE3SphereMaskTests
         var a = package.CreateExport("A", "MaterialExpressionWorldPosition", material, indexed: false);
         var b = package.CreateExport("B", "MaterialExpressionObjectWorldPosition", material, indexed: false);
         var sphere = Sphere(package, material, a, b); material.WriteProperty(Input("Opacity", sphere));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         StringAssert.Contains(result.PropertyCode["Opacity"], $"{type}3 Local0 = (Parameters.WorldPosition - ObjectWorldPositionAndRadius.xyz);");
@@ -130,7 +130,7 @@ public class LE3SphereMaskTests
         if (shape is "A" or "B") sphere.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(0, "Expression") }, shape));
         if (shape == "cycle") sphere.WriteProperty(Input("A", sphere));
         material.WriteProperty(Input("Opacity", sphere));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         if (shape is "A" or "B") CollectionAssert.AreEqual(new[] { "Missing input " + shape }, result.Errors.ToArray());
     }

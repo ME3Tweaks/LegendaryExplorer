@@ -780,7 +780,7 @@ internal sealed class MaterialGraphDocument : IDisposable
     internal static void DeriveFlags(PropertyCollection material)
     {
         var blendMode = Enum.TryParse(material.GetProp<EnumProperty>("BlendMode")?.Value.Name, out EBlendMode mode) ? mode : EBlendMode.BLEND_Opaque;
-        bool translucent = LE3MaterialShaderCompiler.IsTranslucentBlend(blendMode);
+        bool translucent = MaterialShaderCompiler.IsTranslucentBlend(blendMode);
         var distortion = material.GetProp<StructProperty>("Distortion");
         // Not FVector2D::IsNearlyZero, which is each component below KINDA_SMALL_NUMBER
         bool distorts = Connected(distortion) || UsesConstant(distortion) &&

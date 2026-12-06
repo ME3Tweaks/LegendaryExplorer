@@ -194,7 +194,8 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             public int TextureIndex;
             public float UScale;
             public float VScale;
-            public uint Unk; //LE only
+            /// <summary>LE-only bitmask of EMaterialProperty channels reaching this sample (LE2: DiffuseColor = 1&lt;&lt;5, SpecularColor = 1&lt;&lt;7, Normal = 1&lt;&lt;9; LE3: 0).</summary>
+            public uint MaterialPropertyMask; //LE only
         }
 
         public string[] CompileErrors;
@@ -452,7 +453,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                     reader.ReadNumProp(out lookup.TextureIndex, nameof(TextureLookup.TextureIndex));
                     reader.ReadNumProp(out lookup.UScale, nameof(TextureLookup.UScale));
                     reader.ReadNumProp(out lookup.VScale, nameof(TextureLookup.VScale));
-                    reader.ReadNumProp(out lookup.Unk, nameof(TextureLookup.Unk));
+                    reader.ReadNumProp(out lookup.MaterialPropertyMask, nameof(TextureLookup.MaterialPropertyMask));
                     reader.Read();
                     reader.Expect(JsonTokenType.EndObject);
                     return lookup;
@@ -516,7 +517,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                     writer.WriteNumber(nameof(TextureLookup.TextureIndex), texLookup.TextureIndex);
                     writer.WriteNumber(nameof(TextureLookup.UScale), texLookup.UScale);
                     writer.WriteNumber(nameof(TextureLookup.VScale), texLookup.VScale);
-                    writer.WriteNumber(nameof(TextureLookup.Unk), texLookup.Unk);
+                    writer.WriteNumber(nameof(TextureLookup.MaterialPropertyMask), texLookup.MaterialPropertyMask);
                     writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
@@ -1461,7 +1462,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
 
             if (Game.IsLEGame())
             {
-                Serialize(ref tLookup.Unk);
+                Serialize(ref tLookup.MaterialPropertyMask);
             }
         }
         public void Serialize(ref MaterialUniformExpression matExp)

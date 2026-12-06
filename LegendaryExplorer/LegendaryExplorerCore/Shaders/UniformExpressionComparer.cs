@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Shaders;
 
-/// <summary>Read-only, bounded comparison of translator-emitted LE3 serialized uniform trees.</summary>
-internal static class LE3UniformExpressionComparer
+/// <summary>Read-only, bounded comparison of translator-emitted LE serialized uniform trees.</summary>
+internal static class UniformExpressionComparer
 {
     private const int MaximumDepth = 128;
     private const int MaximumVisits = 8192;

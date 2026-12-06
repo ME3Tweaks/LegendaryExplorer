@@ -1677,9 +1677,9 @@ public partial class BinaryInterpreterWPF
             {
                 super.Items.AddRange(
                 [
-                    MakeInt32Node(bin, "unk int 1"),
-                    MakeBoolIntNode(bin, "UniformPixelShaderParameters is well formed?"),
-                    MakeInt32Node(bin, "UniformPixelScalarShaderParameterCount")
+                    MakeBoolIntNode(bin, "UniformPixelScalarShaderParameters is well formed?"),
+                    MakeBoolIntNode(bin, "UniformPixelVectorShaderParameters is well formed?"),
+                    MakeInt32Node(bin, "UniformPixelVectorShaderParametersStartIndex")
                 ]);
             }
             super.Items.Add(FShaderParameter("WrapLightingParameters"));

@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -64,7 +64,7 @@ public class LE3LensFlareVertexFactoryTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3LensMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsFalse(compiler.BuildShouldCacheMaterialContext().UsedWithLensFlare);
         var properties = new PropertyCollection { new BoolProperty(usage, "bUsedWithLensFlare") };
         Assert.AreEqual(usage, compiler.BuildShouldCacheMaterialContext(properties).UsedWithLensFlare);
@@ -83,7 +83,7 @@ public class LE3LensFlareVertexFactoryTests
     public void MissingTransformFailsEvenWhenBothOptionalCamerasArePresent()
     {
         var fields = new[] { "CameraRight", "CameraUp" }.Select((name, i) => Constant(name, (ushort)(i * 16))).ToArray();
-        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder(fields).BindVertexFactoryParameters(Factory));
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder(fields).BindVertexFactoryParameters(Factory));
         StringAssert.Contains(error.Message, "LocalToWorld");
     }
 
@@ -97,7 +97,7 @@ public class LE3LensFlareVertexFactoryTests
         string[] order = ["CameraRight", "CameraUp", "LocalToWorld"];
         var fields = order.Where(f => cameras || f == "LocalToWorld").Reverse().Select((name, i) =>
             new ShaderParameterBinding(name, ShaderParameterBindingKind.Constant, (ushort)(i + 1), (ushort)(i * 32 + 3), (ushort)(16 + i), null)).ToArray();
-        var binder = new LE3ShaderParameterBinder(fields);
+        var binder = new ShaderParameterBinder(fields);
         var reference = new FVertexFactoryParameterRef { VertexFactoryType = Factory, Parameters = binder.BindVertexFactoryParameters(Factory) };
         Assert.AreEqual(0, binder.UnboundParameters.Count);
         using var stream = new MemoryStream(); reference.Serialize(new SerializingContainer(stream, package));
@@ -122,7 +122,7 @@ public class LE3LensFlareVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3LensTyped.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(type, Factory, out var environment);
         string body = "float4x4 LocalToWorld; " + (cameras ? "float4 CameraRight, CameraUp; " : "") +
             $"float4 {environment.Target.EntryPoint}(float4 p:POSITION):SV_Position {{ return mul(LocalToWorld,p)" + (cameras ? " + CameraRight + CameraUp" : "") + "; }";
@@ -151,7 +151,7 @@ public class LE3LensFlareVertexFactoryTests
         Assert.AreEqual(true, factory.SupportsDynamicLighting);
         Assert.IsFalse(TryGetKnownVertexFactoryRegistration(bio, out _));
         Assert.IsFalse(TryGetKnownPermutationEnvironment(VertexType, bio, out _));
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder([]).BindVertexFactoryParameters(bio));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder([]).BindVertexFactoryParameters(bio));
         for (int bits = 0; bits < 32; bits++)
         {
             bool Bit(int n) => (bits & (1 << n)) != 0;
@@ -162,7 +162,7 @@ public class LE3LensFlareVertexFactoryTests
         }
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3BioSpuExclusion.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(VertexType, "FLocalVertexFactory", out var local);
         var candidate = local.CreateCandidate() with { Target = local.Target with { VertexFactoryTypeName = bio,
             VertexFactoryShaderFileName = factory.SourceFileName }, VertexFactoryContext = factory.CreateCacheContext() };

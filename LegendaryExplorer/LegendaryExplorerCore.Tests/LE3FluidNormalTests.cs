@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -83,7 +83,7 @@ public class LE3FluidNormalTests
     {
         using var f = Fixture(); var texture = Texture(f.Package, "Texture2D"); f.Material.WriteProperty(Input("EmissiveColor", f.Node));
         int reads = 0, donorReads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material, resolveTextureImport: _ => { donorReads++; throw new AssertFailedException("No donor read expected."); },
+        var compiler = new MaterialShaderCompiler(f.Material, resolveTextureImport: _ => { donorReads++; throw new AssertFailedException("No donor read expected."); },
             getTextureMetadata: entry => { Assert.AreSame(texture, entry); reads++; return null; }, engineDefaultTexture: texture);
         var result = compiler.TranslateMaterialHlsl(Template());
         Failed(result, "metadata");
@@ -100,13 +100,13 @@ public class LE3FluidNormalTests
         using var f = Fixture(); var texture = Texture(f.Package, className);
         var input = new ResolvedMaterialCompilationInput(f.Material, engineDefaultTexture: texture);
         Assert.AreSame(texture, input.EngineDefaultTexture);
-        var compiler = new LE3MaterialShaderCompiler(input);
+        var compiler = new MaterialShaderCompiler(input);
         Assert.AreSame(texture, compiler.CompilationInput.EngineDefaultTexture);
 
         using var foreignPackage = MEPackageHandler.CreateMemoryEmptyPackage("LE3FluidForeign.pcc", MEGame.LE3);
         var foreignTexture = Texture(foreignPackage, className);
         Assert.ThrowsExactly<ArgumentException>(() => new ResolvedMaterialCompilationInput(f.Material, engineDefaultTexture: foreignTexture));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3MaterialShaderCompiler(f.Material, engineDefaultTexture: foreignTexture));
+        Assert.ThrowsExactly<ArgumentException>(() => new MaterialShaderCompiler(f.Material, engineDefaultTexture: foreignTexture));
     }
 
     [TestMethod]
@@ -134,7 +134,7 @@ public class LE3FluidNormalTests
         unrelated.WriteProperty(new FloatProperty(1f, "R"));
         f.Material.WriteProperty(Input("EmissiveColor", unrelated));
         int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material, getTextureMetadata: _ => { reads++; throw new AssertFailedException(); });
+        var compiler = new MaterialShaderCompiler(f.Material, getTextureMetadata: _ => { reads++; throw new AssertFailedException(); });
         var result = compiler.TranslateMaterialHlsl(Template());
         Success(result); Assert.AreEqual(0, reads); Assert.AreEqual(0u, result.NumUserTexCoords);
         Assert.IsFalse(result.UsesTime);
@@ -185,7 +185,7 @@ public class LE3FluidNormalTests
         var instance = instancePackage.CreateExport("Instance", "MaterialInstanceConstant", indexed: false);
         var input = new ResolvedMaterialCompilationInput(f.Material, requestedMaterialInstance: instance, engineDefaultTexture: texture);
         int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(input, getTextureMetadata: entry => { Assert.AreSame(texture, entry); reads++; return new(TextureDimension.Texture2D); });
+        var compiler = new MaterialShaderCompiler(input, getTextureMetadata: entry => { Assert.AreSame(texture, entry); reads++; return new(TextureDimension.Texture2D); });
         f.Material.WriteProperty(Input("EmissiveColor", f.Node));
         var first = compiler.TranslateMaterialHlsl(Template(), half);
         var second = compiler.TranslateMaterialHlsl(Template(), half);
@@ -215,7 +215,7 @@ public class LE3FluidNormalTests
     private static ExportEntry Texture(IMEPackage package, string className) => package.CreateExport("EngineDefault", className, indexed: false);
     private static ExportEntry Junk(IMEPackage package, ExportEntry material, string className) => package.CreateExport("Ignored", className, material, indexed: false);
     private static StructProperty Input(string name, ExportEntry node) => new("ExpressionInput", new PropertyCollection { new ObjectProperty(node.UIndex, "Expression") }, name);
-    private static LE3MaterialShaderCompiler Compiler(ExportEntry material, IEntry texture, Func<IEntry, TextureCompilationMetadata> metadata) =>
+    private static MaterialShaderCompiler Compiler(ExportEntry material, IEntry texture, Func<IEntry, TextureCompilationMetadata> metadata) =>
         new(material, getTextureMetadata: metadata, engineDefaultTexture: texture);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static void Success(TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));

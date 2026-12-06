@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -115,7 +115,7 @@ public class LE3ParityRoundTests
         var material = package.CreateExport(materialName, "Material", owner, indexed: false);
         // Special engine materials pass every vertex-factory usage gate, so the owner gate is the only variable.
         material.WriteProperty(new BoolProperty(true, "bUsedAsSpecialEngineMaterial"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsTrue(TryGetKnownPermutationEnvironment(shaderType, vertexFactory, out var environment), shaderType + " / " + vertexFactory);
         return compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(Template()), MaterialResource.Create(), [environment.CreateCandidate()]);
     }
@@ -131,7 +131,7 @@ public class LE3ParityRoundTests
         var offset = package.CreateExport("Offset", "MaterialExpressionVectorParameter", material, indexed: false);
         offset.WriteProperty(new NameProperty("Offset", "ParameterName"));
         material.WriteProperty(Input("WorldPositionOffset", offset.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.PropertyCode.ContainsKey("WorldPositionOffset"));
         StringAssert.Contains(result.PropertyCode["WorldPositionOffset"], "UniformVertexVector_0");
@@ -154,7 +154,7 @@ public class LE3ParityRoundTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParityWpoNone.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsFalse(result.PropertyCode.ContainsKey("WorldPositionOffset"));
         Assert.AreEqual(0, result.UniformVertexVectorExpressions.Count);
@@ -169,7 +169,7 @@ public class LE3ParityRoundTests
         material.WriteProperty(ConstantVectorInput("AnisotropicDirection", 11, 12, 13));
         material.WriteProperty(ConstantVectorInput("WorldPositionOffset", 21, 22, 23));
         material.WriteProperty(ConstantVectorInput("WrapLightingCoefficients", 31, 32, 33));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var keys = result.PropertyCode.Keys.ToList();
         Assert.IsTrue(keys.IndexOf("AnisotropicDirection") >= 0 && keys.IndexOf("AnisotropicDirection") < keys.IndexOf("WorldPositionOffset"));
@@ -187,7 +187,7 @@ public class LE3ParityRoundTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParityWpoConstant.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(ConstantVectorInput("WorldPositionOffset", 1.5f, -2, 3));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn float3(1.50000000,-2.00000000,3.00000000)", result.PropertyCode["WorldPositionOffset"]);
         Assert.AreEqual(0, result.UniformVertexVectorExpressions.Count + result.UniformVertexScalarExpressions.Count);
@@ -196,11 +196,11 @@ public class LE3ParityRoundTests
         Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);
         // Same Vector constant layout as Normal.
         material.WriteProperty(ConstantVectorInput("Normal", 1.5f, -2, 3));
-        var normal = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var normal = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(result.PropertyCode["WorldPositionOffset"], normal.PropertyCode["Normal"]);
         // A UseConstant input with no authored Constant defaults to zero.
         material.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new BoolProperty(true, "UseConstant") }, "WorldPositionOffset"));
-        var zero = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var zero = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(zero.Success, string.Join("; ", zero.Errors));
         Assert.AreEqual("\treturn float3(0.00000000,0.00000000,0.00000000)", zero.PropertyCode["WorldPositionOffset"]);
     }
@@ -214,11 +214,11 @@ public class LE3ParityRoundTests
         var node = package.CreateExport("Offset", "MaterialExpressionConstant3Vector", archetype, indexed: false);
         archetype.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(node.UIndex, "Expression") }, "WorldPositionOffset"));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var failed = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var failed = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsFalse(failed.Success); Assert.IsNull(failed.MaterialHlsl);
         StringAssert.Contains(string.Join("; ", failed.Errors), "inherited expression reference requiring graph/package resolution");
         archetype.WriteProperty(ConstantVectorInput("WorldPositionOffset", 4, 5, 6));
-        var constant = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var constant = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(constant.Success, string.Join("; ", constant.Errors));
         Assert.AreEqual("\treturn float3(4.00000000,5.00000000,6.00000000)", constant.PropertyCode["WorldPositionOffset"]);
     }
@@ -251,7 +251,7 @@ public class LE3ParityRoundTests
             var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParityCompression.pcc", MEGame.LE3);
             var material = TextureMaterial(package);
             var metadata = new TextureCompilationMetadata(TextureDimension.Texture2D, settings, new Vector4(-2, -3, -4, -5), new Vector4(7, 8, 9, 10));
-            return new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => metadata).TranslateMaterialHlsl(Template(), half);
+            return new MaterialShaderCompiler(material, getTextureMetadata: _ => metadata).TranslateMaterialHlsl(Template(), half);
         }
     }
 
@@ -265,7 +265,7 @@ public class LE3ParityRoundTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParityCompressionRejected.pcc", MEGame.LE3);
         var material = TextureMaterial(package);
         var metadata = new TextureCompilationMetadata(TextureDimension.Texture2D, compression);
-        var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => metadata).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => metadata).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         StringAssert.Contains(string.Join("; ", result.Errors), "CompressionSettings=" + compression);
     }
@@ -300,7 +300,7 @@ public class LE3ParityRoundTests
         var parameters = (StaticParameterSet)Guid.Empty;
         // Shipping example: Tbomb_Inst01 stores Detail_Spec=4 (TC_Grayscale) on a normal parameter.
         parameters.NormalParameters = [new() { ParameterName = "Detail_Spec", CompressionSettings = value, bOverride = false }];
-        var result = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(supported, result.Success, string.Join("; ", result.Errors));
         if (!supported) StringAssert.Contains(string.Join("; ", result.Errors), "CompressionSettings=" + name);
     }
@@ -326,14 +326,14 @@ public class LE3ParityRoundTests
         multiply.WriteProperty(Input("A", toggle.UIndex));
         multiply.WriteProperty(Input("B", sibling.UIndex));
         material.WriteProperty(new ArrayProperty<ObjectProperty>([new(connected.UIndex), new(toggle.UIndex), new(sibling.UIndex), new(multiply.UIndex)], "Expressions"));
-        var baseline = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var baseline = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(baseline.Success, string.Join("; ", baseline.Errors));
 
         var parameters = (StaticParameterSet)Guid.Empty;
         parameters.StaticSwitchParameters = [new() { ParameterName = "Dry_or_Wet", Value = switchValue, bOverride = true }];
         // Through an arithmetic consumer: Multiply still compiles its scalar sibling, then yields -1 silently.
         material.WriteProperty(Input("EmissiveColor", multiply.UIndex));
-        var viaMultiply = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
+        var viaMultiply = new MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(viaMultiply.Success, string.Join("; ", viaMultiply.Errors));
         Assert.AreEqual(baseline.PropertyCode["EmissiveColor"], viaMultiply.PropertyCode["EmissiveColor"]);
         // The sibling is compiled but never accessed (Mul returns -1 before GetParameterCode), so its
@@ -343,13 +343,13 @@ public class LE3ParityRoundTests
 
         // Directly at a root: the default replaces -1, exactly as for a disconnected root.
         material.WriteProperty(Input("EmissiveColor", toggle.UIndex));
-        var direct = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
+        var direct = new MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(direct.Success, string.Join("; ", direct.Errors));
         Assert.AreEqual(baseline.PropertyCode["EmissiveColor"], direct.PropertyCode["EmissiveColor"]);
 
         // The connected side still compiles normally.
         parameters.StaticSwitchParameters[0].Value = connectA;
-        var selected = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
+        var selected = new MaterialShaderCompiler(material, parameters).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(selected.Success, string.Join("; ", selected.Errors));
         Assert.AreNotEqual(baseline.PropertyCode["EmissiveColor"], selected.PropertyCode["EmissiveColor"]);
     }
@@ -365,7 +365,7 @@ public class LE3ParityRoundTests
         multiply.WriteProperty(Input("A", constant.UIndex));
         material.WriteProperty(Input("EmissiveColor", multiply.UIndex));
         // Expression Compile checks the connection itself (Errorf "Missing Multiply input B").
-        Assert.IsFalse(new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template()).Success);
+        Assert.IsFalse(new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template()).Success);
     }
 
     // ---- Helpers ----------------------------------------------------------------------------------------------
@@ -411,7 +411,7 @@ public class LE3ParityRoundTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3BlendMacroTest.pcc", MEGame.LE3);
         var material = package.CreateExport("BlendMaterial", "Material", indexed: false);
         material.WriteProperty(new EnumProperty(blendMode, "EBlendMode", MEGame.LE3, "BlendMode"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var macros = compiler.BuildProvisionalMaterialMacros(MaterialResource.Create(), compiler.AnalyzeGraph());
         var blending = macros.Keys.Where(k => k.StartsWith("MATERIALBLENDING_", StringComparison.Ordinal)).ToArray();
         CollectionAssert.AreEqual(new[] { expectedMacro }, blending, blendMode);
@@ -438,7 +438,7 @@ public class LE3ParityRoundTests
         material.WriteProperty(new EnumProperty(blendMode, "EBlendMode", MEGame.LE3, "BlendMode"));
         material.WriteProperty(new BoolProperty(oneLayer, "bUseOneLayerDistortion"));
         material.WriteProperty(new BoolProperty(usesDistortion, "bUsesDistortion"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var macros = compiler.BuildProvisionalMaterialMacros(MaterialResource.Create(), compiler.AnalyzeGraph());
         Assert.AreEqual(expected, macros.ContainsKey("MATERIAL_ONELAYERDISTORTION"));
         if (expected) Assert.AreEqual("1", macros["MATERIAL_ONELAYERDISTORTION"]);

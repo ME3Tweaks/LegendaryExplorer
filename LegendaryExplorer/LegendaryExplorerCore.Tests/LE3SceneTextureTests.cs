@@ -19,7 +19,7 @@ public class LE3SceneTextureTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var scene = Scene(package, material, align); material.WriteProperty(Input("EmissiveColor", scene));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneColor); Assert.IsFalse(result.UsesSceneDepth);
         Assert.IsFalse(result.ForcesFloatTexCoords); Assert.IsFalse(result.UsesTime); Assert.AreEqual(0u, result.NumUserTexCoords);
         StringAssert.Contains(result.PropertyCode["EmissiveColor"], $"{(half ? "half4" : "float4")} Local0 = tex2D(SceneColorTexture,float2(ScreenAlignedPosition(Parameters.ScreenPosition).xy));");
@@ -41,7 +41,7 @@ public class LE3SceneTextureTests
         var uv = package.CreateExport("Uv", width == 1 ? "MaterialExpressionConstant" : $"MaterialExpressionConstant{width}Vector", material, indexed: false);
         uv.WriteProperty(new FloatProperty(.25f, "R")); if (width > 1) uv.WriteProperty(new FloatProperty(.75f, "G"));
         var scene = Scene(package, material, align); scene.WriteProperty(Input("Coordinates", uv)); material.WriteProperty(Input("EmissiveColor", scene));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), useHalfTypes: true);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), useHalfTypes: true);
         Assert.AreEqual(width <= 2, result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneColor);
         if (width > 2) { Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "Coercion failed:"); return; }
         string code = width == 1 ? "float2(float(0.25000000),float(0.25000000))" : "float2(0.25000000,0.75000000)";
@@ -63,7 +63,7 @@ public class LE3SceneTextureTests
             case "numbered": scene.WriteProperty(new EnumProperty(new NameReference("SceneTex_Lighting", 1), "ESceneTextureType", MEGame.LE3, "SceneTextureType")); break;
             default: scene.WriteProperty(new IntProperty(0, "SceneTextureType")); break;
         }
-        material.WriteProperty(Input("EmissiveColor", scene)); var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        material.WriteProperty(Input("EmissiveColor", scene)); var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsFalse(result.UsesSceneColor); Assert.IsNull(result.MaterialHlsl);
         CollectionAssert.AreEqual(new[] { "Scene texture type not supported." }, result.Errors.ToArray());
     }
@@ -75,7 +75,7 @@ public class LE3SceneTextureTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var scene = Scene(package, material, false);
         if (unsupportedType) scene.WriteProperty(new ByteProperty(1, "SceneTextureType"));
-        material.WriteProperty(Input("WorldPositionOffset", scene)); var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        material.WriteProperty(Input("WorldPositionOffset", scene)); var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsFalse(result.UsesSceneColor);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, result.Errors.ToArray());
     }
@@ -96,7 +96,7 @@ public class LE3SceneTextureTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         material.WriteProperty(new EnumProperty(blend, "EBlendMode", MEGame.LE3, "BlendMode")); material.WriteProperty(new BoolProperty(effect, "bUsedWithMaterialEffect"));
         var scene = Scene(package, material, false); material.WriteProperty(Input("EmissiveColor", scene));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(success, result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneColor);
         if (!success) CollectionAssert.AreEqual(new[] { "Only transparent materials can read from scene color." }, result.Errors.ToArray());
     }
@@ -106,7 +106,7 @@ public class LE3SceneTextureTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); material.WriteProperty(new BoolProperty(true, "bUsedWithDecals"));
         var scene = Scene(package, material, false); var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false);
-        material.WriteProperty(Input("EmissiveColor", scene)); material.WriteProperty(Input("Opacity", depth)); var compiler = new LE3MaterialShaderCompiler(material);
+        material.WriteProperty(Input("EmissiveColor", scene)); material.WriteProperty(Input("Opacity", depth)); var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialResourceHlsl(Template()); Assert.IsTrue(result.UsesSceneDepth); Assert.IsTrue(result.UsesSceneColor);
         CollectionAssert.AreEqual(new[] { "Only transparent materials can read from scene depth.", "Only transparent materials can read from scene color.", "Materials used with decals must not read from scene color." }, result.Errors.ToArray());
         material.WriteProperty(new BoolProperty(true, "bUsedWithMaterialEffect")); result = compiler.TranslateMaterialResourceHlsl(Template());
@@ -125,7 +125,7 @@ public class LE3SceneTextureTests
         var uv = package.CreateExport("Uv", "MaterialExpressionConstant2Vector", material, indexed: false);
         var scene = Scene(package, material, false); scene.WriteProperty(Input("Coordinates", uv));
         var add = package.CreateExport("Sum", "MaterialExpressionAdd", material, indexed: false); add.WriteProperty(Input("A", sceneFirst ? scene : screen)); add.WriteProperty(Input("B", sceneFirst ? screen : scene));
-        material.WriteProperty(Input("EmissiveColor", add)); var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        material.WriteProperty(Input("EmissiveColor", add)); var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneColor);
         Assert.AreEqual(sceneFirst, result.PropertyCode["EmissiveColor"].Contains(" * DynamicScale.xy", StringComparison.Ordinal));
     }
@@ -138,7 +138,7 @@ public class LE3SceneTextureTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var screen = package.CreateExport("Screen", "MaterialExpressionScreenPosition", material, indexed: false); screen.WriteProperty(new BoolProperty(true, "ScreenAlign")); material.WriteProperty(Input("Normal", screen));
         var uv = package.CreateExport("Uv", "MaterialExpressionConstant2Vector", material, indexed: false); var scene = Scene(package, material, false); scene.WriteProperty(Input("Coordinates", uv)); material.WriteProperty(Input("EmissiveColor", scene));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); StringAssert.Contains(result.PropertyCode["EmissiveColor"], " * DynamicScale.xy");
     }
 
@@ -150,7 +150,7 @@ public class LE3SceneTextureTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var scene = Scene(package, material, false);
         var zero = package.CreateExport("Zero", "MaterialExpressionConstant", material, indexed: false); var branch = package.CreateExport("Branch", "MaterialExpressionStaticSwitchParameter", material, indexed: false);
         branch.WriteProperty(new NameProperty("ReadScene", "ParameterName")); branch.WriteProperty(new BoolProperty(active, "DefaultValue")); branch.WriteProperty(Input("A", scene)); branch.WriteProperty(Input("B", zero)); material.WriteProperty(Input("EmissiveColor", branch));
-        var compiler = new LE3MaterialShaderCompiler(material); var result = compiler.TranslateMaterialResourceHlsl(Template());
+        var compiler = new MaterialShaderCompiler(material); var result = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(!active, result.Success, string.Join("; ", result.Errors)); Assert.AreEqual(active, result.UsesSceneColor);
         material.WriteProperty(Input("EmissiveColor", zero)); result = compiler.TranslateMaterialResourceHlsl(Template()); Assert.IsTrue(result.Success); Assert.IsFalse(result.UsesSceneColor);
     }
@@ -164,7 +164,7 @@ public class LE3SceneTextureTests
         var screen = package.CreateExport("Screen", "MaterialExpressionScreenPosition", material, indexed: false); screen.WriteProperty(new BoolProperty(true, "ScreenAlign"));
         var first = package.CreateExport("First", "MaterialExpressionAdd", material, indexed: false); first.WriteProperty(Input("A", scene)); first.WriteProperty(Input("B", screen));
         var repeated = package.CreateExport("Repeated", "MaterialExpressionAdd", material, indexed: false); repeated.WriteProperty(Input("A", first)); repeated.WriteProperty(Input("B", scene)); material.WriteProperty(Input("EmissiveColor", repeated));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(1, result.PropertyCode["EmissiveColor"].Split("tex2D(SceneColorTexture,").Length - 1);
         Assert.AreEqual(1, result.PropertyCode["EmissiveColor"].Split(" * DynamicScale.xy").Length - 1);
     }
@@ -176,7 +176,7 @@ public class LE3SceneTextureTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var scene = Scene(package, material, false);
         if (enumType) scene.WriteProperty(new EnumProperty("SceneTex_Lighting", "ESceneTextureType", MEGame.LE3, "SceneTextureType")); else scene.WriteProperty(new ByteProperty(0, "SceneTextureType"));
-        material.WriteProperty(Input("EmissiveColor", scene)); var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        material.WriteProperty(Input("EmissiveColor", scene)); var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneColor);
     }
 
@@ -185,7 +185,7 @@ public class LE3SceneTextureTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var scene = Scene(package, material, false);
         material.WriteProperty(new EnumProperty("BLEND_Unknown", "EBlendMode", MEGame.LE3, "BlendMode")); material.WriteProperty(Input("EmissiveColor", scene));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsTrue(result.UsesSceneColor);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsTrue(result.UsesSceneColor);
         StringAssert.Contains(string.Join("; ", result.Errors), "Unknown LE3 blend mode BLEND_Unknown.");
     }
     private static IMEPackage Package() => MEPackageHandler.CreateMemoryEmptyPackage("LE3SceneTexture.pcc", MEGame.LE3);

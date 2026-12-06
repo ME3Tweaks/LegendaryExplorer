@@ -24,7 +24,7 @@ public class LE3VectorParameterDefaultTests
         material.WriteProperty(MaskedInput("DiffuseColor", zeroAlpha.UIndex, r: true, g: true, b: true));
         material.WriteProperty(MaskedInput("SpecularColor", authored.UIndex, r: true, g: true, b: true));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var uniforms = result.UniformPixelVectorExpressions.Cast<MaterialUniformExpressionVectorParameter>().ToArray();
@@ -47,7 +47,7 @@ public class LE3VectorParameterDefaultTests
         var parameter = VectorParameter(package, material, "Vector", "AlphaDefault");
         material.WriteProperty(MaskedInput("Opacity", parameter.UIndex, a: true));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(1, result.UniformPixelVectorExpressions.Count);
@@ -66,7 +66,7 @@ public class LE3VectorParameterDefaultTests
         var meshEmitter = package.CreateExport("EmitterColor", "MaterialExpressionMeshEmitterVertexColor", material, indexed: false);
         material.WriteProperty(Input("EmissiveColor", meshEmitter.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(MinimalTemplate());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(MinimalTemplate());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var uniforms = result.UniformPixelVectorExpressions.Cast<MaterialUniformExpressionVectorParameter>().ToArray();
@@ -89,7 +89,7 @@ public class LE3VectorParameterDefaultTests
         material.WriteProperty(MaskedInput("DiffuseColor", explicitOne.UIndex, r: true, g: true, b: true));
         material.WriteProperty(MaskedInput("SpecularColor", explicitZero.UIndex, r: true, g: true, b: true));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var uniforms = result.UniformPixelVectorExpressions.Cast<MaterialUniformExpressionVectorParameter>().ToArray();

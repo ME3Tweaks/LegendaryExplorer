@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -40,7 +40,7 @@ public class LE3MovieTextureTests
     public void MovieReferenceNeedsMetadataAndMetadataMustBeTexture2D()
     {
         var f = Fixture("TextureMovie"); f.Material.WriteProperty(Input("EmissiveColor", f.Node));
-        var withoutProvider = new LE3MaterialShaderCompiler(f.Material).TranslateMaterialHlsl(Template());
+        var withoutProvider = new MaterialShaderCompiler(f.Material).TranslateMaterialHlsl(Template());
         Failed(withoutProvider, "supply texture compilation metadata");
 
         var wrongDimension = Compile(f.Material, _ => new(TextureDimension.TextureCube));
@@ -76,7 +76,7 @@ public class LE3MovieTextureTests
         var textureImport = new ImportEntry(f.Package, 0, "Movie") { ClassName = "TextureMovie", PackageFile = "Donor" };
         f.Package.AddImport(textureImport); f.Node.WriteProperty(new ObjectProperty(textureImport.UIndex, "Texture"));
         f.Material.WriteProperty(Input("EmissiveColor", f.Node)); int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material,
+        var compiler = new MaterialShaderCompiler(f.Material,
             resolveTextureImport: _ => throw new AssertFailedException("The metadata provider owns imported texture lookup."),
             getTextureMetadata: entry => { reads++; Assert.AreSame(textureImport, entry); return new(TextureDimension.Texture2D); });
         var result = compiler.TranslateMaterialHlsl(Template()); Success(result);
@@ -144,7 +144,7 @@ public class LE3MovieTextureTests
         second.WriteProperty(new ObjectProperty(f.Texture.UIndex, "Texture"));
         f.Material.WriteProperty(new ArrayProperty<ObjectProperty>([new(f.Node.UIndex), new(second.UIndex)], "Expressions"));
         f.Material.WriteProperty(Input("EmissiveColor", f.Node)); f.Material.WriteProperty(Input("Opacity", second)); int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material, getTextureMetadata: _ => { reads++; return new(TextureDimension.Texture2D); });
+        var compiler = new MaterialShaderCompiler(f.Material, getTextureMetadata: _ => { reads++; return new(TextureDimension.Texture2D); });
         var first = compiler.TranslateMaterialHlsl(Template()); Success(first);
         Assert.AreEqual(1, reads); Assert.AreEqual(1, first.Uniform2DTextureExpressions.Count); Assert.AreEqual(1, first.UniformExpressionTextures.Count);
         Success(compiler.TranslateMaterialHlsl(Template())); Assert.AreEqual(2, reads);
@@ -192,7 +192,7 @@ public class LE3MovieTextureTests
     { new ObjectProperty(expression.UIndex, "Expression") }, name);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static TranslationResult Compile(ExportEntry material, Func<IEntry, TextureCompilationMetadata> metadata, bool half = false) =>
-        new LE3MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template(), half);
+        new MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template(), half);
     private static void Success(TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
     private static void Failed(TranslationResult result, string text) { Assert.IsFalse(result.Success); StringAssert.Contains(string.Join("; ", result.Errors), text); }
 }

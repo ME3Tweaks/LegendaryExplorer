@@ -5,7 +5,7 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Shaders;
 
@@ -14,7 +14,7 @@ namespace LegendaryExplorerCore.Shaders;
 /// same translation that produced the map, in the field layout the game serializes. The same call serves
 /// a base Material and an instance's static permutation resource; only the ID differs.
 /// </summary>
-public static class LE3MaterialResourceBuilder
+public static class MaterialResourceBuilder
 {
     /// <param name="translation">A successful material-resource translation.</param>
     /// <param name="id">The resource ID. For a base Material this is the shader map key's BaseMaterialId.</param>
@@ -96,6 +96,9 @@ public static class LE3MaterialResourceBuilder
         var lookups = new List<MaterialResource.TextureLookup>();
         var expressions = material.GetProperty<ArrayProperty<ObjectProperty>>("Expressions");
         if (expressions == null) return [];
+        Dictionary<int, uint> le2PropertyMasks = material.Game == MEGame.LE2
+            ? translation.Compiler.ComputeLE2TextureLookupPropertyMasks()
+            : null;
         foreach (var reference in expressions)
         {
             if (!package.TryGetEntry(reference.Value, out var entry) || entry is not ExportEntry expression ||
@@ -135,7 +138,8 @@ public static class LE3MaterialResourceBuilder
             if (textureIndex < 0) continue;
             lookups.Add(new MaterialResource.TextureLookup
             {
-                TexCoordIndex = coordinateIndex, TextureIndex = textureIndex, UScale = uScale, VScale = vScale, Unk = 0
+                TexCoordIndex = coordinateIndex, TextureIndex = textureIndex, UScale = uScale, VScale = vScale,
+                MaterialPropertyMask = le2PropertyMasks != null ? le2PropertyMasks.GetValueOrDefault(expression.UIndex) : 0
             });
         }
         return lookups.ToArray();

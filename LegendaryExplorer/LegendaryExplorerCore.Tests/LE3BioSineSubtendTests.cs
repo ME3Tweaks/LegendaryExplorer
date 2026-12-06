@@ -55,7 +55,7 @@ public class LE3BioSineSubtendTests
         var operation = SineSubtend(package, material, a, b);
         material.WriteProperty(Input("Opacity", operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -84,7 +84,7 @@ public class LE3BioSineSubtendTests
         string property = vertex ? "WorldPositionOffset" : "Opacity";
         material.WriteProperty(Input(property, operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string code = result.PropertyCode[property];
@@ -113,7 +113,7 @@ public class LE3BioSineSubtendTests
         string property = vertex ? "WorldPositionOffset" : "Opacity";
         material.WriteProperty(Input(property, operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.UsesTime);
@@ -142,7 +142,7 @@ public class LE3BioSineSubtendTests
         if (!missingB) operation.WriteProperty(Input("B", timeB));
         material.WriteProperty(Input("Opacity", operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsFalse(result.Success);
         CollectionAssert.AreEqual(new[] { missingA ? "Missing SineSubtend input A" : "Missing SineSubtend input B" }, result.Errors.ToArray());
@@ -162,7 +162,7 @@ public class LE3BioSineSubtendTests
         var operation = SineSubtend(package, material, a, b);
         material.WriteProperty(Input("Opacity", operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var tree = result.UniformPixelScalarExpressions.OfType<MaterialUniformExpressionBIOSineSubtend>().Single();
@@ -191,7 +191,7 @@ public class LE3BioSineSubtendTests
         material.WriteProperty(Input("Opacity", operation));
         if (includeVertex) material.WriteProperty(Input("WorldPositionOffset", operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var pixel = result.UniformPixelScalarExpressions.OfType<MaterialUniformExpressionBIOSineSubtend>().Single();
@@ -213,7 +213,7 @@ public class LE3BioSineSubtendTests
         material.WriteProperty(Input("Opacity", ab));
         material.WriteProperty(Input("DiffusePower", ba));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var trees = result.UniformPixelScalarExpressions.OfType<MaterialUniformExpressionBIOSineSubtend>().ToArray();
@@ -300,14 +300,14 @@ public class LE3BioSineSubtendTests
         operation.WriteProperty(Input("B", constant));
         material.WriteProperty(Input("Opacity", operation));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
         Assert.IsTrue(result.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
     }
 
-    private static LE3MaterialShaderCompiler.TranslationResult TranslateConstants(int widthA, int widthB)
+    private static MaterialShaderCompiler.TranslationResult TranslateConstants(int widthA, int widthB)
     {
         GlobalTest.Init();
         using var package = Package();
@@ -316,7 +316,7 @@ public class LE3BioSineSubtendTests
         var b = Constant(package, material, widthB, 0.5f);
         var operation = SineSubtend(package, material, a, b);
         material.WriteProperty(Input("Opacity", operation));
-        return new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        return new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
     }
 
     private static void AssertSineSubtendCode(string code)

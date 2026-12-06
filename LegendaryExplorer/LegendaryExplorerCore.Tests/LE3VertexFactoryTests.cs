@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -52,7 +52,7 @@ public class LE3VertexFactoryTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ApexMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsFalse(compiler.BuildShouldCacheMaterialContext().UsedWithAPEXMeshes);
         var properties = new PropertyCollection { new BoolProperty(usage, "bUsedWithAPEXMeshes") };
         Assert.AreEqual(usage, compiler.BuildShouldCacheMaterialContext(properties).UsedWithAPEXMeshes);
@@ -99,7 +99,7 @@ public class LE3VertexFactoryTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FactoryMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var defaults = compiler.BuildShouldCacheMaterialContext();
         Assert.IsFalse(defaults.UsedWithMorphTargets); Assert.IsFalse(defaults.UsedWithInstancedMeshes);
         Assert.IsFalse(defaults.UsedWithSplineMeshes);
@@ -157,7 +157,7 @@ public class LE3VertexFactoryTests
     [TestMethod]
     public void ExactBinderDispatchCannotSilentlyUseLocalForUnknownFactories()
     {
-        var binder = new LE3ShaderParameterBinder([]);
+        var binder = new ShaderParameterBinder([]);
         Assert.IsInstanceOfType<FLocalVertexFactoryShaderParameters>(binder.BindVertexFactoryParameters("FLocalVertexFactory"));
         Assert.ThrowsExactly<ArgumentNullException>(() => binder.BindVertexFactoryParameters(null));
         foreach (string name in new[] { "Unknown", "", "flocalvertexfactory", "FLocalDecalVertexFactoryApex" })
@@ -168,9 +168,9 @@ public class LE3VertexFactoryTests
     [TestMethod]
     public void InstancedBinderRequiresTranslationButAllowsAllOtherFieldsToBeOptimizedOut()
     {
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder([])
+        Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder([])
             .BindVertexFactoryParameters("FInstancedStaticMeshVertexFactory"));
-        var binder = new LE3ShaderParameterBinder([Constant("InstancedViewTranslation", 64)]);
+        var binder = new ShaderParameterBinder([Constant("InstancedViewTranslation", 64)]);
         var parameters = (FInstancedStaticMeshVertexFactoryShaderParameters)binder.BindVertexFactoryParameters("FInstancedStaticMeshVertexFactory");
         Assert.AreEqual((ushort)64, parameters.InstancedViewTranslation.BaseIndex);
         Assert.AreEqual(default(FShaderParameter), parameters.LocalToWorld);
@@ -184,14 +184,14 @@ public class LE3VertexFactoryTests
     [DataRow("InstancedPreViewTranslation")]
     public void ParticleBinderKeepsOptionalFieldsIndependentAndDoesNotInventALocalPrefix(string present)
     {
-        var binder = new LE3ShaderParameterBinder([Constant(present, 48)]);
+        var binder = new ShaderParameterBinder([Constant(present, 48)]);
         var parameters = binder.BindVertexFactoryParameters("FParticleInstancedMeshVertexFactory");
         Assert.AreEqual(typeof(FParticleInstancedMeshVertexFactoryShaderParameters), parameters.GetType());
         foreach (string name in FactoryFields("FParticleInstancedMeshVertexFactory", true))
             Assert.AreEqual(name == present ? (ushort)16 : (ushort)0,
                 ((FShaderParameter)parameters.GetType().GetField(name).GetValue(parameters)).NumBytes);
         Assert.AreEqual(0, binder.UnboundParameters.Count);
-        var foreign = new LE3ShaderParameterBinder([Constant("LocalToWorld", 64)]);
+        var foreign = new ShaderParameterBinder([Constant("LocalToWorld", 64)]);
         foreign.BindVertexFactoryParameters("FParticleInstancedMeshVertexFactory");
         Assert.AreEqual("LocalToWorld", foreign.UnboundParameters.Single().Name);
     }
@@ -206,7 +206,7 @@ public class LE3VertexFactoryTests
         string[] names = FactoryFields(factoryName, true);
         var allocations = names.Select((name, index) => new ShaderParameterBinding(name,
             ShaderParameterBindingKind.Constant, (ushort)(index + 1), (ushort)(index * 32), (ushort)(index + 4), null)).ToArray();
-        var binder = new LE3ShaderParameterBinder(allocations);
+        var binder = new ShaderParameterBinder(allocations);
         var reference = new FVertexFactoryParameterRef
         {
             VertexFactoryType = factoryName, Parameters = binder.BindVertexFactoryParameters(factoryName)
@@ -267,7 +267,7 @@ public class LE3VertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FactoryMissingBinding.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         Assert.IsTrue(TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", factoryName, out var environment));
         var names = FactoryFields(factoryName, false).Where(name => name != missing).ToArray();
         var sources = Sources(environment.Target, names);
@@ -320,7 +320,7 @@ public class LE3VertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FactoryTypedArchives.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         Assert.IsTrue(TryGetKnownPermutationEnvironment(shaderName, factoryName, out var environment));
         foreach (bool optionalPresent in new[] { false, true })
         {
@@ -392,7 +392,7 @@ public class LE3VertexFactoryTests
                 "FLocalVertexFactoryApex" or "FGPUSkinVertexFactoryApex" => "bUsedWithAPEXMeshes",
                 _ => "bUsedWithInstancedMeshes"
             }));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialHlsl(Template());
             var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), [environment.CreateCandidate()]);
             Assert.IsTrue(plan.Success, string.Join("; ", plan.Errors)); Assert.AreEqual(usage ? 1 : 0, plan.Jobs.Count);

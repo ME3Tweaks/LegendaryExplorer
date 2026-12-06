@@ -5,7 +5,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -29,7 +29,7 @@ public class LE3FactoryLeafTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Leaf(package, material, kind);
         string property = vertex ? "WorldPositionOffset" : "EmissiveColor"; material.WriteProperty(Input(property, node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
         Assert.AreEqual("\treturn " + kind + (kind == "FoliageImpulseDirection" ? "" : ".rgb"), result.PropertyCode[property]);
         Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count + result.UniformVertexVectorExpressions.Count);
         NoUsage(result);
@@ -45,7 +45,7 @@ public class LE3FactoryLeafTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Leaf(package, material, "MeshEmitterDynamicParameter");
         node.WriteProperty(new NameProperty("IgnoredName", "ParameterName")); node.WriteProperty(new FloatProperty(7, "DefaultValue"));
         string property = vertex ? "WorldPositionOffset" : "EmissiveColor"; material.WriteProperty(Input(property, node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
         Assert.AreEqual($"\treturn Uniform{(vertex ? "Vertex" : "Pixel")}Vector_0.rgb", result.PropertyCode[property]);
         var uniform = (MaterialUniformExpressionVectorParameter)(vertex ? result.UniformVertexVectorExpressions : result.UniformPixelVectorExpressions).Single();
         Assert.AreEqual("MeshEmitterDynamicParameter", uniform.ParameterName.Name); Assert.AreEqual(0, uniform.ParameterName.Number);
@@ -61,7 +61,7 @@ public class LE3FactoryLeafTests
     public void ParticleMacroSelectsViewOrScreenLocalFloat2WithoutUserCoordinates(bool view, bool half)
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Leaf(package, material, "ParticleMacroUV"); node.WriteProperty(new BoolProperty(view, "bUseViewSpace")); material.WriteProperty(Input("Distortion", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half); Success(result);
         Assert.AreEqual($"\t{(half ? "half" : "float")}2 Local0 = Get{(view ? "View" : "Screen")}SpaceMacroUVs(Parameters);\r\n\treturn Local0", result.PropertyCode["Distortion"]);
         NoUsage(result); Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
     }
@@ -72,7 +72,7 @@ public class LE3FactoryLeafTests
     public void ParticleMacroRejectsVertexBeforeSideEffects(bool view)
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Leaf(package, material, "ParticleMacroUV"); node.WriteProperty(new BoolProperty(view, "bUseViewSpace")); material.WriteProperty(Input("WorldPositionOffset", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, result.Errors.ToArray()); NoUsage(result);
     }
 
@@ -80,7 +80,7 @@ public class LE3FactoryLeafTests
     public void AbsentMacroViewFlagDefaultsToScreenSpace()
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); material.WriteProperty(Input("Distortion", Leaf(package, material, "ParticleMacroUV")));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result); StringAssert.Contains(result.PropertyCode["Distortion"], "GetScreenSpaceMacroUVs(Parameters)");
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result); StringAssert.Contains(result.PropertyCode["Distortion"], "GetScreenSpaceMacroUVs(Parameters)");
     }
 
     [TestMethod]
@@ -89,7 +89,7 @@ public class LE3FactoryLeafTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var ordinary = Leaf(package, material, "DynamicParameter");
         var mesh = package.CreateExport("Mesh", "MaterialExpressionMeshEmitterDynamicParameter", material, indexed: false);
         var branch = package.CreateExport("Switch", "MaterialExpressionStaticSwitchParameter", material, indexed: false); branch.WriteProperty(Input("A", ordinary)); branch.WriteProperty(Input("B", mesh)); branch.WriteProperty(new BoolProperty(true, "DefaultValue")); material.WriteProperty(Input("EmissiveColor", branch));
-        var compiler = new LE3MaterialShaderCompiler(material); var first = compiler.TranslateMaterialHlsl(Template()); Success(first); Assert.IsTrue(first.UsesDynamicParameter);
+        var compiler = new MaterialShaderCompiler(material); var first = compiler.TranslateMaterialHlsl(Template()); Success(first); Assert.IsTrue(first.UsesDynamicParameter);
         branch.WriteProperty(new BoolProperty(false, "DefaultValue")); var second = compiler.TranslateMaterialHlsl(Template()); Success(second); Assert.IsFalse(second.UsesDynamicParameter); NoUsage(second);
         Assert.AreEqual(1, second.UniformPixelVectorExpressions.Count);
     }
@@ -101,7 +101,7 @@ public class LE3FactoryLeafTests
         var authored = package.CreateExport("Authored", "MaterialExpressionVectorParameter", material, indexed: false); authored.WriteProperty(new NameProperty("MeshEmitterDynamicParameter", "ParameterName"));
         authored.WriteProperty(new StructProperty("LinearColor", new PropertyCollection { new FloatProperty(1, "R"), new FloatProperty(1, "G"), new FloatProperty(1, "B"), new FloatProperty(1, "A") }, "DefaultValue", isImmutable: true));
         material.WriteProperty(Input("EmissiveColor", mesh)); material.WriteProperty(Input("WorldPositionOffset", authored));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result); Assert.AreSame(result.UniformPixelVectorExpressions.Single(), result.UniformVertexVectorExpressions.Single());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result); Assert.AreSame(result.UniformPixelVectorExpressions.Single(), result.UniformVertexVectorExpressions.Single());
     }
 
     private static void NoUsage(TranslationResult result)

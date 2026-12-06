@@ -22,8 +22,8 @@ namespace LegendaryExplorerCore.Shaders;
 /// </summary>
 public sealed class MaterialGraphArchive : IDisposable
 {
-    private const string IndexName = "LE3Graphs-v4/index.br";
-    private const string GraphsName = "LE3Graphs-v4/graphs.br";
+    private static string IndexName(MEGame game) => game == MEGame.LE2 ? "LE2Graphs-v4/index.br" : "LE3Graphs-v4/index.br";
+    private static string GraphsName(MEGame game) => game == MEGame.LE2 ? "LE2Graphs-v4/graphs.br" : "LE3Graphs-v4/graphs.br";
     private const int GraphsPerBlock = 64;
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
     private static readonly Regex RootHeader = new(@"^Begin Object Class=(Material|DecalMaterial) Name=(\S+)\s*$",
@@ -48,8 +48,12 @@ public sealed class MaterialGraphArchive : IDisposable
 
     public MEGame Game;
     public MaterialGraphArchive(MEGame game) : this(game, LegendaryExplorerCoreUtilities.LoadEmbeddedFile(
-        game.IsLEGame3() ? "LE3MaterialGraphArchive.zip" :
-            throw new ArgumentException("Material graph archives are only supported for LE3 and LMP right now.", nameof(game)))){}
+        game switch
+        {
+            MEGame.LE2 => "LE2MaterialGraphArchive.zip",
+            _ when game.IsLEGame3() => "LE3MaterialGraphArchive.zip",
+            _ => throw new ArgumentException("Material graph archives are only supported for LE2, LE3 and LMP right now.", nameof(game))
+        })){}
 
     internal MaterialGraphArchive(MEGame game, Stream archiveStream)
     {
@@ -57,8 +61,8 @@ public sealed class MaterialGraphArchive : IDisposable
         archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
         try
         {
-            graphs = new(() => MaterialGraphColumns.Decode(ReadEntry(GraphsName)));
-            using var index = new BinaryReader(new MemoryStream(ReadEntry(IndexName)));
+            graphs = new(() => MaterialGraphColumns.Decode(ReadEntry(GraphsName(game))));
+            using var index = new BinaryReader(new MemoryStream(ReadEntry(IndexName(game))));
             var blocks = new List<GraphBlock>();
             byte[] previousPackage = [], previousPath = [];
             int blockCount = index.Read7BitEncodedInt();
@@ -214,7 +218,8 @@ public sealed class MaterialGraphArchive : IDisposable
 
     public sealed record BuildResult(int MaterialCount, IReadOnlyList<string> ImportErrors);
 
-    private sealed record SourceBlock(GraphBlock Block, string[] Files);
+    private sealed record SourceFile(string FilePath, string ObjectPath);
+    private sealed record SourceBlock(GraphBlock Block, SourceFile[] Files);
     private sealed record PackedBlock(GraphBlock Block, MaterialGraphColumns.Block Data, List<string> Paths, List<string> Errors);
 
     /// <summary>Writes a packed archive from existing graphs without reparsing T3Ds.</summary>
@@ -225,7 +230,7 @@ public sealed class MaterialGraphArchive : IDisposable
     public MemoryStream Repack(Func<GraphBlock, IMEPackage, IMEPackage> rewrite = null)
     {
         var paths = graphIndex.ToLookup(pair => pair.Value, pair => pair.Key[(pair.Value.SourcePackage.Length + 1)..]);
-        return WriteArchive(PackInBatches(Blocks, block =>
+        return WriteArchive(Game, PackInBatches(Blocks, block =>
         {
             using IMEPackage package = OpenRawGraphPackage(block, Game);
             if (rewrite == null) return new PackedBlock(block, MaterialGraphPayload.Encode(package), paths[block].ToList(), []);
@@ -237,14 +242,15 @@ public sealed class MaterialGraphArchive : IDisposable
 
     /// <summary>Compiles a MaterialExport tree to binary graphs and reports individual import failures.</summary>
     public static BuildResult CreateFromT3DDirectory(string sourceDirectory, string archivePath,
-        string gameRoot = null, Action<GraphBlock> blockCompleted = null)
+        string gameRoot = null, Action<GraphBlock> blockCompleted = null,
+        MEGame game = MEGame.LE3, Func<string, string, (string SourcePackage, string ObjectPath)?> resolveSourceGraph = null)
     {
         var sources = Directory.EnumerateFiles(sourceDirectory, "*.t3d", SearchOption.AllDirectories)
             .OrderBy(path => path, PathComparer).GroupBy(Path.GetDirectoryName, PathComparer).ToArray();
         if (sources.Length == 0) throw new InvalidDataException($"No material T3Ds found in {sourceDirectory}.");
 
         var graphPaths = new HashSet<string>(PathComparer);
-        var sourceBlocks = new List<SourceBlock>();
+        var byPackage = new Dictionary<string, List<SourceFile>>(PathComparer);
         foreach (var group in sources)
         {
             string packageName = Path.GetRelativePath(sourceDirectory, group.Key);
@@ -252,25 +258,42 @@ public sealed class MaterialGraphArchive : IDisposable
                 throw new InvalidDataException($"Expected a source package folder: {group.Key}");
             foreach (string path in group)
             {
-                string qualifiedPath = $"{packageName}.{Path.GetFileNameWithoutExtension(path)}";
+                string stem = Path.GetFileNameWithoutExtension(path);
+                string resolvedPackage = packageName;
+                string objectPath = stem;
+                if (resolveSourceGraph != null)
+                {
+                    var resolved = resolveSourceGraph(packageName, stem);
+                    if (resolved == null) continue;
+                    (resolvedPackage, objectPath) = resolved.Value;
+                }
+                string qualifiedPath = $"{resolvedPackage}.{objectPath}";
                 if (!graphPaths.Add(qualifiedPath))
                     throw new InvalidDataException($"Duplicate source graph identity: {qualifiedPath}");
+                if (!byPackage.TryGetValue(resolvedPackage, out var list))
+                    byPackage[resolvedPackage] = list = [];
+                list.Add(new SourceFile(path, objectPath));
             }
-            sourceBlocks.AddRange(group.Chunk(GraphsPerBlock)
-                .Select((files, number) => new SourceBlock(new GraphBlock(packageName, number), files)));
+        }
+        var sourceBlocks = new List<SourceBlock>();
+        foreach (var (packageName, files) in byPackage.OrderBy(kv => kv.Key, PathComparer))
+        {
+            var orderedFiles = files.OrderBy(f => f.ObjectPath, PathComparer).ToArray();
+            sourceBlocks.AddRange(orderedFiles.Chunk(GraphsPerBlock)
+                .Select((chunk, number) => new SourceBlock(new GraphBlock(packageName, number), chunk)));
         }
 
         using var cache = new PackageCache();
-        using IMEPackage classContext = MEPackageHandler.CreateMemoryEmptyPackage("MaterialGraphClasses.pcc", MEGame.LE3);
+        using IMEPackage classContext = MEPackageHandler.CreateMemoryEmptyPackage("MaterialGraphClasses.pcc", game);
         using var library = new FileLib(classContext);
         var options = new UnrealScriptOptionsPackage { Cache = cache, GamePathOverride = gameRoot };
         if (!library.Initialize(options))
-            throw new InvalidOperationException("Could not load LE3 material expression classes: " +
+            throw new InvalidOperationException($"Could not load {game} material expression classes: " +
                                                 string.Join(Environment.NewLine, library.InitializationLog.AllErrors));
 
         var errors = new List<string>();
-        using var outStream = WriteArchive(PackInBatches(sourceBlocks,
-            block => PackBlock(block, sourceDirectory, options, library)), out int totalPaths, errors, blockCompleted);
+        using var outStream = WriteArchive(game, PackInBatches(sourceBlocks,
+            block => PackBlock(block, sourceDirectory, game, options, library)), out int totalPaths, errors, blockCompleted);
         using var archiveFile = File.Create(archivePath);
         outStream.CopyTo(archiveFile);
         return new BuildResult(totalPaths, errors.AsReadOnly());
@@ -287,7 +310,7 @@ public sealed class MaterialGraphArchive : IDisposable
         }
     }
 
-    private static MemoryStream WriteArchive(IEnumerable<PackedBlock> blocks, out int totalPaths, List<string> errors = null,
+    private static MemoryStream WriteArchive(MEGame game, IEnumerable<PackedBlock> blocks, out int totalPaths, List<string> errors = null,
         Action<GraphBlock> blockCompleted = null)
     {
         var packed = new List<PackedBlock>();
@@ -311,8 +334,8 @@ public sealed class MaterialGraphArchive : IDisposable
         var stream = new MemoryStream();
         using (var output = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            WriteEntry(output, GraphsName, MaterialGraphColumns.Encode(packed.Select(block => block.Data).ToArray()));
-            WriteEntry(output, IndexName, ((MemoryStream)index.BaseStream).ToArray());
+            WriteEntry(output, GraphsName(game), MaterialGraphColumns.Encode(packed.Select(block => block.Data).ToArray()));
+            WriteEntry(output, IndexName(game), ((MemoryStream)index.BaseStream).ToArray());
         }
         totalPaths = packed.Sum(block => block.Paths.Count);
         stream.Position = 0;
@@ -332,16 +355,16 @@ public sealed class MaterialGraphArchive : IDisposable
         output.Write(compressed, 0, length);
     }
 
-    private static PackedBlock PackBlock(SourceBlock source, string root, UnrealScriptOptionsPackage options, FileLib library)
+    private static PackedBlock PackBlock(SourceBlock source, string root, MEGame game, UnrealScriptOptionsPackage options, FileLib library)
     {
-        using IMEPackage package = MEPackageHandler.CreateMemoryEmptyPackage(source.Block.SourcePackage + ".pcc", MEGame.LE3);
+        using IMEPackage package = MEPackageHandler.CreateMemoryEmptyPackage(source.Block.SourcePackage + ".pcc", game);
         var paths = new List<string>(source.Files.Length);
         var errors = new List<string>();
-        foreach (string path in source.Files)
+        foreach (SourceFile file in source.Files)
         {
-            string error = ImportGraph(package, path, options, library);
-            if (error == null) paths.Add(Path.GetFileNameWithoutExtension(path));
-            else errors.Add($"{Path.GetRelativePath(root, path)}: {error}");
+            string error = ImportGraph(package, file.FilePath, file.ObjectPath, options, library);
+            if (error == null) paths.Add(file.ObjectPath);
+            else errors.Add($"{Path.GetRelativePath(root, file.FilePath)}: {error}");
         }
         return new PackedBlock(source.Block, paths.Count == 0 ? null : MaterialGraphPayload.Encode(package), paths, errors);
     }
@@ -358,10 +381,9 @@ public sealed class MaterialGraphArchive : IDisposable
         previous = path;
     }
 
-    private static string ImportGraph(IMEPackage package, string path, UnrealScriptOptionsPackage options, FileLib library)
+    private static string ImportGraph(IMEPackage package, string path, string objectPath, UnrealScriptOptionsPackage options, FileLib library)
     {
         string source = File.ReadAllText(path);
-        string objectPath = Path.GetFileNameWithoutExtension(path);
         string[] names = objectPath.Split('.');
         Match header = RootHeader.Match(source.Split('\n', 2)[0]);
         if (!header.Success || !PathComparer.Equals(header.Groups[2].Value, names[^1]))
@@ -375,7 +397,7 @@ public sealed class MaterialGraphArchive : IDisposable
 
         int firstExport = package.ExportCount;
         var log = UnrealScriptCompiler.CompileT3D(WithoutEditorData(source), package, parent, options, library);
-        if (log.HasErrors) return string.Join(" | ", log.AllErrors);
+        if (log.HasErrors || log.HasLexErrors) return string.Join(" | ", log.AllErrors);
         if (package.FindExport(objectPath, header.Groups[1].Value) == null)
             return "The imported material did not preserve its object identity.";
 

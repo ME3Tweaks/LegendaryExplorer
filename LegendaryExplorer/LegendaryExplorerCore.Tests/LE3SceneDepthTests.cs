@@ -23,7 +23,7 @@ public class LE3SceneDepthTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false);
         depth.WriteProperty(new BoolProperty(normalize, "bNormalize")); material.WriteProperty(Input("Opacity", depth));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneDepth);
         Assert.IsFalse(result.UsesTime); Assert.IsFalse(result.ForcesFloatTexCoords); Assert.AreEqual(0u, result.NumUserTexCoords);
@@ -53,7 +53,7 @@ public class LE3SceneDepthTests
         coordinates.WriteProperty(new FloatProperty(.25f, "R")); if (width > 1) coordinates.WriteProperty(new FloatProperty(.75f, "G"));
         var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false);
         depth.WriteProperty(Input("Coordinates", coordinates)); material.WriteProperty(Input("Opacity", depth));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.AreEqual(width <= 2, result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneDepth);
         if (width > 2) { Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "Coercion failed:"); return; }
         string uv = width == 1 ? "float2(float(0.25000000),float(0.25000000))" : "float2(0.25000000,0.75000000)";
@@ -81,7 +81,7 @@ public class LE3SceneDepthTests
         material.WriteProperty(new EnumProperty("MLM_Unlit", "EMaterialLightingModel", MEGame.LE3, "LightingModel"));
         material.WriteProperty(new BoolProperty(effect, "bUsedWithMaterialEffect")); material.WriteProperty(new BoolProperty(true, "bUsedWithDecals"));
         var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false); material.WriteProperty(Input("EmissiveColor", depth));
-        var compiler = new LE3MaterialShaderCompiler(material); var result = compiler.TranslateMaterialResourceHlsl(Template());
+        var compiler = new MaterialShaderCompiler(material); var result = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(success, result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneDepth);
         if (!success) CollectionAssert.AreEqual(new[] { "Only transparent materials can read from scene depth." }, result.Errors.ToArray());
         material.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(0, "Expression") }, "EmissiveColor"));
@@ -100,7 +100,7 @@ public class LE3SceneDepthTests
         parameter.WriteProperty(new NameProperty("Uv", "ParameterName")); parameter.WriteProperty(new FloatProperty(.5f, "DefaultValue"));
         var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false); depth.WriteProperty(Input("Coordinates", parameter));
         material.WriteProperty(Input(vertex ? "WorldPositionOffset" : "Opacity", depth));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.AreEqual(!vertex, result.Success); Assert.AreEqual(!vertex, result.UsesSceneDepth);
         Assert.AreEqual(vertex ? 0 : 1, result.UniformPixelScalarExpressions.Count);
         Assert.AreEqual(0, result.UniformExpressionTextures.Count);
@@ -118,7 +118,7 @@ public class LE3SceneDepthTests
         var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false);
         depth.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(coordinates.UIndex, "Expression"), new IntProperty(1, "Mask"), new IntProperty(1, "MaskR"), new IntProperty(1, "MaskG"), new IntProperty(0, "MaskB"), new IntProperty(0, "MaskA") }, "Coordinates"));
         material.WriteProperty(Input("Opacity", depth));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneDepth);
         StringAssert.Contains(result.PropertyCode["Opacity"], "CalcSceneDepth(Parameters.WorldPosition.rg)");
     }
@@ -136,7 +136,7 @@ public class LE3SceneDepthTests
         var branch = package.CreateExport("Branch", "MaterialExpressionStaticSwitchParameter", material, indexed: false);
         branch.WriteProperty(new NameProperty("ReadDepth", "ParameterName")); branch.WriteProperty(new BoolProperty(active, "DefaultValue"));
         branch.WriteProperty(Input("A", depth)); branch.WriteProperty(Input("B", zero)); material.WriteProperty(Input("Opacity", branch));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(!active, result.Success, string.Join("; ", result.Errors)); Assert.AreEqual(active, result.UsesSceneDepth);
     }
     [TestMethod]
@@ -147,7 +147,7 @@ public class LE3SceneDepthTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(new EnumProperty("BLEND_Unknown", "EBlendMode", MEGame.LE3, "BlendMode"));
         var depth = package.CreateExport("Depth", "MaterialExpressionSceneDepth", material, indexed: false); material.WriteProperty(Input("Opacity", depth));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsTrue(result.UsesSceneDepth);
         StringAssert.Contains(string.Join("; ", result.Errors), "Unknown LE3 blend mode BLEND_Unknown.");
     }

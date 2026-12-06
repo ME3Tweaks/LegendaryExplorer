@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -63,7 +63,7 @@ public class LE3DecalVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3DecalFallbackPlan.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(Template());
         Assert.IsTrue(TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", factoryName, out var decal));
         Assert.IsTrue(TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", "FLocalVertexFactory", out var local));
@@ -97,7 +97,7 @@ public class LE3DecalVertexFactoryTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3DecalDebugPlan.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(new BoolProperty(true, "bUsedAsSpecialEngineMaterial"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsFalse(compiler.BuildShouldCacheMaterialContext().DecalFactoryFallback.Value);
         Assert.IsTrue(TryGetKnownPermutationEnvironment("TDepthOnlyVertexShader<0>", factoryName, out var environment));
         var translation = compiler.TranslateMaterialHlsl(Template());
@@ -139,7 +139,7 @@ public class LE3DecalVertexFactoryTests
     [TestMethod]
     public void LocalDecalBinderAllowsAllFieldsToBeOptimizedOut()
     {
-        var binder = new LE3ShaderParameterBinder([]);
+        var binder = new ShaderParameterBinder([]);
         var parameters = (FLocalDecalVertexFactoryShaderParameters)binder.BindVertexFactoryParameters("FLocalDecalVertexFactory");
         Assert.AreEqual(default(FShaderParameter), parameters.LocalToWorld);
         Assert.AreEqual(default(FShaderParameter), parameters.DecalMatrix);

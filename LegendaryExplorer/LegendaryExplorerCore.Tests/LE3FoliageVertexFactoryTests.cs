@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -51,7 +51,7 @@ public class LE3FoliageVertexFactoryTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FoliageMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsFalse(compiler.BuildShouldCacheMaterialContext().UsedWithFoliage);
         var properties = new PropertyCollection { new BoolProperty(usage, "bUsedWithFoliage") };
         Assert.AreEqual(usage, compiler.BuildShouldCacheMaterialContext(properties).UsedWithFoliage);
@@ -76,7 +76,7 @@ public class LE3FoliageVertexFactoryTests
         string[] order = ["InvNumVerticesPerInstance", "NumVerticesPerInstance"];
         var fields = present ? order.Reverse().Select((name, i) =>
             new ShaderParameterBinding(name, ShaderParameterBindingKind.Constant, (ushort)(i + 1), (ushort)(i * 16 + 3), (ushort)(4 + i), null)).ToArray() : [];
-        var binder = new LE3ShaderParameterBinder(fields);
+        var binder = new ShaderParameterBinder(fields);
         var reference = new FVertexFactoryParameterRef { VertexFactoryType = Factory, Parameters = binder.BindVertexFactoryParameters(Factory) };
         Assert.AreEqual(0, binder.UnboundParameters.Count);
         using var stream = new MemoryStream(); reference.Serialize(new SerializingContainer(stream, package));
@@ -102,7 +102,7 @@ public class LE3FoliageVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FoliageTyped.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(type, Factory, out var environment);
         bool lightmap = type.Contains("FDirectionalVertexLightMapPolicy", StringComparison.Ordinal);
         string body = (present ? "float InvNumVerticesPerInstance, NumVerticesPerInstance; " : "") +

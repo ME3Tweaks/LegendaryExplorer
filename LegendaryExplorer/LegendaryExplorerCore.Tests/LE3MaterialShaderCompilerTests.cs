@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using ShaderPermutationIdentity = LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler.ShaderPermutationIdentity;
+using ShaderPermutationIdentity = LegendaryExplorerCore.Shaders.MaterialShaderCompiler.ShaderPermutationIdentity;
 
 namespace LegendaryExplorerCore.Tests
 {
@@ -22,8 +22,8 @@ namespace LegendaryExplorerCore.Tests
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NativeGateOrdering.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", "FLocalVertexFactory", out var environment));
             var candidate = environment.CreateCandidate() with { Target = environment.Target with
                 { VertexFactoryTypeName = "FUnimplementedVertexFactory", VertexFactoryShaderFileName = "UnimplementedVF" } };
@@ -32,10 +32,10 @@ namespace LegendaryExplorerCore.Tests
                 [candidate], materialResourceShouldCache: (_, _) => { calls++; return outcome == 0 ? false : outcome == 1 ? true : null; });
             Assert.AreEqual(1, calls); Assert.AreEqual(0, plan.Jobs.Count);
             Assert.AreEqual(outcome == 0, plan.Success);
-            Assert.AreEqual(outcome == 0 ? LE3MaterialShaderCompiler.ShaderCompileDisposition.Excluded :
-                LE3MaterialShaderCompiler.ShaderCompileDisposition.Unresolved, plan.Decisions.Single().Disposition);
-            Assert.AreEqual(outcome == 1 ? LE3MaterialShaderCompiler.ShaderCompileGate.VertexFactoryShouldCache :
-                LE3MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache, plan.Decisions.Single().Gate);
+            Assert.AreEqual(outcome == 0 ? MaterialShaderCompiler.ShaderCompileDisposition.Excluded :
+                MaterialShaderCompiler.ShaderCompileDisposition.Unresolved, plan.Decisions.Single().Disposition);
+            Assert.AreEqual(outcome == 1 ? MaterialShaderCompiler.ShaderCompileGate.VertexFactoryShouldCache :
+                MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache, plan.Decisions.Single().Gate);
         }
 
         [TestMethod]
@@ -43,8 +43,8 @@ namespace LegendaryExplorerCore.Tests
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NativeUsageFilter.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", "FLocalVertexFactory", out var environment));
             var original = environment.CreateCandidate();
             var candidate = original with
@@ -55,7 +55,7 @@ namespace LegendaryExplorerCore.Tests
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create(),
                 [candidate], materialResourceShouldCache: (_, _) => throw new InvalidOperationException("Native usage filter must short-circuit."));
             Assert.IsTrue(plan.Success, string.Join("; ", plan.Errors)); Assert.AreEqual(0, plan.Jobs.Count);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileGate.VertexFactoryUsage, plan.Decisions.Single().Gate);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileGate.VertexFactoryUsage, plan.Decisions.Single().Gate);
         }
 
         [TestMethod]
@@ -63,8 +63,8 @@ namespace LegendaryExplorerCore.Tests
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NativeEmptyMeshMap.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", "FLocalVertexFactory", out var environment));
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
             var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(),
@@ -90,9 +90,9 @@ namespace LegendaryExplorerCore.Tests
             var owner = effectsOwner ? package.CreateExport("Owner", "RvrEffectsMaterialUser", indexed: false) : null;
             var material = package.CreateExport("Material", "Material", owner, indexed: false);
             var instance = package.CreateExport("Instance", "MaterialInstanceConstant", indexed: false);
-            var input = new LE3MaterialShaderCompiler.ResolvedMaterialCompilationInput(material, requestedMaterialInstance: instance);
-            var compiler = new LE3MaterialShaderCompiler(input);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var input = new MaterialShaderCompiler.ResolvedMaterialCompilationInput(material, requestedMaterialInstance: instance);
+            var compiler = new MaterialShaderCompiler(input);
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "FLocalVertexFactory", out var environment));
             int calls = 0;
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create(),
@@ -107,11 +107,11 @@ namespace LegendaryExplorerCore.Tests
             Assert.AreEqual(result == 1 ? 1 : 0, plan.ExcludedTargets.Count);
             if (result != 2)
             {
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache, plan.Decisions.Single().Gate);
-                Assert.AreEqual(result == 0 ? LE3MaterialShaderCompiler.ShaderCompileDisposition.Unresolved :
-                    LE3MaterialShaderCompiler.ShaderCompileDisposition.Excluded, plan.Decisions.Single().Disposition);
+                Assert.AreEqual(MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache, plan.Decisions.Single().Gate);
+                Assert.AreEqual(result == 0 ? MaterialShaderCompiler.ShaderCompileDisposition.Unresolved :
+                    MaterialShaderCompiler.ShaderCompileDisposition.Excluded, plan.Decisions.Single().Disposition);
             }
-            Assert.IsFalse(LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, []).IsCompleteShaderSet);
+            Assert.IsFalse(MaterialShaderCompiler.ComparePlannedPermutations(plan, []).IsCompleteShaderSet);
         }
 
         [TestMethod]
@@ -123,26 +123,26 @@ namespace LegendaryExplorerCore.Tests
             var effectsMaterial = package.CreateExport("Material", "Material", owner, indexed: false);
             // Skeletal usage lets the GPU-skin factory pass its own usage gate so the owner gate is observable.
             effectsMaterial.WriteProperty(new BoolProperty(true, "bUsedWithSkeletalMesh"));
-            var compiler = new LE3MaterialShaderCompiler(effectsMaterial);
+            var compiler = new MaterialShaderCompiler(effectsMaterial);
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
             var plan = compiler.BuildKnownSubsetCompilePlan(translation, MaterialResource.Create());
             // The effects-owner gate is native-resolved: no Unresolved decisions. With m_bSupportsStaticMeshes absent
             // only the exact FLocalVertexFactory targets are excluded; every other factory still produces jobs.
             Assert.IsTrue(plan.Success, string.Join("; ", plan.Errors)); Assert.IsTrue(plan.Jobs.Count > 0);
-            Assert.IsFalse(plan.Decisions.Any(d => d.Disposition == LE3MaterialShaderCompiler.ShaderCompileDisposition.Unresolved));
-            Assert.IsTrue(plan.Decisions.Any(d => d.Gate == LE3MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache &&
-                d.Disposition == LE3MaterialShaderCompiler.ShaderCompileDisposition.Excluded &&
+            Assert.IsFalse(plan.Decisions.Any(d => d.Disposition == MaterialShaderCompiler.ShaderCompileDisposition.Unresolved));
+            Assert.IsTrue(plan.Decisions.Any(d => d.Gate == MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache &&
+                d.Disposition == MaterialShaderCompiler.ShaderCompileDisposition.Excluded &&
                 d.Target.VertexFactoryTypeName == "FLocalVertexFactory"));
             Assert.IsTrue(plan.ExcludedTargets.Where(t => plan.Decisions.Any(d => d.Target == t &&
-                d.Gate == LE3MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache)).All(t => t.VertexFactoryTypeName == "FLocalVertexFactory"));
+                d.Gate == MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache)).All(t => t.VertexFactoryTypeName == "FLocalVertexFactory"));
             Assert.IsFalse(plan.Jobs.Any(j => j.Target.VertexFactoryTypeName == "FLocalVertexFactory"));
             Assert.IsTrue(plan.Jobs.Any(j => j.Target.VertexFactoryTypeName == "FGPUSkinVertexFactory"));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TLightPixelShaderFSphericalHarmonicLightPolicyFShadowTexturePolicy", "FLocalVertexFactory", out var excluded));
             var shortCircuit = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), [excluded.CreateCandidate()],
                 materialResourceShouldCache: (_, _) => throw new InvalidOperationException("Must not run after native shader exclusion."));
             Assert.IsTrue(shortCircuit.Success); Assert.AreEqual(1, shortCircuit.ExcludedTargets.Count);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache, shortCircuit.Decisions.Single().Gate);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache, shortCircuit.Decisions.Single().Gate);
             var resolved = compiler.BuildKnownSubsetCompilePlan(translation, MaterialResource.Create(), materialResourceShouldCache: (_, _) => true);
             Assert.IsTrue(resolved.Success, string.Join("; ", resolved.Errors)); Assert.IsTrue(resolved.Jobs.Count > 0);
         }
@@ -152,17 +152,17 @@ namespace LegendaryExplorerCore.Tests
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3PartialResourceGate.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "FLocalVertexFactory", out var local));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "FGPUSkinVertexFactory", out var gpu));
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create(),
                 [local.CreateCandidate(), gpu.CreateCandidate()], materialResourceShouldCache: (_, target) =>
                     target.VertexFactoryTypeName == "FLocalVertexFactory" ? true : null);
             Assert.IsFalse(plan.Success); Assert.AreEqual(0, plan.Jobs.Count); Assert.AreEqual(1, plan.Errors.Count);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache, plan.Decisions[1].Gate);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileGate.MaterialResourceShouldCache, plan.Decisions[1].Gate);
         }
 
         [TestMethod]
@@ -192,7 +192,7 @@ namespace LegendaryExplorerCore.Tests
             foreach (bool half in new[] { false, true })
             {
                 string type = half ? "half" : "float";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string a = Literal(1, 1), b = Literal(1, 2);
                 string ternary = $"(({a} >= {b}) ? ({a} > {b} ? {Literal(width, 3)} : {Literal(width, 4)}) : {Literal(width, 5)})";
@@ -221,7 +221,7 @@ namespace LegendaryExplorerCore.Tests
             }
             material.WriteProperty(Input("Opacity", node.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string[] order = ["AGreaterThanB", "AEqualsB", "ALessThanB", "B", "A"];
             CollectionAssert.AreEqual(order, result.UniformPixelScalarExpressions.Cast<MaterialUniformExpressionScalarParameter>()
@@ -255,7 +255,7 @@ namespace LegendaryExplorerCore.Tests
             // Leave later inputs absent too, proving the native field-order diagnostic.
             for (int i = 0; i < firstMissing; i++) node.WriteProperty(Input(fields[i], constant.UIndex));
             material.WriteProperty(Input("Opacity", node.UIndex));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(result.Success);
             Assert.IsNull(result.MaterialHlsl);
             CollectionAssert.AreEqual(new[] { $"Missing If {missing} input" }, result.Errors.ToArray());
@@ -279,7 +279,7 @@ namespace LegendaryExplorerCore.Tests
                 node.WriteProperty(field == invalidField ? mask ? MaskedInput(field, vector.UIndex, r: true) : Input(field, vector.UIndex) : Input(field, scalar.UIndex));
             foreach (string field in new[] { "AGreaterThanB", "AEqualsB", "ALessThanB" }) node.WriteProperty(Input(field, branch.UIndex));
             material.WriteProperty(MaskedInput("Opacity", node.UIndex, r: true));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             if (mask)
             {
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
@@ -313,7 +313,7 @@ namespace LegendaryExplorerCore.Tests
             node.WriteProperty(Input("AEqualsB", vector.UIndex));
             node.WriteProperty(Input("ALessThanB", scalar.UIndex));
             material.WriteProperty(Input("DiffuseColor", node.UIndex));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string branch = dynamicScalar ? "UniformPixelScalars_0.x" : "float(2.00000000)";
             Assert.AreEqual($"\tfloat3 Local0 = ((float(0.00000000) >= float(0.00000000)) ? (float(0.00000000) > float(0.00000000) ? {branch} : float3(0.00000000,0.00000000,0.00000000)) : {branch});\r\n\treturn Local0", result.PropertyCode["DiffuseColor"]);
@@ -336,7 +336,7 @@ namespace LegendaryExplorerCore.Tests
             node.WriteProperty(maskedScalar ? MaskedInput("AEqualsB", two.UIndex, r: true) : Input("AEqualsB", two.UIndex));
             node.WriteProperty(Input("ALessThanB", three.UIndex));
             material.WriteProperty(Input("DiffuseColor", node.UIndex));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             if (maskedScalar)
             {
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
@@ -376,7 +376,7 @@ namespace LegendaryExplorerCore.Tests
             foreach (bool half in new[] { false, true })
             {
                 string type = half ? "half" : "float";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string left = Literal(widthA, 5), right = Literal(widthB, 3);
                 string bound = widthB == 1 && widthA > 1 ? type + widthA + "(" + string.Join(',', Enumerable.Repeat(right, widthA)) + ")" : right;
@@ -384,7 +384,7 @@ namespace LegendaryExplorerCore.Tests
                 Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);
                 Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
                 node.WriteProperty(MaskedInput("A", a.UIndex, r: true, g: widthA > 1, b: widthA > 2, a: widthA > 3));
-                var masked = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var masked = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(masked.Success, string.Join("; ", masked.Errors));
                 string valueType = type + (widthA == 1 ? "" : widthA.ToString());
                 Assert.AreEqual($"\t{valueType} Local0 = fmod({left}.{"rgba"[..widthA]},{bound});\r\n\treturn Local0.r", masked.PropertyCode["Opacity"]);
@@ -420,7 +420,7 @@ namespace LegendaryExplorerCore.Tests
             foreach (bool mask in new[] { false, true })
             {
                 node.WriteProperty(mask ? MaskedInput("A", a.UIndex, r: true, g: true, b: widthA > 2, a: widthA > 3) : Input("A", a.UIndex));
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 StringAssert.Contains(string.Join("; ", result.Errors), $"Fmod coercion failed: Vector{widthB} -> Vector{widthA}");
@@ -449,7 +449,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(primary.UIndex), new(duplicate.UIndex), new(reversed.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual(result.PropertyCode["EmissiveColor"], result.PropertyCode["DiffuseColor"]);
                 var results = vectorA ? result.UniformPixelVectorExpressions : result.UniformPixelScalarExpressions;
@@ -532,17 +532,17 @@ namespace LegendaryExplorerCore.Tests
             var node = package.CreateExport("Fmod", "MaterialExpressionFmod", material, indexed: false);
             material.WriteProperty(Input("Opacity", node.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(constant.UIndex), new(a.UIndex), new(b.UIndex), new(node.UIndex)], "Expressions"));
-            var missingA = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var missingA = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             CollectionAssert.Contains(missingA.Errors.ToArray(), "Missing Fmod input A");
             node.WriteProperty(Input("A", a.UIndex));
-            var missingB = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var missingB = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             CollectionAssert.Contains(missingB.Errors.ToArray(), "Missing Fmod input B");
             node.WriteProperty(Input("B", b.UIndex));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\tfloat Local0 = floor(float(0.00000000).r);\r\n\tfloat Local1 = abs(float(0.00000000).r);\r\n\tfloat Local2 = fmod(Local1,Local0);\r\n\treturn Local2", result.PropertyCode["Opacity"]);
             node.WriteProperty(Input("B", node.UIndex));
-            var cycle = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var cycle = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(cycle.Success);
             Assert.IsTrue(cycle.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
         }
@@ -569,14 +569,14 @@ namespace LegendaryExplorerCore.Tests
                 string type = half ? "half" : "float";
                 string valueType = type + (width == 1 ? "" : width.ToString());
                 string literal = valueType + "(" + string.Join(',', Enumerable.Range(2, width).Select(i => i + ".00000000")) + ")";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual($"\treturn ({literal} / sqrt(dot({literal},{literal}))).r", result.PropertyCode["Opacity"]);
                 Assert.AreEqual(result.PropertyCode["Opacity"], result.PropertyCode["WorldPositionOffset"]);
                 Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);
                 Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
                 normalize.WriteProperty(MaskedInput("VectorInput", x.UIndex, r: true, g: width > 1, b: width > 2, a: width > 3));
-                var masked = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var masked = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(masked.Success, string.Join("; ", masked.Errors));
                 string input = literal + "." + "rgba"[..width];
                 Assert.AreEqual($"\t{type} Local0 = dot({input},{input});\r\n\t{type} Local1 = sqrt(Local0);\r\n\t{valueType} Local2 = ({input} / Local1);\r\n\treturn Local2.r", masked.PropertyCode["Opacity"]);
@@ -616,7 +616,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(normalize.UIndex), new(dot.UIndex), new(sqrt.UIndex), new(divide.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual(result.PropertyCode["EmissiveColor"], result.PropertyCode["DiffuseColor"]);
                 Assert.AreEqual(vector ? 2 : 4, result.UniformPixelScalarExpressions.Count);
@@ -672,11 +672,11 @@ namespace LegendaryExplorerCore.Tests
             var normalize = package.CreateExport("Normalize", "MaterialExpressionNormalize", material, indexed: false);
             material.WriteProperty(Input("Opacity", normalize.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(normalize.UIndex)], "Expressions"));
-            var missing = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var missing = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(missing.Success);
             CollectionAssert.Contains(missing.Errors.ToArray(), "Missing Normalize input");
             normalize.WriteProperty(Input("VectorInput", normalize.UIndex));
-            var cycle = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var cycle = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(cycle.Success);
             Assert.IsTrue(cycle.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
         }
@@ -696,7 +696,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("Opacity", normalize.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", normalize.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(time.UIndex), new(normalize.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.IsTrue(result.UsesTime);
             Assert.AreEqual(4, result.UniformPixelScalarExpressions.Count);
@@ -746,14 +746,14 @@ namespace LegendaryExplorerCore.Tests
             foreach (bool half in new[] { false, true })
             {
                 string type = half ? "half" : "float";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual($"\t{type}3 Local0 = (UniformPixelScalars_0.x * Parameters.VertexColor.rgb);\r\n\t{type} Local1 = dot(Local0,Local0);\r\n\t{type} Local2 = sqrt(Local1);\r\n\t{type}3 Local3 = (Local0 / Local2);\r\n\treturn Local3", result.PropertyCode["EmissiveColor"]);
                 Assert.AreEqual($"\t{type}3 Local4 = (UniformVertexScalars_0.x * Parameters.VertexColor.rgb);\r\n\t{type} Local5 = dot(Local4,Local4);\r\n\t{type} Local6 = sqrt(Local5);\r\n\t{type}3 Local7 = (Local4 / Local6);\r\n\treturn Local7", result.PropertyCode["WorldPositionOffset"]);
             }
             var zero = package.CreateExport("Zero", "MaterialExpressionConstant", material, indexed: false);
             normalize.WriteProperty(Input("VectorInput", zero.UIndex));
-            var zeros = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var zeros = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(zeros.Success, string.Join("; ", zeros.Errors));
             Assert.AreEqual("\treturn (float(0.00000000) / sqrt(dot(float(0.00000000),float(0.00000000))))", zeros.PropertyCode["EmissiveColor"]);
         }
@@ -777,7 +777,7 @@ namespace LegendaryExplorerCore.Tests
                 [new ObjectProperty(whenTrue.UIndex), new ObjectProperty(whenFalse.UIndex), new ObjectProperty(selector.UIndex)],
                 "Expressions"));
 
-            var authored = new LE3MaterialShaderCompiler(material).AnalyzeGraph();
+            var authored = new MaterialShaderCompiler(material).AnalyzeGraph();
             Assert.IsTrue(authored.IsValid, string.Join("; ", authored.Errors));
             CollectionAssert.AreEquivalent(new[] { "WhenTrue", "Selector" },
                 Array.ConvertAll(authored.ReachableExpressions.ToArray(), e => e.ObjectNameString));
@@ -788,20 +788,20 @@ namespace LegendaryExplorerCore.Tests
             [
                 new StaticParameterSet.StaticSwitchParameter { ParameterName = "Feature", Value = false, bOverride = true }
             ];
-            var overridden = new LE3MaterialShaderCompiler(material, parameters).AnalyzeGraph();
+            var overridden = new MaterialShaderCompiler(material, parameters).AnalyzeGraph();
             Assert.IsTrue(overridden.IsValid, string.Join("; ", overridden.Errors));
             CollectionAssert.AreEquivalent(new[] { "WhenFalse", "Selector" },
                 Array.ConvertAll(overridden.ReachableExpressions.ToArray(), e => e.ObjectNameString));
             Assert.AreEqual("WhenTrue", overridden.UnreachableExpressions[0].ObjectNameString);
 
             parameters.StaticSwitchParameters[0].bOverride = false;
-            var inherited = new LE3MaterialShaderCompiler(material, parameters).AnalyzeGraph();
+            var inherited = new MaterialShaderCompiler(material, parameters).AnalyzeGraph();
             Assert.IsTrue(inherited.IsValid, string.Join("; ", inherited.Errors));
             CollectionAssert.AreEquivalent(new[] { "WhenFalse", "Selector" },
                 Array.ConvertAll(inherited.ReachableExpressions.ToArray(), e => e.ObjectNameString));
             Assert.AreEqual("WhenTrue", inherited.UnreachableExpressions[0].ObjectNameString);
             parameters.StaticSwitchParameters = [];
-            var unmatched = new LE3MaterialShaderCompiler(material, parameters).AnalyzeGraph();
+            var unmatched = new MaterialShaderCompiler(material, parameters).AnalyzeGraph();
             CollectionAssert.AreEquivalent(new[] { "WhenTrue", "Selector" },
                 Array.ConvertAll(unmatched.ReachableExpressions.ToArray(), e => e.ObjectNameString));
         }
@@ -830,12 +830,12 @@ namespace LegendaryExplorerCore.Tests
                 new() { ParameterName = new NameReference("CHOOSEMASK", 2), Value = false, bOverride = false, ExpressionGUID = Guid.NewGuid() },
                 new() { ParameterName = new NameReference("ChooseMask", 2), Value = true, bOverride = true }
             ];
-            var result = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn float(0.50000000)", result.PropertyCode["Opacity"]);
             Assert.AreEqual(mask.UIndex, result.Graph.UnreachableExpressions.Single().UIndex);
             selector.WriteProperty(new NameProperty(new NameReference("ChooseMask", 3), "ParameterName"));
-            var unmatched = new LE3MaterialShaderCompiler(material, parameters).AnalyzeGraph();
+            var unmatched = new MaterialShaderCompiler(material, parameters).AnalyzeGraph();
             Assert.IsFalse(unmatched.IsValid); // No full-name match selects authored A and finds the cycle.
         }
 
@@ -852,7 +852,7 @@ namespace LegendaryExplorerCore.Tests
             parameters.StaticComponentMaskParameters = [new() { ParameterName = "Mask", R = true, A = true, bOverride = true }];
             parameters.NormalParameters = [new() { ParameterName = "Normal", CompressionSettings = 8, bOverride = true }];
             parameters.TerrainWeightParameters = [new() { ParameterName = "Weight", WeightmapIndex = 3, bOverride = true }];
-            var input = new LE3MaterialShaderCompiler.ResolvedMaterialCompilationInput(material, parameters, instance);
+            var input = new MaterialShaderCompiler.ResolvedMaterialCompilationInput(material, parameters, instance);
             parameters.StaticSwitchParameters[0].Value = true;
             parameters.StaticComponentMaskParameters[0].R = false;
             parameters.NormalParameters[0].CompressionSettings = 1;
@@ -867,21 +867,21 @@ namespace LegendaryExplorerCore.Tests
             Assert.IsFalse(input.GetStaticParametersSnapshot().StaticSwitchParameters[0].Value);
             Assert.AreSame(instance, input.RequestedMaterial);
             Assert.AreSame(material, input.BaseMaterial);
-            var compiler = new LE3MaterialShaderCompiler(input);
+            var compiler = new MaterialShaderCompiler(input);
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.AreSame(input, translation.CompilationInput);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "FLocalVertexFactory", out var environment));
             var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), [environment.CreateCandidate()]);
             Assert.IsTrue(plan.Success);
             Assert.AreSame(input, plan.CompilationInput);
             Assert.AreSame(input, plan.Jobs.Single().CompilationInput);
             // Same base export is not enough: another compiler may represent a different static permutation.
-            var other = new LE3MaterialShaderCompiler(material, parameters);
+            var other = new MaterialShaderCompiler(material, parameters);
             Assert.ThrowsExactly<ArgumentException>(() => other.BuildProvisionalCompileJob(translation,
                 MaterialResource.Create(), environment.Target));
             Assert.ThrowsExactly<ArgumentException>(() => other.BuildProvisionalMaterialMacros(MaterialResource.Create(), translation));
-            Assert.ThrowsExactly<ArgumentException>(() => new LE3MaterialShaderCompiler.ResolvedMaterialCompilationInput(material,
+            Assert.ThrowsExactly<ArgumentException>(() => new MaterialShaderCompiler.ResolvedMaterialCompilationInput(material,
                 requestedMaterialInstance: material));
         }
 
@@ -900,7 +900,7 @@ namespace LegendaryExplorerCore.Tests
             selector.WriteProperty(Input("B", constant.UIndex));
             material.WriteProperty(Input("EmissiveColor", selector.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vertexColor.UIndex), new(constant.UIndex), new(selector.UIndex)], "Expressions"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
             Assert.IsTrue(translation.UsesVertexColor);
@@ -908,7 +908,7 @@ namespace LegendaryExplorerCore.Tests
             Assert.AreEqual("1", compiler.BuildProvisionalMaterialMacros(MaterialResource.Create(), translation)["MATERIAL_USES_VERTEX_COLOR"]);
             var parameters = (StaticParameterSet)Guid.Empty;
             parameters.StaticSwitchParameters = [new() { ParameterName = "UseColor", Value = false, bOverride = true }];
-            var noColorCompiler = new LE3MaterialShaderCompiler(material, parameters);
+            var noColorCompiler = new MaterialShaderCompiler(material, parameters);
             parameters.StaticSwitchParameters[0].Value = true; // constructor snapshot must remain false.
             var noColor = noColorCompiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(noColor.Success, string.Join("; ", noColor.Errors));
@@ -937,7 +937,7 @@ namespace LegendaryExplorerCore.Tests
             parent.WriteProperty(new BoolProperty(true, "TwoSidedSeparatePass"));
             var material = package.CreateExport("Child", "Material", indexed: false);
             material.Archetype = parent;
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var resource = MaterialResource.Create();
             var macros = compiler.BuildProvisionalMaterialMacros(resource, compiler.AnalyzeGraph());
             Assert.AreEqual("2", macros["NUM_WOUNDS"]);
@@ -997,7 +997,7 @@ namespace LegendaryExplorerCore.Tests
                 [new(first.UIndex), new(second.UIndex), new(scalar.UIndex), new(add.UIndex), new(multiply.UIndex)],
                 "Expressions"));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(
                 "\treturn ((float3(1.00000000,2.00000000,3.00000000) + float3(4.00000000,5.00000000,6.00000000)) * float(0.50000000))",
@@ -1026,7 +1026,7 @@ namespace LegendaryExplorerCore.Tests
             arithmetic.WriteProperty(Input("B", scalarFirst ? vector.UIndex : scalar.UIndex));
             material.WriteProperty(Input("EmissiveColor", arithmetic.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vector.UIndex), new(scalar.UIndex), new(arithmetic.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             const string vectorCode = "float3(1.00000000,2.00000000,3.00000000)";
             const string scalarCode = "float(0.00000000)";
@@ -1055,7 +1055,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("EmissiveColor", arithmetic.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", arithmetic.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(color.UIndex), new(scalar.UIndex), new(arithmetic.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: true);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: true);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string expression = operation == "Multiply" ? "(half(0.50000000) * Parameters.VertexColor.rgb)"
                 : $"(Parameters.VertexColor.rgb {symbol} half(0.50000000))";
@@ -1088,7 +1088,7 @@ namespace LegendaryExplorerCore.Tests
             Check("Arithmetic between Vector2 and Vector3 is undefined");
             void Check(string expectedError)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 StringAssert.Contains(string.Join("; ", result.Errors), expectedError);
@@ -1113,7 +1113,7 @@ namespace LegendaryExplorerCore.Tests
             arithmetic.WriteProperty(Input("B", b.UIndex));
             material.WriteProperty(Input("Opacity", arithmetic.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(arithmetic.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn UniformPixelScalars_0.y", result.PropertyCode["Opacity"]);
             Assert.AreEqual(2, result.UniformPixelScalarExpressions.Count);
@@ -1137,7 +1137,7 @@ namespace LegendaryExplorerCore.Tests
             Assert.AreEqual(new Vector4(expected, 0, 0, 0), (Vector4)evaluated);
             // A mask drops the uniform-expression object in LE3. Math then belongs in HLSL.
             arithmetic.WriteProperty(MaskedInput("A", a.UIndex, r: true));
-            var masked = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var masked = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(masked.Success, string.Join("; ", masked.Errors));
             Assert.AreEqual(1, masked.UniformPixelScalarExpressions.Count);
             Assert.IsFalse(masked.UniformPixelScalarExpressions.Any(p => p is MaterialUniformExpressionFoldedMath));
@@ -1165,7 +1165,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("Normal", sub.UIndex, r: true, g: true, b: true));
             material.WriteProperty(MaskedInput("WorldPositionOffset", sameAdd.UIndex, r: true, g: true, b: true));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(5, result.UniformPixelVectorExpressions.Count);
             Assert.AreEqual(3, result.UniformVertexVectorExpressions.Count);
@@ -1213,7 +1213,7 @@ namespace LegendaryExplorerCore.Tests
             var mul = Math("Mul", add, c, "Multiply");
             material.WriteProperty(Input("Opacity", mul.UIndex));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn UniformPixelScalars_1.x", result.PropertyCode["Opacity"]);
             Assert.AreEqual(5, result.UniformPixelScalarExpressions.Count);
@@ -1288,7 +1288,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(width == 4 ? MaskedInput(root, mul.UIndex, r: true, g: true, b: true) : Input(root, mul.UIndex));
             if (width == 3) material.WriteProperty(Input("WorldPositionOffset", mul.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vector.UIndex), new(scalar.UIndex), new(mul.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn UniformPixelVector_0." + (width == 2 ? "rg" : "rgb"), result.PropertyCode[root]);
             Assert.AreEqual(1, result.UniformPixelVectorExpressions.Count);
@@ -1333,7 +1333,7 @@ namespace LegendaryExplorerCore.Tests
             arithmetic.WriteProperty(Input("B", constant.UIndex));
             material.WriteProperty(MaskedInput("EmissiveColor", arithmetic.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(parameter.UIndex), new(constant.UIndex), new(arithmetic.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             var folded = (MaterialUniformExpressionFoldedMath)result.UniformPixelVectorExpressions[1];
             using var stream = new MemoryStream();
@@ -1361,7 +1361,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("Opacity", first.UIndex));
             material.WriteProperty(Input("OpacityMask", second.UIndex));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(2, result.UniformPixelScalarExpressions.Count);
             Assert.AreEqual(result.PropertyCode["Opacity"], result.PropertyCode["OpacityMask"]);
@@ -1377,7 +1377,7 @@ namespace LegendaryExplorerCore.Tests
             Assert.AreEqual(new Vector4(7, 0, 0, 0), (Vector4)evaluated);
             material.WriteProperty(Input("Opacity", first.GetProperty<StructProperty>("B").GetProp<ObjectProperty>("Expression").Value));
             material.RemoveProperty("OpacityMask");
-            var inline = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var inline = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(inline.Success, string.Join("; ", inline.Errors));
             Assert.AreEqual("\treturn (float(8.00000000) / float(2.00000000))", inline.PropertyCode["Opacity"]);
             Assert.AreEqual(0, inline.UniformPixelScalarExpressions.Count);
@@ -1445,7 +1445,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(append.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string type = half ? "half" : "float";
                 Assert.AreEqual($"\treturn {type}{width}({Literal(type, widthA, 1)},{Literal(type, widthB, 10)})" +
@@ -1488,7 +1488,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(color.UIndex), new(b.UIndex), new(append.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string type = half ? "half" : "float";
                 string literal = type + (widthB == 1 ? "" : widthB.ToString()) + "(" +
@@ -1523,7 +1523,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("SpecularColor", reversed.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", abc.UIndex));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn UniformPixelVector_1.rgb", result.PropertyCode["EmissiveColor"]);
             Assert.AreEqual(result.PropertyCode["EmissiveColor"], result.PropertyCode["DiffuseColor"]);
@@ -1614,7 +1614,7 @@ namespace LegendaryExplorerCore.Tests
             var root = Append("Root", prefix, tail);
             material.WriteProperty(MaskedInput("EmissiveColor", root.UIndex, r: true, g: true, b: true));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(widthA, result.UniformPixelVectorExpressions.Count);
             var outer = (MaterialUniformExpressionAppendVector)result.UniformPixelVectorExpressions.Last();
@@ -1656,7 +1656,7 @@ namespace LegendaryExplorerCore.Tests
             append.WriteProperty(MaskedInput("B", constant.UIndex, r: true));
             material.WriteProperty(Input("Distortion", append.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(parameter.UIndex), new(constant.UIndex), new(append.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn float2(UniformPixelScalars_0.x,float(0.00000000).r)", result.PropertyCode["Distortion"]);
             Assert.AreEqual(1, result.UniformPixelScalarExpressions.Count);
@@ -1680,7 +1680,7 @@ namespace LegendaryExplorerCore.Tests
             Check("cycle");
             void Check(string expected)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 Assert.IsTrue(result.Errors.Any(e => e.Contains(expected, StringComparison.OrdinalIgnoreCase)));
@@ -1704,7 +1704,7 @@ namespace LegendaryExplorerCore.Tests
             append.WriteProperty(Input("B", b.UIndex));
             material.WriteProperty(MaskedInput("EmissiveColor", append.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(append.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(result.Success);
             Assert.IsNull(result.MaterialHlsl);
             StringAssert.Contains(string.Join("; ", result.Errors), $"AppendVector produces {widthA + widthB} components; only 2-4 are supported.");
@@ -1736,7 +1736,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(dot.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string type = half ? "half" : "float";
                 string expected = $"\treturn dot({Literal(type, widthA, 1)},{Literal(type, widthB, 10)})";
@@ -1790,7 +1790,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(color.UIndex), new(b.UIndex), new(dot.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 if (widthA > 1 && widthB > 1 && widthA != widthB)
                 {
                     Assert.IsFalse(result.Success);
@@ -1832,7 +1832,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("Opacity", add.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", dot.UIndex));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             CollectionAssert.AreEqual(new[] { "B", "A" }, result.UniformPixelVectorExpressions
                 .Cast<MaterialUniformExpressionVectorParameter>().Select(p => p.ParameterName.Name).ToArray());
@@ -1915,7 +1915,7 @@ namespace LegendaryExplorerCore.Tests
             Check("cycle");
             void Check(string expected)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 Assert.IsTrue(result.Errors.Any(e => e.Contains(expected, StringComparison.OrdinalIgnoreCase)));
@@ -1954,7 +1954,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(scalar.UIndex), new(vector.UIndex), new(dot.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual(1, result.UniformPixelVectorExpressions.Count);
                 Assert.AreEqual(1, result.UniformVertexVectorExpressions.Count);
@@ -2011,7 +2011,7 @@ namespace LegendaryExplorerCore.Tests
             dot.WriteProperty(Input("B", right.UIndex));
             material.WriteProperty(Input("EmissiveColor", dot.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(scalar.UIndex), new(tail.UIndex), new(right.UIndex), new(append.UIndex), new(dot.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             var tree = (MaterialUniformExpressionFoldedMath)result.UniformPixelScalarExpressions[1];
             Assert.AreSame(result.UniformPixelVectorExpressions[0], tree.A);
@@ -2076,7 +2076,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(cross.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 if (widthA is not (1 or 3) || widthB is not (1 or 3))
                 {
                     Assert.IsFalse(result.Success);
@@ -2121,7 +2121,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("EmissiveColor", cross.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", cross.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(cross.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             CollectionAssert.AreEqual(new[] { "B", "A" }, result.UniformPixelScalarExpressions.Cast<MaterialUniformExpressionScalarParameter>().Select(p => p.ParameterName.Name).ToArray());
             Assert.AreEqual(2, result.UniformVertexScalarExpressions.Count);
@@ -2155,10 +2155,10 @@ namespace LegendaryExplorerCore.Tests
             cross.WriteProperty(Input("B", b.UIndex));
             material.WriteProperty(Input("EmissiveColor", cross.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(cross.UIndex)], "Expressions"));
-            Assert.IsFalse(new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate()).Success);
+            Assert.IsFalse(new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate()).Success);
             cross.WriteProperty(MaskedInput("A", a.UIndex, r: true, g: true, b: true));
             cross.WriteProperty(MaskedInput("B", b.UIndex, r: true, g: true, b: true));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             CollectionAssert.AreEqual(new[] { "A", "B" }, result.UniformPixelVectorExpressions.Cast<MaterialUniformExpressionVectorParameter>().Select(p => p.ParameterName.Name).ToArray());
             Assert.AreEqual("\tfloat3 Local0 = cross(UniformPixelVector_0.rgb,UniformPixelVector_1.rgb);\r\n\treturn Local0", result.PropertyCode["EmissiveColor"]);
@@ -2188,7 +2188,7 @@ namespace LegendaryExplorerCore.Tests
             Check("cycle");
             void Check(string expected)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 Assert.IsTrue(result.Errors.Any(e => e.Contains(expected, StringComparison.OrdinalIgnoreCase)));
@@ -2219,7 +2219,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(power.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string type = half ? "half" : "float";
                 string resultType = type + (baseWidth == 1 ? "" : baseWidth.ToString());
@@ -2260,7 +2260,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(power.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string type = half ? "half" : "float";
                 Assert.AreEqual($"\t{type} Local0 = pow(UniformPixelScalars_0.x,{type}({exponentValue.ToString("F8", System.Globalization.CultureInfo.InvariantCulture)}));\r\n\treturn Local0", result.PropertyCode["EmissiveColor"]);
@@ -2284,7 +2284,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("EmissiveColor", power.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", power.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(power.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             CollectionAssert.AreEqual(new[] { "Exponent", "Base" }, result.UniformPixelScalarExpressions.Cast<MaterialUniformExpressionScalarParameter>().Select(p => p.ParameterName.Name).ToArray());
             string type = half ? "half" : "float";
@@ -2320,7 +2320,7 @@ namespace LegendaryExplorerCore.Tests
             Check("cycle");
             void Check(string expected)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 Assert.IsTrue(result.Errors.Any(e => e.Contains(expected, StringComparison.OrdinalIgnoreCase)));
@@ -2349,7 +2349,7 @@ namespace LegendaryExplorerCore.Tests
             add.WriteProperty(Input("B", one.UIndex));
             material.WriteProperty(Input("EmissiveColor", add.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(two.UIndex), new(one.UIndex), new(subtract.UIndex), new(power.UIndex), new(add.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\tfloat Local0 = pow(UniformPixelScalars_0.x,(float(2.00000000) - float(1.00000000)));\r\n" +
                 "\tfloat Local1 = (Local0 + float(1.00000000));\r\n\treturn Local1", result.PropertyCode["EmissiveColor"]);
@@ -2388,7 +2388,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("EmissiveColor", dot.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", dot.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(p.UIndex), new(tail.UIndex), new(right.UIndex), new(scalar.UIndex), new(append.UIndex), new(cross.UIndex), new(dot.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\tfloat3 Local0 = cross(UniformPixelVector_0.rgb,float3(0.00000000,0.00000000,0.00000000));\r\n" +
                 "\tfloat Local1 = dot(Local0,float3(float(2.00000000),float(2.00000000),float(2.00000000)));\r\n\treturn Local1", result.PropertyCode["EmissiveColor"]);
@@ -2421,7 +2421,7 @@ namespace LegendaryExplorerCore.Tests
             power.WriteProperty(Input("Exponent", b.UIndex));
             material.WriteProperty(Input("EmissiveColor", power.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(a.UIndex), new(b.UIndex), new(power.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\tfloat Local0 = pow(float(-2.00000000),float(0.50000000));\r\n\treturn Local0", result.PropertyCode["EmissiveColor"]);
         }
@@ -2447,7 +2447,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(min.UIndex), new(max.UIndex), new(clamp.UIndex), new(duplicate.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string[] order = hasMin && hasMax ? ["U", "L", "X"] : hasMin ? ["L", "X"] : hasMax ? ["U", "X"] : ["X"];
                 int count = order.Length + (hasMin || hasMax ? 1 : 0);
@@ -2533,7 +2533,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(min.UIndex), new(max.UIndex), new(clamp.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 if (width > 1 && boundWidth > 1 && width != boundWidth)
                 {
                     Assert.IsFalse(result.Success);
@@ -2608,12 +2608,12 @@ namespace LegendaryExplorerCore.Tests
             var clamp = package.CreateExport("Clamp", "MaterialExpressionClamp", material, indexed: false);
             material.WriteProperty(Input("EmissiveColor", clamp.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(constant.UIndex), new(clamp.UIndex)], "Expressions"));
-            var missing = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var missing = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(missing.Success);
             CollectionAssert.Contains(missing.Errors.ToArray(), "Missing Clamp input");
             clamp.WriteProperty(Input("Input", constant.UIndex));
             clamp.WriteProperty(Input("Max", clamp.UIndex));
-            var cycle = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var cycle = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(cycle.Success);
             Assert.IsTrue(cycle.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
         }
@@ -2640,7 +2640,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(min.UIndex), new(max.UIndex), new(clamp.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual((hasMin ? 1 : 0) + (hasMax ? 1 : 0), result.UniformPixelScalarExpressions.Count);
                 Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
@@ -2688,7 +2688,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("DiffuseColor", duplicate.UIndex, r: true, g: true, b: true));
             material.WriteProperty(MaskedInput("SpecularColor", reversed.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(min.UIndex), new(max.UIndex), new(clamp.UIndex), new(duplicate.UIndex), new(reversed.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(3, result.UniformPixelVectorExpressions.Count);
             Assert.AreEqual(2, result.UniformPixelScalarExpressions.Count);
@@ -2764,14 +2764,14 @@ namespace LegendaryExplorerCore.Tests
                 string valueType = type + (width == 1 ? "" : width.ToString());
                 string literal = valueType + "(" + string.Join(',', Enumerable.Range(0, width).Select(i => (i - 1.25f).ToString("F8", System.Globalization.CultureInfo.InvariantCulture))) + ")";
                 string op = operation == "SquareRoot" ? "sqrt" : operation.ToLowerInvariant();
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual($"\treturn {op}({literal})" + (width == 4 ? ".rgb" : ""), result.PropertyCode[root]);
                 Assert.AreEqual($"\treturn {op}({literal})" + (width is 1 or 3 ? "" : ".r"), result.PropertyCode["WorldPositionOffset"]);
                 Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
                 Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);
                 unary.WriteProperty(MaskedInput("Input", x.UIndex, r: true, g: width > 1, b: width > 2, a: width > 3));
-                var masked = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var masked = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(masked.Success, string.Join("; ", masked.Errors));
                 Assert.AreEqual($"\t{valueType} Local0 = {op}({literal}.{"rgba"[..width]});\r\n\treturn Local0" + (width == 4 ? ".rgb" : ""), masked.PropertyCode[root]);
                 Assert.AreEqual($"\t{valueType} Local1 = {op}({literal}.{"rgba"[..width]});\r\n\treturn Local1" + (width is 1 or 3 ? "" : ".r"), masked.PropertyCode["WorldPositionOffset"]);
@@ -2807,7 +2807,7 @@ namespace LegendaryExplorerCore.Tests
                 string literal = valueType + "(" + string.Join(',', Enumerable.Range(1, width).Select(i => i + ".00000000")) + ")";
                 string scale = type + "(6.28318548)";
                 string op = operation == "Sine" ? "sin" : "cos";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual($"\treturn {op}(({literal} * {scale}))", result.PropertyCode["Opacity"]);
                 Assert.AreEqual(result.PropertyCode["Opacity"], result.PropertyCode["WorldPositionOffset"]);
@@ -2816,7 +2816,7 @@ namespace LegendaryExplorerCore.Tests
                 node.WriteProperty(MaskedInput("Input", x.UIndex, r: true, g: width > 1, b: width > 2, a: width > 3));
                 material.WriteProperty(MaskedInput("Opacity", node.UIndex, r: true));
                 material.WriteProperty(MaskedInput("WorldPositionOffset", node.UIndex, r: true));
-                var masked = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var masked = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(masked.Success, string.Join("; ", masked.Errors));
                 string input = literal + "." + "rgba"[..width];
                 string mul = width == 1 ? $"({input} * {scale})" : $"({scale} * {input})";
@@ -2855,7 +2855,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(primary.UIndex), new(duplicate.UIndex), new(other.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 int index = vector ? 0 : 2;
                 Assert.AreEqual(vector ? 2 : 4, result.UniformPixelScalarExpressions.Count);
@@ -2923,7 +2923,7 @@ namespace LegendaryExplorerCore.Tests
             node.WriteProperty(Input("Input", x.UIndex));
             material.WriteProperty(Input("Opacity", node.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(node.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(2, result.UniformPixelScalarExpressions.Count);
             var tree = (MaterialUniformExpressionSine)result.UniformPixelScalarExpressions[1];
@@ -2949,7 +2949,7 @@ namespace LegendaryExplorerCore.Tests
             node.WriteProperty(Input("Input", x.UIndex));
             material.WriteProperty(Input("Opacity", node.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(node.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(result.Success);
             Assert.IsNull(result.MaterialHlsl);
             StringAssert.Contains(string.Join("; ", result.Errors), "native code-chunk index 0");
@@ -2980,7 +2980,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(primary.UIndex), new(duplicate.UIndex), new(nested.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 var pixel = vector ? result.UniformPixelVectorExpressions : result.UniformPixelScalarExpressions;
                 var vertex = vector ? result.UniformVertexVectorExpressions : result.UniformVertexScalarExpressions;
@@ -3057,7 +3057,7 @@ namespace LegendaryExplorerCore.Tests
             node.WriteProperty(new FloatProperty(float.PositiveInfinity, "Period"));
             material.WriteProperty(Input("Opacity", node.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(node.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(3, result.UniformPixelScalarExpressions.Count);
             var tree = (MaterialUniformExpressionSine)result.UniformPixelScalarExpressions[2];
@@ -3092,13 +3092,13 @@ namespace LegendaryExplorerCore.Tests
                 string type = half ? "half" : "float";
                 string valueType = type + (width == 1 ? "" : width.ToString());
                 string literal = valueType + "(" + string.Join(',', Enumerable.Range(2, width).Select(i => i + ".00000000")) + ")";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual($"\treturn ({type}(1.00000000) - {literal}).r", result.PropertyCode["Opacity"]);
                 Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);
                 Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count);
                 node.WriteProperty(MaskedInput("Input", x.UIndex, r: true, g: width > 1, b: width > 2, a: width > 3));
-                var masked = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var masked = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(masked.Success, string.Join("; ", masked.Errors));
                 Assert.AreEqual($"\t{valueType} Local0 = ({type}(1.00000000) - {literal}.{"rgba"[..width]});\r\n\treturn Local0.r", masked.PropertyCode["Opacity"]);
                 Assert.AreEqual($"\t{valueType} Local1 = ({type}(1.00000000) - {literal}.{"rgba"[..width]});\r\n\treturn Local1.r", masked.PropertyCode["WorldPositionOffset"]);
@@ -3132,7 +3132,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Root("DiffuseColor", subtract));
             material.WriteProperty(Root("WorldPositionOffset", node));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(one.UIndex), new(node.UIndex), new(subtract.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             var pixel = vector ? result.UniformPixelVectorExpressions : result.UniformPixelScalarExpressions;
             var vertex = vector ? result.UniformVertexVectorExpressions : result.UniformVertexScalarExpressions;
@@ -3187,7 +3187,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(primary.UIndex), new(duplicate.UIndex), new(opposite.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.IsTrue(result.UsesTime);
                 Assert.AreEqual(2, result.UniformPixelScalarExpressions.Count);
@@ -3247,7 +3247,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("Opacity", sine.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", sine.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(time.UIndex), new(sine.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.IsTrue(result.UsesTime);
             Assert.AreEqual(3, result.UniformPixelScalarExpressions.Count);
@@ -3279,7 +3279,7 @@ namespace LegendaryExplorerCore.Tests
             selector.WriteProperty(new BoolProperty(true, "DefaultValue"));
             material.WriteProperty(Input("Opacity", selector.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(time.UIndex), new(constant.UIndex), new(selector.UIndex)], "Expressions"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var active = compiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(active.Success, string.Join("; ", active.Errors));
             Assert.IsTrue(active.UsesTime);
@@ -3321,7 +3321,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(x.UIndex), new(primary.UIndex), new(duplicate.UIndex), new(nested.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 var pixel = vector ? result.UniformPixelVectorExpressions : result.UniformPixelScalarExpressions;
                 var vertex = vector ? result.UniformVertexVectorExpressions : result.UniformVertexScalarExpressions;
@@ -3388,11 +3388,11 @@ namespace LegendaryExplorerCore.Tests
             var unary = package.CreateExport("Unary", "MaterialExpression" + operation, material, indexed: false);
             material.WriteProperty(Input("EmissiveColor", unary.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(unary.UIndex)], "Expressions"));
-            var missing = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var missing = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(missing.Success);
             CollectionAssert.Contains(missing.Errors.ToArray(), operation == "SquareRoot" ? "Missing square root input" : operation == "OneMinus" ? "Missing 1-x input" : $"Missing {operation} input");
             unary.WriteProperty(Input("Input", unary.UIndex));
-            var cycle = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var cycle = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(cycle.Success);
             Assert.IsTrue(cycle.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
         }
@@ -3469,7 +3469,7 @@ namespace LegendaryExplorerCore.Tests
             string root = width == 2 ? "Distortion" : "EmissiveColor";
             material.WriteProperty(width == 4 ? MaskedInput(root, lerp.UIndex, r: true, g: true, b: true) : Input(root, lerp.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vector.UIndex), new(scalar.UIndex), new(alpha.UIndex), new(lerp.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string type = useHalf ? "half" : "float";
             string vectorCode = type + width + "(" + string.Join(',', Enumerable.Range(1, width).Select(i => i + ".00000000")) + ")";
@@ -3494,7 +3494,7 @@ namespace LegendaryExplorerCore.Tests
             foreach (string name in new[] { "A", "B", "Alpha" }) lerp.WriteProperty(Input(name, scalar.UIndex));
             material.WriteProperty(Input("Opacity", lerp.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(scalar.UIndex), new(lerp.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: useHalf);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string type = useHalf ? "half" : "float";
             Assert.AreEqual($"\t{type} Local0 = lerp({type}(0.50000000),{type}(0.50000000),{type}(0.50000000));\r\n\treturn Local0", result.PropertyCode["Opacity"]);
@@ -3518,7 +3518,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("EmissiveColor", lerp.UIndex, r: true, g: true, b: true));
             material.WriteProperty(MaskedInput("WorldPositionOffset", lerp.UIndex, r: true, g: true, b: true));
             material.WriteProperty(expressions);
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\tfloat4 Local0 = lerp(UniformPixelVector_2,UniformPixelVector_1,UniformPixelVector_0);\r\n\treturn Local0.rgb", result.PropertyCode["EmissiveColor"]);
             Assert.AreEqual("\tfloat4 Local1 = lerp(UniformVertexVector_2,UniformVertexVector_1,UniformVertexVector_0);\r\n\treturn Local1.rgb", result.PropertyCode["WorldPositionOffset"]);
@@ -3552,7 +3552,7 @@ namespace LegendaryExplorerCore.Tests
             Check("cycle");
             void Check(string error)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 StringAssert.Contains(string.Join("; ", result.Errors).ToLowerInvariant(), error.ToLowerInvariant());
@@ -3570,7 +3570,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("Distortion", texCoord.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(texCoord.UIndex)], "Expressions"));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(3u, result.NumUserTexCoords);
             Assert.AreEqual("\tfloat2 Local0 = Parameters.TexCoords[2].xy;\r\n\tfloat2 Local1 = (float(1.00000000) * Local0);\r\n\treturn Local1", result.PropertyCode["Distortion"]);
@@ -3598,7 +3598,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(uv.UIndex)], "Expressions"));
             foreach (bool half in new[] { false, true })
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 string type = half ? "half" : "float";
                 string uCode = u.ToString("F8", System.Globalization.CultureInfo.InvariantCulture);
@@ -3633,7 +3633,7 @@ namespace LegendaryExplorerCore.Tests
             uv.WriteProperty(new BoolProperty(unmirrorV, "UnMirrorV"));
             material.WriteProperty(Input("Distortion", uv.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(uv.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string type = half ? "half" : "float";
             string coord = "Parameters.TexCoords[2].xy";
@@ -3645,7 +3645,7 @@ namespace LegendaryExplorerCore.Tests
             Assert.AreEqual(0, result.UniformVertexVectorExpressions.Count);
             Assert.AreEqual(0, result.UniformVertexScalarExpressions.Count);
             material.WriteProperty(MaskedInput("WorldPositionOffset", uv.UIndex, r: true));
-            var vertex = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
+            var vertex = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: half);
             Assert.IsFalse(vertex.Success);
             Assert.IsNull(vertex.MaterialHlsl);
             CollectionAssert.Contains(vertex.Errors.ToArray(), "Invalid node used in vertex shader input!");
@@ -3662,7 +3662,7 @@ namespace LegendaryExplorerCore.Tests
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3TexCoordDecal.pcc", MEGame.LE3);
             var material = package.CreateExport("Material", materialClass, indexed: false);
             material.WriteProperty(new BoolProperty(usedWithDecals, "bUsedWithDecals"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var empty = compiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(empty.Success);
             Assert.AreEqual(usedWithDecals ? 2u : 0u, empty.NumUserTexCoords);
@@ -3712,7 +3712,7 @@ namespace LegendaryExplorerCore.Tests
             uv.WriteProperty(new BoolProperty(true, "UnMirrorU"));
             material.WriteProperty(Input("Distortion", uv.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(uv.UIndex)], "Expressions"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var result = compiler.TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: true);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(count, result.NumUserTexCoords);
@@ -3736,7 +3736,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("EmissiveColor", first.UIndex, r: true));
             material.WriteProperty(Input("Distortion", second.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(first.UIndex), new(second.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(4u, result.NumUserTexCoords);
             Assert.AreEqual(1u, result.UsingTransforms);
@@ -3766,7 +3766,7 @@ namespace LegendaryExplorerCore.Tests
             foreach (bool selected in new[] { false, true })
             {
                 parameters.StaticSwitchParameters[0].Value = selected;
-                var compiler = new LE3MaterialShaderCompiler(material, parameters);
+                var compiler = new MaterialShaderCompiler(material, parameters);
                 var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
                 Assert.AreEqual(selected ? 1u : 0u, translation.UsingTransforms);
@@ -3777,7 +3777,7 @@ namespace LegendaryExplorerCore.Tests
             // Existing resource transform requirements remain additive in this provisional API.
             resource.UsingTransforms = 2;
             parameters.StaticSwitchParameters[0].Value = false;
-            var inheritedCompiler = new LE3MaterialShaderCompiler(material, parameters);
+            var inheritedCompiler = new MaterialShaderCompiler(material, parameters);
             Assert.AreEqual("1", inheritedCompiler.BuildProvisionalMaterialMacros(resource,
                 inheritedCompiler.TranslateMaterialHlsl(MinimalTemplate()))["WORLD_COORDS"]);
             Assert.AreEqual(2u, resource.UsingTransforms);
@@ -3800,7 +3800,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("Distortion", scalar.UIndex, r: true, g: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vector.UIndex), new(scalar.UIndex)], "Expressions"));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn float4(1.00000000,2.00000000,3.00000000,4.00000000).rba",
@@ -3845,7 +3845,7 @@ namespace LegendaryExplorerCore.Tests
                         B = (bits & 4) != 0, A = (bits & 8) != 0, bOverride = false
                     }];
                 }
-                var result = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsTrue(result.Success, bits + ": " + string.Join("; ", result.Errors));
                 Assert.AreEqual("\treturn Parameters.VertexColor." + swizzle + (swizzle.Length == 4 ? ".rgb" : ""), result.PropertyCode[root]);
                 Assert.IsTrue(result.UsesVertexColor);
@@ -3877,7 +3877,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("Distortion", mask.UIndex));
             material.WriteProperty(Input("WorldPositionOffset", scalarMask.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(color.UIndex), new(scalar.UIndex), new(mask.UIndex), new(scalarMask.UIndex)], "Expressions"));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: true);
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: true);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("\treturn Parameters.VertexColor.rba.gb", result.PropertyCode["Distortion"]);
             Assert.AreEqual("\treturn half(0.50000000).rrr", result.PropertyCode["WorldPositionOffset"]);
@@ -3901,14 +3901,14 @@ namespace LegendaryExplorerCore.Tests
             mask.WriteProperty(new BoolProperty(true, expressionClass.Contains("Static") ? "DefaultA" : "A"));
             Check("Not enough components");
             mask.WriteProperty(Input("Input", mask.UIndex));
-            var cycle = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var cycle = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(cycle.Success);
             Assert.IsFalse(cycle.Graph.IsValid);
             Assert.IsTrue(cycle.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
 
             void Check(string error)
             {
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsFalse(result.Success);
                 Assert.IsNull(result.MaterialHlsl);
                 StringAssert.Contains(string.Join("; ", result.Errors), error);
@@ -3932,7 +3932,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vector.UIndex), new(mask.UIndex)], "Expressions"));
             var parameters = (StaticParameterSet)Guid.Empty;
             parameters.NormalParameters = [new() { ParameterName = "OtherNormal", bOverride = true, CompressionSettings = 12 }];
-            var authored = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var authored = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(authored.Success, string.Join("; ", authored.Errors));
             Assert.AreEqual("\treturn Parameters.VertexColor.r", authored.PropertyCode["Opacity"]);
             foreach (string name in new[] { "SelectChannels", "DifferentParameter" })
@@ -3941,7 +3941,7 @@ namespace LegendaryExplorerCore.Tests
                 {
                     ParameterName = name, G = true, bOverride = enabled, ExpressionGUID = Guid.NewGuid()
                 }];
-                var resolved = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+                var resolved = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
                 Assert.IsTrue(resolved.Success, string.Join("; ", resolved.Errors));
                 Assert.AreEqual("\treturn Parameters.VertexColor." + (name == "SelectChannels" ? "g" : "r"), resolved.PropertyCode["Opacity"]);
             }
@@ -3967,13 +3967,13 @@ namespace LegendaryExplorerCore.Tests
                 new() { ParameterName = new NameReference("CHANNELS", 2), B = true, bOverride = false, ExpressionGUID = Guid.NewGuid() },
                 new() { ParameterName = new NameReference("Channels", 2), A = true, bOverride = true }
             ];
-            var compiler = new LE3MaterialShaderCompiler(material, parameters);
+            var compiler = new MaterialShaderCompiler(material, parameters);
             parameters.StaticComponentMaskParameters[1].B = false;
             parameters.StaticComponentMaskParameters[1].G = true;
             var selected = compiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(selected.Success, string.Join("; ", selected.Errors));
             Assert.AreEqual("\treturn Parameters.VertexColor.b", selected.PropertyCode["Opacity"]);
-            var fresh = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var fresh = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(fresh.Success, string.Join("; ", fresh.Errors));
             Assert.AreEqual("\treturn Parameters.VertexColor.g", fresh.PropertyCode["Opacity"]);
             // No matching number must fall back to the authored mask, not the first name string.
@@ -3997,12 +3997,12 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(vector.UIndex), new(mask.UIndex)], "Expressions"));
             var parameters = (StaticParameterSet)Guid.Empty;
             parameters.StaticComponentMaskParameters = [new() { ParameterName = NameReference.None }];
-            var empty = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var empty = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(empty.Success);
             Assert.IsNull(empty.MaterialHlsl);
             StringAssert.Contains(string.Join("; ", empty.Errors), "Couldn't determine result type of component mask 0000");
             parameters.StaticComponentMaskParameters[0].A = true;
-            var invalidWidth = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var invalidWidth = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(invalidWidth.Success);
             Assert.IsNull(invalidWidth.MaterialHlsl);
             StringAssert.Contains(string.Join("; ", invalidWidth.Errors), "Not enough components");
@@ -4052,7 +4052,7 @@ namespace LegendaryExplorerCore.Tests
                 [new(vector.UIndex), new(duplicateVector.UIndex), .. scalars.Select(scalar => new ObjectProperty(scalar.UIndex))],
                 "Expressions"));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(1, result.UniformPixelVectorExpressions.Count);
@@ -4109,7 +4109,7 @@ namespace LegendaryExplorerCore.Tests
                 [new(first2D.UIndex), new(duplicate2D.UIndex), new(cube.UIndex), new(cubeCoordinates.UIndex)],
                 "Expressions"));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual(1, result.Uniform2DTextureExpressions.Count);
@@ -4150,18 +4150,18 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("EmissiveColor", sample.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex)], "Expressions"));
 
-            var unresolved = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var unresolved = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(unresolved.Success);
             StringAssert.Contains(string.Join("; ", unresolved.Errors), "supply a resolved LE3 texture export");
 
-            var resolved = new LE3MaterialShaderCompiler(material, resolveTextureImport: _ => texture)
+            var resolved = new MaterialShaderCompiler(material, resolveTextureImport: _ => texture)
                 .TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(resolved.Success, string.Join("; ", resolved.Errors));
             Assert.AreEqual(importedTexture.UIndex, resolved.UniformExpressionTextures[0]);
 
             for (int component = 0; component < 3; component++)
                 texture.WriteProperty(new FloatProperty(-1, "UnpackMin") { StaticArrayIndex = component });
-            var affine = new LE3MaterialShaderCompiler(material, resolveTextureImport: _ => texture)
+            var affine = new MaterialShaderCompiler(material, resolveTextureImport: _ => texture)
                 .TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(affine.Success, string.Join("; ", affine.Errors));
             StringAssert.Contains(affine.PropertyCode["EmissiveColor"],
@@ -4197,16 +4197,16 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("EmissiveColor", cubeSample.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(first.UIndex), new(duplicate.UIndex),
                 new(other.UIndex), new(cubeSample.UIndex), new(coordinates.UIndex)], "Expressions"));
-            var normalMetadata = new LE3MaterialShaderCompiler.TextureCompilationMetadata(
-                LE3MaterialShaderCompiler.TextureDimension.Texture2D, "TC_NormalmapBC5", new Vector4(-1, -1, -1, 0));
+            var normalMetadata = new MaterialShaderCompiler.TextureCompilationMetadata(
+                MaterialShaderCompiler.TextureDimension.Texture2D, "TC_NormalmapBC5", new Vector4(-1, -1, -1, 0));
             int calls = 0;
-            var compiler = new LE3MaterialShaderCompiler(material,
+            var compiler = new MaterialShaderCompiler(material,
                 resolveTextureImport: _ => throw new AssertFailedException("Metadata path must not resolve a texture export."),
                 getTextureMetadata: entry =>
                 {
                     calls++;
                     Assert.AreSame(package, entry.FileRef);
-                    return entry == cube ? new(LE3MaterialShaderCompiler.TextureDimension.TextureCube) : normalMetadata;
+                    return entry == cube ? new(MaterialShaderCompiler.TextureDimension.TextureCube) : normalMetadata;
                 });
             var result = compiler.TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
@@ -4217,7 +4217,7 @@ namespace LegendaryExplorerCore.Tests
             StringAssert.Contains(result.PropertyCode["Normal"], "BiasNormalizeNormalMap_BC5");
             StringAssert.Contains(result.PropertyCode["EmissiveColor"], "texCUBE(TextureCube_0");
             Assert.AreEqual("SurfaceNormal", ((MaterialUniformExpressionTextureParameter)result.Uniform2DTextureExpressions[0]).ParameterName.Name);
-            normalMetadata = new(LE3MaterialShaderCompiler.TextureDimension.Texture2D, "TC_NormalmapBC7", new Vector4(-1, -1, -1, 0));
+            normalMetadata = new(MaterialShaderCompiler.TextureDimension.Texture2D, "TC_NormalmapBC7", new Vector4(-1, -1, -1, 0));
             var half = compiler.TranslateMaterialHlsl(MinimalTemplate(), useHalfTypes: true);
             Assert.IsTrue(half.Success, string.Join("; ", half.Errors));
             Assert.AreEqual(6, calls); // a fresh translation obtains fresh metadata.
@@ -4262,12 +4262,12 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(normal.UIndex), new(environment.UIndex), new(coordinates.UIndex)], "Expressions"));
             var parameters = (StaticParameterSet)Guid.Empty;
             parameters.NormalParameters = [new() { ParameterName = "NormalMode", CompressionSettings = 12, bOverride = true }];
-            var baseline = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var baseline = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(baseline.Success, string.Join("; ", baseline.Errors));
-            var metadata = new System.Collections.Generic.Dictionary<int, LE3MaterialShaderCompiler.TextureCompilationMetadata>
+            var metadata = new System.Collections.Generic.Dictionary<int, MaterialShaderCompiler.TextureCompilationMetadata>
             {
-                [texture.UIndex] = LE3MaterialShaderCompiler.TextureCompilationMetadata.FromExport(texture),
-                [cube.UIndex] = LE3MaterialShaderCompiler.TextureCompilationMetadata.FromExport(cube)
+                [texture.UIndex] = MaterialShaderCompiler.TextureCompilationMetadata.FromExport(texture),
+                [cube.UIndex] = MaterialShaderCompiler.TextureCompilationMetadata.FromExport(cube)
             };
             // Only serialize an in-memory synthetic fixture; no installed package is saved.
             using var stream = package.SaveToStream(compress);
@@ -4278,13 +4278,13 @@ namespace LegendaryExplorerCore.Tests
             var partialCube = partial.GetUExport(cube.UIndex);
             Assert.IsFalse(partialTexture.IsDataLoaded());
             Assert.IsFalse(partialCube.IsDataLoaded());
-            var unresolved = new LE3MaterialShaderCompiler(partial.GetUExport(material.UIndex), parameters)
+            var unresolved = new MaterialShaderCompiler(partial.GetUExport(material.UIndex), parameters)
                 .TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsFalse(unresolved.Success);
             StringAssert.Contains(string.Join("; ", unresolved.Errors), "unloaded texture");
             int reads = 0;
-            var input = new LE3MaterialShaderCompiler.ResolvedMaterialCompilationInput(partial.GetUExport(material.UIndex), parameters);
-            var compiler = new LE3MaterialShaderCompiler(input, getTextureMetadata: entry =>
+            var input = new MaterialShaderCompiler.ResolvedMaterialCompilationInput(partial.GetUExport(material.UIndex), parameters);
+            var compiler = new MaterialShaderCompiler(input, getTextureMetadata: entry =>
             {
                 reads++;
                 Assert.AreSame(partial, entry.FileRef);
@@ -4303,7 +4303,7 @@ namespace LegendaryExplorerCore.Tests
             StringAssert.Contains(result.PropertyCode["Normal"], "BiasNormalizeNormalMap_BC7");
             Assert.IsFalse(partialTexture.IsDataLoaded());
             Assert.IsFalse(partialCube.IsDataLoaded());
-            Assert.ThrowsExactly<InvalidOperationException>(() => LE3MaterialShaderCompiler.TextureCompilationMetadata.FromExport(partialTexture));
+            Assert.ThrowsExactly<InvalidOperationException>(() => MaterialShaderCompiler.TextureCompilationMetadata.FromExport(partialTexture));
         }
 
         [TestMethod]
@@ -4330,15 +4330,15 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("DiffuseColor", sample.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex)], "Expressions"));
             Check(null, "no compilation metadata");
-            var dimension = className == "TextureCube" ? LE3MaterialShaderCompiler.TextureDimension.TextureCube : LE3MaterialShaderCompiler.TextureDimension.Texture2D;
-            var wrongDimension = className == "TextureCube" ? LE3MaterialShaderCompiler.TextureDimension.Texture2D : LE3MaterialShaderCompiler.TextureDimension.TextureCube;
+            var dimension = className == "TextureCube" ? MaterialShaderCompiler.TextureDimension.TextureCube : MaterialShaderCompiler.TextureDimension.Texture2D;
+            var wrongDimension = className == "TextureCube" ? MaterialShaderCompiler.TextureDimension.Texture2D : MaterialShaderCompiler.TextureDimension.TextureCube;
             Check(new(wrongDimension), "requires " + className + " metadata");
             Check(new(dimension, "TC_Unsupported"), "CompressionSettings=TC_Unsupported");
 
-            void Check(LE3MaterialShaderCompiler.TextureCompilationMetadata metadata, string expectedError)
+            void Check(MaterialShaderCompiler.TextureCompilationMetadata metadata, string expectedError)
             {
                 int reads = 0;
-                var result = new LE3MaterialShaderCompiler(material,
+                var result = new MaterialShaderCompiler(material,
                     resolveTextureImport: _ => throw new AssertFailedException("An authoritative provider must not fall back to loading exports."),
                     getTextureMetadata: _ => { reads++; return metadata; })
                     .TranslateMaterialHlsl(MinimalTemplate());
@@ -4369,7 +4369,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex), new(constant.UIndex), new(selector.UIndex)], "Expressions"));
             var parameters = (StaticParameterSet)Guid.Empty;
             parameters.StaticSwitchParameters = [new() { ParameterName = "UseTexture", Value = false, bOverride = true }];
-            var result = new LE3MaterialShaderCompiler(material, parameters,
+            var result = new MaterialShaderCompiler(material, parameters,
                 getTextureMetadata: _ => throw new AssertFailedException("Inactive texture branch must not read metadata."))
                 .TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
@@ -4379,8 +4379,8 @@ namespace LegendaryExplorerCore.Tests
         [TestMethod]
         public void TextureMetadataPropertyAdapterSnapshotsAllChannelsAndDefaults()
         {
-            var defaults = LE3MaterialShaderCompiler.TextureCompilationMetadata.FromProperties(
-                LE3MaterialShaderCompiler.TextureDimension.TextureCube, new PropertyCollection());
+            var defaults = MaterialShaderCompiler.TextureCompilationMetadata.FromProperties(
+                MaterialShaderCompiler.TextureDimension.TextureCube, new PropertyCollection());
             Assert.AreEqual("TC_Default", defaults.CompressionSettings);
             Assert.AreEqual(Vector4.Zero, defaults.UnpackMin);
             Assert.AreEqual(Vector4.One, defaults.UnpackMax);
@@ -4393,16 +4393,16 @@ namespace LegendaryExplorerCore.Tests
                 properties.Add(new FloatProperty(i - 2, "UnpackMin") { StaticArrayIndex = i });
                 properties.Add(new FloatProperty(i + 2, "UnpackMax") { StaticArrayIndex = i });
             }
-            var snapshot = LE3MaterialShaderCompiler.TextureCompilationMetadata.FromProperties(
-                LE3MaterialShaderCompiler.TextureDimension.Texture2D, properties);
+            var snapshot = MaterialShaderCompiler.TextureCompilationMetadata.FromProperties(
+                MaterialShaderCompiler.TextureDimension.Texture2D, properties);
             properties.GetProp<FloatProperty>("UnpackMin", 0).Value = 99;
             Assert.AreEqual(new Vector4(-2, -1, 0, 1), snapshot.UnpackMin);
             Assert.AreEqual(new Vector4(2, 3, 4, 5), snapshot.UnpackMax);
             Assert.AreEqual("TC_NormalmapBC5", snapshot.CompressionSettings);
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LE3MaterialShaderCompiler.TextureCompilationMetadata(
-                (LE3MaterialShaderCompiler.TextureDimension)99));
-            Assert.ThrowsExactly<ArgumentException>(() => new LE3MaterialShaderCompiler.TextureCompilationMetadata(
-                LE3MaterialShaderCompiler.TextureDimension.Texture2D, ""));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MaterialShaderCompiler.TextureCompilationMetadata(
+                (MaterialShaderCompiler.TextureDimension)99));
+            Assert.ThrowsExactly<ArgumentException>(() => new MaterialShaderCompiler.TextureCompilationMetadata(
+                MaterialShaderCompiler.TextureDimension.Texture2D, ""));
         }
 
         [TestMethod]
@@ -4425,7 +4425,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(MaskedInput("Normal", sample.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex)], "Expressions"));
 
-            var authored = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var authored = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(authored.Success, string.Join("; ", authored.Errors));
             StringAssert.Contains(authored.PropertyCode["Normal"], "BiasNormalizeNormalMap_BC5(Local1)");
             var parameters = (StaticParameterSet)Guid.Empty;
@@ -4436,21 +4436,21 @@ namespace LegendaryExplorerCore.Tests
                     ParameterName = "NormalMode", CompressionSettings = 12, bOverride = false, ExpressionGUID = Guid.NewGuid()
                 }
             ];
-            var inherited = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var inherited = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(inherited.Success, string.Join("; ", inherited.Errors));
             StringAssert.Contains(inherited.PropertyCode["Normal"],
                 "float4 Local2 = BiasNormalizeNormalMap_BC7(Local1);\r\n");
             Assert.IsFalse(inherited.PropertyCode["Normal"].Contains("Local3", StringComparison.Ordinal));
 
             parameters.NormalParameters[0].bOverride = true;
-            var overridden = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var overridden = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(overridden.Success, string.Join("; ", overridden.Errors));
             StringAssert.Contains(overridden.PropertyCode["Normal"],
                 "float4 Local2 = BiasNormalizeNormalMap_BC7(Local1);\r\n");
 
             for (int component = 0; component < 3; component++)
                 texture.WriteProperty(new FloatProperty(0, "UnpackMin") { StaticArrayIndex = component });
-            var noncanonical = new LE3MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
+            var noncanonical = new MaterialShaderCompiler(material, parameters).TranslateMaterialHlsl(MinimalTemplate());
             Assert.IsTrue(noncanonical.Success, string.Join("; ", noncanonical.Errors));
             StringAssert.Contains(noncanonical.PropertyCode["Normal"],
                 "float4 Local3 = (Local2 + float4(1.00000000,1.00000000,1.00000000,0.00000000));\r\n");
@@ -4472,8 +4472,8 @@ namespace LegendaryExplorerCore.Tests
             sample.WriteProperty(new ObjectProperty(texture.UIndex, "Texture"));
             material.WriteProperty(MaskedInput("Normal", sample.UIndex, r: true, g: true, b: true));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex)], "Expressions"));
-            var metadata = new LE3MaterialShaderCompiler.TextureCompilationMetadata(
-                LE3MaterialShaderCompiler.TextureDimension.Texture2D, "TC_NormalmapBC5", new Vector4(-1, -1, -1, 0), Vector4.One);
+            var metadata = new MaterialShaderCompiler.TextureCompilationMetadata(
+                MaterialShaderCompiler.TextureDimension.Texture2D, "TC_NormalmapBC5", new Vector4(-1, -1, -1, 0), Vector4.One);
             var parameters = (StaticParameterSet)Guid.Empty;
             parameters.NormalParameters =
             [
@@ -4493,7 +4493,7 @@ namespace LegendaryExplorerCore.Tests
             parameters.NormalParameters = [new() { ParameterName = NameReference.None, CompressionSettings = 12, bOverride = true }];
             Check("BC5"); // Native NAME_None fallback calls ordinary TextureSample, ignoring the bound normal entry.
 
-            LE3MaterialShaderCompiler.TranslationResult Translate() => new LE3MaterialShaderCompiler(material, parameters,
+            MaterialShaderCompiler.TranslationResult Translate() => new MaterialShaderCompiler(material, parameters,
                 getTextureMetadata: _ => metadata).TranslateMaterialHlsl(MinimalTemplate());
             void Check(string helper)
             {
@@ -4512,7 +4512,7 @@ namespace LegendaryExplorerCore.Tests
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ShaderMacroTest.pcc", MEGame.LE3);
             var material = package.CreateExport("TestDecal", "DecalMaterial", indexed: false);
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var graph = compiler.AnalyzeGraph();
             var macros = compiler.BuildProvisionalMaterialMacros(MaterialResource.Create(), graph);
 
@@ -4535,7 +4535,7 @@ namespace LegendaryExplorerCore.Tests
             material.WriteProperty(Input("EmissiveColor", add.UIndex));
             material.WriteProperty(new ArrayProperty<ObjectProperty>([new(constant.UIndex), new(add.UIndex)], "Expressions"));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
             Assert.IsFalse(result.Success);
             Assert.IsNull(result.MaterialHlsl);
@@ -4548,14 +4548,14 @@ namespace LegendaryExplorerCore.Tests
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompilePlanTest.pcc", MEGame.LE3);
             var material = package.CreateExport("TestMaterial", "Material", indexed: false);
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
-            var target = new LE3MaterialShaderCompiler.ShaderCompileTarget(
+            var target = new MaterialShaderCompiler.ShaderCompileTarget(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight",
                 "BasePassPixelShader",
                 "Main",
-                LE3MaterialShaderCompiler.ShaderStage.Pixel,
-                LE3MaterialShaderCompiler.CapturedDefaultCompileFlags,
+                MaterialShaderCompiler.ShaderStage.Pixel,
+                MaterialShaderCompiler.CapturedDefaultCompileFlags,
                 "FLocalVertexFactory",
                 "LocalVertexFactory");
 
@@ -4596,7 +4596,7 @@ namespace LegendaryExplorerCore.Tests
         [DataRow("TLightPixelShaderFSpotLightPolicyFShadowTexturePolicy", false)]
         public void TextureLightmapShouldCacheUsesMaterialAndFactoryCapabilities(string shader, bool directional)
         {
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false,
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false,
                 false, false, false, false, false);
             for (int bits = 0; bits < 32; bits++)
             {
@@ -4604,18 +4604,18 @@ namespace LegendaryExplorerCore.Tests
                     used = (bits & 4) != 0, special = (bits & 8) != 0, simpleOnly = (bits & 16) != 0;
                 var material = ordinary with { IsUnlit = unlit, UsedWithStaticLighting = used,
                     IsSpecialEngineMaterial = special, RequiresSimpleStaticLighting = simpleOnly };
-                var factory = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(supports);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
+                var factory = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(supports);
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
                     material, "FLocalVertexFactory", factory, out bool caches));
                 Assert.AreEqual(!unlit && supports && (used || special) && (!directional || !simpleOnly), caches,
                     $"{shader}, predicates {bits}");
             }
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
+            Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
                 ordinary, "FLocalVertexFactory", out bool unresolved));
             Assert.IsFalse(unresolved); // A name must not silently stand in for capability evidence.
             if (directional)
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
                     ordinary with { RequiresSimpleStaticLighting = true }, out bool rejected));
                 Assert.IsFalse(rejected); // Native directional early veto needs no factory query.
             }
@@ -4630,10 +4630,10 @@ namespace LegendaryExplorerCore.Tests
         [DataRow("TBasePassVertexShaderFSimpleLightMapTexturePolicyFNoDensityPolicy", true, false)]
         public void TextureLightmapEnvironmentsKeepExactCapturedPolicyDefines(string shader, bool simple, bool sky)
         {
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader,
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader,
                 "FLocalVertexFactory", out var environment));
             var macros = environment.CreateCandidate().EnvironmentMacros;
-            bool vertex = environment.Target.Stage == LE3MaterialShaderCompiler.ShaderStage.Vertex;
+            bool vertex = environment.Target.Stage == MaterialShaderCompiler.ShaderStage.Vertex;
             string[] expected = new[] { "SM5_PROFILE", "SUPPORTS_DEPTH_TEXTURES", "NUM_SAMPLES",
                 "NUM_LIGHTMAP_COEFFICIENTS", vertex ? "VERTEXSHADER" : "PIXELSHADER" }
                 .Concat(simple ? ["SIMPLE_TEXTURE_LIGHTMAP"] : Array.Empty<string>())
@@ -4645,10 +4645,10 @@ namespace LegendaryExplorerCore.Tests
             Assert.IsTrue(macros.Where(m => m.Key != "NUM_LIGHTMAP_COEFFICIENTS").All(m => m.Value == "1"));
             Assert.AreEqual(vertex ? "BasePassVertexShader" : "BasePassPixelShader", environment.Target.SourceFileName);
             Assert.AreEqual(0x9000u, environment.Target.CompileFlags);
-Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode,
+Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode,
                 environment.CompileFlagsEvidence);
             Assert.IsTrue(environment.MacroDefinitions.All(m => m.Evidence ==
-                LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction));
+                MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction));
         }
 
         [TestMethod]
@@ -4657,7 +4657,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [DataRow("TBasePassVertexShaderFSimpleVertexLightMapPolicyFNoDensityPolicy", false, true)]
         public void SimpleVertexLightmapEnvironmentsAndInstancedFactoryVetoAreExplicit(string shader, bool sky, bool vertex)
         {
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader,
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader,
                 "FLocalVertexFactory", out var environment));
             var macros = environment.CreateCandidate().EnvironmentMacros;
             string[] expected = new[] { "SM5_PROFILE", "SUPPORTS_DEPTH_TEXTURES", "NUM_SAMPLES",
@@ -4667,22 +4667,22 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             CollectionAssert.AreEquivalent(expected, macros.Keys.ToArray());
             Assert.IsTrue(macros.Values.All(v => v == "1"));
             Assert.AreEqual(0x9000u, environment.Target.CompileFlags);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode,
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode,
                 environment.CompileFlagsEvidence);
-            var material = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false,
+            var material = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false,
                 false, false, false, false, true);
-            var factory = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, material,
+            var factory = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
+            Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, material,
                 null, factory, out bool unresolved));
             Assert.IsFalse(unresolved);
             foreach (string name in new[] { "FInstancedStaticMeshVertexFactory", "OtherFInstancedStaticMeshVertexFactory" })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, material,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, material,
                     name, factory, out bool caches));
                 Assert.IsFalse(caches);
             }
             // Native substring matching is case-sensitive; no invented case-folding policy.
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, material,
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, material,
                 "finstancedstaticmeshvertexfactory", factory, out bool lowerCase));
             Assert.IsTrue(lowerCase);
         }
@@ -4697,7 +4697,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         {
             foreach (string factory in new[] { "FLocalVertexFactory", "FGPUSkinVertexFactory" })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader, factory, out var environment));
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader, factory, out var environment));
                 var macros = environment.CreateCandidate().EnvironmentMacros;
                 string[] expected = new[] { "SM5_PROFILE", "SUPPORTS_DEPTH_TEXTURES", "NUM_SAMPLES",
                     "NUM_LIGHTMAP_COEFFICIENTS", "SIMPLE_VERTEX_LIGHTMAP", "STATICLIGHTING_TEXTUREMASK",
@@ -4709,9 +4709,9 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 Assert.IsTrue(macros.Where(m => m.Key is not ("NUM_LIGHTMAP_COEFFICIENTS" or "QUAT_SKINNING"))
                     .All(m => m.Value == "1"));
                 Assert.AreEqual(vertex ? 0x9000u : 0x9400u, environment.Target.CompileFlags);
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode,
+                Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode,
                     environment.CompileFlagsEvidence);
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction,
+                Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction,
                     environment.MacroDefinitions.Single(m => m.Name == "STATICLIGHTING_TEXTUREMASK").Evidence);
             }
         }
@@ -4719,7 +4719,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [TestMethod]
         public void KnownShaderTypeShouldCacheCallbacksUseRecoveredMaterialPredicates()
         {
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(
                 IsUnlit: false,
                 IsMasked: false,
                 IsSpecialEngineMaterial: false,
@@ -4729,24 +4729,24 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 HasWorldPositionOffset: false,
                 UsedWithStaticLighting: false);
 
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", ordinary, out bool noSkyLight));
             Assert.IsTrue(noSkyLight);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TBasePassPixelShaderFNoLightMapPolicySkyLight", ordinary with { IsUnlit = true }, out bool skyLight));
             Assert.IsFalse(skyLight);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TDepthOnlySolidPixelShader", ordinary with { IsMasked = true }, out bool depthOnly));
             Assert.IsTrue(depthOnly);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TShadowDepthVertexShader<ShadowDepth_OutputDepth>",
                 ordinary with { HasWorldPositionOffset = true }, out bool shadowVertex));
             Assert.IsTrue(shadowVertex);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TShadowDepthPixelShaderFALSETRUE", ordinary, out bool shadowPixel));
             Assert.IsFalse(shadowPixel);
 
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "FUnrecoveredShaderType", ordinary, out bool unknown));
             Assert.IsFalse(unknown);
         }
@@ -4771,7 +4771,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             material.WriteProperty(new BoolProperty(true, "bUsedWithFogVolumes"));
             material.WriteProperty(Input("WorldPositionOffset", offset.UIndex));
 
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var unlit = compiler.BuildShouldCacheMaterialContext();
             Assert.IsTrue(unlit.IsUnlit);
             Assert.IsTrue(unlit.IsMasked);
@@ -4794,7 +4794,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             Assert.IsTrue(compiler.BuildShouldCacheMaterialContext().UsesLitTranslucencyDepthPass);
 
             var decal = package.CreateExport("TestDecal", "DecalMaterial", indexed: false);
-            var decalCompiler = new LE3MaterialShaderCompiler(decal);
+            var decalCompiler = new MaterialShaderCompiler(decal);
             Assert.IsTrue(decalCompiler.BuildShouldCacheMaterialContext().UsedWithStaticLighting);
             decal.WriteProperty(new BoolProperty(false, "bUsedWithStaticLighting"));
             Assert.IsFalse(decalCompiler.BuildShouldCacheMaterialContext().UsedWithStaticLighting);
@@ -4803,37 +4803,37 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [TestMethod]
         public void DepthAndShadowSelectionDistinguishesPostpassWpoAndPositionOnlyStreams()
         {
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(
                 false, false, false, false, false, false, false, false);
 
             // The LE3 depth VS includes +0x48; the solid PS does not. Unlit does not suppress postpass.
             var postpass = ordinary with { IsUnlit = true, UsesLitTranslucencyDepthPostpass = true };
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TDepthOnlyVertexShader<0>", postpass, out bool caches));
             Assert.IsTrue(caches);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TDepthOnlySolidPixelShader", postpass, out caches));
             Assert.IsFalse(caches);
 
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "FTranslucencyPostRenderDepthPixelShader", postpass, out caches));
             Assert.IsTrue(caches);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "FTranslucencyPostRenderDepthPixelShader", ordinary with { BlendMode = EBlendMode.BLEND_SoftMasked }, out caches));
             Assert.IsTrue(caches);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "FTranslucencyPostRenderDepthPixelShader", ordinary, out caches));
             Assert.IsFalse(caches);
 
             var wpo = ordinary with { HasWorldPositionOffset = true };
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TShadowDepthVertexShader<ShadowDepth_OutputDepthToColor>", wpo, out caches));
             Assert.IsTrue(caches); // SP_SM5 is among the native color-output callback's accepted platforms.
             foreach (string shader in new[] { "TShadowDepthPixelShaderTRUEFALSE", "TShadowDepthPixelShaderFALSEFALSE" })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, wpo, out caches));
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, wpo, out caches));
                 Assert.IsFalse(caches);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
                     ordinary with { CastLitTranslucencyShadowAsMasked = true }, out caches));
                 Assert.IsTrue(caches);
             }
@@ -4841,48 +4841,48 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             var special = ordinary with { IsSpecialEngineMaterial = true };
             foreach (string vf in new[] { "FLocalVertexFactory", "FInstancedStaticMeshVertexFactory", "FSplineMeshVertexFactory" })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                     "TDepthOnlyVertexShader<1>", special, vf, out caches));
                 Assert.IsTrue(caches);
             }
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TDepthOnlyVertexShader<1>", special, "FGPUSkinVertexFactory", out caches));
             Assert.IsFalse(caches);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TDepthOnlyVertexShader<1>", ordinary with { IsMasked = true }, "FLocalVertexFactory", out caches));
             Assert.IsFalse(caches);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TDepthOnlyVertexShader<1>", special, out caches));
         }
 
         [TestMethod]
         public void NoLightmapFogSelectionRequiresBlendAndGpuSkinUsageButNoDensityDoesNot()
         {
-            var opaque = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(
+            var opaque = new MaterialShaderCompiler.ShouldCacheMaterialContext(
                 true, false, false, false, false, false, false, false);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                 "TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", opaque, out bool caches));
             Assert.IsTrue(caches);
             foreach (string density in new[] { "FConstantDensityPolicy", "FLinearHalfspaceDensityPolicy", "FSphereDensityPolicy" })
             {
                 string shader = $"TBasePassVertexShaderFNoLightMapPolicy{density}";
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                     shader, opaque, "FLocalVertexFactory", out caches));
                 Assert.IsFalse(caches);
                 var translucent = opaque with { BlendMode = EBlendMode.BLEND_Translucent };
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                     shader, translucent, "FLocalVertexFactory", out caches));
                 Assert.IsTrue(caches);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                     shader, translucent, "FGPUSkinVertexFactory", out caches));
                 Assert.IsFalse(caches);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                     shader, translucent with { UsedWithFogVolumes = true }, "FGPUSkinVertexFactory", out caches));
                 Assert.IsTrue(caches);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(
                     shader, translucent with { BlendMode = EBlendMode.BLEND_Modulate }, "FLocalVertexFactory", out caches));
                 Assert.IsFalse(caches);
-                Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, translucent, out caches));
+                Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, translucent, out caches));
             }
         }
 
@@ -4893,14 +4893,14 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompilePlanSelectionTest.pcc", MEGame.LE3);
             var material = package.CreateExport("TestMaterial", "Material", indexed: false);
             material.WriteProperty(new EnumProperty("MLM_Unlit", "EMaterialLightingModel", MEGame.LE3, "LightingModel"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
-            var noSky = new LE3MaterialShaderCompiler.ShaderCompileTarget(
+            var noSky = new MaterialShaderCompiler.ShaderCompileTarget(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "BasePassPixelShader", "Main",
-                LE3MaterialShaderCompiler.ShaderStage.Pixel, 0x9400, "FLocalVertexFactory", "LocalVertexFactory");
+                MaterialShaderCompiler.ShaderStage.Pixel, 0x9400, "FLocalVertexFactory", "LocalVertexFactory");
             var sky = noSky with { ShaderTypeName = "TBasePassPixelShaderFNoLightMapPolicySkyLight" };
             var depth = noSky with { ShaderTypeName = "TDepthOnlySolidPixelShader", SourceFileName = "DepthOnlyPixelShader" };
-            var vf = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(false);
+            var vf = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(false);
             var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(),
             [
                 new(noSky, new System.Collections.Generic.Dictionary<string, string> { ["NUM_SAMPLES"] = "1" }, vf),
@@ -4915,10 +4915,10 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             Assert.AreEqual("1", plan.Jobs[0].Macros["NUM_SAMPLES"]);
             Assert.AreEqual("1", plan.Jobs[0].Macros["MATERIAL_LIGHTINGMODEL_UNLIT"]);
             Assert.AreEqual(3, plan.Decisions.Count);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
             Assert.IsTrue(plan.Decisions.Skip(1).All(d =>
-                d.Disposition == LE3MaterialShaderCompiler.ShaderCompileDisposition.Excluded &&
-                d.Gate == LE3MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache));
+                d.Disposition == MaterialShaderCompiler.ShaderCompileDisposition.Excluded &&
+                d.Gate == MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache));
         }
 
         [TestMethod]
@@ -4926,22 +4926,22 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompilePlanFailureTest.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("TestMaterial", "Material", indexed: false));
+            var compiler = new MaterialShaderCompiler(package.CreateExport("TestMaterial", "Material", indexed: false));
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
-            var known = new LE3MaterialShaderCompiler.ShaderCompileTarget(
+            var known = new MaterialShaderCompiler.ShaderCompileTarget(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "BasePassPixelShader", "Main",
-                LE3MaterialShaderCompiler.ShaderStage.Pixel, 0x9000, "FLocalVertexFactory", "LocalVertexFactory");
-            var vf = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
-            LE3MaterialShaderCompiler.ShaderCompileCandidate[] failures =
+                MaterialShaderCompiler.ShaderStage.Pixel, 0x9000, "FLocalVertexFactory", "LocalVertexFactory");
+            var vf = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
+            MaterialShaderCompiler.ShaderCompileCandidate[] failures =
             [
                 new(known with { ShaderTypeName = "UnknownShader" }, VertexFactoryContext: vf),
                 new(known with { VertexFactoryTypeName = "UnknownVertexFactory" }, VertexFactoryContext: vf),
                 new(known), // Missing VF registration context.
                 new(known, VertexFactoryContext: vf), // Duplicate permutation.
                 new(known with { ShaderTypeName = "TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy",
-                    Stage = (LE3MaterialShaderCompiler.ShaderStage)99 }, VertexFactoryContext: vf),
+                    Stage = (MaterialShaderCompiler.ShaderStage)99 }, VertexFactoryContext: vf),
                 new(known with { ShaderTypeName = "TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy",
-                    Stage = LE3MaterialShaderCompiler.ShaderStage.Vertex, SourceFileName = "BasePassVertexShader" },
+                    Stage = MaterialShaderCompiler.ShaderStage.Vertex, SourceFileName = "BasePassVertexShader" },
                     new System.Collections.Generic.Dictionary<string, string> { ["SM5_PROFILE"] = "0" }, vf)
             ];
             foreach (var failure in failures)
@@ -4952,8 +4952,8 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 Assert.AreEqual(0, plan.Jobs.Count);
                 Assert.AreEqual(1, plan.Errors.Count, string.Join(Environment.NewLine, plan.Errors));
                 Assert.AreEqual(2, plan.Decisions.Count);
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileDisposition.Unresolved, plan.Decisions[1].Disposition);
+                Assert.AreEqual(MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
+                Assert.AreEqual(MaterialShaderCompiler.ShaderCompileDisposition.Unresolved, plan.Decisions[1].Disposition);
                 Assert.IsFalse(string.IsNullOrWhiteSpace(plan.Decisions[1].Reason));
             }
             var unused = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(),
@@ -4961,7 +4961,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             Assert.IsTrue(unused.Success);
             Assert.AreEqual(0, unused.Jobs.Count);
             Assert.AreEqual(1, unused.ExcludedTargets.Count);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileGate.VertexFactoryUsage, unused.Decisions.Single().Gate);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileGate.VertexFactoryUsage, unused.Decisions.Single().Gate);
         }
 
         [TestMethod]
@@ -4971,11 +4971,11 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3PermutationInventory.pcc", MEGame.LE3);
             var material = package.CreateExport("Material", "Material", indexed: false);
             material.WriteProperty(new EnumProperty("MLM_Unlit", "EMaterialLightingModel", MEGame.LE3, "LightingModel"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var plan = compiler.BuildKnownSubsetCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create());
             Assert.IsTrue(plan.Success, string.Join(Environment.NewLine, plan.Errors));
             var expected = plan.Jobs.Select(j => new ShaderPermutationIdentity(j.Target.ShaderTypeName, j.Target.VertexFactoryTypeName)).ToArray();
-            var exact = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, expected.Reverse().ToArray());
+            var exact = MaterialShaderCompiler.ComparePlannedPermutations(plan, expected.Reverse().ToArray());
             Assert.IsTrue(exact.PlanSucceeded);
             Assert.IsTrue(exact.MatchesExpectedPermutations);
             Assert.IsFalse(exact.IsCompleteShaderSet);
@@ -4986,20 +4986,20 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             var omitted = replaced[0];
             var nonMesh = new ShaderPermutationIdentity(omitted.ShaderTypeName);
             replaced[0] = nonMesh;
-            var difference = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, replaced);
+            var difference = MaterialShaderCompiler.ComparePlannedPermutations(plan, replaced);
             Assert.IsFalse(difference.MatchesExpectedPermutations);
             Assert.AreEqual(0, difference.Errors.Count);
             CollectionAssert.AreEqual(new[] { nonMesh }, difference.MissingPermutations.ToArray());
             CollectionAssert.AreEqual(new[] { omitted }, difference.UnexpectedPermutations.ToArray());
             replaced[0] = new ShaderPermutationIdentity("UnrecoveredShader", "UnrecoveredFactory");
-            var unknown = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, replaced);
+            var unknown = MaterialShaderCompiler.ComparePlannedPermutations(plan, replaced);
             Assert.AreEqual(replaced[0], unknown.MissingPermutations.Single());
             Assert.AreEqual(omitted, unknown.UnexpectedPermutations.Single());
             // Results snapshot the inventory and preserve unknown exact names.
             replaced[0] = omitted;
             Assert.AreEqual("UnrecoveredShader", unknown.MissingPermutations.Single().ShaderTypeName);
             replaced[0] = omitted with { ShaderTypeName = omitted.ShaderTypeName.ToLowerInvariant() };
-            Assert.IsFalse(LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, replaced).MatchesExpectedPermutations);
+            Assert.IsFalse(MaterialShaderCompiler.ComparePlannedPermutations(plan, replaced).MatchesExpectedPermutations);
         }
 
         [TestMethod]
@@ -5011,7 +5011,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3MalformedInventory.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+            var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
             var plan = compiler.BuildKnownSubsetCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create());
             Assert.IsTrue(plan.Success, string.Join(Environment.NewLine, plan.Errors));
             var expected = plan.Jobs.Select(j => new ShaderPermutationIdentity(j.Target.ShaderTypeName, j.Target.VertexFactoryTypeName)).ToList();
@@ -5022,7 +5022,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 "shader" => new(" ", "FLocalVertexFactory"),
                 _ => new("UnknownShader", "")
             });
-            var comparison = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, expected);
+            var comparison = MaterialShaderCompiler.ComparePlannedPermutations(plan, expected);
             Assert.IsFalse(comparison.MatchesExpectedPermutations);
             Assert.AreEqual(1, comparison.Errors.Count);
             Assert.AreEqual(plan.Jobs.Count, comparison.ExpectedPermutationCount);
@@ -5035,23 +5035,23 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         {
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FailedPlanInventory.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "FLocalVertexFactory", out var environment));
             var known = environment.CreateCandidate();
             var unknown = known with { Target = known.Target with { ShaderTypeName = "UnrecoveredShader" } };
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()),
                 MaterialResource.Create(), [known, unknown]);
             Assert.IsFalse(plan.Success);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileDisposition.Eligible, plan.Decisions[0].Disposition);
             var identity = new ShaderPermutationIdentity(known.Target.ShaderTypeName, known.Target.VertexFactoryTypeName);
-            var comparison = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, [identity]);
+            var comparison = MaterialShaderCompiler.ComparePlannedPermutations(plan, [identity]);
             Assert.IsFalse(comparison.PlanSucceeded);
             Assert.IsFalse(comparison.MatchesExpectedPermutations);
             Assert.AreEqual(1, comparison.Errors.Count);
             Assert.AreEqual(0, comparison.PlannedPermutationCount);
             Assert.AreEqual(identity, comparison.MissingPermutations.Single());
-            Assert.IsFalse(LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, []).MatchesExpectedPermutations);
+            Assert.IsFalse(MaterialShaderCompiler.ComparePlannedPermutations(plan, []).MatchesExpectedPermutations);
         }
 
         [TestMethod]
@@ -5061,24 +5061,24 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ExcludedInventory.pcc", MEGame.LE3);
             var material = package.CreateExport("Material", "Material", indexed: false);
             material.WriteProperty(new EnumProperty("MLM_Unlit", "EMaterialLightingModel", MEGame.LE3, "LightingModel"));
-            var compiler = new LE3MaterialShaderCompiler(material);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            var compiler = new MaterialShaderCompiler(material);
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicySkyLight", "FLocalVertexFactory", out var environment));
             var candidate = environment.CreateCandidate();
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create(), [candidate]);
             Assert.IsTrue(plan.Success);
             Assert.AreEqual(1, plan.ExcludedTargets.Count);
-            var empty = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, []);
-            Assert.IsFalse(new LE3MaterialShaderCompiler.ShaderPermutationComparison().MatchesExpectedPermutations);
+            var empty = MaterialShaderCompiler.ComparePlannedPermutations(plan, []);
+            Assert.IsFalse(new MaterialShaderCompiler.ShaderPermutationComparison().MatchesExpectedPermutations);
             Assert.IsTrue(empty.PlanSucceeded);
             Assert.IsTrue(empty.MatchesExpectedPermutations);
             Assert.IsFalse(empty.IsCompleteShaderSet);
             var excluded = new ShaderPermutationIdentity(candidate.Target.ShaderTypeName, candidate.Target.VertexFactoryTypeName);
-            var missing = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, [excluded]);
+            var missing = MaterialShaderCompiler.ComparePlannedPermutations(plan, [excluded]);
             Assert.IsFalse(missing.MatchesExpectedPermutations);
             Assert.AreEqual(excluded, missing.MissingPermutations.Single());
-            Assert.ThrowsExactly<ArgumentNullException>(() => LE3MaterialShaderCompiler.ComparePlannedPermutations(null, []));
-            Assert.ThrowsExactly<ArgumentNullException>(() => LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, null));
+            Assert.ThrowsExactly<ArgumentNullException>(() => MaterialShaderCompiler.ComparePlannedPermutations(null, []));
+            Assert.ThrowsExactly<ArgumentNullException>(() => MaterialShaderCompiler.ComparePlannedPermutations(plan, null));
         }
 
         [TestMethod]
@@ -5086,21 +5086,21 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [DataRow("FHitMaskPixelShader")]
         public void HitMaskSelectionOnlyUsesSpecialEngineMaterial(string shader)
         {
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
             foreach (EBlendMode blend in Enum.GetValues<EBlendMode>())
             foreach (bool special in new[] { false, true })
             foreach (bool masked in new[] { false, true })
             foreach (bool unlit in new[] { false, true })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader,
                     ordinary with { BlendMode = blend, IsSpecialEngineMaterial = special, IsMasked = masked, IsUnlit = unlit,
                         UsedWithDecals = true, HasWorldPositionOffset = true }, out bool caches));
                 Assert.AreEqual(special, caches);
             }
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader, "FLocalVertexFactory", out var environment));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader, "FLocalVertexFactory", out var environment));
             Assert.AreEqual("Main", environment.Target.EntryPoint);
             Assert.AreEqual("1", environment.CreateCandidate().EnvironmentMacros["SIMPLE_VERTEX_LIGHTMAP"]);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
             Assert.AreEqual(0x9000u, environment.Target.CompileFlags);
         }
 
@@ -5110,24 +5110,24 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         public void AoMeshCacheUsesSpecialMaterialAndIndependentPreviousPositionCapability(int permutation)
         {
             string name = $"TAOMeshVertexShader<{permutation}>";
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
             foreach (bool special in new[] { false, true })
             foreach (bool precise in new[] { false, true })
             {
-                var vf = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(false, SupportsDynamicLighting: false,
+                var vf = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(false, SupportsDynamicLighting: false,
                     SupportsPrecisePreviousPosition: precise);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
                     ordinary with { IsSpecialEngineMaterial = special, UsedWithDecals = true, IsUnlit = true }, "FLocalVertexFactory", vf, out bool caches));
                 Assert.AreEqual(special && (permutation == 0 || precise), caches);
             }
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(name, "FLocalVertexFactory", out var local));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(name, "FLocalVertexFactory", out var local));
             Assert.AreEqual(permutation == 0 ? "MeshAOMaskVertexMain" : "MeshHistoryUpdateVertexMain", local.Target.EntryPoint);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, local.CompileFlagsEvidence);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, local.CompileFlagsEvidence);
             Assert.AreEqual("1", local.CreateCandidate().EnvironmentMacros["SIMPLE_VERTEX_LIGHTMAP"]);
             Assert.AreEqual(0x9000u, local.Target.CompileFlags);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownVertexFactoryRegistration("FLocalVertexFactory", out var factory));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownVertexFactoryRegistration("FLocalVertexFactory", out var factory));
             Assert.AreEqual(true, factory.SupportsPrecisePreviousPosition);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownVertexFactoryRegistration("FGPUSkinVertexFactory", out factory));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownVertexFactoryRegistration("FGPUSkinVertexFactory", out factory));
             Assert.AreEqual(false, factory.SupportsPrecisePreviousPosition);
         }
 
@@ -5136,20 +5136,20 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [DataRow("FFogVolumeApplyPixelShader")]
         public void FogApplySelectionOnlyUsesFogVolumeUsage(string name)
         {
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
             foreach (bool fog in new[] { false, true })
             foreach (bool special in new[] { false, true })
             foreach (EBlendMode blend in Enum.GetValues<EBlendMode>())
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
                     ordinary with { UsedWithFogVolumes = fog, IsSpecialEngineMaterial = special, BlendMode = blend,
                         IsUnlit = true, UsedWithDecals = true, HasWorldPositionOffset = true }, out bool caches));
                 Assert.AreEqual(fog, caches);
             }
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(name, "FLocalVertexFactory", out var environment));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(name, "FLocalVertexFactory", out var environment));
             Assert.AreEqual("Main", environment.Target.EntryPoint);
             Assert.AreEqual(name[1..], environment.Target.SourceFileName);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
             Assert.IsFalse(environment.CreateCandidate().EnvironmentMacros.ContainsKey("SIMPLE_VERTEX_LIGHTMAP"));
         }
 
@@ -5165,20 +5165,20 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         public void FogIntegralSelectionPreservesDisabledConeAndStoredUsage(string policy, string pixelEntry, bool vertex)
         {
             string name = $"TFogIntegral{(vertex ? "Vertex" : "Pixel")}Shader<{policy}>";
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, false);
             foreach (bool fog in new[] { false, true })
             foreach (bool special in new[] { false, true })
             foreach (string vf in new[] { "FLocalVertexFactory", "FGPUSkinVertexFactory", null })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
                     ordinary with { UsedWithFogVolumes = fog, IsSpecialEngineMaterial = special, UsedWithDecals = true,
                         IsUnlit = true, HasWorldPositionOffset = true }, vf, out bool caches));
                 Assert.AreEqual(fog && policy != "FConeDensityPolicy", caches);
             }
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(name, "FLocalVertexFactory", out var environment));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(name, "FLocalVertexFactory", out var environment));
             Assert.AreEqual(vertex ? "Main" : pixelEntry, environment.Target.EntryPoint);
             Assert.AreEqual(vertex ? "FogIntegralVertexShader" : "FogIntegralPixelShader", environment.Target.SourceFileName);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
             Assert.IsFalse(environment.CreateCandidate().EnvironmentMacros.ContainsKey("SIMPLE_VERTEX_LIGHTMAP"));
         }
 
@@ -5189,14 +5189,14 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3UnknownAoCapability.pcc", MEGame.LE3);
             var material = package.CreateExport("Material", "Material", indexed: false);
             material.WriteProperty(new BoolProperty(true, "bUsedAsSpecialEngineMaterial"));
-            var compiler = new LE3MaterialShaderCompiler(material);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment("FHitMaskPixelShader", "FLocalVertexFactory", out var hit));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment("TAOMeshVertexShader<1>", "FLocalVertexFactory", out var ao));
+            var compiler = new MaterialShaderCompiler(material);
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment("FHitMaskPixelShader", "FLocalVertexFactory", out var hit));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment("TAOMeshVertexShader<1>", "FLocalVertexFactory", out var ao));
             var unknown = ao.CreateCandidate() with { VertexFactoryContext = new(true, SupportsDynamicLighting: true) };
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create(), [hit.CreateCandidate(), unknown]);
             Assert.IsFalse(plan.Success); Assert.AreEqual(0, plan.Jobs.Count);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileDisposition.Unresolved, plan.Decisions[1].Disposition);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache, plan.Decisions[1].Gate);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileDisposition.Unresolved, plan.Decisions[1].Disposition);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache, plan.Decisions[1].Gate);
         }
 
         [TestMethod]
@@ -5207,7 +5207,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             var material = package.CreateExport("Distorted", "Material", indexed: false);
             material.WriteProperty(new EnumProperty("BLEND_Translucent", "EBlendMode", MEGame.LE3, "BlendMode"));
             material.WriteProperty(new BoolProperty(true, "bUsesDistortion"));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var context = compiler.BuildShouldCacheMaterialContext();
             Assert.IsTrue(context.IsDistorted);
             foreach (string name in new[]
@@ -5216,19 +5216,19 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 "TDistortionMeshPixelShader<FDistortMeshAccumulatePolicy>"
             })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownShaderTypeRegistration(name, out var registration));
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownShaderTypeRegistration(name, out var registration));
                 Assert.AreEqual(name.Contains("Vertex") ? "DistortAccumulateVertexShader" : "DistortAccumulatePixelShader",
                     registration.SourceFileName);
                 foreach (var blend in new[] { EBlendMode.BLEND_Translucent, EBlendMode.BLEND_Additive,
                     EBlendMode.BLEND_Modulate, EBlendMode.BLEND_AlphaComposite })
                 {
-                    Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
+                    Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
                         context with { BlendMode = blend }, out bool caches));
                     Assert.IsTrue(caches);
                 }
                 foreach (var blend in new[] { EBlendMode.BLEND_Opaque, EBlendMode.BLEND_Masked, EBlendMode.BLEND_SoftMasked })
                 {
-                    Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
+                    Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(name,
                         context with { BlendMode = blend }, out bool caches));
                     Assert.IsFalse(caches);
                 }
@@ -5245,14 +5245,14 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [TestMethod]
         public void GpuSkinSelectionUsesUsageOrSpecialEngineWithAnUnconditionalDecalVeto()
         {
-            var ordinary = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(
+            var ordinary = new MaterialShaderCompiler.ShouldCacheMaterialContext(
                 false, false, false, false, false, false, false, false);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownVertexFactoryRegistration("FGPUSkinVertexFactory", out var factory));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownVertexFactoryRegistration("FGPUSkinVertexFactory", out var factory));
             Assert.AreEqual("GpuSkinVertexFactory", factory.SourceFileName);
             Assert.IsFalse(factory.SupportsStaticLighting);
             Assert.IsTrue(factory.UsedWithMaterials);
             var vf = factory.CreateCacheContext();
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name, ordinary, vf, out bool caches));
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name, ordinary, vf, out bool caches));
             Assert.IsFalse(caches);
             foreach (var accepted in new[]
             {
@@ -5261,10 +5261,10 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 ordinary with { IsSpecialEngineMaterial = true }
             })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name,
                     accepted with { IsUnlit = true }, vf, out caches));
                 Assert.IsTrue(caches);
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name,
                     accepted with { UsedWithDecals = true }, vf, out caches));
                 Assert.IsFalse(caches);
             }
@@ -5272,16 +5272,16 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3DecalUsageTest.pcc", MEGame.LE3);
             var decal = package.CreateExport("Decal", "DecalMaterial", indexed: false);
-            var compiler = new LE3MaterialShaderCompiler(decal);
+            var compiler = new MaterialShaderCompiler(decal);
             var defaults = compiler.BuildShouldCacheMaterialContext();
             Assert.IsTrue(defaults.UsedWithSkeletalMesh);
             Assert.IsTrue(defaults.UsedWithFracturedMeshes);
             Assert.IsTrue(defaults.UsedWithDecals);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name, defaults, vf, out caches));
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name, defaults, vf, out caches));
             Assert.IsFalse(caches);
             // The resource getters read flags directly, so an explicit property can override class defaults.
             decal.WriteProperty(new BoolProperty(false, "bUsedWithDecals"));
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name,
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(factory.Name,
                 compiler.BuildShouldCacheMaterialContext(), vf, out caches));
             Assert.IsTrue(caches);
         }
@@ -5301,19 +5301,19 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             {
                 material.WriteProperty(new BoolProperty(true, flag));
             }
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
-            var shaders = LE3MaterialShaderCompiler.GetKnownShaderTypeRegistrations();
-            var factories = LE3MaterialShaderCompiler.GetKnownVertexFactoryRegistrations();
+            var shaders = MaterialShaderCompiler.GetKnownShaderTypeRegistrations();
+            var factories = MaterialShaderCompiler.GetKnownVertexFactoryRegistrations();
             Assert.AreEqual(162, shaders.Count);
             Assert.AreEqual(27, factories.Count);
             var candidates = factories.SelectMany(factory => shaders.Where(s => s.IsMeshMaterial).Select(shader =>
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, factory.Name, out var environment));
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, factory.Name, out var environment));
                 return environment.CreateCandidate();
             })).Concat(shaders.Where(s => !s.IsMeshMaterial).Select(shader =>
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, null, out var environment));
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, null, out var environment));
                 return environment.CreateCandidate();
             })).ToArray();
             var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), candidates);
@@ -5347,13 +5347,13 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 .Where(j => j.Target.VertexFactoryTypeName == "FGPUSkinVertexFactory").Select(j => j.Target.ShaderTypeName).ToArray());
             var expectedInventory = common.Concat(localOnly).Select(name => new ShaderPermutationIdentity(name, "FLocalVertexFactory"))
                 .Concat(common.Select(name => new ShaderPermutationIdentity(name, "FGPUSkinVertexFactory"))).ToArray();
-            var comparison = LE3MaterialShaderCompiler.ComparePlannedPermutations(plan, expectedInventory);
+            var comparison = MaterialShaderCompiler.ComparePlannedPermutations(plan, expectedInventory);
             Assert.IsTrue(comparison.MatchesExpectedPermutations);
             Assert.AreEqual(25, comparison.ExpectedPermutationCount);
             Assert.IsFalse(comparison.IsCompleteShaderSet);
-            Assert.IsTrue(plan.Decisions.Where(d => d.Disposition == LE3MaterialShaderCompiler.ShaderCompileDisposition.Excluded)
-                .All(d => d.Gate == LE3MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache ||
-                    d.Gate == LE3MaterialShaderCompiler.ShaderCompileGate.VertexFactoryShouldCache &&
+            Assert.IsTrue(plan.Decisions.Where(d => d.Disposition == MaterialShaderCompiler.ShaderCompileDisposition.Excluded)
+                .All(d => d.Gate == MaterialShaderCompiler.ShaderCompileGate.ShaderTypeShouldCache ||
+                    d.Gate == MaterialShaderCompiler.ShaderCompileGate.VertexFactoryShouldCache &&
                     d.Target.VertexFactoryTypeName is "FGPUSkinMorphVertexFactory" or "FInstancedStaticMeshVertexFactory" or
                         "FGPUSkinDecalVertexFactory" or "FLocalDecalVertexFactory" or "FGPUSkinMorphDecalVertexFactory" or "FSplineMeshVertexFactory" or
                         "FParticleInstancedMeshVertexFactory" or "FLocalVertexFactoryApex" or "FGPUSkinVertexFactoryApex" or
@@ -5370,12 +5370,12 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         public void KnownPermutationEnvironmentsPreserveMacroAndFlagEvidence()
         {
             int shippingFlagTypes = 0;
-            foreach (var shader in LE3MaterialShaderCompiler.GetKnownShaderTypeRegistrations().Where(s => s.IsMeshMaterial))
-            foreach (var factory in LE3MaterialShaderCompiler.GetKnownVertexFactoryRegistrations())
+            foreach (var shader in MaterialShaderCompiler.GetKnownShaderTypeRegistrations().Where(s => s.IsMeshMaterial))
+            foreach (var factory in MaterialShaderCompiler.GetKnownVertexFactoryRegistrations())
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, factory.Name, out var environment));
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, factory.Name, out var environment));
                 if (factory.Name == "FLocalVertexFactory" && environment.CompileFlagsEvidence ==
-                    LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode) shippingFlagTypes++;
+                    MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode) shippingFlagTypes++;
                 var candidate = environment.CreateCandidate();
                 Assert.AreEqual(shader.Name, candidate.Target.ShaderTypeName);
                 Assert.AreEqual(factory.SourceFileName, candidate.Target.VertexFactoryShaderFileName);
@@ -5413,15 +5413,15 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                     "TBasePassPixelShaderFCustomSimpleLightMapTexturePolicyNoSkyLight" or
                     "TBasePassPixelShaderFCustomSimpleLightMapTexturePolicySkyLight";
                 Assert.AreEqual(simpleTexture ? "1" : "2", candidate.EnvironmentMacros["NUM_LIGHTMAP_COEFFICIENTS"]);
-                string stageMacro = shader.Stage == LE3MaterialShaderCompiler.ShaderStage.Vertex ? "VERTEXSHADER" : "PIXELSHADER";
+                string stageMacro = shader.Stage == MaterialShaderCompiler.ShaderStage.Vertex ? "VERTEXSHADER" : "PIXELSHADER";
                 Assert.AreEqual("1", candidate.EnvironmentMacros[stageMacro]);
                 Assert.IsFalse(candidate.EnvironmentMacros.ContainsKey(stageMacro == "VERTEXSHADER" ? "PIXELSHADER" : "VERTEXSHADER"));
-                bool lightPixel = shader.Stage == LE3MaterialShaderCompiler.ShaderStage.Pixel && shader.Name.StartsWith("TLightPixelShader", StringComparison.Ordinal);
+                bool lightPixel = shader.Stage == MaterialShaderCompiler.ShaderStage.Pixel && shader.Name.StartsWith("TLightPixelShader", StringComparison.Ordinal);
                 Assert.AreEqual(lightPixel ? 0x9400u : 0x9000u, candidate.Target.CompileFlags);
                 if (factory.Name is "FGPUSkinVertexFactory" or "FGPUSkinMorphVertexFactory" or "FGPUSkinDecalVertexFactory" or "FGPUSkinMorphDecalVertexFactory")
                 {
                     Assert.AreEqual("0", candidate.EnvironmentMacros["QUAT_SKINNING"]);
-                    Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.LE3RegistrationCallback,
+                    Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.LE3RegistrationCallback,
                         environment.MacroDefinitions.Single(m => m.Name == "QUAT_SKINNING").Evidence);
                 }
                 else Assert.IsFalse(candidate.EnvironmentMacros.ContainsKey("QUAT_SKINNING"));
@@ -5429,17 +5429,17 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                     environment.MacroDefinitions.Select(m => m.Name).Distinct(StringComparer.Ordinal).Count());
             }
             Assert.AreEqual(96, shippingFlagTypes);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment("UnknownShader", "FLocalVertexFactory", out var unknown));
+            Assert.IsFalse(MaterialShaderCompiler.TryGetKnownPermutationEnvironment("UnknownShader", "FLocalVertexFactory", out var unknown));
             Assert.IsNull(unknown);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            Assert.IsFalse(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TBasePassPixelShaderFNoLightMapPolicyNoSkyLight", "UnknownVF", out unknown));
             Assert.IsNull(unknown);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TLightPixelShaderFSpotLightPolicyFNoStaticShadowingPolicy", "FLocalVertexFactory", out var light));
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode, light.CompileFlagsEvidence);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode, light.CompileFlagsEvidence);
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                 "TDistortionMeshPixelShader<FDistortMeshAccumulatePolicy>", "FGPUSkinVertexFactory", out var distortion));
-Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode, distortion.CompileFlagsEvidence);
+Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode, distortion.CompileFlagsEvidence);
             Assert.AreEqual(6, distortion.MacroDefinitions.Count);
         }
 
@@ -5450,17 +5450,17 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             string[] fogDefines = ["FOGVOLUMEDENSITY_NONE", "FOGVOLUMEDENSITY_CONSTANT", "FOGVOLUMEDENSITY_LINEARHALFSPACE", "FOGVOLUMEDENSITY_SPHEREDENSITY"];
             for (int i = 0; i < fogPolicies.Length; i++)
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                     "TBasePassVertexShaderFNoLightMapPolicy" + fogPolicies[i], "FLocalVertexFactory", out var environment));
                 var fog = environment.MacroDefinitions.Where(m => m.Name.StartsWith("FOGVOLUMEDENSITY_", StringComparison.Ordinal)).Single();
                 Assert.AreEqual(fogDefines[i], fog.Name);
                 Assert.AreEqual("1", fog.Definition);
-                Assert.AreEqual(i == 0 ? LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction :
-                    LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.LE3RegistrationCallback, fog.Evidence);
+                Assert.AreEqual(i == 0 ? MaterialShaderCompiler.ShaderEnvironmentEvidence.ShaderClientReconstruction :
+                    MaterialShaderCompiler.ShaderEnvironmentEvidence.LE3RegistrationCallback, fog.Evidence);
             }
             foreach (string perspective in new[] { "TRUE", "FALSE" })
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
+                Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(
                     "TShadowDepthPixelShader" + perspective + "TRUE", "FGPUSkinVertexFactory", out var environment));
                 var macros = environment.CreateCandidate().EnvironmentMacros;
                 Assert.AreEqual("1", macros["MATERIAL_USE_SCREEN_DOOR_FADE"]);
@@ -5479,11 +5479,11 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             material.WriteProperty(new BoolProperty(true, "bIsMasked"));
             material.WriteProperty(new BoolProperty(true, "TwoSided"));
             material.WriteProperty(new BoolProperty(true, "bUsedWithStaticLighting"));
-            var compiler = new LE3MaterialShaderCompiler(material);
-            var candidates = LE3MaterialShaderCompiler.GetKnownVertexFactoryRegistrations().SelectMany(factory =>
-                LE3MaterialShaderCompiler.GetKnownShaderTypeRegistrations().Where(s => s.IsMeshMaterial).Select(shader =>
+            var compiler = new MaterialShaderCompiler(material);
+            var candidates = MaterialShaderCompiler.GetKnownVertexFactoryRegistrations().SelectMany(factory =>
+                MaterialShaderCompiler.GetKnownShaderTypeRegistrations().Where(s => s.IsMeshMaterial).Select(shader =>
                 {
-                    Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, factory.Name, out var environment));
+                    Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader.Name, factory.Name, out var environment));
                     return environment.CreateCandidate();
                 })).ToArray();
             var plan = compiler.BuildProvisionalCompilePlan(compiler.TranslateMaterialHlsl(MinimalTemplate()), MaterialResource.Create(), candidates);
@@ -5505,7 +5505,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [TestMethod]
         public void RecoveredRegistrationUsesExactSourceAndRejectsConflictingPlanMetadata()
         {
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownShaderTypeRegistration(
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownShaderTypeRegistration(
                 "TDepthOnlyVertexShader<1>", out var registration));
             Assert.AreEqual("PositionOnlyDepthVertexShader", registration.SourceFileName);
             Assert.AreEqual("Main", registration.EntryPoint);
@@ -5513,22 +5513,22 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             var target = registration.CreateTarget(0x9400, "FLocalVertexFactory", "LocalVertexFactory");
             Assert.AreEqual("vs_5_0", target.Profile);
             Assert.AreEqual(0x9400u, target.CompileFlags);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownShaderTypeRegistration(
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownShaderTypeRegistration(
                 "TLightPixelShaderFSpotLightPolicyFNoStaticShadowingPolicy", out registration));
             Assert.AreEqual("SpotLightPixelShader", registration.SourceFileName);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryGetKnownShaderTypeRegistration("Unknown", out registration));
+            Assert.IsFalse(MaterialShaderCompiler.TryGetKnownShaderTypeRegistration("Unknown", out registration));
             Assert.IsNull(registration);
 
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3CompilePlanMetadataTest.pcc", MEGame.LE3);
-            var compiler = new LE3MaterialShaderCompiler(package.CreateExport("TestMaterial", "Material", indexed: false));
+            var compiler = new MaterialShaderCompiler(package.CreateExport("TestMaterial", "Material", indexed: false));
             var translation = compiler.TranslateMaterialHlsl(MinimalTemplate());
-            var vf = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
+            var vf = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
             foreach (var invalid in new[]
             {
                 target with { SourceFileName = "DepthOnlyVertexShader" },
                 target with { EntryPoint = "WrongEntry" },
-                target with { Stage = LE3MaterialShaderCompiler.ShaderStage.Pixel },
+                target with { Stage = MaterialShaderCompiler.ShaderStage.Pixel },
                 target with { VertexFactoryShaderFileName = "WrongFactory" },
                 target with { VertexFactoryTypeName = null, VertexFactoryShaderFileName = null }
             })
@@ -5555,7 +5555,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             parent.WriteProperty(new BoolProperty(true, "bCastLitTranslucencyShadowAsMasked"));
             var material = package.CreateExport("ChildMaterial", "Material", indexed: false);
             material.Archetype = parent;
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var macros = compiler.BuildProvisionalMaterialMacros(MaterialResource.Create(), compiler.AnalyzeGraph());
             Assert.AreEqual("1", macros["MATERIALBLENDING_TRANSLUCENT"]);
             Assert.AreEqual("1", macros["MATERIAL_LIGHTINGMODEL_UNLIT"]);
@@ -5573,7 +5573,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [TestMethod]
         public void LocalVertexFactoryAcceptsOrdinaryResourcesRegardlessOfLightingUsage()
         {
-            var material = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(
+            var material = new MaterialShaderCompiler.ShouldCacheMaterialContext(
                 IsUnlit: false,
                 IsMasked: false,
                 IsSpecialEngineMaterial: false,
@@ -5582,22 +5582,22 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 CastLitTranslucencyShadowAsMasked: false,
                 HasWorldPositionOffset: false,
                 UsedWithStaticLighting: true);
-            var vertexFactory = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(
+            var vertexFactory = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(
                 SupportsStaticLighting: true);
 
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
                 "FLocalVertexFactory", material, vertexFactory, out bool shouldCache));
             Assert.IsTrue(shouldCache);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
                 "FLocalVertexFactory", material with { IsUnlit = true }, vertexFactory, out shouldCache));
             Assert.IsTrue(shouldCache);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
                 "FLocalVertexFactory", material, vertexFactory with { SupportsStaticLighting = false }, out shouldCache));
             Assert.IsTrue(shouldCache);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
                 "FLocalVertexFactory", material with { UsedWithStaticLighting = false }, vertexFactory, out shouldCache));
             Assert.IsTrue(shouldCache);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
+            Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache(
                 "FUnknownVertexFactory", material, vertexFactory, out shouldCache));
             Assert.IsFalse(shouldCache);
         }
@@ -5608,13 +5608,13 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             GlobalTest.Init();
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3D3DCompileTest.pcc", MEGame.LE3);
             var material = package.CreateExport("TestMaterial", "Material", indexed: false);
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialHlsl("/*\n" + MinimalTemplate() +
                 "*/\nfloat4 MaterialColor() { return float4(0.25, 0.5, 0.75, 1.0); }\n");
-            var target = new LE3MaterialShaderCompiler.ShaderCompileTarget(
+            var target = new MaterialShaderCompiler.ShaderCompileTarget(
                 "TestPixelShader", "TestPixelShader", "Main",
-                LE3MaterialShaderCompiler.ShaderStage.Pixel,
-                LE3MaterialShaderCompiler.CapturedDefaultCompileFlags,
+                MaterialShaderCompiler.ShaderStage.Pixel,
+                MaterialShaderCompiler.CapturedDefaultCompileFlags,
                 "FTestVertexFactory", "TestVertexFactory");
             var job = compiler.BuildProvisionalCompileJob(translation, MaterialResource.Create(), target,
                 new System.Collections.Generic.Dictionary<string, string> { ["PIXELSHADER"] = "1" });
@@ -5643,12 +5643,12 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
                 CollectionAssert.AreEqual(new byte[] { (byte)'D', (byte)'X', (byte)'B', (byte)'C' }, result.Bytecode[..4]);
                 Assert.IsTrue(result.InstructionCount > 0);
                 var constant = result.ParameterBindings.Single(binding => binding.Name == "TestColor");
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderParameterBindingKind.Constant, constant.Kind);
+                Assert.AreEqual(MaterialShaderCompiler.ShaderParameterBindingKind.Constant, constant.Kind);
                 Assert.AreEqual((ushort)3, constant.BufferIndex);
                 Assert.AreEqual((ushort)0, constant.BaseIndex);
                 Assert.AreEqual((ushort)16, constant.Size);
                 var texture = result.ParameterBindings.Single(binding => binding.Name == "TestTexture");
-                Assert.AreEqual(LE3MaterialShaderCompiler.ShaderParameterBindingKind.Resource, texture.Kind);
+                Assert.AreEqual(MaterialShaderCompiler.ShaderParameterBindingKind.Resource, texture.Kind);
                 Assert.AreEqual((ushort)4, texture.BaseIndex);
                 Assert.AreEqual((ushort)1, texture.Size);
                 Assert.AreEqual((ushort)2, texture.SamplerIndex);
@@ -5692,7 +5692,7 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             material.WriteProperty(Input("EmissiveColor", multiply.UIndex));
             material.WriteProperty(Input("DiffuseColor", subtract.UIndex));
 
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
 
             Assert.AreEqual(result.Errors.Count, result.ErrorExpressions.Count);
             CollectionAssert.AreEquivalent(new[]
@@ -5720,23 +5720,23 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         {
             string policy = sdf ? "FSignedDistanceFieldShadowTexturePolicy" : "FShadowVertexBufferPolicy";
             string shader = $"TLight{(vertex ? "Vertex" : "Pixel")}ShaderF{light}LightPolicy{policy}";
-            var context = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, true);
-            var factory = new LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
+            var context = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, true);
+            var factory = new MaterialShaderCompiler.ShouldCacheVertexFactoryContext(true);
             Check(context, factory, true);
             Check(context with { IsUnlit = true }, factory, false);
             Check(context with { UsedWithStaticLighting = false }, factory, false);
             Check(context with { UsedWithStaticLighting = false, IsSpecialEngineMaterial = true }, factory, true);
             Check(context, factory with { SupportsStaticLighting = false }, false);
             Check(context with { IsTerrainMaterial = true }, factory, sdf);
-            Assert.IsFalse(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, context, "FLocalVertexFactory",
+            Assert.IsFalse(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, context, "FLocalVertexFactory",
                 null, out bool unresolved));
             Assert.IsFalse(unresolved);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader, "FLocalVertexFactory", out var environment));
+            Assert.IsTrue(MaterialShaderCompiler.TryGetKnownPermutationEnvironment(shader, "FLocalVertexFactory", out var environment));
             var candidate = environment.CreateCandidate();
             Assert.AreEqual(vertex ? light + "LightVertexShader" : light + "LightPixelShader", candidate.Target.SourceFileName);
             Assert.AreEqual("Main", candidate.Target.EntryPoint);
             Assert.AreEqual(vertex ? 0x9000u : 0x9400u, candidate.Target.CompileFlags);
-            Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode, environment.CompileFlagsEvidence);
+            Assert.AreEqual(MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingBytecode, environment.CompileFlagsEvidence);
             Assert.AreEqual("1", candidate.EnvironmentMacros["SIMPLE_VERTEX_LIGHTMAP"]);
             Assert.AreEqual("2", candidate.EnvironmentMacros["NUM_LIGHTMAP_COEFFICIENTS"]);
             Assert.AreEqual(light == "Directional", candidate.EnvironmentMacros.ContainsKey("ENABLE_DISTANCE_SHADOW_FADING"));
@@ -5744,10 +5744,10 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
             Assert.AreEqual(sdf, candidate.EnvironmentMacros.ContainsKey("STATICLIGHTING_TEXTUREMASK"));
             Assert.AreEqual(!sdf, candidate.EnvironmentMacros.ContainsKey("STATICLIGHTING_VERTEXMASK"));
 
-            void Check(LE3MaterialShaderCompiler.ShouldCacheMaterialContext materialContext,
-                LE3MaterialShaderCompiler.ShouldCacheVertexFactoryContext vf, bool expected)
+            void Check(MaterialShaderCompiler.ShouldCacheMaterialContext materialContext,
+                MaterialShaderCompiler.ShouldCacheVertexFactoryContext vf, bool expected)
             {
-                Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, materialContext,
+                Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownShaderTypeShouldCache(shader, materialContext,
                     "FLocalVertexFactory", vf, out bool actual));
                 Assert.AreEqual(expected, actual);
             }
@@ -5756,9 +5756,9 @@ Assert.AreEqual(LE3MaterialShaderCompiler.ShaderEnvironmentEvidence.ShippingByte
         [TestMethod]
         public void LocalVertexFactoryRejectsExplicitTerrainPredicate()
         {
-            var context = new LE3MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, true,
+            var context = new MaterialShaderCompiler.ShouldCacheMaterialContext(false, false, false, false, false, false, false, true,
                 IsTerrainMaterial: true);
-            Assert.IsTrue(LE3MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache("FLocalVertexFactory", context,
+            Assert.IsTrue(MaterialShaderCompiler.TryEvaluateKnownVertexFactoryShouldCache("FLocalVertexFactory", context,
                 new(true), out bool cache));
             Assert.IsFalse(cache);
         }

@@ -3,17 +3,18 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorerCore.Coalesced;
+using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Shaders;
 
 /// <summary>
-/// Binds D3D-reflected allocations to LE3's serialized shader parameter structures without a game
+/// Binds D3D-reflected allocations to LE's serialized shader parameter structures without a game
 /// process. This is the shared material-binding layer, not a complete shader-type constructor.
 /// Policy-specific constructors must bind their own parameters and check UnboundParameters.
 /// </summary>
-public sealed class LE3ShaderParameterBinder
+public sealed class ShaderParameterBinder
 {
     private readonly ShaderParameterBinding[] allocations;
     private readonly Dictionary<string, ShaderParameterBinding> byName = new(StringComparer.OrdinalIgnoreCase);
@@ -28,7 +29,7 @@ public sealed class LE3ShaderParameterBinder
     public IReadOnlyList<ShaderParameterBinding> UnboundParameters => Array.AsReadOnly(
         allocations.Where(p => !boundNames.Contains(p.Name)).ToArray());
 
-    public LE3ShaderParameterBinder(IReadOnlyList<ShaderParameterBinding> parameterBindings)
+    public ShaderParameterBinder(IReadOnlyList<ShaderParameterBinding> parameterBindings)
     {
         ArgumentNullException.ThrowIfNull(parameterBindings);
         allocations = parameterBindings.ToArray();
@@ -178,6 +179,7 @@ public sealed class LE3ShaderParameterBinder
     public FMaterialVertexShaderParameters BindMaterialVertexParameters(TranslationResult translation)
     {
         RequireTranslation(translation);
+        bool packedScalars = translation.Material.Game != MEGame.LE2;
         return new FMaterialVertexShaderParameters
         {
             CameraWorldPosition = BindConstant("CameraWorldPos"),
@@ -186,7 +188,8 @@ public sealed class LE3ShaderParameterBinder
             WindDirectionAndSpeed = BindConstant("WindDirectionAndSpeed"),
             FoliageImpulseDirection = BindConstant("FoliageImpulseDirection"),
             FoliageNormalizedRotationAxisAndAngle = BindConstant("FoliageNormalizedRotationAxisAndAngle"),
-            UniformVertexScalarShaderParameters = BindUniformConstants("UniformVertexScalars_", translation.UniformVertexScalarExpressions.Count, true),
+            UniformVertexScalarShaderParameters = BindUniformConstants(packedScalars ? "UniformVertexScalars_" : "UniformVertexScalar_",
+                translation.UniformVertexScalarExpressions.Count, packedScalars),
             UniformVertexVectorShaderParameters = BindUniformConstants("UniformVertexVector_", translation.UniformVertexVectorExpressions.Count, false)
         };
     }
@@ -195,6 +198,7 @@ public sealed class LE3ShaderParameterBinder
     public FMaterialPixelShaderParameters BindMaterialPixelParameters(TranslationResult translation)
     {
         RequireTranslation(translation);
+        bool packedScalars = translation.Material.Game != MEGame.LE2;
         var parameters = new FMaterialPixelShaderParameters
         {
             CameraWorldPosition = BindConstant("CameraWorldPos"),
@@ -203,7 +207,8 @@ public sealed class LE3ShaderParameterBinder
             WindDirectionAndSpeed = BindConstant("WindDirectionAndSpeed"),
             FoliageImpulseDirection = BindConstant("FoliageImpulseDirection"),
             FoliageNormalizedRotationAxisAndAngle = BindConstant("FoliageNormalizedRotationAxisAndAngle"),
-            UniformPixelScalarShaderParameters = BindUniformConstants("UniformPixelScalars_", translation.UniformPixelScalarExpressions.Count, true),
+            UniformPixelScalarShaderParameters = BindUniformConstants(packedScalars ? "UniformPixelScalars_" : "UniformPixelScalar_",
+                translation.UniformPixelScalarExpressions.Count, packedScalars),
             UniformPixelVectorShaderParameters = BindUniformConstants("UniformPixelVector_", translation.UniformPixelVectorExpressions.Count, false),
             UniformPixel2DShaderResourceParameters = BindUniformResources("Texture2D_", translation.Uniform2DTextureExpressions.Count),
             UniformPixelCubeShaderResourceParameters = BindUniformResources("TextureCube_", translation.UniformCubeTextureExpressions.Count),
@@ -226,7 +231,7 @@ public sealed class LE3ShaderParameterBinder
             ScreenDoorNoiseTexture = BindResource("ScreenDoorNoiseTexture"),
             WrapLightingParameters = BindConstant("WrapLightingParameters")
         };
-        parameters.RecomputeLE3UniformParameterValidity();
+        parameters.RecomputeUniformParameterValidity(translation.Material.Game);
         return parameters;
     }
 

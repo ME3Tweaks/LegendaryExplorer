@@ -104,7 +104,7 @@ public class LE3ParityMissingMetadataTests
     private static LE3ShippingParityHarness.TextureResolver CreateResolver(
         Func<string, IEnumerable<string>> donors,
         Func<string, bool> exists = null,
-        Func<string, LE3TextureMetadataReader> open = null)
+        Func<string, TextureMetadataReader> open = null)
     {
         string folder = Path.Combine(Path.GetTempPath(), "LE3ParityMissingMetadataTests");
         return new LE3ShippingParityHarness.TextureResolver(folder, donors, exists ?? (_ => false), open);

@@ -23,7 +23,7 @@ public class LE3NoncompilingExpressionTests
         var material = Material(package);
         var expression = Expression(package, material, className);
         material.WriteProperty(Connected("EmissiveColor", expression));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var graph = compiler.AnalyzeGraph();
         var resourceGraph = compiler.AnalyzeMaterialResourceGraph();
@@ -64,7 +64,7 @@ public class LE3NoncompilingExpressionTests
         unsupported.WriteProperty(Connected("Coordinate", worldPosition));
         time.WriteProperty(new ObjectProperty(unsupported.UIndex, "Input"));
         material.WriteProperty(Connected("EmissiveColor", unsupported));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var graph = compiler.AnalyzeGraph();
         var resourceGraph = compiler.AnalyzeMaterialResourceGraph();
@@ -95,7 +95,7 @@ public class LE3NoncompilingExpressionTests
         selector.WriteProperty(Connected("A", inactive));
         selector.WriteProperty(Connected("B", selected));
         material.WriteProperty(Connected("EmissiveColor", selector));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var graph = compiler.AnalyzeGraph();
         var resourceGraph = compiler.AnalyzeMaterialResourceGraph();
@@ -121,7 +121,7 @@ public class LE3NoncompilingExpressionTests
         {
             new ObjectProperty(editorOnly.UIndex, "Expressions")
         }, "Expressions"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var graph = compiler.AnalyzeGraph();
         var resourceGraph = compiler.AnalyzeMaterialResourceGraph();
@@ -148,7 +148,7 @@ public class LE3NoncompilingExpressionTests
             material.WriteProperty(new ArrayProperty<ObjectProperty>(new[] { new ObjectProperty(expression.UIndex, "Expressions") }, "Expressions"));
         }
 
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var graph = compiler.AnalyzeGraph();
         var resourceGraph = compiler.AnalyzeMaterialResourceGraph();
 

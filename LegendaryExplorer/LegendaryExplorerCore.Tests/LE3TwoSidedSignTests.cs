@@ -26,7 +26,7 @@ public class LE3TwoSidedSignTests
         var sign = Sign(package, material);
         material.WriteProperty(Input("Opacity", sign));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn Parameters.TwoSidedSign", result.PropertyCode["Opacity"]);
         Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count + result.UniformPixelVectorExpressions.Count +
@@ -63,7 +63,7 @@ public class LE3TwoSidedSignTests
         arithmetic.WriteProperty(Input("B", scalarOnRight ? sign : vector));
         material.WriteProperty(Input("EmissiveColor", arithmetic));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string numericType = half ? "half" : "float";
         string operand = scalarOnRight && operation != "Multiply" ? $"({numericType}3(1.00000000,2.00000000,3.00000000) {Operator(operation)} Parameters.TwoSidedSign)"
@@ -85,7 +85,7 @@ public class LE3TwoSidedSignTests
         var sign = Sign(package, material);
         material.WriteProperty(Input("WorldPositionOffset", sign));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, result.Errors.ToArray());
@@ -109,7 +109,7 @@ public class LE3TwoSidedSignTests
         branch.WriteProperty(Input("B", constant));
         material.WriteProperty(Input("Opacity", branch));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(signBranchActive ? "\treturn Parameters.TwoSidedSign" : "\treturn float(0.25000000)", result.PropertyCode["Opacity"]);
         Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count);
@@ -124,7 +124,7 @@ public class LE3TwoSidedSignTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var sign = Sign(package, material);
         material.WriteProperty(Input("WorldPositionOffset", sign));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var rejected = compiler.TranslateMaterialHlsl(Template());
         Assert.IsFalse(rejected.Success);

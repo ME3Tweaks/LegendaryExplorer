@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -590,7 +590,7 @@ public class LE3ShaderObjectTests
         material.WriteProperty(new BoolProperty(true, "bIsMasked"));
         var coordinate = package.CreateExport("Coordinate", "MaterialExpressionTextureCoordinate", material, indexed: false);
         material.WriteProperty(Input("Distortion", coordinate.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var translation = compiler.TranslateMaterialHlsl(CommentTemplate());
         Assert.AreEqual(1u, translation.NumUserTexCoords);
         var enabled = compiler.BuildKnownSubsetCompilePlan(translation, MaterialResource.Create());
@@ -850,7 +850,7 @@ public class LE3ShaderObjectTests
             Assert.AreEqual(vertex ? (byte)0 : (byte)3, (byte)shader.Frequency);
             Assert.AreNotEqual(Guid.Empty, shader.Guid);
             Assert.AreEqual(compiled.InstructionCount, shader.InstructionCount);
-            Assert.AreEqual(new LE3ShaderParameterBinder(compiled.ParameterBindings).ParameterMapCRC, shader.ParameterMapCRC);
+            Assert.AreEqual(new ShaderParameterBinder(compiled.ParameterBindings).ParameterMapCRC, shader.ParameterMapCRC);
             CollectionAssert.AreEqual(compiled.Bytecode, shader.ShaderByteCode);
             Assert.AreNotSame(compiled.Bytecode, shader.ShaderByteCode);
             using var stream = new MemoryStream();
@@ -1309,7 +1309,7 @@ public class LE3ShaderObjectTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
-    private static ShaderCompilePlan CreatePlan(LE3MaterialShaderCompiler compiler, TranslationResult translation)
+    private static ShaderCompilePlan CreatePlan(MaterialShaderCompiler compiler, TranslationResult translation)
     {
         var candidates = new[] { false, true }.Select(vertex =>
         {
@@ -1508,7 +1508,7 @@ public class LE3ShaderObjectTests
         material.WriteProperty(Masked("Normal", normal.UIndex));
         material.WriteProperty(Masked("EmissiveColor", cube.UIndex));
         int metadataReads = 0;
-        var compiler = new LE3MaterialShaderCompiler(material,
+        var compiler = new MaterialShaderCompiler(material,
             resolveTextureImport: _ => throw new AssertFailedException("Metadata-only path must not resolve a donor."),
             getTextureMetadata: entry =>
             {
@@ -1577,7 +1577,7 @@ public class LE3ShaderObjectTests
         }, name);
     }
 
-    private static LE3MaterialShaderCompiler CreateCompiler(IMEPackage package, StaticParameterSet staticParameters = null)
+    private static MaterialShaderCompiler CreateCompiler(IMEPackage package, StaticParameterSet staticParameters = null)
     {
         var material = package.CreateExport("Material", "Material", indexed: false);
         var node = package.CreateExport("If", "MaterialExpressionIf", material, indexed: false);
@@ -1589,7 +1589,7 @@ public class LE3ShaderObjectTests
         }
         material.WriteProperty(Input("Opacity", node.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-        return new LE3MaterialShaderCompiler(material, staticParameters);
+        return new MaterialShaderCompiler(material, staticParameters);
     }
 
     private static ShaderCompileTarget Target(bool vertex) => new(

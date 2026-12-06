@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -210,7 +210,7 @@ public class LE3BioDirtTests
         dirt.WriteProperty(Input("Input", Constant(package, material, 3)));
         var import = new ImportEntry(package, 0, "DonorGrime") { ClassName = "Texture2D", PackageFile = "DonorPackage" }; package.AddImport(import);
         dirt.WriteProperty(new ObjectProperty(import.UIndex, "GrimeTex")); material.WriteProperty(Input("Opacity", dirt)); int reads = 0;
-        var result = new LE3MaterialShaderCompiler(material, resolveTextureImport: _ => throw new AssertFailedException("Provider metadata must bypass donor resolution."),
+        var result = new MaterialShaderCompiler(material, resolveTextureImport: _ => throw new AssertFailedException("Provider metadata must bypass donor resolution."),
             getTextureMetadata: entry => { reads++; Assert.AreSame(import, entry); return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template());
         Success(result); Assert.AreEqual(1, reads);
         Assert.AreEqual(import.UIndex, result.UniformExpressionTextures.Single());
@@ -258,7 +258,7 @@ public class LE3BioDirtTests
     }
     private static StructProperty Input(string name, ExportEntry node) => new("ExpressionInput", new PropertyCollection { new ObjectProperty(node?.UIndex ?? 0, "Expression") }, name);
     private static TranslationResult Compile(ExportEntry material, Func<IEntry, TextureCompilationMetadata> metadata, bool half = false) =>
-        new LE3MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template(), half);
+        new MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template(), half);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static int Count(string text, string value) => (text.Length - text.Replace(value, "", StringComparison.Ordinal).Length) / value.Length;
     private static void Success(TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));

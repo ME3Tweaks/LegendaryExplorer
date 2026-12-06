@@ -30,17 +30,17 @@ public class LE3TextureMetadataReaderTests
         using var bytes = fixture.SaveToStream(compress);
         bytes.Position = 0;
         using var counted = new CountingStream(bytes);
-        using var reader = new LE3TextureMetadataReader(counted, "MetadataReader.pcc");
+        using var reader = new TextureMetadataReader(counted, "MetadataReader.pcc");
         Assert.IsTrue(reader.Package.Exports.All(e => !e.IsDataLoaded()));
         counted.BytesRead = 0;
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         var metadata = reader.Read(texture.UIndex);
         var cubeMetadata = reader.Read(cube.InstancedFullPath);
         long phaseAllocation = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        Assert.AreEqual(LE3MaterialShaderCompiler.TextureDimension.Texture2D, metadata.Dimension);
+        Assert.AreEqual(MaterialShaderCompiler.TextureDimension.Texture2D, metadata.Dimension);
         Assert.AreEqual("TC_NormalmapBC5", metadata.CompressionSettings);
         Assert.AreEqual(new Vector4(0, -1, 0, 0), metadata.UnpackMin);
-        Assert.AreEqual(LE3MaterialShaderCompiler.TextureDimension.TextureCube, cubeMetadata.Dimension);
+        Assert.AreEqual(MaterialShaderCompiler.TextureDimension.TextureCube, cubeMetadata.Dimension);
         Assert.AreEqual(new Vector4(1, 1, 1, 2), cubeMetadata.UnpackMax);
         Assert.IsTrue(phaseAllocation < 1024 * 1024, $"Metadata allocated {phaseAllocation} bytes for 4 MiB of texture payload.");
         if (!compress) Assert.IsTrue(counted.BytesRead < 1024, $"Metadata read {counted.BytesRead} uncompressed bytes.");
@@ -83,14 +83,14 @@ public class LE3TextureMetadataReaderTests
         }, "EmissiveColor"));
         material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex)], "Expressions"));
         const string template = "%u\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n#line %u\n";
-        var baseline = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(template);
+        var baseline = new MaterialShaderCompiler(material).TranslateMaterialHlsl(template);
         Assert.IsTrue(baseline.Success);
         using var bytes = fixture.SaveToStream(compress);
         bytes.Position = 0;
-        using var reader = new LE3TextureMetadataReader(bytes, "MetadataTranslation.pcc");
+        using var reader = new TextureMetadataReader(bytes, "MetadataTranslation.pcc");
         var loadedMaterial = reader.Package.LoadExport(material.UIndex);
         reader.Package.LoadExport(sample.UIndex);
-        var result = new LE3MaterialShaderCompiler(loadedMaterial, getTextureMetadata: entry => reader.Read(entry.UIndex))
+        var result = new MaterialShaderCompiler(loadedMaterial, getTextureMetadata: entry => reader.Read(entry.UIndex))
             .TranslateMaterialHlsl(template);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(baseline.MaterialHlsl, result.MaterialHlsl);
@@ -148,7 +148,7 @@ public class LE3TextureMetadataReaderTests
         texture.Data = data;
         using var bytes = fixture.SaveToStream(compress);
         bytes.Position = 0;
-        using var reader = new LE3TextureMetadataReader(bytes, "BrokenMetadata.pcc");
+        using var reader = new TextureMetadataReader(bytes, "BrokenMetadata.pcc");
         Assert.ThrowsExactly<InvalidDataException>(() => reader.Read(texture.UIndex));
         Assert.IsFalse(reader.Package.GetUExport(texture.UIndex).IsDataLoaded());
     }
@@ -163,7 +163,7 @@ public class LE3TextureMetadataReaderTests
         texture.WriteProperty(new IntProperty(1, "UnpackMin"));
         using var bytes = fixture.SaveToStream(false);
         bytes.Position = 0;
-        using var reader = new LE3TextureMetadataReader(bytes, "WrongMetadata.pcc");
+        using var reader = new TextureMetadataReader(bytes, "WrongMetadata.pcc");
         Assert.ThrowsExactly<InvalidDataException>(() => reader.Read(texture.UIndex));
         Assert.ThrowsExactly<ArgumentException>(() => reader.Read(material.UIndex));
     }
@@ -178,7 +178,7 @@ public class LE3TextureMetadataReaderTests
         var texture = fixture.CreateExport("Texture", "Texture2D", indexed: false);
         using var bytes = fixture.SaveToStream(false);
         bytes.Position = 0;
-        var reader = new LE3TextureMetadataReader(bytes, "ReaderLifetime.pcc", leaveOpen);
+        var reader = new TextureMetadataReader(bytes, "ReaderLifetime.pcc", leaveOpen);
         reader.Read(texture.UIndex);
         reader.Dispose();
         reader.Dispose();
@@ -194,7 +194,7 @@ public class LE3TextureMetadataReaderTests
         using var fixture = MEPackageHandler.CreateMemoryEmptyPackage("ME2Metadata.pcc", MEGame.ME2);
         using var bytes = fixture.SaveToStream(false);
         bytes.Position = 0;
-        Assert.ThrowsExactly<NotSupportedException>(() => new LE3TextureMetadataReader(bytes, "ME2Metadata.pcc", leaveOpen: false));
+        Assert.ThrowsExactly<NotSupportedException>(() => new TextureMetadataReader(bytes, "ME2Metadata.pcc", leaveOpen: false));
         Assert.IsFalse(bytes.CanRead);
     }
 

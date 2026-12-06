@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -64,7 +64,7 @@ public class LE3LightShaderObjectTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(new BoolProperty(true, "bUsedAsSpecialEngineMaterial"));
         material.WriteProperty(new BoolProperty(true, "bUsedWithStaticLighting"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var candidates = GetKnownShaderTypeRegistrations().Where(t => t.Name.Contains("FSphericalHarmonicLightPolicy", StringComparison.Ordinal) &&
             !t.Name.EndsWith("FNoStaticShadowingPolicy", StringComparison.Ordinal)).SelectMany(t => GetKnownVertexFactoryRegistrations().Select(v =>
             { Assert.IsTrue(TryGetKnownPermutationEnvironment(t.Name, v.Name, out var environment)); return environment.CreateCandidate(); })).ToArray();
@@ -88,7 +88,7 @@ public class LE3LightShaderObjectTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ShShadowObjects.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(CommentTemplate());
         string name = $"TLight{(vertex ? "Vertex" : "Pixel")}ShaderFSphericalHarmonicLightPolicyF{shadow}Policy";
         bool texture = shadow.EndsWith("Texture", StringComparison.Ordinal), sdf = shadow.StartsWith("SignedDistance", StringComparison.Ordinal);
@@ -163,7 +163,7 @@ public class LE3LightShaderObjectTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FinalLights.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(CommentTemplate());
         string name = $"TLight{(vertex ? "Vertex" : "Pixel")}ShaderF{light}LightPolicyFNoStaticShadowingPolicy";
         foreach (bool gpu in new[] { false, true })
@@ -234,7 +234,7 @@ public class LE3LightShaderObjectTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3SFXPointRequired.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(CommentTemplate());
         Assert.IsTrue(TryGetKnownPermutationEnvironment("TLightVertexShaderFSFXPointLightPolicyFNoStaticShadowingPolicy", factory, out var environment));
         string source = "float4x4 LocalToWorld; " + (factory == "FGPUSkinVertexFactory" ? "float4 BoneMatrices[3]; " : "") +
@@ -281,7 +281,7 @@ public class LE3LightShaderObjectTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3LightObjects.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(CommentTemplate());
         string name = $"TLight{(vertex ? "Vertex" : "Pixel")}ShaderF{light}LightPolicyF{policy}Policy";
         bool texture = policy.EndsWith("Texture", StringComparison.Ordinal), sdf = policy.StartsWith("SignedDistance", StringComparison.Ordinal);
@@ -361,7 +361,7 @@ public class LE3LightShaderObjectTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3RequiredLight.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(CommentTemplate());
         foreach (string policy in new[] { "NoStaticShadowing", "ShadowVertexBuffer", "ShadowTexture", "SignedDistanceFieldShadowTexture" })
         {

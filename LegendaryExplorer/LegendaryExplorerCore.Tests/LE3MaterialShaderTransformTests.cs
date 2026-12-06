@@ -46,7 +46,7 @@ public class LE3MaterialShaderTransformTests
             transform.WriteProperty(new EnumProperty("TRANSFORMSOURCE_" + source, "EMaterialVectorCoordTransformSource", MEGame.LE3, "TransformSourceType"));
             transform.WriteProperty(new EnumProperty("TRANSFORM_" + destination, "EMaterialVectorCoordTransform", MEGame.LE3, "TransformType"));
             material.WriteProperty(Input("DiffuseColor", transform.UIndex));
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var result = compiler.TranslateMaterialHlsl(Template(), half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string type = half ? "half" : "float";
@@ -79,7 +79,7 @@ public class LE3MaterialShaderTransformTests
         var input = package.CreateExport("Input", "MaterialExpressionObjectOrientation", material, indexed: false);
         var transform = package.CreateExport("Transform", "MaterialExpressionTransform", material, indexed: false);
         transform.WriteProperty(Input("Input", input.UIndex)); material.WriteProperty(Input("Normal", transform.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["Normal"], "TransformTangentVectorToWorld(Parameters,ObjectOrientation)");
     }
@@ -102,7 +102,7 @@ public class LE3MaterialShaderTransformTests
         transform.WriteProperty(new EnumProperty("TRANSFORMSOURCE_" + space, "EMaterialVectorCoordTransformSource", MEGame.LE3, "TransformSourceType"));
         transform.WriteProperty(new EnumProperty("TRANSFORM_" + space, "EMaterialVectorCoordTransform", MEGame.LE3, "TransformType"));
         material.WriteProperty(Input("DiffuseColor", transform.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(result.Success);
         CollectionAssert.Contains(result.Errors.ToArray(), "Source and Destination coordinate spaces must be different");
         Assert.AreEqual(0u, result.UsingTransforms);
@@ -122,7 +122,7 @@ public class LE3MaterialShaderTransformTests
         var input = package.CreateExport("Input", "MaterialExpression" + kind, material, indexed: false);
         var transform = package.CreateExport("Transform", "MaterialExpressionTransform", material, indexed: false);
         transform.WriteProperty(Input("Input", input.UIndex)); material.WriteProperty(Input("DiffuseColor", transform.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(result.Success);
         string type = half ? "half" : "float";
         string definition = kind == "VectorParameter" ? "" : type + "4(0.00000000,0.00000000,0.00000000,0.00000000)";
@@ -150,7 +150,7 @@ public class LE3MaterialShaderTransformTests
         var input = package.CreateExport("Input", "MaterialExpression" + kind, material, indexed: false);
         var transform = package.CreateExport("Transform", "MaterialExpression" + node, material, indexed: false);
         transform.WriteProperty(Input("Input", input.UIndex)); material.WriteProperty(Input("DiffuseColor", transform.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(result.Success);
         string type = (half ? "half" : "float") + (kind == "Constant" ? "" : kind == "Constant2Vector" ? "2" : "3");
         string message = node == "Transform" ? "input must be a vector" : kind == "Constant3Vector" ? "Input must be a float4, append 1 to the vector" : "Input must be a float4";
@@ -176,7 +176,7 @@ public class LE3MaterialShaderTransformTests
         input.WriteProperty(new NameProperty("Position", "ParameterName"));
         var transform = package.CreateExport("Transform", "MaterialExpressionTransformPosition", material, indexed: false);
         transform.WriteProperty(Input("Input", input.UIndex)); material.WriteProperty(Input("DiffuseColor", transform.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
@@ -204,12 +204,12 @@ public class LE3MaterialShaderTransformTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var transform = package.CreateExport("Transform", "MaterialExpression" + node, material, indexed: false);
         material.WriteProperty(Input("WorldPositionOffset", transform.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(result.Success);
         CollectionAssert.Contains(result.Errors.ToArray(), node == "Transform" ? "Missing Transform input vector" : "Missing Transform Position input vector");
         var input = package.CreateExport("Input", "MaterialExpressionScalarParameter", material, indexed: false);
         transform.WriteProperty(Input("Input", input.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         result = compiler.TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(result.Success);
         CollectionAssert.Contains(result.Errors.ToArray(), "Invalid node used in vertex shader input!");
@@ -230,7 +230,7 @@ public class LE3MaterialShaderTransformTests
         var transform = package.CreateExport("Transform", "MaterialExpression" + node, material, indexed: false);
         transform.WriteProperty(Input("Input", input.UIndex));
         transform.WriteProperty(new IntProperty(0, "TransformType")); material.WriteProperty(Input("DiffuseColor", transform.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success);
         Assert.IsTrue(result.Errors.Any(e => e.EndsWith("TransformType must be an enum coordinate-space property.")));
     }
@@ -250,7 +250,7 @@ public class LE3MaterialShaderTransformTests
         branch.WriteProperty(new BoolProperty(selected, "DefaultValue"));
         branch.WriteProperty(Input("A", transform.UIndex)); branch.WriteProperty(Input("B", input.UIndex));
         material.WriteProperty(Input("DiffuseColor", branch.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(selected ? 1u : 0u, result.UsingTransforms);

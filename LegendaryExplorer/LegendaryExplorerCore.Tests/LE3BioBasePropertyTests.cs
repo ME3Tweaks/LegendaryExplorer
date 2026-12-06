@@ -221,7 +221,7 @@ public class LE3BioBasePropertyTests
         var property = BaseProperty(package, material, 0, direct);
         material.WriteProperty(Connected("EmissiveColor", property));
 
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var graph = compiler.AnalyzeGraph();
         var result = compiler.TranslateMaterialHlsl("/*\n%u\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n#line %u\n*/");
 
@@ -243,7 +243,7 @@ public class LE3BioBasePropertyTests
         first.WriteProperty(new ObjectProperty(second.UIndex, "Input"));
         material.WriteProperty(Connected("EmissiveColor", first));
 
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         AssertCycle(compiler.AnalyzeGraph());
         AssertCycle(compiler.AnalyzeMaterialResourceGraph());
@@ -265,7 +265,7 @@ public class LE3BioBasePropertyTests
         var node = BaseProperty(package, material, 0, selector);
         material.WriteProperty(Connected("EmissiveColor", node));
 
-        var graph = new LE3MaterialShaderCompiler(material).AnalyzeGraph();
+        var graph = new MaterialShaderCompiler(material).AnalyzeGraph();
 
         Assert.IsTrue(graph.IsValid, string.Join("; ", graph.Errors));
         Assert.IsFalse(graph.ReachableExpressions.Contains(inactive));
@@ -281,7 +281,7 @@ public class LE3BioBasePropertyTests
         missing.WriteProperty(new ObjectProperty(99999, "Input"));
         material.WriteProperty(Connected("EmissiveColor", missing));
 
-        var graph = new LE3MaterialShaderCompiler(material).AnalyzeGraph();
+        var graph = new MaterialShaderCompiler(material).AnalyzeGraph();
         Assert.IsFalse(graph.IsValid);
 
         missing.WriteProperty(new IntProperty(3, "Input"));
@@ -352,7 +352,7 @@ public class LE3BioBasePropertyTests
         Assert.IsTrue(result.Errors.Any(error => error.Contains("vertex shader", StringComparison.OrdinalIgnoreCase)));
     }
 
-    private static void AssertCycle(LE3MaterialShaderCompiler.GraphAnalysis graph)
+    private static void AssertCycle(MaterialShaderCompiler.GraphAnalysis graph)
     {
         Assert.IsFalse(graph.IsValid);
         Assert.IsTrue(graph.Errors.Any(error => error.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
@@ -422,5 +422,5 @@ public class LE3BioBasePropertyTests
         return node;
     }
 
-    private static LE3MaterialShaderCompiler.TranslationResult Translate(ExportEntry material) => new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl("/*\n%u\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n#line %u\n*/");
+    private static MaterialShaderCompiler.TranslationResult Translate(ExportEntry material) => new MaterialShaderCompiler(material).TranslateMaterialHlsl("/*\n%u\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n#line %u\n*/");
 }

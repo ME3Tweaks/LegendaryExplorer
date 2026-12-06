@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -138,7 +138,7 @@ public class LE3MeshSubUVTests
     {
         using var f = Fixture("MaterialExpressionMeshSubUV", "TextureRenderTarget2D");
         f.Material.WriteProperty(Input("Opacity", f.Node));
-        var result = new LE3MaterialShaderCompiler(f.Material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(f.Material).TranslateMaterialHlsl(Template());
         Failed(result, "supply texture compilation metadata");
         Assert.IsNull(result.MaterialHlsl);
     }
@@ -149,7 +149,7 @@ public class LE3MeshSubUVTests
         using var f = Fixture("MaterialExpressionTextureSampleParameterMeshSubUV", includeTexture: false);
         var import = new ImportEntry(f.Package, 0, "Donor") { ClassName = "Texture2D", PackageFile = "DonorPackage" }; f.Package.AddImport(import);
         f.Node.WriteProperty(new ObjectProperty(import.UIndex, "Texture")); f.Material.WriteProperty(Input("Opacity", f.Node)); int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material,
+        var compiler = new MaterialShaderCompiler(f.Material,
             resolveTextureImport: _ => throw new AssertFailedException("Donor resolution is out of scope."),
             getTextureMetadata: entry => { reads++; Assert.AreSame(import, entry); return new(TextureDimension.Texture2D); });
         var result = compiler.TranslateMaterialHlsl(Template()); Success(result); Assert.AreEqual(1, reads);
@@ -248,7 +248,7 @@ public class LE3MeshSubUVTests
     private static StructProperty Input(string name, ExportEntry node) => new("ExpressionInput", new PropertyCollection { new ObjectProperty(node.UIndex, "Expression") }, name);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static TranslationResult Compile(ExportEntry material, Func<IEntry, TextureCompilationMetadata> metadata) =>
-        new LE3MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template());
+        new MaterialShaderCompiler(material, getTextureMetadata: metadata).TranslateMaterialHlsl(Template());
     private static int Count(string text, string value) => (text.Length - text.Replace(value, "", StringComparison.Ordinal).Length) / value.Length;
     private static System.Collections.Generic.List<MaterialUniformExpressionVectorParameter> VectorParameters(TranslationResult result) =>
         result.UniformPixelVectorExpressions.Concat(result.UniformVertexVectorExpressions).OfType<MaterialUniformExpressionVectorParameter>().ToList();

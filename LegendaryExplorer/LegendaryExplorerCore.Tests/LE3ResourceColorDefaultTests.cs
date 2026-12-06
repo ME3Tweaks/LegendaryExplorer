@@ -35,7 +35,7 @@ public class LE3ResourceColorDefaultTests
             material.WriteProperty(input);
         }
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode[name], Fallback(resourceClass));
@@ -61,7 +61,7 @@ public class LE3ResourceColorDefaultTests
         input.Properties.Add(Color(255, 17, 64));
         material.WriteProperty(input);
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode[name], Fallback("Material"));
@@ -80,7 +80,7 @@ public class LE3ResourceColorDefaultTests
         input.Properties.Add(Color(64));
         material.WriteProperty(input);
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn float3(0.04777575,0.00000000,0.00000000)", result.PropertyCode["SpecularColor"]);
@@ -94,7 +94,7 @@ public class LE3ResourceColorDefaultTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ResourceOtherColorFallback.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["CustomLightingDiffuse"], "float3(0.00000000,0.00000000,0.00000000)");
@@ -114,7 +114,7 @@ public class LE3ResourceColorDefaultTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.Archetype = archetype;
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["DiffuseColor"], Fallback("Material"));
@@ -130,7 +130,7 @@ public class LE3ResourceColorDefaultTests
         var failedExpression = package.CreateExport("UnsupportedColor", "MaterialExpressionWorldNormal", material, indexed: false);
         material.WriteProperty(Input("SpecularColor", failedExpression.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -144,7 +144,7 @@ public class LE3ResourceColorDefaultTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3LegacyColorRoots.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var result = compiler.TranslateMaterialHlsl(Template());
 
@@ -167,7 +167,7 @@ public class LE3ResourceColorDefaultTests
         var material = package.CreateExport("Material", resourceClass, indexed: false);
         material.WriteProperty(new BoolProperty(usedWithDecals, "bUsedWithDecals"));
         var instance = requestedInstance ? package.CreateExport("Instance", "MaterialInstanceConstant", indexed: false) : null;
-        var result = new LE3MaterialShaderCompiler(new LE3MaterialShaderCompiler.ResolvedMaterialCompilationInput(
+        var result = new MaterialShaderCompiler(new MaterialShaderCompiler.ResolvedMaterialCompilationInput(
             material, requestedMaterialInstance: instance)).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         foreach (string input in new[] { "DiffuseColor", "SpecularColor" })

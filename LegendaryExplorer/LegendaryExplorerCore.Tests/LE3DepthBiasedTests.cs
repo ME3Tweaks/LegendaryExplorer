@@ -185,7 +185,7 @@ public class LE3DepthBiasedTests
         material.WriteProperty(new EnumProperty("MLM_Unlit", "EMaterialLightingModel", MEGame.LE3, "LightingModel"));
         material.WriteProperty(new BoolProperty(effect, "bUsedWithMaterialEffect")); material.WriteProperty(new BoolProperty(decal, "bUsedWithDecals"));
         if (blend) node.WriteProperty(Input("Bias", Constant(package, material, 1)));
-        material.WriteProperty(Input("EmissiveColor", node)); var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        material.WriteProperty(Input("EmissiveColor", node)); var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(success, result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesSceneDepth); Assert.AreEqual(blend, result.UsesSceneColor);
         if (!success) StringAssert.Contains(string.Join("; ", result.Errors), blend && decal ? "Materials used with decals must not read from scene color." : "Only transparent materials can read from scene depth.");
     }
@@ -200,7 +200,7 @@ public class LE3DepthBiasedTests
         var branch = package.CreateExport("Switch", "MaterialExpressionStaticSwitchParameter", material, indexed: false);
         branch.WriteProperty(Input("A", node)); branch.WriteProperty(Input("B", Constant(package, material, 1)));
         branch.WriteProperty(new BoolProperty(true, "DefaultValue")); material.WriteProperty(Input("EmissiveColor", branch));
-        var compiler = new LE3MaterialShaderCompiler(material); var selected = compiler.TranslateMaterialHlsl(Template()); AssertSuccess(selected);
+        var compiler = new MaterialShaderCompiler(material); var selected = compiler.TranslateMaterialHlsl(Template()); AssertSuccess(selected);
         Assert.IsTrue(selected.UsesSceneDepth); Assert.AreEqual(blend, selected.UsesSceneColor);
         branch.WriteProperty(new BoolProperty(false, "DefaultValue")); var inactive = compiler.TranslateMaterialHlsl(Template()); AssertSuccess(inactive);
         Assert.IsFalse(inactive.UsesSceneDepth); Assert.IsFalse(inactive.UsesSceneColor); Assert.IsFalse(inactive.MaterialHlsl.Contains("DepthBiased"));
@@ -303,6 +303,6 @@ public class LE3DepthBiasedTests
     }
     private static StructProperty Input(string name, ExportEntry node) => new("ExpressionInput", new PropertyCollection { new ObjectProperty(node.UIndex, "Expression") }, name);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
-    private static LE3MaterialShaderCompiler.TranslationResult Translate(ExportEntry material, bool half = false) => new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
-    private static void AssertSuccess(LE3MaterialShaderCompiler.TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+    private static MaterialShaderCompiler.TranslationResult Translate(ExportEntry material, bool half = false) => new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+    private static void AssertSuccess(MaterialShaderCompiler.TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
 }

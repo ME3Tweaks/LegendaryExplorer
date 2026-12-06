@@ -30,6 +30,7 @@ namespace LegendaryExplorerCore.UnrealScript.Analysis.Visitors
         public ValidationPass Pass;
 
         private UnrealScriptOptionsPackage USOP;
+        private readonly bool AllowNonUniqueConsts;
 
         public static void RunAllPasses(ASTNode node, MessageLog log, SymbolTable symbols, UnrealScriptOptionsPackage usop)
         {
@@ -43,13 +44,14 @@ namespace LegendaryExplorerCore.UnrealScript.Analysis.Visitors
             node.AcceptVisitor(validator);
         }
 
-        public ClassValidationVisitor(MessageLog log, SymbolTable symbols, ValidationPass pass, UnrealScriptOptionsPackage usop)
+        public ClassValidationVisitor(MessageLog log, SymbolTable symbols, ValidationPass pass, UnrealScriptOptionsPackage usop, bool allowNonUniqueConsts = false)
         {
             Log = log ?? new MessageLog();
             Symbols = symbols;
             Success = true;
             Pass = pass;
             USOP = usop;
+            AllowNonUniqueConsts = allowNonUniqueConsts;
         }
 
         private bool Error(string msg, int start = -1, int end = -1)
@@ -690,8 +692,15 @@ namespace LegendaryExplorerCore.UnrealScript.Analysis.Visitors
             {
                 if (!Symbols.TryAddType(node))
                 {
-                    //due to stupid way I implemented consts, they must be globally unique.
-                    return Error($"A type named '{node.DisplayName()}' already exists! Give this const a unique name.", node.StartPos, node.EndPos);
+                    if (!AllowNonUniqueConsts)
+                    {
+                        //due to stupid way I implemented consts, they must be globally unique.
+                        return Error($"A type named '{node.DisplayName()}' already exists! Give this const a unique name.", node.StartPos, node.EndPos);
+                    }
+                    if (((ObjectType)node.Outer).TypeDeclarations.Any(decl => decl != node && decl.Name.CaseInsensitiveEquals(node.Name)))
+                    {
+                        return Error($"A type named '{node.DisplayName()}' already exists in this {node.Outer.GetType().Name.ToLower()}!", node.StartPos, node.EndPos);
+                    }
                 }
 
                 node.Declaration = node;

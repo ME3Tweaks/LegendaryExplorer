@@ -176,7 +176,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         ConvertNodeCommand = new RelayCommand(ConvertNode);
 
         paletteItems = GlobalUnrealObjectInfo.GetNonAbstractDerivedClassesOf("MaterialExpression", MEGame.LE3)
-            .Where(c => (LE3MaterialShaderCompiler.HasExpressionTranslator(c.ClassName) || c.ClassName == MaterialGraphDocument.CommentClassName) &&
+            .Where(c => (MaterialShaderCompiler.HasExpressionTranslator(c.ClassName) || c.ClassName == MaterialGraphDocument.CommentClassName) &&
                         MaterialGraphNodeFactory.HasExpressionType(c.ClassName))
             .Select(c => new PaletteItem(c.ClassName, MaterialGraphNode.ShortName(c.ClassName))).OrderBy(c => c.Title).ToArray();
         assetPackages = new(preview.Context);

@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -28,7 +28,7 @@ public class LE3ParticleVertexFactoryTests
         {
             Assert.IsFalse(TryGetKnownVertexFactoryRegistration(factory.Name, out _));
             Assert.IsFalse(TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", factory.Name, out _));
-            Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder([]).BindVertexFactoryParameters(factory.Name));
+            Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder([]).BindVertexFactoryParameters(factory.Name));
         }
     }
 
@@ -37,7 +37,7 @@ public class LE3ParticleVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ObservedShadowFilter.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var shadow = GetObservedVertexFactoryRegistrations().Single(v => v.Name == "FLocalShadowVertexFactory");
         Assert.IsFalse(shadow.UsedWithMaterials); Assert.IsFalse(shadow.SupportsStaticLighting);
         Assert.AreEqual(true, shadow.SupportsDynamicLighting); Assert.AreEqual(false, shadow.SupportsPrecisePreviousPosition);
@@ -61,7 +61,7 @@ public class LE3ParticleVertexFactoryTests
         var node = package.CreateExport("Dynamic", "MaterialExpressionDynamicParameter", material, indexed: false);
         node.WriteProperty(new NameProperty("NotAUniform", "ParameterName"));
         material.WriteProperty(Input("EmissiveColor", node.UIndex));
-        var translation = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var translation = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
         Assert.IsTrue(translation.UsesDynamicParameter); Assert.IsFalse(translation.UsesVertexColor);
         Assert.AreEqual($"\t{(half ? "half" : "float")}4 Local0 = GetDynamicParameter(Parameters);\r\n\treturn Local0.rgb",
@@ -78,7 +78,7 @@ public class LE3ParticleVertexFactoryTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var node = package.CreateExport("Dynamic", "MaterialExpressionDynamicParameter", material, indexed: false);
         material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-        var translation = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var translation = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(translation.Success); Assert.IsFalse(translation.UsesDynamicParameter);
         Assert.IsNull(translation.MaterialHlsl);
         CollectionAssert.Contains(translation.Errors.ToArray(), "Invalid node used in vertex shader input!");
@@ -100,7 +100,7 @@ public class LE3ParticleVertexFactoryTests
         foreach (var (name, index) in new[] { ("MaskR", 0), ("MaskG", 1), ("MaskB", 2), ("MaskA", 3) })
             input.Properties.Add(new IntProperty(channel == index ? 1 : 0, name));
         material.WriteProperty(input);
-        var translation = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var translation = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
         Assert.IsTrue(translation.UsesDynamicParameter);
         Assert.AreEqual("\tfloat4 Local0 = GetDynamicParameter(Parameters);\r\n\treturn Local0." + suffix, translation.PropertyCode["Opacity"]);
@@ -128,7 +128,7 @@ public class LE3ParticleVertexFactoryTests
         var parameters = (StaticParameterSet)Guid.NewGuid();
         parameters.StaticSwitchParameters = [new() { ParameterName = "ParticleMode", Value = selected, bOverride = overrideFlag }];
         var input = new ResolvedMaterialCompilationInput(material, parameters, instance);
-        var translation = new LE3MaterialShaderCompiler(input).TranslateMaterialHlsl(Template());
+        var translation = new MaterialShaderCompiler(input).TranslateMaterialHlsl(Template());
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
         Assert.AreEqual(selected, translation.UsesDynamicParameter);
         Assert.AreSame(input, translation.CompilationInput); Assert.AreSame(instance, translation.CompilationInput.RequestedMaterial);
@@ -150,7 +150,7 @@ public class LE3ParticleVertexFactoryTests
         branch.WriteProperty(new NameProperty("ParticleMode", "ParameterName"));
         branch.WriteProperty(Input("A", dynamic.UIndex)); branch.WriteProperty(Input("B", constant.UIndex));
         material.WriteProperty(Input("EmissiveColor", branch.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var resource = MaterialResource.Create();
         foreach (bool selected in new[] { false, true, false })
         {
@@ -196,7 +196,7 @@ public class LE3ParticleVertexFactoryTests
         Assert.AreEqual("2", environment.CreateCandidate().EnvironmentMacros["NUM_AXIS_ROTATION_VECTORS"]);
         Assert.AreEqual(dynamic, environment.CreateCandidate().EnvironmentMacros.ContainsKey("USE_DYNAMIC_PARAMETERS"));
         Assert.AreEqual(dynamic, environment.CreateCandidate().EnvironmentMacros.ContainsKey("SIMPLE_VERTEX_LIGHTMAP"));
-        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder([]).BindVertexFactoryParameters(name));
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder([]).BindVertexFactoryParameters(name));
         StringAssert.Contains(error.Message, "LocalToWorld");
     }
 
@@ -212,7 +212,7 @@ public class LE3ParticleVertexFactoryTests
         string[] fields = ["CameraWorldPosition", "CameraRight", "CameraUp", "ScreenAlignment", "LocalToWorld"];
         var allocations = fields.Where(f => optional || f == "LocalToWorld").Select((f, i) =>
             new ShaderParameterBinding(f, ShaderParameterBindingKind.Constant, (ushort)(i + 1), (ushort)(i * 16 + 3), (ushort)(16 + i), null)).ToArray();
-        var binder = new LE3ShaderParameterBinder(allocations);
+        var binder = new ShaderParameterBinder(allocations);
         var reference = new FVertexFactoryParameterRef { VertexFactoryType = name, Parameters = binder.BindVertexFactoryParameters(name) };
         Assert.AreEqual(0, binder.UnboundParameters.Count);
         using var stream = new MemoryStream(); reference.Serialize(new SerializingContainer(stream, package));
@@ -290,7 +290,7 @@ public class LE3ParticleVertexFactoryTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParticleMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var properties = new PropertyCollection { new BoolProperty(usage, "bUsedWithParticleSprites"),
             new BoolProperty(usage, "bUsedWithParticleSubUV"), new BoolProperty(true, "bUsesDynamicParameter") };
         var context = compiler.BuildShouldCacheMaterialContext(properties);
@@ -319,7 +319,7 @@ public class LE3ParticleVertexFactoryTests
     [DataRow("FParticleSubUVDynamicParameterVertexFactory", "ParticleUpRightResultScalars")]
     public void SpriteRequiredBindingsCannotBeTreatedAsOptimizerElimination(string name, string missing)
     {
-        var binder = new LE3ShaderParameterBinder(Fields(false).Where(f => f != missing)
+        var binder = new ShaderParameterBinder(Fields(false).Where(f => f != missing)
             .Select((f, i) => new ShaderParameterBinding(f, ShaderParameterBindingKind.Constant, 0, (ushort)(i * 16), 16, null)).ToArray());
         var error = Assert.ThrowsExactly<InvalidOperationException>(() => binder.BindVertexFactoryParameters(name));
         StringAssert.Contains(error.Message, missing);
@@ -340,7 +340,7 @@ public class LE3ParticleVertexFactoryTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParticleArchive.pcc", MEGame.LE3);
         var allocations = Fields(optional).Select((f, i) => new ShaderParameterBinding(f, ShaderParameterBindingKind.Constant,
             (ushort)(i + 1), (ushort)(i * 16 + 3), (ushort)(16 + i), null)).ToArray();
-        var binder = new LE3ShaderParameterBinder(allocations);
+        var binder = new ShaderParameterBinder(allocations);
         var reference = new FVertexFactoryParameterRef { VertexFactoryType = name, Parameters = binder.BindVertexFactoryParameters(name) };
         Assert.IsInstanceOfType<FParticleVertexFactoryShaderParameters>(reference.Parameters);
         Assert.AreEqual(0, binder.UnboundParameters.Count);
@@ -377,7 +377,7 @@ public class LE3ParticleVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ParticleTyped.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", name, out var environment);
         var fields = Fields(false);
         var source = string.Concat(fields.Select(f => "float4 " + f + ";\n")) +

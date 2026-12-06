@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -88,7 +88,7 @@ public class LE3FontSampleTests
         f.Material.WriteProperty(new ArrayProperty<ObjectProperty>([new(f.Node.UIndex), new(second.UIndex)], "Expressions"));
         f.Material.WriteProperty(Input("EmissiveColor", f.Node)); f.Material.WriteProperty(Input("Opacity", second));
         int pageReads = 0, metadataReads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material,
+        var compiler = new MaterialShaderCompiler(f.Material,
             getTextureMetadata: texture => { Assert.AreSame(f.Page0, texture); metadataReads++; return new(TextureDimension.Texture2D); },
             getFontTexturePages: font => { Assert.AreSame(f.Font, font); pageReads++; return [f.Page0]; });
         var first = compiler.TranslateMaterialHlsl(Template()); Success(first);
@@ -105,7 +105,7 @@ public class LE3FontSampleTests
         var fontImport = new ImportEntry(f.Package, 0, "ImportedFont") { ClassName = "Font", PackageFile = "Donor" };
         f.Package.AddImport(fontImport); f.Node.WriteProperty(new ObjectProperty(fontImport.UIndex, "Font"));
         f.Material.WriteProperty(Input("EmissiveColor", f.Node)); int providerReads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material,
+        var compiler = new MaterialShaderCompiler(f.Material,
             resolveTextureImport: _ => throw new AssertFailedException("Font pages are provided directly."),
             getTextureMetadata: texture => { Assert.AreSame(f.Page0, texture); return new(TextureDimension.Texture2D); },
             getFontTexturePages: font => { providerReads++; Assert.AreSame(fontImport, font); return [f.Page0]; });
@@ -204,7 +204,7 @@ public class LE3FontSampleTests
         f.Material.WriteProperty(new ArrayProperty<ObjectProperty>([new(f.Node.UIndex), new(second.UIndex)], "Expressions"));
         f.Material.WriteProperty(Input("EmissiveColor", f.Node)); f.Material.WriteProperty(Input("Opacity", second));
         int metadataReads = 0, resolverReads = 0;
-        var compiler = new LE3MaterialShaderCompiler(f.Material, resolveTextureImport: _ => { resolverReads++; return null; },
+        var compiler = new MaterialShaderCompiler(f.Material, resolveTextureImport: _ => { resolverReads++; return null; },
             getTextureMetadata: texture => { Assert.AreSame(f.Page0, texture); metadataReads++; return Metadata("TC_Default", Vector4.Zero, Vector4.One); });
         Success(compiler.TranslateMaterialHlsl(Template()));
         Assert.AreEqual(1, metadataReads); Assert.AreEqual(0, resolverReads);
@@ -214,7 +214,7 @@ public class LE3FontSampleTests
     public void MissingTextureMetadataFailsWithoutRegistrationOrResolverFallback()
     {
         using var f = Fixture(); f.Material.WriteProperty(Input("EmissiveColor", f.Node)); int resolverReads = 0;
-        var result = new LE3MaterialShaderCompiler(f.Material,
+        var result = new MaterialShaderCompiler(f.Material,
             resolveTextureImport: _ => { resolverReads++; return null; }, getTextureMetadata: _ => null)
             .TranslateMaterialHlsl(Template());
         Failed(result, "no compilation metadata"); Assert.AreEqual(0, resolverReads);
@@ -332,7 +332,7 @@ public class LE3FontSampleTests
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
     private static TextureCompilationMetadata Metadata(string compression, Vector4 min, Vector4 max) =>
         new(TextureDimension.Texture2D, compression, min, max);
-    private static LE3MaterialShaderCompiler Compiler(TestFixture f, IEntry worldDefault = null, IEntry engineDefault = null,
+    private static MaterialShaderCompiler Compiler(TestFixture f, IEntry worldDefault = null, IEntry engineDefault = null,
         Func<IEntry, TextureCompilationMetadata> getTextureMetadata = null,
         Func<IEntry, System.Collections.Generic.IReadOnlyList<IEntry>> getFontTexturePages = null) =>
         new(f.Material, getTextureMetadata: getTextureMetadata, engineDefaultTexture: engineDefault,

@@ -18,7 +18,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -500,13 +500,13 @@ public partial class LE3ShippingParityHarness
     // LE3_PARITY_MEMBERSHIP_LOG: one line per membership mismatch with the material's selection-relevant properties.
     private static readonly string MembershipLog = Environment.GetEnvironmentVariable("LE3_PARITY_MEMBERSHIP_LOG");
     private static readonly object MembershipLogLock = new();
-    private static void LogMembership(ExportEntry export, string where, LE3MaterialShaderCompiler.ShaderPermutationComparison membership)
+    private static void LogMembership(ExportEntry export, string where, MaterialShaderCompiler.ShaderPermutationComparison membership)
     {
         if (string.IsNullOrEmpty(MembershipLog)) return;
         var props = export.GetPropertiesIncludingInherited();
         string flags = string.Join(",", props.OfType<BoolProperty>().Where(b => b.Value).Select(b => b.Name.Name));
         string enums = string.Join(",", props.OfType<EnumProperty>().Select(e => $"{e.Name.Name}={e.Value.Name}"));
-        static string Group(IEnumerable<LE3MaterialShaderCompiler.ShaderPermutationIdentity> ids) => string.Join("; ", ids
+        static string Group(IEnumerable<MaterialShaderCompiler.ShaderPermutationIdentity> ids) => string.Join("; ", ids
             .GroupBy(i => i.VertexFactoryTypeName ?? "non-mesh").Select(g => $"{g.Key}: {string.Join(" ", g.Select(i => i.ShaderTypeName))}"));
         string line = $"{where}" + Environment.NewLine + $"  flags: {flags}" + Environment.NewLine + $"  enums: {enums}" + Environment.NewLine +
             $"  parent: {export.Parent?.ClassName}" + Environment.NewLine + $"  missing: {Group(membership.MissingPermutations)}" + Environment.NewLine +
@@ -522,7 +522,7 @@ public partial class LE3ShippingParityHarness
         // ---- translate -------------------------------------------------------------------------
         var sw = Stopwatch.StartNew();
         var graphPackage = (instance?.BaseMaterial ?? export).FileRef;
-        var compiler = new LE3MaterialShaderCompiler(instance == null ? new ResolvedMaterialCompilationInput(export)
+        var compiler = new MaterialShaderCompiler(instance == null ? new ResolvedMaterialCompilationInput(export)
             : new ResolvedMaterialCompilationInput(instance.BaseMaterial, instance.Key, requestedMaterialInstance: export),
             null, instance == null ? resolver.Get : texture => resolver.Get(texture, instance.CookedBaseFile, export.FileRef.FilePath), null,
             (path, className) => graphPackage.GetEntryOrAddImport(path, className, "Engine"));
@@ -682,7 +682,7 @@ public partial class LE3ShippingParityHarness
 
     private readonly record struct CompiledShader(byte[] Bytecode, int InstructionCount, string Failure)
     {
-        public static CompiledShader Compile(LE3MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
+        public static CompiledShader Compile(MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
         {
             var result = compiler.CompileShader(job, snapshot);
             return new CompiledShader(result.Bytecode, result.InstructionCount,
@@ -724,7 +724,7 @@ public partial class LE3ShippingParityHarness
     {
         private readonly ConcurrentDictionary<(ShaderCompileTarget Target, string Macros), CompiledShader> jobs = new();
 
-        public CompiledShader GetOrCompile(LE3MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
+        public CompiledShader GetOrCompile(MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot)
         {
             // Preserve macro order and distinguish null values, following the exact D3D input.
             var macros = new StringBuilder();
@@ -734,7 +734,7 @@ public partial class LE3ShippingParityHarness
         }
     }
 
-    private static JobOutcome ProcessJob(LE3MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot,
+    private static JobOutcome ProcessJob(MaterialShaderCompiler compiler, ShaderCompileJob job, LE3ShaderSourceSnapshot snapshot,
         Dictionary<string, ShippingShaderEntry> lookup, FirstShaderInfo first, ShaderCache localShaders, ShaderJobCache cachedJobs)
     {
         string type = job.Target.ShaderTypeName, vf = job.Target.VertexFactoryTypeName;
@@ -1190,8 +1190,8 @@ public partial class LE3ShippingParityHarness
         private readonly Func<string, IEnumerable<string>> findDonorFiles;
         private readonly Func<string, string> findPrimaryFile;
         private readonly Func<string, bool> fileExists;
-        private readonly Func<string, LE3TextureMetadataReader> openReader;
-        private readonly Dictionary<string, LE3TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Func<string, TextureMetadataReader> openReader;
+        private readonly Dictionary<string, TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
         private readonly Queue<string> order = new();
         private readonly HashSet<string> missingPackages = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, int> Outcomes = new();
@@ -1199,14 +1199,14 @@ public partial class LE3ShippingParityHarness
         public readonly SortedSet<string> MissingMetadataRequests = new(StringComparer.OrdinalIgnoreCase);
 
         public TextureResolver(string folder, Func<string, IEnumerable<string>> findDonorFiles = null,
-            Func<string, bool> fileExists = null, Func<string, LE3TextureMetadataReader> openReader = null,
+            Func<string, bool> fileExists = null, Func<string, TextureMetadataReader> openReader = null,
             Func<string, string> findPrimaryFile = null)
         {
             this.folder = Path.GetFullPath(folder);
             this.findDonorFiles = findDonorFiles;
             this.findPrimaryFile = findPrimaryFile ?? (name => Path.Combine(this.folder, name));
             this.fileExists = fileExists ?? File.Exists;
-            this.openReader = openReader ?? LE3TextureMetadataReader.Open;
+            this.openReader = openReader ?? TextureMetadataReader.Open;
         }
 
         private void Count(string what) => Outcomes[what] = Outcomes.GetValueOrDefault(what) + 1;
@@ -1227,18 +1227,18 @@ public partial class LE3ShippingParityHarness
             lock (this) meta = GetCore(texture, cookedBaseFile, cookedInstanceFile);
             if (meta == null || !CompressionOverrides.TryGetValue(texture.InstancedFullPath, out string compression)) return meta;
             lock (this) Count("compression override (guess) applied");
-            return new TextureCompilationMetadata(meta.Dimension, compression, meta.UnpackMin, meta.UnpackMax, meta.FlipBookScale);
+            return new TextureCompilationMetadata(meta.Dimension, compression, meta.UnpackMin, meta.UnpackMax, meta.FlipBookScale, meta.Format);
         }
 
         private TextureCompilationMetadata GetCore(IEntry texture, string cookedBaseFile, string cookedInstanceFile)
         {
             try
             {
-                bool cube = LE3MaterialShaderCompiler.GetMaterialTextureDimension(texture) == TextureDimension.TextureCube;
+                bool cube = MaterialShaderCompiler.GetMaterialTextureDimension(texture) == TextureDimension.TextureCube;
                 var defaultMeta = new TextureCompilationMetadata(cube ? TextureDimension.TextureCube : TextureDimension.Texture2D);
                 if (texture is ExportEntry local)
                 {
-                    if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(local) != null)
+                    if (MaterialShaderCompiler.GetMaterialTextureDimension(local) != null)
                     {
                         Count("local export read");
                         return WithFlipBookScale(TextureCompilationMetadata.FromExport(local), local);
@@ -1295,7 +1295,7 @@ public partial class LE3ShippingParityHarness
             // A texture in its own source file may instead have a package-relative export path.
             var export = reader.Package.FindExport(full) ?? (primary ? reader.Package.FindExport(inner) : null);
             if (export == null) { Count("import: export not found in package"); return null; }
-            if (LE3MaterialShaderCompiler.GetMaterialTextureDimension(export) != (cube ? TextureDimension.TextureCube : TextureDimension.Texture2D))
+            if (MaterialShaderCompiler.GetMaterialTextureDimension(export) != (cube ? TextureDimension.TextureCube : TextureDimension.Texture2D))
             { Count("import: incompatible texture class " + export.ClassName); return null; }
             try
             {
@@ -1312,7 +1312,7 @@ public partial class LE3ShippingParityHarness
         // Effective flipbook scale is transient (PostLoad: 1/HorizontalImages, 1/VerticalImages, no clamping).
         // The compiler requires the caller to supply it, so the harness derives it from the stored counts.
         private TextureCompilationMetadata WithFlipBookScale(TextureCompilationMetadata meta, ExportEntry texture,
-            LE3TextureMetadataReader reader = null)
+            TextureMetadataReader reader = null)
         {
             if (meta == null || meta.FlipBookScale != null || !texture.IsA("TextureFlipBook")) return meta;
             PropertyCollection props;
@@ -1330,10 +1330,10 @@ public partial class LE3ShippingParityHarness
             float h = ImageCount(props.GetProp<Property>("HorizontalImages")), v = ImageCount(props.GetProp<Property>("VerticalImages"));
             Count("flipbook scale derived");
             return new TextureCompilationMetadata(meta.Dimension, meta.CompressionSettings, meta.UnpackMin, meta.UnpackMax,
-                new System.Numerics.Vector2(1f / h, 1f / v));
+                new System.Numerics.Vector2(1f / h, 1f / v), meta.Format);
         }
 
-        private LE3TextureMetadataReader GetReader(string path)
+        private TextureMetadataReader GetReader(string path)
         {
             if (readers.TryGetValue(path, out var r)) return r;
             if (missingPackages.Contains(path)) return null;
@@ -1488,7 +1488,7 @@ public partial class LE3ShippingParityHarness
             if (!same) AddGroup(stats.ResourceFieldExamples, $"{field}: ours {ours} shipping {ship}", where);
         }
         // What an installer writes (LE3MaterialResourceBuilder), field by field against the cooked resource.
-        var built = LE3MaterialResourceBuilder.Build(t, shipping.ID);
+        var built = MaterialResourceBuilder.Build(t, shipping.ID);
         Check("bit0 SceneColor", built.bUsesSceneColor, shipping.bUsesSceneColor);
         Check("bit1 SceneDepth", built.bUsesSceneDepth, shipping.bUsesSceneDepth);
         Check("bit2 Time", built.bUsesDynamicParameter, shipping.bUsesDynamicParameter);
@@ -1503,14 +1503,14 @@ public partial class LE3ShippingParityHarness
             AddGroup(stats.ResourceFieldExamples, "MaxTextureDependencyLength node classes: " + string.Join(",", t.Graph.ReachableExpressions
                 .Select(e => e.ClassName.Replace("MaterialExpression", "")).Distinct().Order()), where);
         static string Lookups(MaterialResource r) => string.Join(" ", (r.TextureLookups ?? [])
-            .Select(l => $"({l.TexCoordIndex},{l.TextureIndex},{l.UScale:R},{l.VScale:R},{l.Unk})"));
+            .Select(l => $"({l.TexCoordIndex},{l.TextureIndex},{l.UScale:R},{l.VScale:R},{l.MaterialPropertyMask})"));
         Check("TextureLookups", Lookups(built), Lookups(shipping));
         Check("CompileErrors empty", true, (shipping.CompileErrors?.Length ?? 0) == 0);
         Check("TextureDependencyLengthMap empty", true, (shipping.TextureDependencyLengthMap?.Count ?? 0) == 0);
         Check("DroppedFallbackComponents", built.DummyDroppedFallbackComponents, shipping.DummyDroppedFallbackComponents);
 
         // Compare texture identities across the archived graph and the cooked resource.
-        var ours = LE3MaterialResourceBuilder.GetUniformExpressionTexturePaths(t).Select(p => p.ToLowerInvariant()).ToArray();
+        var ours = MaterialResourceBuilder.GetUniformExpressionTexturePaths(t).Select(p => p.ToLowerInvariant()).ToArray();
         if (!ShippingTexturePaths.TryGetValue(shipping, out var shippingPaths)) { Bump(stats.ResourceFields, "UniformExpressionTextures: shipping paths unknown"); return; }
         // A cooked forced export drops its package root, so a shipping path may be a suffix of ours.
         var ship = shippingPaths.Select((p, i) => p.ToLowerInvariant()).ToArray();
@@ -1541,7 +1541,7 @@ public partial class LE3ShippingParityHarness
             }
             static bool SamePath(string a, string b) => a == b || a.EndsWith("." + b, StringComparison.Ordinal) || b.EndsWith("." + a, StringComparison.Ordinal);
             var predicted = ours.ToList();
-            foreach (string value in LE3MaterialResourceBuilder.GetInstanceTextureParameterOrder(t).Select(Effective))
+            foreach (string value in MaterialResourceBuilder.GetInstanceTextureParameterOrder(t).Select(Effective))
                 if (value != null && !predicted.Any(o => SamePath(o, value))) predicted.Add(value);
             bool same = predicted.Count == shippingPaths.Length && predicted.Zip(shippingPaths.Select(p => p.ToLowerInvariant())).All(x => SamePath(x.First, x.Second));
             Bump(stats.ResourceFields, "UniformExpressionTextures with instance parameters: " + (same ? "match" : "mismatch"));

@@ -47,10 +47,10 @@ public class LE3MaterialShaderResourceTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", maskParameter.UIndex));
         int reads = 0;
-        var compiler = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ =>
+        var compiler = new MaterialShaderCompiler(material, getTextureMetadata: _ =>
         {
             reads++;
-            return new(LE3MaterialShaderCompiler.TextureDimension.Texture2D);
+            return new(MaterialShaderCompiler.TextureDimension.Texture2D);
         });
         string template = "half2 TexCoords[NUM_MATERIAL_TEXCOORDS];\n" + Template();
         var sources = new LE3ShaderSourceSnapshot(new System.Collections.Generic.Dictionary<string, string> { ["MaterialTemplate.usf"] = template });
@@ -89,7 +89,7 @@ public class LE3MaterialShaderResourceTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ResourceDefaults.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.IncludesMaterialResourceInputs);
@@ -117,7 +117,7 @@ public class LE3MaterialShaderResourceTests
     public void ColorConversionMatchesEveryShippingPow22TableBit()
     {
         byte[] bytes = new byte[1024];
-        var convert = typeof(LE3MaterialShaderCompiler).GetMethod("NativeColorByteToLinear", BindingFlags.Static | BindingFlags.NonPublic).CreateDelegate<Func<byte, float>>();
+        var convert = typeof(MaterialShaderCompiler).GetMethod("NativeColorByteToLinear", BindingFlags.Static | BindingFlags.NonPublic).CreateDelegate<Func<byte, float>>();
         for (int i = 0; i < 256; i++)
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(i * 4, 4), BitConverter.SingleToInt32Bits(convert((byte)i)));
         Assert.AreEqual("452341880904301051CD9F1FA36DE41AD75E53FCDAA97DAEB8692E8A4B7C16F7", Convert.ToHexString(SHA256.HashData(bytes)));
@@ -134,7 +134,7 @@ public class LE3MaterialShaderResourceTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(new EnumProperty("BLEND_Modulate", "EBlendMode", MEGame.LE3, "BlendMode"));
         material.WriteProperty(new EnumProperty(model, "EMaterialLightingModel", MEGame.LE3, "LightingModel"));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.AreEqual(succeeds, result.Success, string.Join("; ", result.Errors));
         if (!succeeds) CollectionAssert.Contains(result.Errors.ToArray(), "Dynamically lit translucency is not supported for BLEND_Modulate materials.");
     }
@@ -176,7 +176,7 @@ public class LE3MaterialShaderResourceTests
         }
         else { input.Properties.Add(new FloatProperty(2, "Constant")); expected = "float(2.00000000)"; }
         material.WriteProperty(input);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsTrue(compiler.AnalyzeMaterialResourceGraph().IsValid);
         Assert.AreEqual(0, compiler.AnalyzeMaterialResourceGraph().ReachableExpressions.Count);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
@@ -196,7 +196,7 @@ public class LE3MaterialShaderResourceTests
         mask.WriteProperty(new NameProperty("Mask", "ParameterName"));
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", mask.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.Graph.ConnectedInputs.ContainsKey("TwoSidedLightingColor"));
@@ -222,7 +222,7 @@ public class LE3MaterialShaderResourceTests
         selection.WriteProperty(new NameProperty("SelectionColor", "ParameterName"));
         selection.WriteProperty(new StructProperty("LinearColor", new PropertyCollection { new FloatProperty(0, "R"), new FloatProperty(0, "G"), new FloatProperty(0, "B"), new FloatProperty(1, "A") }, "DefaultValue", isImmutable: true));
         material.WriteProperty(Input("CustomSkylightDiffuse", selection.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn UniformPixelVector_0.rgb", result.PropertyCode["CustomLightingDiffuse"]);
         Assert.AreEqual(1, result.UniformPixelVectorExpressions.Count);
@@ -236,7 +236,7 @@ public class LE3MaterialShaderResourceTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var offset = package.CreateExport("Offset", "MaterialExpressionConstant3Vector", material, indexed: false);
         material.WriteProperty(Input("WorldPositionOffset", offset.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var authored = compiler.TranslateMaterialHlsl(Template());
         Assert.IsTrue(authored.Success, string.Join("; ", authored.Errors));
         var result = compiler.TranslateMaterialResourceHlsl(Template());
@@ -252,7 +252,7 @@ public class LE3MaterialShaderResourceTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ResourceMalformed.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
         var input = Input("Normal", 123456); input.Properties.Add(new FloatProperty(1, "UseConstant")); material.WriteProperty(input);
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         Assert.IsTrue(result.Errors.Any(e => e.EndsWith("UseConstant must be an integer or boolean flag.")));
     }
@@ -269,7 +269,7 @@ public class LE3MaterialShaderResourceTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var input = Input(name, 0); input.Properties.Add(new BoolProperty(true, "UseConstant"));
         input.Properties.Add(new IntProperty(1, name == "Distortion" ? "ConstantX" : "Constant")); material.WriteProperty(input);
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         Assert.IsTrue(result.Errors.Any(e => e.Contains("Material." + name + ".Constant")));
     }
@@ -287,7 +287,7 @@ public class LE3MaterialShaderResourceTests
         material.WriteProperty(new BoolProperty(materialFlag, "bForceFullPrecision"));
         const string declaration = "half2 TexCoords[NUM_MATERIAL_TEXCOORDS];";
         string template = declaration + "\nHalf2 TexCoords[NUM_MATERIAL_TEXCOORDS];\n" + Template();
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialResourceHlsl(template, resourceFlag);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(materialFlag || resourceFlag, result.ForcesFloatTexCoords);

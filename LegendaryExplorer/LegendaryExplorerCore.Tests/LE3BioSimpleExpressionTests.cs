@@ -24,7 +24,7 @@ public class LE3BioSimpleExpressionTests
         material.WriteProperty(Input("EmissiveColor", effect));
         material.WriteProperty(Input("WorldPositionOffset", effect));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var pixel = (MaterialUniformExpressionScalarParameter)result.UniformPixelScalarExpressions.Single();
@@ -59,7 +59,7 @@ public class LE3BioSimpleExpressionTests
         string property = vertex ? "WorldPositionOffset" : "EmissiveColor";
         material.WriteProperty(Input(property, halfAngle));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half3" : "float3";
@@ -83,7 +83,7 @@ public class LE3BioSimpleExpressionTests
         var specPower = SpecPower(package, material, input);
         material.WriteProperty(Input("EmissiveColor", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["EmissiveColor"], "2.00000000");
@@ -104,7 +104,7 @@ public class LE3BioSimpleExpressionTests
         material.WriteProperty(Input("Opacity", specPower));
         material.WriteProperty(Input("WorldPositionOffset", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(2, result.UniformPixelScalarExpressions.Count);
@@ -135,7 +135,7 @@ public class LE3BioSimpleExpressionTests
         var specPower = SpecPower(package, material, parameter, mask: width);
         material.WriteProperty(Input("EmissiveColor", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["EmissiveColor"], "UniformPixelVector_0." + channels);
@@ -157,7 +157,7 @@ public class LE3BioSimpleExpressionTests
         specPower.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(0, "Expression") }, "Input"));
         material.WriteProperty(Input("Opacity", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -175,7 +175,7 @@ public class LE3BioSimpleExpressionTests
         specPower.WriteProperty(Input("Input", specPower));
         material.WriteProperty(Input("Opacity", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -192,7 +192,7 @@ public class LE3BioSimpleExpressionTests
         var specPower = SpecPower(package, material, texCoord);
         material.WriteProperty(Input("WorldPositionOffset", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -211,7 +211,7 @@ public class LE3BioSimpleExpressionTests
         var specPower = SpecPower(package, material, time);
         material.WriteProperty(Input("Opacity", specPower));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.UsesTime);

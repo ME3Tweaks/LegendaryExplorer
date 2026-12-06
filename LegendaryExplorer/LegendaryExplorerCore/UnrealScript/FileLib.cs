@@ -513,7 +513,7 @@ namespace LegendaryExplorerCore.UnrealScript
                     }
                 }
                 LECLog.Debug($"{fileName}: Finished parse.");
-                var validator = new ClassValidationVisitor(log, symbols, ValidationPass.ClassRegistration, usop);
+                var validator = new ClassValidationVisitor(log, symbols, ValidationPass.ClassRegistration, usop, allowNonUniqueConsts: true);
                 foreach (ValidationPass validationPass in Enums.GetValues<ValidationPass>())
                 {
                     foreach ((Class cls, string scriptText) in classes)

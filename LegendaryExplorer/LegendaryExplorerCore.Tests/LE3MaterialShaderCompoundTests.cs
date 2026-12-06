@@ -31,10 +31,10 @@ public class LE3MaterialShaderCompoundTests
         outer.WriteProperty(coordinates);
         material.WriteProperty(Input("Normal", outer.UIndex)); material.WriteProperty(Input("DiffuseColor", outer.UIndex));
         var reads = new System.Collections.Generic.List<int>();
-        var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: texture =>
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: texture =>
         {
             reads.Add(texture.UIndex);
-            return new(LE3MaterialShaderCompiler.TextureDimension.Texture2D, "TC_Default", System.Numerics.Vector4.Zero, System.Numerics.Vector4.One);
+            return new(MaterialShaderCompiler.TextureDimension.Texture2D, "TC_Default", System.Numerics.Vector4.Zero, System.Numerics.Vector4.One);
         }).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         CollectionAssert.AreEqual(new[] { outerTexture.UIndex, innerTexture.UIndex }, reads.ToArray());
@@ -73,7 +73,7 @@ public class LE3MaterialShaderCompoundTests
         clamp.WriteProperty(Input("Input", input.UIndex));
         material.WriteProperty(Input("DiffuseColor", clamp.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", clamp.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         string code = result.PropertyCode["DiffuseColor"];
@@ -128,7 +128,7 @@ public class LE3MaterialShaderCompoundTests
         clamp.WriteProperty(Input("Input", input.UIndex));
         clamp.WriteProperty(new FloatProperty(min, "Min")); clamp.WriteProperty(new FloatProperty(max, "Max"));
         material.WriteProperty(Input("Opacity", clamp.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var tree = (MaterialUniformExpressionClamp)result.UniformPixelScalarExpressions[1];
         Assert.AreEqual(min, ((MaterialUniformExpressionConstant)tree.Min).Value.R);
@@ -146,7 +146,7 @@ public class LE3MaterialShaderCompoundTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var clamp = package.CreateExport("Clamp", "MaterialExpressionConstantClamp", material, indexed: false);
         material.WriteProperty(Input("Opacity", clamp.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success);
         StringAssert.Contains(result.Errors.Single(), ".Input is not connected.");
     }
@@ -175,7 +175,7 @@ public class LE3MaterialShaderCompoundTests
             panner.WriteProperty(Input("Time", time.UIndex));
         }
         material.WriteProperty(Input("Distortion", panner.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         string code = result.PropertyCode["Distortion"];
@@ -242,7 +242,7 @@ public class LE3MaterialShaderCompoundTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var panner = package.CreateExport("Panner", "MaterialExpressionPanner", material, indexed: false);
         material.WriteProperty(Input("Distortion", panner.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.UsesTime);
         Assert.AreEqual(3, result.UniformPixelScalarExpressions.Count);
@@ -250,11 +250,11 @@ public class LE3MaterialShaderCompoundTests
         Assert.AreSame(appended.A, appended.B);
         Assert.AreEqual(0f, ((MaterialUniformExpressionConstant)((MaterialUniformExpressionFoldedMath)((MaterialUniformExpressionPeriodic)appended.A).X).B).Value.R);
         material.WriteProperty(Input("WorldPositionOffset", panner.UIndex));
-        var rejected = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var rejected = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, rejected.Errors.ToArray());
         var coordinate = package.CreateExport("Coordinate", "MaterialExpressionConstant2Vector", material, indexed: false);
         panner.WriteProperty(Input("Coordinate", coordinate.UIndex));
-        var both = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var both = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(both.Success, string.Join("; ", both.Errors));
         Assert.AreEqual(0u, both.NumUserTexCoords);
         Assert.AreEqual(3, both.UniformVertexScalarExpressions.Count);
@@ -272,7 +272,7 @@ public class LE3MaterialShaderCompoundTests
         var panner = package.CreateExport("Panner", "MaterialExpressionPanner", material, indexed: false);
         var time = package.CreateExport("Time", timeClass, material, indexed: false);
         panner.WriteProperty(Input("Time", time.UIndex)); material.WriteProperty(Input("Distortion", panner.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success);
         Assert.IsTrue(result.Errors.Any(e => e.Contains("AppendVector produces 6") || e.Contains("Arithmetic between Vector4 and Vector2")));
     }
@@ -306,7 +306,7 @@ public class LE3MaterialShaderCompoundTests
         var bump = package.CreateExport("Bump", "MaterialExpressionBumpOffset", material, indexed: false);
         bump.WriteProperty(Input("Height", height.UIndex));
         material.WriteProperty(Input("Distortion", bump.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         if (vectorHeight)
         {
             Assert.IsFalse(result.Success);
@@ -340,7 +340,7 @@ public class LE3MaterialShaderCompoundTests
         bump.WriteProperty(Input("Height", height.UIndex)); bump.WriteProperty(Input("Coordinate", coordinate.UIndex));
         bump.WriteProperty(new FloatProperty(0.25f, "HeightRatio")); bump.WriteProperty(new FloatProperty(2, "ReferencePlane"));
         material.WriteProperty(Input("Distortion", bump.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         Assert.AreEqual($"\t{type} Local0 = ({type}(0.25000000) * UniformPixelScalars_0.x);\r\n" +
@@ -360,13 +360,13 @@ public class LE3MaterialShaderCompoundTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var bump = package.CreateExport("Bump", "MaterialExpressionBumpOffset", material, indexed: false);
         material.WriteProperty(Input("WorldPositionOffset", bump.UIndex));
-        CollectionAssert.AreEqual(new[] { "Missing Height input" }, new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()).Errors.ToArray());
+        CollectionAssert.AreEqual(new[] { "Missing Height input" }, new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()).Errors.ToArray());
         var height = package.CreateExport("Height", "MaterialExpressionConstant", material, indexed: false);
         bump.WriteProperty(Input("Height", height.UIndex));
         foreach (bool supplied in new[] { false, true })
         {
             if (supplied) bump.WriteProperty(Input("Coordinate", height.UIndex));
-            var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+            var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
             Assert.IsFalse(result.Success);
             CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, result.Errors.ToArray());
         }
@@ -395,7 +395,7 @@ public class LE3MaterialShaderCompoundTests
         coordinateInput.Properties.Add(new IntProperty(1, "MaskG"));
         bump.WriteProperty(coordinateInput);
         material.WriteProperty(Input("Distortion", bump.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         Assert.AreEqual($"\t{type} Local0 = ({type}(0.05000000) * UniformPixelVector_1.a);\r\n" +
@@ -420,11 +420,11 @@ public class LE3MaterialShaderCompoundTests
         material.WriteProperty(Input("Distortion", bump.UIndex));
         // This field does not exist in LE3: it must not replace the scalar HeightRatio property.
         bump.WriteProperty(Input("HeightRatioInput", height.UIndex));
-        var translated = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var translated = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(translated.Success);
         StringAssert.Contains(translated.PropertyCode["Distortion"], "float(0.05000000)");
         bump.WriteProperty(Input("Height", bump.UIndex));
-        var cycle = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var cycle = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(cycle.Success);
         Assert.IsTrue(cycle.Errors.Any(e => e.Contains("cycle", StringComparison.OrdinalIgnoreCase)));
     }
@@ -447,7 +447,7 @@ public class LE3MaterialShaderCompoundTests
             node.WriteProperty(new FloatProperty(5, "Exponent"));
         }
         material.WriteProperty(Input("EmissiveColor", node.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         string normalCode = suppliedNormal ? "ObjectOrientation" : type + "3(0.00000000,0.00000000,1.00000000)";
@@ -459,7 +459,7 @@ public class LE3MaterialShaderCompoundTests
         Assert.AreEqual(0u, result.UsingTransforms);
         Assert.AreEqual(0, result.UniformPixelVectorExpressions.Count + result.UniformPixelScalarExpressions.Count);
         material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-        var rejected = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var rejected = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsFalse(rejected.Success);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, rejected.Errors.ToArray());
     }
@@ -491,7 +491,7 @@ public class LE3MaterialShaderCompoundTests
         }
         material.WriteProperty(Input("EmissiveColor", node.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         string type = half ? "half" : "float";
         string colorCode = nonuniform ? "ObjectOrientation" : type + "3(1.00000000,1.00000000,1.00000000)";
@@ -524,7 +524,7 @@ public class LE3MaterialShaderCompoundTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var node = package.CreateExport("Desaturation", "MaterialExpressionDesaturation", material, indexed: false);
         material.WriteProperty(Input("Opacity", node.UIndex));
-        var missing = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var missing = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         CollectionAssert.AreEqual(new[] { "Missing Desaturation input" }, missing.Errors.ToArray());
         var color = package.CreateExport("Color", "MaterialExpressionObjectOrientation", material, indexed: false);
         node.WriteProperty(Input("Input", color.UIndex));
@@ -532,7 +532,7 @@ public class LE3MaterialShaderCompoundTests
         {
             new FloatProperty(1, "R"), new FloatProperty(2, "G"), new FloatProperty(3, "B"), new FloatProperty(999, "A")
         }, "LuminanceFactors", isImmutable: true));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success);
         Assert.AreEqual("\tfloat Local0 = dot(ObjectOrientation,float3(1.00000000,2.00000000,3.00000000));\r\n\treturn Local0", result.PropertyCode["Opacity"]);
     }
@@ -551,7 +551,7 @@ public class LE3MaterialShaderCompoundTests
         material.WriteProperty(Input("Opacity", parameter.UIndex));
         material.WriteProperty(Input("Distortion", parameter.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", parameter.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn UniformPixelVector_0.rgb", result.PropertyCode["DiffuseColor"]);
         Assert.AreEqual("\treturn UniformPixelVector_0.r", result.PropertyCode["Opacity"]);
@@ -563,7 +563,7 @@ public class LE3MaterialShaderCompoundTests
         var two = package.CreateExport("Two", "MaterialExpressionConstant2Vector", material, indexed: false);
         two.WriteProperty(new FloatProperty(1, "R")); two.WriteProperty(new FloatProperty(2, "G"));
         material.WriteProperty(Input("DiffuseColor", two.UIndex));
-        var padded = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var padded = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         string type = half ? "half" : "float";
         Assert.AreEqual($"\treturn {type}3({type}2(1.00000000,2.00000000),0)", padded.PropertyCode["DiffuseColor"]);
     }
@@ -587,7 +587,7 @@ public class LE3MaterialShaderCompoundTests
         if (percent) node.WriteProperty(Input("Percent", parameter.UIndex));
         material.WriteProperty(Input("EmissiveColor", node.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", node.UIndex));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var dot = result.UniformPixelScalarExpressions.OfType<MaterialUniformExpressionFoldedMath>()
             .Single(e => e.Op == MaterialUniformExpressionFoldedMath.EFoldedMathOperation.Dot);
@@ -648,7 +648,7 @@ public class LE3MaterialShaderCompoundTests
                 if (width != 1 && width != target)
                     expected = width > target ? source + "." + "rgba"[..target]
                         : type + target + "(" + source + string.Concat(Enumerable.Repeat(",0", target - width)) + ")";
-                var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+                var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
                 Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
                 Assert.AreEqual("\treturn " + expected, result.PropertyCode[property], property);
             }
@@ -673,7 +673,7 @@ public class LE3MaterialShaderCompoundTests
         input.Properties.Add(new IntProperty(2, "MaskB"));
         input.Properties.Add(new IntProperty(0, "MaskA"));
         material.WriteProperty(input);
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(mask == 0 ? "\treturn Parameters.VertexColor.rgb" : "\treturn float3(Parameters.VertexColor.rb,0)", result.PropertyCode["DiffuseColor"]);
     }
@@ -691,7 +691,7 @@ public class LE3MaterialShaderCompoundTests
         if (invalidField != "Mask") input.Properties.Add(new IntProperty(1, "Mask"));
         input.Properties.Add(new FloatProperty(1, invalidField));
         material.WriteProperty(input);
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
         Assert.IsTrue(result.Errors.Any(e => e.Contains("DiffuseColor." + invalidField + " must be an integer or boolean mask flag.")));
@@ -716,12 +716,12 @@ public class LE3MaterialShaderCompoundTests
         if (overridden) parameters.NormalParameters = [new() { ParameterName = "Normal", CompressionSettings = 10, bOverride = false }];
         var min = canonical ? new System.Numerics.Vector4(-1, -1, -1, 0) : new System.Numerics.Vector4(0.25f);
         var max = System.Numerics.Vector4.One;
-        var metadata = new LE3MaterialShaderCompiler.TextureCompilationMetadata(LE3MaterialShaderCompiler.TextureDimension.Texture2D,
+        var metadata = new MaterialShaderCompiler.TextureCompilationMetadata(MaterialShaderCompiler.TextureDimension.Texture2D,
             overridden ? "TC_NormalmapBC5" : "TC_NormalmapHQ", min, max);
         foreach (bool half in new[] { false, true })
         {
             int reads = 0;
-            var result = new LE3MaterialShaderCompiler(material, parameters, getTextureMetadata: _ => { reads++; return metadata; })
+            var result = new MaterialShaderCompiler(material, parameters, getTextureMetadata: _ => { reads++; return metadata; })
                 .TranslateMaterialHlsl(Template(), half);
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             string type = half ? "half" : "float";

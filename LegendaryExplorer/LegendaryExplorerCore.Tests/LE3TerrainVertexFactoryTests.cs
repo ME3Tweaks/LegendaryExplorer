@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -103,7 +103,7 @@ public class LE3TerrainVertexFactoryTests
     public void RequiredTransformCannotBeReplacedByOptionalFields(string name)
     {
         var fields = Fields(name).Where(f => f != "LocalToWorld" && f != "Unused").Select((f, i) => Constant(f, (ushort)(i * 16))).ToArray();
-        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder(fields).BindVertexFactoryParameters(name));
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder(fields).BindVertexFactoryParameters(name));
         StringAssert.Contains(error.Message, "LocalToWorld");
     }
 
@@ -126,7 +126,7 @@ public class LE3TerrainVertexFactoryTests
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3TerrainArchive.pcc", MEGame.LE3);
         var fields = Fields(name).Where(f => f != "Unused" && (optional || f == "LocalToWorld")).Reverse().Select((f, i) =>
             new ShaderParameterBinding(f, ShaderParameterBindingKind.Constant, (ushort)(i + 1), (ushort)(i * 16 + 3), (ushort)(16 + i), null)).ToArray();
-        var binder = new LE3ShaderParameterBinder(fields);
+        var binder = new ShaderParameterBinder(fields);
         var reference = new FVertexFactoryParameterRef { VertexFactoryType = name, Parameters = binder.BindVertexFactoryParameters(name) };
         Assert.AreEqual(0, binder.UnboundParameters.Count);
         using var stream = new MemoryStream(); reference.Serialize(new SerializingContainer(stream, package));
@@ -154,7 +154,7 @@ public class LE3TerrainVertexFactoryTests
     [DataRow("FTerrainFullMorphDecalVertexFactory")]
     public void UnusedReflectionAllocationIsNotConsumedAsARealNativeParameter(string name)
     {
-        var binder = new LE3ShaderParameterBinder([Constant("LocalToWorld", 0), Constant("Unused", 64)]);
+        var binder = new ShaderParameterBinder([Constant("LocalToWorld", 0), Constant("Unused", 64)]);
         var result = (FTerrainVertexFactoryShaderParameters)binder.BindVertexFactoryParameters(name);
         Assert.AreEqual(default(FShaderParameter), result.Unused);
         Assert.AreEqual("Unused", binder.UnboundParameters.Single().Name);
@@ -171,7 +171,7 @@ public class LE3TerrainVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3TerrainTyped.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(VertexType, name, out var environment);
         string[] optional = Fields(name).Where(f => f != "LocalToWorld" && f != "Unused").ToArray();
         string body = "float4x4 LocalToWorld; " + string.Concat(optional.Select(f => "float4 " + f + "; ")) +

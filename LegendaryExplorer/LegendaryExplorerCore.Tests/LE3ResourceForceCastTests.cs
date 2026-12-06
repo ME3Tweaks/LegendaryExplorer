@@ -22,7 +22,7 @@ public class LE3ResourceForceCastTests
         var emissive = VectorParameter(package, material, "Emissive", "Emissive");
         material.WriteProperty(Input("EmissiveColor", emissive.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         CollectionAssert.AreEqual(new[] { "SelectionColor", "Emissive" },
@@ -42,7 +42,7 @@ public class LE3ResourceForceCastTests
         var diffuse = VectorParameter(package, material, "Diffuse", "Diffuse");
         material.WriteProperty(Input("DiffuseColor", diffuse.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         CollectionAssert.AreEqual(new[] { "SelectionColor", "Diffuse" },
@@ -67,7 +67,7 @@ public class LE3ResourceForceCastTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", mask.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("Color", ((MaterialUniformExpressionVectorParameter)result.UniformPixelVectorExpressions[1]).ParameterName.Name);
@@ -89,7 +89,7 @@ public class LE3ResourceForceCastTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", mask.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         // Color is compiled first, but remains lazy until Mul. ForceCast packs Mask first.
@@ -118,7 +118,7 @@ public class LE3ResourceForceCastTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", multiply.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("Color", ((MaterialUniformExpressionVectorParameter)result.UniformPixelVectorExpressions[1]).ParameterName.Name);
@@ -142,7 +142,7 @@ public class LE3ResourceForceCastTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", mask.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.IsTrue(result.UniformPixelVectorExpressions.Any(e => e is MaterialUniformExpressionFoldedMath));
@@ -165,7 +165,7 @@ public class LE3ResourceForceCastTests
         vector2.WriteProperty(new FloatProperty(3, "R")); vector2.WriteProperty(new FloatProperty(4, "G"));
         material.WriteProperty(Input("AnisotropicDirection", vector2.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template(), resourceFloat);
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["EmissiveColor"], "UniformPixelVector_1.rgb");
@@ -184,7 +184,7 @@ public class LE3ResourceForceCastTests
         var emissive = VectorParameter(package, material, "Emissive", "Emissive");
         material.WriteProperty(Input("EmissiveColor", emissive.UIndex));
         string template = "half2 TexCoords[NUM_MATERIAL_TEXCOORDS];\n" + Template();
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
 
         var authored = compiler.TranslateMaterialHlsl(template);
         var resource = compiler.TranslateMaterialResourceHlsl(template, resourceFloat);
@@ -211,7 +211,7 @@ public class LE3ResourceForceCastTests
         append.WriteProperty(Input("A", vector3.UIndex)); append.WriteProperty(Input("B", vector2.UIndex));
         material.WriteProperty(Input("Normal", append.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -230,7 +230,7 @@ public class LE3ResourceForceCastTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", mask.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
@@ -249,7 +249,7 @@ public class LE3ResourceForceCastTests
         material.WriteProperty(Input("TwoSidedLightingColor", color.UIndex));
         material.WriteProperty(Input("TwoSidedLightingMask", mask.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["TwoSidedLightingMask"], "(UniformPixelVector_1 * UniformPixelVector_2)");

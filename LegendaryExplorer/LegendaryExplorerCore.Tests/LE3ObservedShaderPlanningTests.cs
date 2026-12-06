@@ -4,7 +4,7 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -36,7 +36,7 @@ public class LE3ObservedShaderPlanningTests
             material.WriteProperty(new BoolProperty(true, "bUsedAsLightFunction"));
             material.WriteProperty(new BoolProperty(true, "bUsedWithRadialBlur"));
         }
-        var compiler = new LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler(material);
+        var compiler = new LegendaryExplorerCore.Shaders.MaterialShaderCompiler(material);
         var translation = compiler.TranslateMaterialHlsl(Template());
         var known = compiler.BuildKnownSubsetCompilePlan(translation, MaterialResource.Create());
         var observed = compiler.BuildObservedSubsetCompilePlan(translation, MaterialResource.Create());
@@ -62,7 +62,7 @@ public class LE3ObservedShaderPlanningTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ObservedResourceOrder.pcc", MEGame.LE3);
-        var compiler = new LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new LegendaryExplorerCore.Shaders.MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(Template());
         int bioCalls = 0;
         var plan = compiler.BuildObservedSubsetCompilePlan(translation, MaterialResource.Create(), materialResourceShouldCache: (input, target) =>
@@ -86,7 +86,7 @@ public class LE3ObservedShaderPlanningTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3UnknownEnvironment.pcc", MEGame.LE3);
-        var compiler = new LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new LegendaryExplorerCore.Shaders.MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", "FLocalVertexFactory", out var local);
         TryGetKnownPermutationEnvironment("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy", "FFoliageVertexFactory", out var foliage);
         var missing = foliage.CreateCandidate() with { IsCompilationEnvironmentResolved = false };
@@ -105,7 +105,7 @@ public class LE3ObservedShaderPlanningTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3ObservedHalf.pcc", MEGame.LE3);
-        var compiler = new LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new LegendaryExplorerCore.Shaders.MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var resource = MaterialResource.Create(); resource.bUsesDynamicParameter = true;
         var plan = compiler.BuildObservedSubsetCompilePlan(compiler.TranslateMaterialHlsl(Template(), true), resource);
         Assert.IsFalse(plan.Success); Assert.AreEqual(0, plan.Jobs.Count); Assert.AreEqual(0, plan.Decisions.Count);

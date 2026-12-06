@@ -51,7 +51,7 @@ public class LE3ParityInspectionTests
         texture.WriteProperty(new IntProperty(64, "SizeX"));
         texture.Data = texture.Data.Concat(new byte[2 * 1024 * 1024]).ToArray();
         using var serialized = package.SaveToStream(false);
-        using var reader = new LE3TextureMetadataReader(new MemoryStream(serialized.ToArray()), "LE3InspectionTexture.pcc", leaveOpen: false);
+        using var reader = new TextureMetadataReader(new MemoryStream(serialized.ToArray()), "LE3InspectionTexture.pcc", leaveOpen: false);
         var header = reader.Package.FindExport("Texture");
         Assert.IsFalse(header.IsDataLoaded());
         string directory = Directory.CreateTempSubdirectory("LE3InspectionTexture_").FullName;

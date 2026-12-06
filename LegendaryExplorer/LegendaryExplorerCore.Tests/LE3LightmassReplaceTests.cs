@@ -23,7 +23,7 @@ public class LE3LightmassReplaceTests
         var bake = package.CreateExport("Bake", "MaterialExpressionConstant4Vector", material, indexed: false);
         var node = Replace(package, material, realtime, bake);
         material.WriteProperty(Input("Opacity", node)); material.WriteProperty(Input("WorldPositionOffset", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual($"\treturn {(half ? "half" : "float")}(0.25000000)", result.PropertyCode["Opacity"]);
         Assert.AreEqual(result.PropertyCode["Opacity"], result.PropertyCode["WorldPositionOffset"]);
@@ -42,7 +42,7 @@ public class LE3LightmassReplaceTests
         var node = Replace(package, material, time, time);
         node.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(0, "Expression") }, missing));
         material.WriteProperty(Input("Opacity", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsFalse(result.UsesTime);
         CollectionAssert.AreEqual(new[] { "Missing LightmassReplace input " + missing }, result.Errors.ToArray());
     }
@@ -58,7 +58,7 @@ public class LE3LightmassReplaceTests
         var realtime = Constant(package, material, "Realtime", .25f);
         var time = package.CreateExport("Time", "MaterialExpressionTime", material, indexed: false);
         var node = Replace(package, material, realtime, time); material.WriteProperty(Input(vertex ? "WorldPositionOffset" : "Opacity", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.IsTrue(result.UsesTime);
         Assert.IsTrue(result.ForcesFloatTexCoords);
         Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count + result.UniformVertexScalarExpressions.Count);
@@ -76,7 +76,7 @@ public class LE3LightmassReplaceTests
         var realtime = Constant(package, material, "Realtime", .25f);
         var destination = package.CreateExport("Bake", "MaterialExpression" + (color ? "DestColor" : "DestDepth"), material, indexed: false);
         var node = Replace(package, material, realtime, destination); material.WriteProperty(Input("Opacity", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual(color, result.UsesSceneColor); Assert.AreEqual(!color, result.UsesSceneDepth);
         StringAssert.Contains(result.PropertyCode["Opacity"], "Local0 = Previous" + (color ? "Lighting" : "Depth") + "(Parameters.ScreenPosition);");
@@ -93,7 +93,7 @@ public class LE3LightmassReplaceTests
         var a = Parameter(package, material, "A", 1); var b = Parameter(package, material, "B", 2);
         var add = package.CreateExport("Bake", "MaterialExpressionAdd", material, indexed: false); add.WriteProperty(Input("A", a)); add.WriteProperty(Input("B", b));
         var node = Replace(package, material, realtime, add); material.WriteProperty(Input("Opacity", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         // Add accesses B then A, but discarded final sum and input visitation alone do not pack.
         CollectionAssert.AreEqual(new[] { "B", "A", "Realtime" }, result.UniformPixelScalarExpressions.Cast<MaterialUniformExpressionScalarParameter>().Select(p => p.ParameterName.Name).ToArray());
@@ -110,7 +110,7 @@ public class LE3LightmassReplaceTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         var value = Constant(package, material, "Value", 1); var node = Replace(package, material, value, value);
         node.WriteProperty(Input(branch, node)); material.WriteProperty(Input("Opacity", node));
-        var compiler = new LE3MaterialShaderCompiler(material); var failed = compiler.TranslateMaterialHlsl(Template());
+        var compiler = new MaterialShaderCompiler(material); var failed = compiler.TranslateMaterialHlsl(Template());
         Assert.IsFalse(failed.Success); Assert.IsNull(failed.MaterialHlsl);
         node.WriteProperty(Input(branch, value)); var valid = compiler.TranslateMaterialHlsl(Template()); Assert.IsTrue(valid.Success, string.Join("; ", valid.Errors));
     }
@@ -126,7 +126,7 @@ public class LE3LightmassReplaceTests
         var value = Constant(package, material, "Value", 1); var node = Replace(package, material, value, value);
         var sign = package.CreateExport("Sign", "MaterialExpressionTwoSidedSign", material, indexed: false); node.WriteProperty(Input(branch, sign));
         material.WriteProperty(Input("WorldPositionOffset", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         Assert.IsTrue(result.Errors.Any(e => e.Contains("Invalid node used in vertex shader input!", StringComparison.Ordinal)));
     }
 
@@ -139,7 +139,7 @@ public class LE3LightmassReplaceTests
         var invalid = package.CreateExport("Invalid", "MaterialExpressionComment", material, indexed: false);
         var time = package.CreateExport("Time", "MaterialExpressionTime", material, indexed: false);
         var node = Replace(package, material, invalid, time); material.WriteProperty(Input("Opacity", node));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         Assert.IsTrue(result.UsesTime);
     }
 
@@ -156,7 +156,7 @@ public class LE3LightmassReplaceTests
         var branch = package.CreateExport("Branch", "MaterialExpressionStaticSwitchParameter", material, indexed: false);
         branch.WriteProperty(new NameProperty("UseReplace", "ParameterName")); branch.WriteProperty(new BoolProperty(selected, "DefaultValue"));
         branch.WriteProperty(Input("A", node)); branch.WriteProperty(Input("B", value)); material.WriteProperty(Input("Opacity", branch));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.AreEqual(selected, result.UsesTime);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsTrue(result.Success, string.Join("; ", result.Errors)); Assert.AreEqual(selected, result.UsesTime);
     }
 
     private static ExportEntry Replace(IMEPackage package, ExportEntry material, ExportEntry realtime, ExportEntry lightmass)

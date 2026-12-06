@@ -5,7 +5,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -78,7 +78,7 @@ public class LE3VelocityResourceGateTests
             if (explicitUsage) material.WriteProperty(new BoolProperty(decals, "bUsedWithDecals"));
             material.WriteProperty(new BoolProperty(masked, "bIsMasked"));
 
-            var context = new LE3MaterialShaderCompiler(material).BuildShouldCacheMaterialContext();
+            var context = new MaterialShaderCompiler(material).BuildShouldCacheMaterialContext();
             Assert.AreEqual(className == "DecalMaterial", context.DecalFactoryFallback, className);
             Assert.AreEqual(explicitUsage ? decals : className == "DecalMaterial", context.UsedWithDecals,
                 $"{className}, explicit={explicitUsage}, usage={decals}");
@@ -94,7 +94,7 @@ public class LE3VelocityResourceGateTests
         foreach (string className in new[] { "Material", "DecalMaterial" })
         {
             var material = Material(package, className, usedWithDecals: true, masked: true);
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialResourceHlsl(Template());
             Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
 
@@ -134,7 +134,7 @@ public class LE3VelocityResourceGateTests
         foreach (string className in new[] { "Material", "DecalMaterial" })
         {
             var material = Material(package, className, usedWithDecals: true, masked: true);
-            var compiler = new LE3MaterialShaderCompiler(material);
+            var compiler = new MaterialShaderCompiler(material);
             var translation = compiler.TranslateMaterialResourceHlsl(Template());
             Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
             foreach (var plan in new[]
@@ -173,7 +173,7 @@ public class LE3VelocityResourceGateTests
         var instance = package.CreateExport("RequestedInstance", "MaterialInstanceConstant", indexed: false);
         instance.WriteProperty(new ObjectProperty(material.UIndex, "Parent"));
         var input = new ResolvedMaterialCompilationInput(material, requestedMaterialInstance: instance);
-        var context = new LE3MaterialShaderCompiler(input).BuildShouldCacheMaterialContext();
+        var context = new MaterialShaderCompiler(input).BuildShouldCacheMaterialContext();
 
         Assert.AreSame(instance, input.RequestedMaterial);
         Assert.AreSame(material, input.BaseMaterial);

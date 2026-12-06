@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -25,7 +25,7 @@ public class LE3DepthBiasBlendTests
         var texture = package.CreateExport("Texture", "Texture2D", indexed: false); node.WriteProperty(new ObjectProperty(texture.UIndex, "Texture"));
         node.WriteProperty(new BoolProperty(normalize, "bNormalize")); node.WriteProperty(new BoolProperty(false, "bDecompressNormalMap"));
         material.WriteProperty(Input("EmissiveColor", node)); int reads = 0;
-        var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: reference => { Assert.AreSame(texture, reference); reads++; return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template(), half);
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: reference => { Assert.AreSame(texture, reference); reads++; return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template(), half);
         Success(result); Assert.AreEqual(1, reads); Assert.IsTrue(result.UsesSceneColor); Assert.IsTrue(result.UsesSceneDepth); Assert.AreEqual(1u, result.NumUserTexCoords);
         Assert.IsFalse(result.ForcesFloatTexCoords); Assert.IsFalse(result.UsesTime); Assert.AreEqual(0, result.UniformPixelScalarExpressions.Count + result.UniformPixelVectorExpressions.Count);
         Assert.AreEqual(typeof(MaterialUniformExpressionTexture), result.Uniform2DTextureExpressions.Single().GetType());
@@ -62,7 +62,7 @@ public class LE3DepthBiasBlendTests
         material.WriteProperty(Input("EmissiveColor", node)); var parameters = (StaticParameterSet)Guid.Empty;
         parameters.NormalParameters = [new() { ParameterName = "NotAParameter", CompressionSettings = 255, bOverride = true }];
         var metadata = new TextureCompilationMetadata(TextureDimension.Texture2D, compression, new(-1, -1, -1, 0), Vector4.One);
-        var compiler = new LE3MaterialShaderCompiler(material, parameters, getTextureMetadata: _ => metadata);
+        var compiler = new MaterialShaderCompiler(material, parameters, getTextureMetadata: _ => metadata);
         var result = compiler.TranslateMaterialHlsl(Template()); Success(result); string code = result.PropertyCode["EmissiveColor"];
         if (helper.Length != 0) StringAssert.Contains(code, helper + "(Local1)");
         else { Assert.IsFalse(code.Contains("BiasNormalizeNormalMap")); StringAssert.Contains(code, "float4(2.00000000,2.00000000,2.00000000,1.00000000)"); }
@@ -129,7 +129,7 @@ public class LE3DepthBiasBlendTests
         using var stream = package.SaveToStream(compressed); stream.Position = 0;
         using var partial = MEPackageHandler.UnsafePartialLoadFromStream(stream, "LE3DepthBiasPartial.pcc", e => e.ClassName is not ("Texture2D" or "TextureCube"));
         int reads = 0, donors = 0;
-        var compiler = new LE3MaterialShaderCompiler(partial.GetUExport(material.UIndex), resolveTextureImport: _ => { donors++; throw new InvalidOperationException("No donor resolution expected."); },
+        var compiler = new MaterialShaderCompiler(partial.GetUExport(material.UIndex), resolveTextureImport: _ => { donors++; throw new InvalidOperationException("No donor resolution expected."); },
             getTextureMetadata: entry => { Assert.AreEqual(texture.UIndex, entry.UIndex); reads++; return new(TextureDimension.Texture2D); });
         var result = compiler.TranslateMaterialHlsl(Template()); Success(result); Assert.AreEqual(1, reads); Assert.AreEqual(0, donors);
         CollectionAssert.AreEqual(new[] { texture.UIndex }, result.UniformExpressionTextures.ToArray());
@@ -166,7 +166,7 @@ public class LE3DepthBiasBlendTests
         if (texturePresent) node.WriteProperty(new ObjectProperty(package.CreateExport("Texture", "Texture2D", indexed: false).UIndex, "Texture"));
         if (coordinatesPresent) node.WriteProperty(Input("Coordinates", package.CreateExport("Clock", "MaterialExpressionTime", material, indexed: false)));
         material.WriteProperty(Input("WorldPositionOffset", node)); int reads = 0;
-        var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => { reads++; return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => { reads++; return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsFalse(result.UsesSceneDepth); Assert.IsFalse(result.UsesSceneColor); Assert.AreEqual(texturePresent ? 1 : 0, reads);
         Assert.AreEqual(texturePresent && coordinatesPresent, result.UsesTime); Assert.AreEqual(texturePresent && coordinatesPresent, result.ForcesFloatTexCoords);
         StringAssert.Contains(string.Join("; ", result.Errors), texturePresent ? "Invalid node used in vertex shader input!" : "TextureSample> Missing input texture");
@@ -181,7 +181,7 @@ public class LE3DepthBiasBlendTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Node(package, material);
         node.WriteProperty(new ObjectProperty(package.CreateExport("Cube", "TextureCube", indexed: false).UIndex, "Texture"));
         if (connected) node.WriteProperty(Input("Coordinates", package.CreateExport("Coordinates", "MaterialExpressionWorldPosition", material, indexed: false)));
-        material.WriteProperty(Input("EmissiveColor", node)); var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => new(TextureDimension.TextureCube)).TranslateMaterialHlsl(Template());
+        material.WriteProperty(Input("EmissiveColor", node)); var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => new(TextureDimension.TextureCube)).TranslateMaterialHlsl(Template());
         Assert.AreEqual(connected, result.Success, string.Join("; ", result.Errors)); Assert.AreEqual(connected, result.UsesSceneDepth); Assert.AreEqual(connected, result.UsesSceneColor);
         if (connected) { StringAssert.Contains(result.PropertyCode["EmissiveColor"], "texCUBE(TextureCube_0,Parameters.WorldPosition)"); Assert.AreEqual(1, result.UniformCubeTextureExpressions.Count); }
     }
@@ -198,7 +198,7 @@ public class LE3DepthBiasBlendTests
         node.WriteProperty(new ObjectProperty(package.CreateExport("Texture", "Texture2D", indexed: false).UIndex, "Texture"));
         if (failure == "coordinates") node.WriteProperty(Input("Coordinates", package.CreateExport("Coords", "MaterialExpressionConstant4Vector", material, indexed: false)));
         if (failure == "cycle") node.WriteProperty(Input("Bias", node)); material.WriteProperty(Input("EmissiveColor", node)); int reads = 0;
-        var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => { reads++; return failure switch { "missing" => null, "dimension" => new(TextureDimension.TextureCube), "compression" => new(TextureDimension.Texture2D, "TC_#255"), _ => new(TextureDimension.Texture2D) }; }).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => { reads++; return failure switch { "missing" => null, "dimension" => new(TextureDimension.TextureCube), "compression" => new(TextureDimension.Texture2D, "TC_#255"), _ => new(TextureDimension.Texture2D) }; }).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsFalse(result.UsesSceneDepth); Assert.IsFalse(result.UsesSceneColor); Assert.AreEqual(failure == "cycle" ? 0 : 1, reads);
     }
 
@@ -234,7 +234,7 @@ public class LE3DepthBiasBlendTests
         var outer = package.CreateExport("OuterTexture", "Texture2D", indexed: false); var inner = package.CreateExport("InnerTexture", "Texture2D", indexed: false);
         node.WriteProperty(new ObjectProperty(outer.UIndex, "Texture")); var child = package.CreateExport("Coordinates", "MaterialExpressionTextureSample", material, indexed: false); child.WriteProperty(new ObjectProperty(inner.UIndex, "Texture"));
         var uv = Input("Coordinates", child); uv.Properties.Add(new IntProperty(1, "Mask")); uv.Properties.Add(new IntProperty(1, "MaskR")); uv.Properties.Add(new IntProperty(1, "MaskG")); node.WriteProperty(uv); material.WriteProperty(Input("EmissiveColor", node));
-        var reads = new System.Collections.Generic.List<int>(); var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: entry => { reads.Add(entry.UIndex); return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template(), half); Success(result);
+        var reads = new System.Collections.Generic.List<int>(); var result = new MaterialShaderCompiler(material, getTextureMetadata: entry => { reads.Add(entry.UIndex); return new(TextureDimension.Texture2D); }).TranslateMaterialHlsl(Template(), half); Success(result);
         CollectionAssert.AreEqual(new[] { outer.UIndex, inner.UIndex }, reads); CollectionAssert.AreEqual(new[] { inner.UIndex, outer.UIndex }, result.UniformExpressionTextures.ToArray());
         CollectionAssert.AreEqual(new[] { 0, 1 }, result.Uniform2DTextureExpressions.Select(x => x.TextureIndex).ToArray());
         string function = half ? "h4tex2D" : "tex2D"; StringAssert.Contains(result.PropertyCode["EmissiveColor"], function + "(Texture2D_1,Local3.rg)");
@@ -248,7 +248,7 @@ public class LE3DepthBiasBlendTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Node(package, material);
         if (invalidReference) node.WriteProperty(new ObjectProperty(99999, "Texture")); material.WriteProperty(Input("EmissiveColor", node));
-        var result = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => throw new InvalidOperationException("No metadata expected.")).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => throw new InvalidOperationException("No metadata expected.")).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsFalse(result.UsesSceneDepth); Assert.IsFalse(result.UsesSceneColor);
         CollectionAssert.AreEqual(new[] { "TextureSample> Missing input texture" }, result.Errors.ToArray());
     }
@@ -261,7 +261,7 @@ public class LE3DepthBiasBlendTests
         var ordinary = package.CreateExport("Ordinary", "MaterialExpressionTextureSample", material, indexed: false); ordinary.WriteProperty(new ObjectProperty(texture.UIndex, "Texture"));
         var branch = package.CreateExport("Switch", "MaterialExpressionStaticSwitchParameter", material, indexed: false);
         branch.WriteProperty(Input("A", node)); branch.WriteProperty(Input("B", ordinary)); branch.WriteProperty(new BoolProperty(true, "DefaultValue")); material.WriteProperty(Input("EmissiveColor", branch));
-        material.WriteProperty(Input("DiffuseColor", ordinary)); int reads = 0; var compiler = new LE3MaterialShaderCompiler(material, getTextureMetadata: _ => { reads++; return new(TextureDimension.Texture2D); });
+        material.WriteProperty(Input("DiffuseColor", ordinary)); int reads = 0; var compiler = new MaterialShaderCompiler(material, getTextureMetadata: _ => { reads++; return new(TextureDimension.Texture2D); });
         var selected = compiler.TranslateMaterialHlsl(Template()); Success(selected); Assert.IsTrue(selected.UsesSceneDepth); Assert.AreEqual(1, reads); Assert.AreEqual(1, selected.Uniform2DTextureExpressions.Count);
         branch.WriteProperty(new BoolProperty(false, "DefaultValue")); var inactive = compiler.TranslateMaterialHlsl(Template()); Success(inactive); Assert.IsFalse(inactive.UsesSceneDepth); Assert.IsFalse(inactive.UsesSceneColor); Assert.AreEqual(2, reads);
         Assert.AreEqual(1, inactive.Uniform2DTextureExpressions.Count); Assert.IsFalse(inactive.MaterialHlsl.Contains("PreviousDepth"));
@@ -292,6 +292,6 @@ public class LE3DepthBiasBlendTests
     private static ExportEntry Node(IMEPackage package, ExportEntry material) => package.CreateExport("DepthBias", "MaterialExpressionDepthBiasBlend", material, indexed: false);
     private static StructProperty Input(string name, ExportEntry node) => new("ExpressionInput", new PropertyCollection { new ObjectProperty(node.UIndex, "Expression") }, name);
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";
-    private static LE3MaterialShaderCompiler Compiler(ExportEntry material) => new(material, getTextureMetadata: _ => new(TextureDimension.Texture2D));
+    private static MaterialShaderCompiler Compiler(ExportEntry material) => new(material, getTextureMetadata: _ => new(TextureDimension.Texture2D));
     private static void Success(TranslationResult result) => Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
 }

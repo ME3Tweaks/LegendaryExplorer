@@ -16,7 +16,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.Collections;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
-using Compiler = LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using Compiler = LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
@@ -327,7 +327,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         {
             int[] textures = (compiled.UniformTextures ?? compiled.Result.Fragment.UniformExpressionTextures).Select(InPackage).ToArray();
             int[] instanceTextures = compiled.InstanceTextures?.Select(InPackage).ToArray();
-            var resource = LE3MaterialResourceBuilder.Build(compiled.Result.Translation, compiled.Id, textures, instanceTextures);
+            var resource = MaterialResourceBuilder.Build(compiled.Result.Translation, compiled.Id, textures, instanceTextures);
             var entryToWrite = package.GetUExport(InPackage(compiled.ExportIndex));
             if (!entryToWrite.IsA("MaterialInstance"))
             {
@@ -421,7 +421,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                         value.GetProp<ObjectProperty>("ParameterValue")?.Value is int index && index != 0)
                         textures.TryAdd(parameter.Value.Instanced, index);
 
-        return LE3MaterialResourceBuilder.GetInstanceTextureParameterOrder(translation)
+        return MaterialResourceBuilder.GetInstanceTextureParameterOrder(translation)
             .Select(name => textures.GetValueOrDefault(name)).Where(index => index != 0).ToArray();
     }
 
@@ -436,7 +436,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     {
         private readonly PackageCache headers = new();
         private readonly LocalExports inStage = new(stage);
-        private readonly Dictionary<string, LE3TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
 
         public Compiler.TextureCompilationMetadata GetTextureMetadata(IEntry entry)
         {
@@ -487,17 +487,17 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         //(an import of the stage's own export, at its path in memory)
         private ExportEntry FindInStage(ImportEntry import) => import == null ? null : inStage.Of(import.UIndex);
 
-        private LE3TextureMetadataReader GetReader(string path)
+        private TextureMetadataReader GetReader(string path)
         {
             if (!readers.TryGetValue(path, out var reader))
             {
-                reader = LE3TextureMetadataReader.Open(path);
+                reader = TextureMetadataReader.Open(path);
                 readers.Add(path, reader);
             }
             return reader;
         }
 
-        private static PropertyCollection ReadProperties(LE3TextureMetadataReader reader, ExportEntry identity)
+        private static PropertyCollection ReadProperties(TextureMetadataReader reader, ExportEntry identity)
         {
             var entry = reader.Package.GetUExport(identity.UIndex);
             using var data = reader.Package.OpenExportDataStream(entry);

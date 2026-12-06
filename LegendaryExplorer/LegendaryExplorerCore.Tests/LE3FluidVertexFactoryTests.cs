@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -74,7 +74,7 @@ public class LE3FluidVertexFactoryTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FluidMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         Assert.IsFalse(compiler.BuildShouldCacheMaterialContext().UsedWithFluidSurfaces);
         var supplied = new PropertyCollection { new BoolProperty(true, "bUsedWithFluidSurfaces") };
         Assert.IsTrue(compiler.BuildShouldCacheMaterialContext(supplied).UsedWithFluidSurfaces);
@@ -98,7 +98,7 @@ public class LE3FluidVertexFactoryTests
     public void GridSizeIsRequiredEvenWithAllOptionalConstantAndResourceAllocations(string name)
     {
         var fields = Bindings(true).Where(f => f.Name != "GridSize").ToArray();
-        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder(fields).BindVertexFactoryParameters(name));
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder(fields).BindVertexFactoryParameters(name));
         StringAssert.Contains(error.Message, "GridSize");
     }
 
@@ -109,7 +109,7 @@ public class LE3FluidVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FluidVelocity.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var context = new ShouldCacheMaterialContext(false, false, false, false, false, false, true, false)
             { UsedWithFluidSurfaces = true, BlendMode = EBlendMode.BLEND_Opaque, IsTwoSided = true };
         var candidates = new[] { VertexType, "FVelocityVertexShader", "FVelocityPixelShader" }.Select(type =>
@@ -136,7 +136,7 @@ public class LE3FluidVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FluidArchive.pcc", MEGame.LE3);
-        var fields = Bindings(optional); var binder = new LE3ShaderParameterBinder(fields);
+        var fields = Bindings(optional); var binder = new ShaderParameterBinder(fields);
         var reference = new FVertexFactoryParameterRef { VertexFactoryType = name, Parameters = binder.BindVertexFactoryParameters(name) };
         Assert.AreEqual(0, binder.UnboundParameters.Count);
         using var stream = new MemoryStream(); reference.Serialize(new SerializingContainer(stream, package));
@@ -163,7 +163,7 @@ public class LE3FluidVertexFactoryTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3FluidTyped.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         TryGetKnownPermutationEnvironment(VertexType, name, out var environment);
         string[] constants = optional ? Order.Where(f => f != "Heightmap").ToArray() : ["GridSize"];
         string body = string.Concat(constants.Select(f => "float4 " + f + "; ")) +

@@ -8,7 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -69,7 +69,7 @@ public class LE3NonMeshMaterialShaderTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NonMeshMetadata.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var context = compiler.BuildShouldCacheMaterialContext();
         Assert.IsFalse(context.IsLightFunction); Assert.IsFalse(context.UsedWithRadialBlur);
         var properties = new PropertyCollection { new BoolProperty(usage, "bUsedAsLightFunction"), new BoolProperty(usage, "bUsedWithRadialBlur") };
@@ -90,7 +90,7 @@ public class LE3NonMeshMaterialShaderTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NonMeshArchives.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         Assert.IsTrue(TryGetKnownPermutationEnvironment(name, null, out var environment));
         foreach (bool present in new[] { false, true })
         {
@@ -125,7 +125,7 @@ public class LE3NonMeshMaterialShaderTests
         var material = package.CreateExport("Material", "Material", indexed: false);
         material.WriteProperty(new BoolProperty(true, "bUsedAsLightFunction"));
         material.WriteProperty(new BoolProperty(true, "bUsedWithRadialBlur"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var candidates = Names.Select(name => { TryGetKnownPermutationEnvironment(name, null, out var env); return env.CreateCandidate(); }).ToList();
         if (mixed)
         {
@@ -170,7 +170,7 @@ public class LE3NonMeshMaterialShaderTests
         parameter.WriteProperty(new FloatProperty(0.5f, "DefaultValue"));
         material.WriteProperty(new StructProperty("ColorMaterialInput", new PropertyCollection
             { new ObjectProperty(parameter.UIndex, "Expression") }, "EmissiveColor"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         TryGetKnownPermutationEnvironment(name, null, out var environment);
         var source = "float4 UniformPixelScalars_0; Texture2D SceneColorTexture; SamplerState SceneColorTextureSampler; " +
             "Texture2D SceneDepthTexture; SamplerState SceneDepthTextureSampler; " +
@@ -210,7 +210,7 @@ public class LE3NonMeshMaterialShaderTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NonMeshResourceGate.pcc", MEGame.LE3);
         var material = package.CreateExport("Material", "Material", indexed: false);
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var translation = compiler.TranslateMaterialHlsl(Template());
         TryGetKnownPermutationEnvironment(name, null, out var environment);
         var context = new ShouldCacheMaterialContext(false, false, false, false, false, false, false, false)
@@ -244,7 +244,7 @@ public class LE3NonMeshMaterialShaderTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3NonMeshInvalidTarget.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(Template());
         TryGetKnownPermutationEnvironment("FLightFunctionPixelShader", null, out var environment);
         var good = environment.CreateCandidate();

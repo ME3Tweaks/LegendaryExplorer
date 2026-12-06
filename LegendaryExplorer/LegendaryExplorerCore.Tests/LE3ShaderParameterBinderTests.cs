@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -18,7 +18,7 @@ public class LE3ShaderParameterBinderTests
     public void AllocationsBindCaseInsensitivelyWithoutChangingOriginalMapCRC()
     {
         ShaderParameterBinding[] allocations = [Constant("A", 32, buffer: 3), Resource("Texture", 5, sampler: 2)];
-        var binder = new LE3ShaderParameterBinder(allocations);
+        var binder = new ShaderParameterBinder(allocations);
         var originalCRC = binder.ParameterMapCRC;
         Assert.AreEqual(2, binder.UnboundParameters.Count);
         var constant = binder.BindConstant("a");
@@ -42,22 +42,22 @@ public class LE3ShaderParameterBinderTests
     {
         // Independently calculated non-reflected CRC-32, polynomial 0x04c11db7, over
         // 41 00 / 03 00 20 00 10 00 00 00 00 00 00 00. Not the usual reflected CRC-32.
-        Assert.AreEqual(0xea8c309cu, new LE3ShaderParameterBinder([Constant("A", 32, buffer: 3)]).ParameterMapCRC);
-        Assert.AreEqual(0u, new LE3ShaderParameterBinder([]).ParameterMapCRC);
+        Assert.AreEqual(0xea8c309cu, new ShaderParameterBinder([Constant("A", 32, buffer: 3)]).ParameterMapCRC);
+        Assert.AreEqual(0u, new ShaderParameterBinder([]).ParameterMapCRC);
         var first = Constant("A", 32, buffer: 3);
         var second = Resource("Texture", 5, sampler: 2);
-        Assert.AreNotEqual(new LE3ShaderParameterBinder([first, second]).ParameterMapCRC,
-            new LE3ShaderParameterBinder([second, first]).ParameterMapCRC);
-        Assert.AreNotEqual(new LE3ShaderParameterBinder([first]).ParameterMapCRC,
-            new LE3ShaderParameterBinder([first with { Name = "a" }]).ParameterMapCRC);
-        Assert.AreNotEqual(new LE3ShaderParameterBinder([first]).ParameterMapCRC,
-            new LE3ShaderParameterBinder([first with { BufferIndex = 4 }]).ParameterMapCRC);
+        Assert.AreNotEqual(new ShaderParameterBinder([first, second]).ParameterMapCRC,
+            new ShaderParameterBinder([second, first]).ParameterMapCRC);
+        Assert.AreNotEqual(new ShaderParameterBinder([first]).ParameterMapCRC,
+            new ShaderParameterBinder([first with { Name = "a" }]).ParameterMapCRC);
+        Assert.AreNotEqual(new ShaderParameterBinder([first]).ParameterMapCRC,
+            new ShaderParameterBinder([first with { BufferIndex = 4 }]).ParameterMapCRC);
     }
 
     [TestMethod]
     public void MissingOptionalParametersStayZeroButRequiredAndWrongKindsFail()
     {
-        var binder = new LE3ShaderParameterBinder([Constant("A", 0), Resource("Texture", 2)]);
+        var binder = new ShaderParameterBinder([Constant("A", 0), Resource("Texture", 2)]);
         Assert.AreEqual(default(FShaderParameter), binder.BindConstant("Missing"));
         Assert.AreEqual(default(FShaderResourceParameter), binder.BindResource("Missing"));
         Assert.ThrowsExactly<InvalidOperationException>(() => binder.BindConstant("Missing", optional: false));
@@ -74,13 +74,13 @@ public class LE3ShaderParameterBinderTests
     public void DecalPixelAllocationsAreNativelyUnboundOnlyForDecalFactoriesInThePixelStage(string name)
     {
         var allocation = Constant(name, 0, 0, 16);
-        Assert.IsTrue(LE3ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Pixel, "FLocalDecalVertexFactory"));
-        Assert.IsTrue(LE3ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Pixel, "FGPUSkinDecalVertexFactory"));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Vertex, "FLocalDecalVertexFactory"));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Pixel, "FLocalVertexFactory"));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation with { Kind = ShaderParameterBindingKind.Resource },
+        Assert.IsTrue(ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Pixel, "FLocalDecalVertexFactory"));
+        Assert.IsTrue(ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Pixel, "FGPUSkinDecalVertexFactory"));
+        Assert.IsFalse(ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Vertex, "FLocalDecalVertexFactory"));
+        Assert.IsFalse(ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation, ShaderStage.Pixel, "FLocalVertexFactory"));
+        Assert.IsFalse(ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation with { Kind = ShaderParameterBindingKind.Resource },
             ShaderStage.Pixel, "FLocalDecalVertexFactory"));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation with { Name = "DecalLocalNormal" },
+        Assert.IsFalse(ShaderParameterBinder.IsNativelyUnboundDecalPixelParameter(allocation with { Name = "DecalLocalNormal" },
             ShaderStage.Pixel, "FLocalDecalVertexFactory"));
     }
 
@@ -95,26 +95,26 @@ public class LE3ShaderParameterBinderTests
     {
         var stage = vertex ? ShaderStage.Vertex : ShaderStage.Pixel;
         var allocation = Constant(name, (ushort)offset, (ushort)buffer, (ushort)size);
-        Assert.IsTrue(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation, stage));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation, vertex ? ShaderStage.Pixel : ShaderStage.Vertex));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { BufferIndex = 0 }, stage));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { BaseIndex = (ushort)(offset + 1) }, stage));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { Size = 4 }, stage));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { Kind = ShaderParameterBindingKind.Resource }, stage));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { SamplerIndex = 1 }, stage));
-        Assert.IsFalse(LE3ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { Name = "UnknownViewConstant" }, stage));
+        Assert.IsTrue(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation, stage));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation, vertex ? ShaderStage.Pixel : ShaderStage.Vertex));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { BufferIndex = 0 }, stage));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { BaseIndex = (ushort)(offset + 1) }, stage));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { Size = 4 }, stage));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { Kind = ShaderParameterBindingKind.Resource }, stage));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { SamplerIndex = 1 }, stage));
+        Assert.IsFalse(ShaderParameterBinder.IsRendererOwnedViewParameter(allocation with { Name = "UnknownViewConstant" }, stage));
     }
 
     [TestMethod]
     public void DuplicateInvalidAndNullAllocationsFailExplicitly()
     {
-        Assert.ThrowsExactly<ArgumentNullException>(() => new LE3ShaderParameterBinder(null));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3ShaderParameterBinder([Constant("A", 0), Constant("a", 16)]));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3ShaderParameterBinder([null]));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3ShaderParameterBinder([Constant("", 0)]));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3ShaderParameterBinder([Constant("A\0B", 0)]));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3ShaderParameterBinder([Constant("A", 0) with { Kind = (ShaderParameterBindingKind)99 }]));
-        Assert.ThrowsExactly<ArgumentException>(() => new LE3ShaderParameterBinder([]).BindMaterialPixelParameters(new TranslationResult()));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new ShaderParameterBinder(null));
+        Assert.ThrowsExactly<ArgumentException>(() => new ShaderParameterBinder([Constant("A", 0), Constant("a", 16)]));
+        Assert.ThrowsExactly<ArgumentException>(() => new ShaderParameterBinder([null]));
+        Assert.ThrowsExactly<ArgumentException>(() => new ShaderParameterBinder([Constant("", 0)]));
+        Assert.ThrowsExactly<ArgumentException>(() => new ShaderParameterBinder([Constant("A\0B", 0)]));
+        Assert.ThrowsExactly<ArgumentException>(() => new ShaderParameterBinder([Constant("A", 0) with { Kind = (ShaderParameterBindingKind)99 }]));
+        Assert.ThrowsExactly<ArgumentException>(() => new ShaderParameterBinder([]).BindMaterialPixelParameters(new TranslationResult()));
     }
 
     [TestMethod]
@@ -125,7 +125,7 @@ public class LE3ShaderParameterBinderTests
         var translation = CreateUniformTranslation(package);
         Assert.AreEqual(5, translation.UniformPixelScalarExpressions.Count);
         Assert.AreEqual(5, translation.UniformVertexScalarExpressions.Count);
-        var binder = new LE3ShaderParameterBinder([
+        var binder = new ShaderParameterBinder([
             Constant("UniformPixelScalars_0", 32, buffer: 3), Constant("UniformPixelScalars_1", 48, buffer: 3),
             Constant("UniformVertexScalars_0", 80, buffer: 2), Constant("UniformVertexScalars_1", 96, buffer: 2),
             Constant("UniformPixelScalars_2", 64, buffer: 3)]);
@@ -146,7 +146,7 @@ public class LE3ShaderParameterBinderTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3SparseBindings.pcc", MEGame.LE3);
         var translation = CreateUniformTranslation(package);
-        var binder = new LE3ShaderParameterBinder([
+        var binder = new ShaderParameterBinder([
             Constant("UniformPixelScalars_1", 32), Constant("UniformVertexScalars_0", 16, size: 0),
             Constant("UniformVertexScalars_1", 32)]);
         var pixel = binder.BindMaterialPixelParameters(translation);
@@ -170,7 +170,7 @@ public class LE3ShaderParameterBinderTests
         allocations.Add(Resource("SceneColorTexture", 3, sampler: 4));
         allocations.Add(Resource("SceneDepthTexture", 5, sampler: 6));
         allocations.Add(Resource("ScreenDoorNoiseTexture", 7, sampler: 8));
-        var binder = new LE3ShaderParameterBinder(allocations);
+        var binder = new ShaderParameterBinder(allocations);
         var pixel = binder.BindMaterialPixelParameters(translation);
         Assert.AreEqual((ushort)96, pixel.InvGamma.BaseIndex);
         Assert.AreEqual((ushort)112, pixel.DecalFarPlaneDistance.BaseIndex);
@@ -197,7 +197,7 @@ public class LE3ShaderParameterBinderTests
     {
         string[] names = ["LocalToWorld", "LocalToWorldRotDeterminantFlip", "WorldToLocal", "FogMinHeight",
             "FogMaxHeight", "FogDistanceScale", "FogExtinctionDistance", "FogInScattering", "FogStartDistance"];
-        var binder = new LE3ShaderParameterBinder(names.Select((n, i) => Constant(n, (ushort)(16 * i))).ToArray());
+        var binder = new ShaderParameterBinder(names.Select((n, i) => Constant(n, (ushort)(16 * i))).ToArray());
         var local = binder.BindLocalVertexFactoryParameters();
         var fog = binder.BindHeightFogParameters();
         Assert.AreEqual((ushort)16, local.LocalToWorldRotDeterminantFlip.BaseIndex);
@@ -212,15 +212,15 @@ public class LE3ShaderParameterBinderTests
     public void GPUSkinBinderRequiresLocalToWorldAndBonesAndIncludesBioWareWoundParameters()
     {
         string[] names = ["LocalToWorld", "WorldToLocal", "BoneMatrices", "MaxBoneInfluences", "MeshOrigin", "MeshExtension", "WoundEllipse0", "WoundEllipse1"];
-        var binder = new LE3ShaderParameterBinder(names.Select((n, i) => Constant(n, (ushort)(16 * i))).ToArray());
+        var binder = new ShaderParameterBinder(names.Select((n, i) => Constant(n, (ushort)(16 * i))).ToArray());
         var parameters = binder.BindGPUSkinVertexFactoryParameters();
         Assert.AreEqual((ushort)32, parameters.BoneMatrices.BaseIndex);
         Assert.AreEqual((ushort)96, parameters.WoundEllipse0.BaseIndex);
         Assert.AreEqual((ushort)112, parameters.WoundEllipse1.BaseIndex);
         Assert.AreEqual(0, binder.UnboundParameters.Count);
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder([]).BindGPUSkinVertexFactoryParameters());
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LE3ShaderParameterBinder([Constant("LocalToWorld", 0)]).BindGPUSkinVertexFactoryParameters());
-        var minimal = new LE3ShaderParameterBinder([Constant("LocalToWorld", 0), Constant("BoneMatrices", 64)]).BindGPUSkinVertexFactoryParameters();
+        Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder([]).BindGPUSkinVertexFactoryParameters());
+        Assert.ThrowsExactly<InvalidOperationException>(() => new ShaderParameterBinder([Constant("LocalToWorld", 0)]).BindGPUSkinVertexFactoryParameters());
+        var minimal = new ShaderParameterBinder([Constant("LocalToWorld", 0), Constant("BoneMatrices", 64)]).BindGPUSkinVertexFactoryParameters();
         Assert.AreEqual(default(FShaderParameter), minimal.WoundEllipse0);
         Assert.AreEqual(default(FShaderParameter), minimal.WorldToLocal);
     }
@@ -233,7 +233,7 @@ public class LE3ShaderParameterBinderTests
         var translation = CreateUniformTranslation(package, vectors: true);
         Assert.AreEqual(3, translation.UniformPixelVectorExpressions.Count);
         Assert.AreEqual(1, translation.UniformVertexVectorExpressions.Count);
-        var binder = new LE3ShaderParameterBinder([
+        var binder = new ShaderParameterBinder([
             Constant("UniformPixelVector_0", 16, buffer: 3), Constant("UniformPixelVector_2", 32, buffer: 3),
             Constant("UniformVertexVector_0", 64, buffer: 2)]);
         var pixel = binder.BindMaterialPixelParameters(translation);
@@ -264,13 +264,13 @@ public class LE3ShaderParameterBinderTests
             }
             material.WriteProperty(RgbInput(properties[i], node.UIndex));
         }
-        var translation = new LE3MaterialShaderCompiler(material, getTextureMetadata: entry =>
+        var translation = new MaterialShaderCompiler(material, getTextureMetadata: entry =>
             new TextureCompilationMetadata(entry.ClassName == "TextureCube" ? TextureDimension.TextureCube : TextureDimension.Texture2D))
             .TranslateMaterialHlsl(MinimalTemplate());
         Assert.IsTrue(translation.Success, string.Join("; ", translation.Errors));
         Assert.AreEqual(2, translation.Uniform2DTextureExpressions.Count);
         Assert.AreEqual(1, translation.UniformCubeTextureExpressions.Count);
-        var binder = new LE3ShaderParameterBinder([Resource("Texture2D_1", 4, sampler: 6), Resource("TextureCube_0", 8)]);
+        var binder = new ShaderParameterBinder([Resource("Texture2D_1", 4, sampler: 6), Resource("TextureCube_0", 8)]);
         var pixel = binder.BindMaterialPixelParameters(translation);
         Assert.AreEqual(1, pixel.UniformPixel2DShaderResourceParameters.Single().Index);
         Assert.AreEqual((ushort)6, pixel.UniformPixel2DShaderResourceParameters.Single().Param.SamplerIndex);
@@ -340,7 +340,7 @@ public class LE3ShaderParameterBinderTests
                 if (i == 0) material.WriteProperty(RgbInput("WorldPositionOffset", parameter.UIndex));
             }
         }
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(MinimalTemplate());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         return result;
     }

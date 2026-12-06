@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -279,7 +279,7 @@ public class LE3UniformExpressionComparisonTests
         WriteDefault(first, nanFirst ? float.NaN : .25f); WriteDefault(second, nanFirst ? .25f : float.NaN);
         material.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(first.UIndex, "Expression") }, vector ? "EmissiveColor" : "DiffusePower"));
         material.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection { new ObjectProperty(second.UIndex, "Expression") }, vector ? "DiffuseColor" : "SpecularPower"));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl("%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n");
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl("%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n");
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         var uniforms = vector ? result.UniformPixelVectorExpressions : result.UniformPixelScalarExpressions;
         Assert.AreEqual(1, uniforms.Count, "A NaN default does not create a second native-identical parameter slot.");
@@ -309,7 +309,7 @@ public class LE3UniformExpressionComparisonTests
         var add = package.CreateExport("Sum", "MaterialExpressionAdd", material, indexed: false);
         add.WriteProperty(Input("A", first)); add.WriteProperty(Input("B", second));
         material.WriteProperty(Input("EmissiveColor", add)); material.WriteProperty(Input("DiffuseColor", second));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl("%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n");
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl("%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n");
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         if (!nanFirst)
         {

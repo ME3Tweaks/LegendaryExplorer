@@ -161,19 +161,19 @@ public class LE3BioWoundTests
             new BoolProperty(width >= 3, "MaskB"), new BoolProperty(width >= 4, "MaskA")
         }, name);
 
-    private static LE3MaterialShaderCompiler.TranslationResult Translate(ExportEntry material, bool half = false) =>
-        new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
+    private static MaterialShaderCompiler.TranslationResult Translate(ExportEntry material, bool half = false) =>
+        new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template(), half);
 
-    private static void Success(LE3MaterialShaderCompiler.TranslationResult result) =>
+    private static void Success(MaterialShaderCompiler.TranslationResult result) =>
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
 
-    private static void Failure(LE3MaterialShaderCompiler.TranslationResult result)
+    private static void Failure(MaterialShaderCompiler.TranslationResult result)
     {
         Assert.IsFalse(result.Success);
         Assert.IsNull(result.MaterialHlsl);
     }
 
-    private static void AssertPixelOnlyMetadata(LE3MaterialShaderCompiler.TranslationResult result)
+    private static void AssertPixelOnlyMetadata(MaterialShaderCompiler.TranslationResult result)
     {
         Assert.AreEqual(0u, result.UsingTransforms);
         Assert.IsFalse(result.UsesVertexColor);

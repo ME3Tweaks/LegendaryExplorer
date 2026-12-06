@@ -19,7 +19,7 @@ public class LE3DecalWorldPositionOffsetTests
         var parameter = package.CreateExport("Offset", "MaterialExpressionVectorParameter", decal, indexed: false);
         parameter.WriteProperty(new NameProperty("IgnoredOffset", "ParameterName"));
         decal.WriteProperty(Input("WorldPositionOffset", parameter.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(decal, getTextureMetadata: _ =>
+        var compiler = new MaterialShaderCompiler(decal, getTextureMetadata: _ =>
             throw new System.InvalidOperationException("Ignored WPO must not read texture metadata."));
 
         var graph = compiler.AnalyzeMaterialResourceGraph();
@@ -53,7 +53,7 @@ public class LE3DecalWorldPositionOffsetTests
         }
         decal.WriteProperty(input);
 
-        var compiler = new LE3MaterialShaderCompiler(decal);
+        var compiler = new MaterialShaderCompiler(decal);
         var graph = compiler.AnalyzeMaterialResourceGraph();
         Assert.IsTrue(graph.IsValid);
         Assert.AreEqual(0, graph.ReachableExpressions.Count);
@@ -72,7 +72,7 @@ public class LE3DecalWorldPositionOffsetTests
         var offset = package.CreateExport("Offset", "MaterialExpressionConstant3Vector", decal, indexed: false);
         decal.WriteProperty(Input("WorldPositionOffset", offset.UIndex));
 
-        var result = new LE3MaterialShaderCompiler(decal).TranslateMaterialHlsl(Template());
+        var result = new MaterialShaderCompiler(decal).TranslateMaterialHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode["WorldPositionOffset"], "float3(0.00000000,0.00000000,0.00000000)");
     }
@@ -92,10 +92,10 @@ public class LE3DecalWorldPositionOffsetTests
         sample.WriteProperty(Input("Coordinates", panner.UIndex));
         decal.WriteProperty(Input("WorldPositionOffset", sample.UIndex));
         int metadataReads = 0;
-        var result = new LE3MaterialShaderCompiler(decal, getTextureMetadata: _ =>
+        var result = new MaterialShaderCompiler(decal, getTextureMetadata: _ =>
         {
             metadataReads++;
-            return new(LE3MaterialShaderCompiler.TextureDimension.Texture2D);
+            return new(MaterialShaderCompiler.TextureDimension.Texture2D);
         }).TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
@@ -124,7 +124,7 @@ public class LE3DecalWorldPositionOffsetTests
         archetype.WriteProperty(Input("WorldPositionOffset", offset.UIndex));
         var material = Material(package, className);
         material.Archetype = archetype;
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
 
         Assert.AreEqual(succeeds, result.Success, string.Join("; ", result.Errors));
@@ -144,7 +144,7 @@ public class LE3DecalWorldPositionOffsetTests
         parameter.WriteProperty(new NameProperty("SharedOffset", "ParameterName"));
         decal.WriteProperty(Input("WorldPositionOffset", parameter.UIndex));
         decal.WriteProperty(Input("EmissiveColor", parameter.UIndex));
-        var compiler = new LE3MaterialShaderCompiler(decal);
+        var compiler = new MaterialShaderCompiler(decal);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
 
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
@@ -171,7 +171,7 @@ public class LE3DecalWorldPositionOffsetTests
         cycle.WriteProperty(Input("Input", cycle.UIndex));
         material.WriteProperty(Input("WorldPositionOffset", cycle.UIndex));
         material.WriteProperty(new ArrayProperty<ObjectProperty>(new[] { new ObjectProperty(cycle.UIndex) }, "Expressions"));
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var graph = compiler.AnalyzeMaterialResourceGraph();
         Assert.AreEqual(succeeds, graph.IsValid, string.Join("; ", graph.Errors));
         var result = compiler.TranslateMaterialResourceHlsl(Template());
@@ -206,7 +206,7 @@ public class LE3DecalWorldPositionOffsetTests
         }
         material.WriteProperty(input);
 
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreNotEqual("\treturn 0", result.PropertyCode["WorldPositionOffset"]);
         if (useConstant) Assert.AreEqual("\treturn float3(2.00000000,3.00000000,4.00000000)", result.PropertyCode["WorldPositionOffset"]);
@@ -225,7 +225,7 @@ public class LE3DecalWorldPositionOffsetTests
         input.Properties.Add(new BoolProperty(true, "UseConstant"));
         material.WriteProperty(input);
 
-        Assert.IsTrue(new LE3MaterialShaderCompiler(material).BuildShouldCacheMaterialContext().HasWorldPositionOffset);
+        Assert.IsTrue(new MaterialShaderCompiler(material).BuildShouldCacheMaterialContext().HasWorldPositionOffset);
         input = Input("WorldPositionOffset", 0);
         input.Properties.Add(new BoolProperty(true, "UseConstant"));
         input.Properties.Add(new StructProperty("Vector", new PropertyCollection
@@ -233,7 +233,7 @@ public class LE3DecalWorldPositionOffsetTests
             new FloatProperty(1, "X"), new FloatProperty(2, "Y"), new FloatProperty(3, "Z")
         }, "Constant", isImmutable: true));
         material.WriteProperty(input);
-        Assert.IsFalse(new LE3MaterialShaderCompiler(material).BuildShouldCacheMaterialContext().HasWorldPositionOffset);
+        Assert.IsFalse(new MaterialShaderCompiler(material).BuildShouldCacheMaterialContext().HasWorldPositionOffset);
     }
 
     private static IMEPackage Package() => MEPackageHandler.CreateMemoryEmptyPackage("LE3DecalWpo.pcc", MEGame.LE3);

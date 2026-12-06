@@ -6,7 +6,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -583,7 +583,7 @@ public class LE3CustomExpressionTests
         f.Material.WriteProperty(Input("EmissiveColor", Custom(f, "First", "float3(1,0,0)")));
         f.Material.WriteProperty(Input("DiffuseColor", Custom(f, "Second", "float3(0,1,0)", OutputType("enum", "CMOT_Float4"))));
         f.Material.WriteProperty(Input("Opacity", Custom(f, "Third", "0.5", OutputType("byte", "0"))));
-        var compiler = new LE3MaterialShaderCompiler(f.Material);
+        var compiler = new MaterialShaderCompiler(f.Material);
         var first = compiler.TranslateMaterialHlsl(Template()); Success(first);
         AssertOrdered(first.MaterialHlsl, "float3 CustomExpression0()", "return float3(1,0,0);",
             "float4 CustomExpression1()", "return float3(0,1,0);", "float CustomExpression2()", "return 0.5;");
@@ -596,7 +596,7 @@ public class LE3CustomExpressionTests
         Assert.AreEqual(1, CountOf(second.MaterialHlsl, "float3 CustomExpression0()"));
 
         // A fresh compiler instance starts at zero too.
-        var third = new LE3MaterialShaderCompiler(f.Material).TranslateMaterialHlsl(Template()); Success(third);
+        var third = new MaterialShaderCompiler(f.Material).TranslateMaterialHlsl(Template()); Success(third);
         Assert.AreEqual(first.MaterialHlsl, third.MaterialHlsl);
     }
 
@@ -724,7 +724,7 @@ public class LE3CustomExpressionTests
 
     private static TranslationResult Translate(TestFixture f, Func<IEntry, TextureCompilationMetadata> metadata = null,
         Func<ImportEntry, ExportEntry> resolveImport = null, bool half = false) =>
-        new LE3MaterialShaderCompiler(f.Material, getTextureMetadata: metadata, resolveTextureImport: resolveImport)
+        new MaterialShaderCompiler(f.Material, getTextureMetadata: metadata, resolveTextureImport: resolveImport)
             .TranslateMaterialHlsl(Template(), half);
 
     private static string Template() => "%u\n" + string.Join("\n", Enumerable.Repeat("%s", 18)) + "\n#line %u\n";

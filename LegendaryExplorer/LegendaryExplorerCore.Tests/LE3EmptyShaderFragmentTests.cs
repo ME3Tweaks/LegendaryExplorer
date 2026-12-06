@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -41,7 +41,7 @@ public class LE3EmptyShaderFragmentTests
         staticParameters.StaticSwitchParameters = [new() { ParameterName = "InheritedSwitch", Value = true, bOverride = false }];
         var input = new ResolvedMaterialCompilationInput(material, staticParameters, instance);
         int metadataReads = 0;
-        var compiler = new LE3MaterialShaderCompiler(input, getTextureMetadata: reference =>
+        var compiler = new MaterialShaderCompiler(input, getTextureMetadata: reference =>
         {
             Assert.AreSame(texture, reference); metadataReads++;
             return new(TextureDimension.Texture2D);
@@ -111,7 +111,7 @@ public class LE3EmptyShaderFragmentTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3EmptyTranslationIdentity.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var sources = Sources();
         var translation = compiler.TranslateMaterialHlsl(sources);
         var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), excluded ? [Candidate()] : [],
@@ -131,7 +131,7 @@ public class LE3EmptyShaderFragmentTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3EmptyFailedPlan.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(Sources(), useHalfTypes: shape == "half");
         var candidate = Candidate();
         if (shape == "environmentUnknown") candidate = candidate with { IsCompilationEnvironmentResolved = false };
@@ -154,7 +154,7 @@ public class LE3EmptyShaderFragmentTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3EmptyUnexpectedResult.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var translation = compiler.TranslateMaterialHlsl(Sources());
         var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), []);
         ShaderCompilationResult extra = shape == "null" ? null : new();
@@ -174,7 +174,7 @@ public class LE3EmptyShaderFragmentTests
     {
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3EmptySnapshotIdentity.pcc", MEGame.LE3);
-        var compiler = new LE3MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
+        var compiler = new MaterialShaderCompiler(package.CreateExport("Material", "Material", indexed: false));
         var sources = Sources();
         var translation = shape == "directoryTranslation" ? compiler.TranslateMaterialHlsl(Template()) : compiler.TranslateMaterialHlsl(sources);
         var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), []);
@@ -190,7 +190,7 @@ public class LE3EmptyShaderFragmentTests
         GlobalTest.Init();
         using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3EmptyCompilerIdentity.pcc", MEGame.LE3);
         var input = new ResolvedMaterialCompilationInput(package.CreateExport("Material", "Material", indexed: false));
-        var first = new LE3MaterialShaderCompiler(input); var second = new LE3MaterialShaderCompiler(input);
+        var first = new MaterialShaderCompiler(input); var second = new MaterialShaderCompiler(input);
         var sources = Sources(); var translation = first.TranslateMaterialHlsl(sources);
         var plan = first.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), []);
         Assert.ThrowsExactly<ArgumentException>(() => second.BuildShaderMapFragment(translation, plan, [], Guid.NewGuid(), "OtherCompiler"));
@@ -211,7 +211,7 @@ public class LE3EmptyShaderFragmentTests
         var parameters = shape == "authoredDefault" ? null : (StaticParameterSet)baseId;
         if (parameters != null) parameters.StaticSwitchParameters = [new() { ParameterName = "InheritedSwitch", Value = true, bOverride = false }];
         var input = new ResolvedMaterialCompilationInput(material, parameters);
-        var compiler = new LE3MaterialShaderCompiler(input);
+        var compiler = new MaterialShaderCompiler(input);
         var sources = Sources(); var translation = compiler.TranslateMaterialHlsl(sources);
         var plan = compiler.BuildProvisionalCompilePlan(translation, MaterialResource.Create(), []);
         Guid resourceId = Guid.NewGuid();

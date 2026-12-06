@@ -22,7 +22,7 @@ public class LE3MaterialShaderResourceInheritanceTests
         var archetype = package.CreateExport("Archetype", "Material", indexed: false);
         var input = ColorInput(name, 255, useConstant); archetype.WriteProperty(input);
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         // A distinct white inherited constant proves precedence over the native black fallback.
@@ -46,7 +46,7 @@ public class LE3MaterialShaderResourceInheritanceTests
         var archetype = package.CreateExport("Archetype", "Material", indexed: false); archetype.WriteProperty(ColorInput(name, 64, true));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
         material.WriteProperty(ColorInput(name, 255, useConstant));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         StringAssert.Contains(result.PropertyCode[name], useConstant ? "float3(1.00000000,1.00000000,1.00000000)" : "float3(0.00000000,0.00000000,0.00000000)");
         Assert.IsFalse(result.PropertyCode[name].Contains("0.04777575", StringComparison.Ordinal), "The inherited constant must not be borrowed.");
@@ -69,7 +69,7 @@ public class LE3MaterialShaderResourceInheritanceTests
         else props.Add(new FloatProperty(.25f, "Constant"));
         archetype.WriteProperty(new StructProperty("ExpressionInput", props, name));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn " + (name == "Normal" ? "float3(0.25000000,0.50000000,0.75000000)" :
             name == "Distortion" ? "float2(0.25000000,0.50000000)" : "float(0.25000000)"), result.PropertyCode[name]);
@@ -88,7 +88,7 @@ public class LE3MaterialShaderResourceInheritanceTests
         archetype.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection
             { new ObjectProperty(node.UIndex, "Expression"), new BoolProperty(useConstant, "UseConstant"), new FloatProperty(.25f, "Constant") }, "Opacity"));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var analysis = compiler.AnalyzeMaterialResourceGraph();
         Assert.AreEqual(useConstant, analysis.IsValid); Assert.AreEqual(0, analysis.ReachableExpressions.Count);
         var result = compiler.TranslateMaterialResourceHlsl(Template());
@@ -110,7 +110,7 @@ public class LE3MaterialShaderResourceInheritanceTests
         archetype.WriteProperty(new ArrayProperty<ObjectProperty>([new ObjectProperty(999999)], "Expressions"));
         archetype.WriteProperty(ColorInput("DiffuseColor", 0, true));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var compiler = new LE3MaterialShaderCompiler(material);
+        var compiler = new MaterialShaderCompiler(material);
         var analysis = compiler.AnalyzeMaterialResourceGraph();
         Assert.IsTrue(analysis.IsValid, string.Join("; ", analysis.Errors));
         Assert.AreEqual(0, analysis.UnreachableExpressions.Count);
@@ -127,7 +127,7 @@ public class LE3MaterialShaderResourceInheritanceTests
         archetype.WriteProperty(new StructProperty("ExpressionInput", new PropertyCollection
             { new ObjectProperty(0, "Expression"), new BoolProperty(true, "UseConstant"), new FloatProperty(.25f, "Constant") }, "TwoSidedLightingMask"));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
         Assert.AreEqual("\treturn (float(0.25000000) * float3(0.00000000,0.00000000,0.00000000))", result.PropertyCode["TwoSidedLightingMask"]);
     }
@@ -148,7 +148,7 @@ public class LE3MaterialShaderResourceInheritanceTests
                 { new FloatProperty(1, "X"), new FloatProperty(2, "Y"), new FloatProperty(3, "Z") }, "Constant", isImmutable: true));
         archetype.WriteProperty(new StructProperty("ExpressionInput", input, "WorldPositionOffset"));
         var material = package.CreateExport("Material", "Material", indexed: false); material.Archetype = archetype;
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
+        var result = new MaterialShaderCompiler(material).TranslateMaterialResourceHlsl(Template());
         if (useConstant)
         {
             // UseConstant never consults the inherited expression, so no graph/package resolution is required.

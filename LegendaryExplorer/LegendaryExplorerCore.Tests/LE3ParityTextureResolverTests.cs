@@ -7,7 +7,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -157,7 +157,7 @@ public class LE3ParityTextureResolverTests
             AppendPayload(texture, 2 * 1024 * 1024);
         });
         using var fixture = new ResolverFixture(donor);
-        LE3TextureMetadataReader donorReader = null;
+        TextureMetadataReader donorReader = null;
         using var resolver = fixture.CreateResolver(_ => new[] { donor.Path }, open: path => donorReader = fixture.Open(path));
         using var source = MEPackageHandler.CreateMemoryEmptyPackage("Source.pcc", MEGame.LE3);
         var import = TextureImport(source, "OriginalPackage", "Texture", "Texture2D");
@@ -205,7 +205,7 @@ public class LE3ParityTextureResolverTests
             AppendPayload(texture, 2 * 1024 * 1024);
         });
         using var fixture = new ResolverFixture(donor);
-        LE3TextureMetadataReader reader = null;
+        TextureMetadataReader reader = null;
         using var resolver = fixture.CreateResolver(_ => new[] { donor.Path }, open: candidate => reader = fixture.Open(candidate));
         using var source = MEPackageHandler.CreateMemoryEmptyPackage("Source.pcc", MEGame.LE3);
         var import = TextureImport(source, "OriginalPackage", "Texture", "TextureFlipBook");
@@ -284,7 +284,7 @@ public class LE3ParityTextureResolverTests
     private sealed class ResolverFixture : IDisposable
     {
         private readonly Dictionary<string, byte[]> packages = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, LE3TextureMetadataReader> openedReaders = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, TextureMetadataReader> openedReaders = new(StringComparer.OrdinalIgnoreCase);
         private readonly string folder = ResolverFolder;
         private static string ResolverFolder => Path.Combine(Path.GetTempPath(), "LE3ParityTextureResolverTests");
 
@@ -297,17 +297,17 @@ public class LE3ParityTextureResolverTests
         public static string DecookedPath(string fileName) => Path.GetFullPath(Path.Combine(ResolverFolder, fileName));
 
         public LE3ShippingParityHarness.TextureResolver CreateResolver(Func<string, IEnumerable<string>> donors,
-            Func<string, bool> exists = null, Func<string, LE3TextureMetadataReader> open = null)
+            Func<string, bool> exists = null, Func<string, TextureMetadataReader> open = null)
         {
             return new LE3ShippingParityHarness.TextureResolver(folder, donors,
                 exists ?? (path => packages.ContainsKey(Path.GetFullPath(path))),
                 open ?? Open);
         }
 
-        public LE3TextureMetadataReader Open(string path)
+        public TextureMetadataReader Open(string path)
         {
             if (!packages.TryGetValue(Path.GetFullPath(path), out var bytes)) throw new FileNotFoundException("No in-memory fixture registered.", path);
-            var reader = new LE3TextureMetadataReader(new MemoryStream(bytes, writable: false), path, leaveOpen: false);
+            var reader = new TextureMetadataReader(new MemoryStream(bytes, writable: false), path, leaveOpen: false);
             openedReaders[Path.GetFullPath(path)] = reader;
             return reader;
         }

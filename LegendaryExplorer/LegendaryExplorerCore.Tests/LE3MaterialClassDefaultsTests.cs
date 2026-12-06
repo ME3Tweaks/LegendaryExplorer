@@ -38,7 +38,7 @@ public class LE3MaterialClassDefaultsTests
         Assert.IsTrue(File.Exists(enginePath), $"Engine.pcc was not found at {enginePath}");
 
         GlobalTest.Init();
-        using var reader = LE3TextureMetadataReader.Open(enginePath);
+        using var reader = TextureMetadataReader.Open(enginePath);
         var textureExports = reader.Package.Exports
             .Where(e => e.ClassName?.StartsWith("Texture", StringComparison.Ordinal) == true)
             .ToArray();

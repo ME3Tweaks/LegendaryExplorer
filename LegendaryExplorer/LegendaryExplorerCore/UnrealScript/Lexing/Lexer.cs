@@ -234,11 +234,8 @@ namespace LegendaryExplorerCore.UnrealScript.Lexing
             TokenType type;
             string value;
             char peek = GetCurrentChar();
-            if (peek == 'x')
+            if (peek == 'x' && first.Equals("0", StringComparison.Ordinal))
             {
-                if (!first.Equals("0", StringComparison.Ordinal))
-                    return null;
-
                 Advance();
                 string hex = SubNumberHex();
                 peek = GetCurrentChar();

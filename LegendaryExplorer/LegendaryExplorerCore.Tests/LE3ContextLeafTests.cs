@@ -5,7 +5,7 @@ using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static LegendaryExplorerCore.Shaders.LE3MaterialShaderCompiler;
+using static LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorerCore.Tests;
 
@@ -35,7 +35,7 @@ public class LE3ContextLeafTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Leaf(package, material, kind);
         string property = kind == "LightmapUVs" ? "Distortion" : kind == "LightVector" ? "EmissiveColor" : "Opacity";
-        material.WriteProperty(Input(property, node)); var compiler = new LE3MaterialShaderCompiler(material); var result = compiler.TranslateMaterialHlsl(Template(), half); Success(result);
+        material.WriteProperty(Input(property, node)); var compiler = new MaterialShaderCompiler(material); var result = compiler.TranslateMaterialHlsl(Template(), half); Success(result);
         string t = half ? "half" : "float";
         Assert.AreEqual(kind switch
         {
@@ -65,7 +65,7 @@ public class LE3ContextLeafTests
     public void ContextLeavesRejectVertexBeforeUsageMutation(string kind)
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); material.WriteProperty(Input("WorldPositionOffset", Leaf(package, material, kind)));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl);
         CollectionAssert.AreEqual(new[] { "Invalid node used in vertex shader input!" }, result.Errors.ToArray()); Assert.IsFalse(result.UsesLightmapUVs); Assert.IsFalse(result.UsesVertexColor);
     }
 
@@ -89,7 +89,7 @@ public class LE3ContextLeafTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var leaf = Leaf(package, material, kind);
         var vector = package.CreateExport("Vector", "MaterialExpressionConstant3Vector", material, indexed: false);
         var add = package.CreateExport("Add", "MaterialExpressionAdd", material, indexed: false); add.WriteProperty(Input("A", scalarOnRight ? vector : leaf)); add.WriteProperty(Input("B", scalarOnRight ? leaf : vector)); material.WriteProperty(Input("EmissiveColor", add));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "native numeric types");
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); StringAssert.Contains(string.Join("; ", result.Errors), "native numeric types");
     }
 
     [TestMethod]
@@ -106,7 +106,7 @@ public class LE3ContextLeafTests
         var vector = package.CreateExport("Vector", "MaterialExpressionConstant3Vector", material, indexed: false);
         var add = package.CreateExport("Add", "MaterialExpressionAdd", material, indexed: false);
         var masked = Input("A", leaf); masked.Properties.Add(new IntProperty(1, "Mask")); masked.Properties.Add(new IntProperty(1, "MaskR")); add.WriteProperty(masked); add.WriteProperty(Input("B", vector)); material.WriteProperty(Input("EmissiveColor", add));
-        Success(new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()));
+        Success(new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()));
     }
 
     [TestMethod]
@@ -117,7 +117,7 @@ public class LE3ContextLeafTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var leaf = Leaf(package, material, "LightmapUVs");
         var constant = package.CreateExport("Constant", "MaterialExpressionConstant2Vector", material, indexed: false);
         var branch = package.CreateExport("Switch", "MaterialExpressionStaticSwitchParameter", material, indexed: false); branch.WriteProperty(Input("A", leaf)); branch.WriteProperty(Input("B", constant)); branch.WriteProperty(new BoolProperty(true, "DefaultValue")); material.WriteProperty(Input("Distortion", branch));
-        var compiler = new LE3MaterialShaderCompiler(material); var resource = MaterialResource.Create(); resource.bUsesLightmapUVs = true;
+        var compiler = new MaterialShaderCompiler(material); var resource = MaterialResource.Create(); resource.bUsesLightmapUVs = true;
         var first = Translate(); Success(first); Assert.IsTrue(first.UsesLightmapUVs); Assert.IsTrue(compiler.BuildProvisionalMaterialMacros(resource, first).ContainsKey("LIGHTMAP_UV_ACCESS"));
         branch.WriteProperty(new BoolProperty(false, "DefaultValue")); var second = Translate(); Success(second); Assert.IsFalse(second.UsesLightmapUVs);
         Assert.IsFalse(compiler.BuildProvisionalMaterialMacros(resource, second).ContainsKey("LIGHTMAP_UV_ACCESS")); Assert.IsTrue(resource.bUsesLightmapUVs);
@@ -131,7 +131,7 @@ public class LE3ContextLeafTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         var leaf = Leaf(package, material, "LightmapUVs"); var literal = package.CreateExport("Value", "MaterialExpressionConstant", material, indexed: false);
         var replace = package.CreateExport("Replace", "MaterialExpressionLightmassReplace", material, indexed: false); replace.WriteProperty(Input("Realtime", literal)); replace.WriteProperty(Input("Lightmass", leaf)); material.WriteProperty(Input("Opacity", replace));
-        var compiler = new LE3MaterialShaderCompiler(material); var result = compiler.TranslateMaterialHlsl(Template()); Success(result); Assert.IsTrue(result.UsesLightmapUVs); Assert.AreEqual(0u, result.NumUserTexCoords);
+        var compiler = new MaterialShaderCompiler(material); var result = compiler.TranslateMaterialHlsl(Template()); Success(result); Assert.IsTrue(result.UsesLightmapUVs); Assert.AreEqual(0u, result.NumUserTexCoords);
         Assert.IsTrue(compiler.BuildProvisionalMaterialMacros(MaterialResource.Create(), result).ContainsKey("LIGHTMAP_UV_ACCESS")); StringAssert.Contains(result.PropertyCode["Opacity"], "GetLightmapUVs(Parameters)");
     }
 
@@ -140,7 +140,7 @@ public class LE3ContextLeafTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package);
         material.WriteProperty(Input("EmissiveColor", Leaf(package, material, "LightmapUVs"))); material.WriteProperty(Input("Opacity", package.CreateExport("Bad", "MaterialExpressionComment", material, indexed: false)));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsTrue(result.UsesLightmapUVs);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.IsTrue(result.UsesLightmapUVs);
     }
 
     [TestMethod]
@@ -157,7 +157,7 @@ public class LE3ContextLeafTests
     {
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var leaf = Leaf(package, material, kind);
         var add = package.CreateExport("Add", "MaterialExpressionAdd", material, indexed: false); add.WriteProperty(Input("A", leaf)); add.WriteProperty(Input("B", leaf)); material.WriteProperty(Input("EmissiveColor", add)); material.WriteProperty(Input("DiffuseColor", add));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result);
         bool hasLocal = kind != "LightVector" && kind != "PerInstanceRandom";
         string helper = kind is "OcclusionPercentage" or "LensFlareOcclusion" ? "GetOcclusionPercentage(" : $"Get{kind}(";
         if (hasLocal)
@@ -181,7 +181,7 @@ public class LE3ContextLeafTests
         var branch = package.CreateExport("Switch", "MaterialExpressionStaticSwitchParameter", material, indexed: false);
         branch.WriteProperty(Input("A", leaf)); branch.WriteProperty(Input("B", literal)); branch.WriteProperty(new BoolProperty(false, "DefaultValue"));
         material.WriteProperty(Input("WorldPositionOffset", branch));
-        var result = new LE3MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result);
+        var result = new MaterialShaderCompiler(material).TranslateMaterialHlsl(Template()); Success(result);
         Assert.IsFalse(result.PropertyCode["WorldPositionOffset"].Contains("GetLensFlare"));
         Assert.IsFalse(result.PropertyCode["WorldPositionOffset"].Contains("GetOcclusionPercentage"));
         Assert.IsFalse(result.UsesLightmapUVs); Assert.IsFalse(result.UsesVertexColor);
