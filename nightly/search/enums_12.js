@@ -3,7 +3,7 @@ var searchData=
   ['terraininfoflags_0',['TerrainInfoFlags',['../namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a01be3ad3ce0d5a5846355f19280ae43f',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
   ['textureaddress_1',['TextureAddress',['../namespace_legendary_explorer_core_1_1_unreal.html#aaa8b72dcf2786d69bcda783caa385a97',1,'LegendaryExplorerCore::Unreal']]],
   ['texturecompressionsettings_2',['TextureCompressionSettings',['../namespace_legendary_explorer_core_1_1_unreal.html#aa0fd8924c0c513bff6cb03e95e450c2c',1,'LegendaryExplorerCore::Unreal']]],
-  ['texturedimension_3',['TextureDimension',['../class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler.html#a78119a55943c68847bc4eafb624a57c0',1,'LegendaryExplorerCore::Shaders::LE3MaterialShaderCompiler']]],
+  ['texturedimension_3',['TextureDimension',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler']]],
   ['texturefilter_4',['TextureFilter',['../namespace_legendary_explorer_core_1_1_unreal.html#a782062c8faad0bf018b4b3abc3a81037',1,'LegendaryExplorerCore::Unreal']]],
   ['textureflipbookmethod_5',['TextureFlipBookMethod',['../namespace_legendary_explorer_core_1_1_unreal.html#a1e4a47dd8b5582b4bfa3a60e7844998f',1,'LegendaryExplorerCore::Unreal']]],
   ['texturegroup_6',['TextureGroup',['../namespace_legendary_explorer_core_1_1_unreal.html#aff8e73fff205b860fa544a74b0d3dc5b',1,'LegendaryExplorerCore::Unreal']]],

@@ -1,5 +1,13 @@
 var NAVTREEINDEX122 =
 {
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_signed_distanc5bfb12223b35e102afcb9dcee15c5163.html#ab4d32de5dd7a40d646c1751ca01dfdf7":[1,0,1,25,1,0,98,0,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_signed_distanc5bfb12223b35e102afcb9dcee15c5163.html#ab4d32de5dd7a40d646c1751ca01dfdf7":[2,0,0,25,1,0,98,0,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spherical_harm235f0587026dabc019961538b9061a92.html":[1,0,1,25,1,0,104,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spherical_harm235f0587026dabc019961538b9061a92.html":[2,0,0,25,1,0,104,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spherical_harm235f0587026dabc019961538b9061a92.html#a89d5d4269589e62f83e49bdae760f8a7":[1,0,1,25,1,0,104,0,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spherical_harm235f0587026dabc019961538b9061a92.html#a89d5d4269589e62f83e49bdae760f8a7":[2,0,0,25,1,0,104,0,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spherical_harm235f0587026dabc019961538b9061a92.html#abd373c706164b51f5f68bc192a3a0a01":[1,0,1,25,1,0,104,0,1],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spherical_harm235f0587026dabc019961538b9061a92.html#abd373c706164b51f5f68bc192a3a0a01":[2,0,0,25,1,0,104,0,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spot_light_pol5d972298ab5c9985042a33af830fc439.html":[1,0,1,25,1,0,106,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spot_light_pol5d972298ab5c9985042a33af830fc439.html":[2,0,0,25,1,0,106,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_spot_light_pol5d972298ab5c9985042a33af830fc439.html#a1b119ed8878fb03399eebe900ca239b4":[1,0,1,25,1,0,106,0,1],
@@ -241,13 +249,5 @@ var NAVTREEINDEX122 =
 "struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html":[1,0,1,25,18,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html":[2,0,0,25,18,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a143c5d5c88b0f278fc76cc8bc6e7439f":[1,0,1,25,18,0,4],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a143c5d5c88b0f278fc76cc8bc6e7439f":[2,0,0,25,18,0,4],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a20256e8471be6453f748b0e7cc699ecc":[1,0,1,25,18,0,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a20256e8471be6453f748b0e7cc699ecc":[2,0,0,25,18,0,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a42069abdb91eb64bab9c45edaab5842c":[1,0,1,25,18,0,2],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a42069abdb91eb64bab9c45edaab5842c":[2,0,0,25,18,0,2],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a4e6e22cd35b2db22e80e659c5fdbf62e":[1,0,1,25,18,0,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a4e6e22cd35b2db22e80e659c5fdbf62e":[2,0,0,25,18,0,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#aac66ebb16769a28b3b82416272d9eef7":[1,0,1,25,18,0,3],
-"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#aac66ebb16769a28b3b82416272d9eef7":[2,0,0,25,18,0,3]
+"struct_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package_1_1_header_struct.html#a143c5d5c88b0f278fc76cc8bc6e7439f":[2,0,0,25,18,0,4]
 };

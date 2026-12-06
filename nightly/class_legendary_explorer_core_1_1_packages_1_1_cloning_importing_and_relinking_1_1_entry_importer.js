@@ -38,7 +38,7 @@ var class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinki
     [ "GetPossibleAssociatedFiles", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#a11aab4adad437beeba3d4a07210abe99", null ],
     [ "GetBioXParentFiles", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#a3c5ad045c0bd478e14cfc69409c3dcfa", null ],
     [ "EnsureClassIsInFile", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#aed5747fe34549c3e75da3dd7ce8d50a9", null ],
-    [ "GetAllReferencesOfExport", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#aefec59169d0ae2b1b2a08af444a8177b", null ],
+    [ "GetAllReferencesOfExport", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#ad03f344e224aad2bb4a99b4c3a82f9da", null ],
     [ "TryResolveImport", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#a4a0db6ecd96e962acd14755e1a0a4e37", null ],
     [ "ConvertExportToImport", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#a54ddafd63c9a266a691a0fc38e8c2f41", null ],
     [ "ConvertExportsToImports", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_entry_importer.html#ace1f6c0e83f03579a2558715d0a87a64", null ]

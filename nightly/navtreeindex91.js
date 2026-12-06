@@ -1,5 +1,9 @@
 var NAVTREEINDEX91 =
 {
+"interface_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_i_vertex_shader_parameters_type.html":[2,0,0,25,1,0,126],
+"interface_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_i_vertex_shader_parameters_type.html#ad39f8533d2e82b6407879732a3b3bf84":[1,0,1,25,1,0,126,0],
+"interface_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_i_vertex_shader_parameters_type.html#ad39f8533d2e82b6407879732a3b3bf84":[2,0,0,25,1,0,126,0],
+"interface_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_i_key_funcs-2-g.html":[1,0,1,25,3,1],
 "interface_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_i_key_funcs-2-g.html":[2,0,0,25,3,1],
 "interface_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_i_key_funcs-2-g.html#a8cbef75b132d2326a6591b2828744156":[1,0,1,25,3,1,1],
 "interface_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_i_key_funcs-2-g.html#a8cbef75b132d2326a6591b2828744156":[2,0,0,25,3,1,1],
@@ -245,9 +249,5 @@ var NAVTREEINDEX91 =
 "namespace_legendary_explorer_core_1_1_compression.html":[1,0,1,2],
 "namespace_legendary_explorer_core_1_1_debug_tools.html":[1,0,1,3],
 "namespace_legendary_explorer_core_1_1_diagnostics.html":[1,0,1,4],
-"namespace_legendary_explorer_core_1_1_dialogue.html":[1,0,1,5],
-"namespace_legendary_explorer_core_1_1_game_filesystem.html":[1,0,1,6],
-"namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53":[1,0,1,6,19],
-"namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53a0ba87809bd425495d3cdc6248b1de175":[1,0,1,6,19,1],
-"namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53a313cce250e2838225a7e98d037f2675c":[1,0,1,6,19,5]
+"namespace_legendary_explorer_core_1_1_dialogue.html":[1,0,1,5]
 };

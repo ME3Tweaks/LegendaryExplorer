@@ -9,7 +9,7 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive =
     [ "ResolveLocalTextureGroups", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#a6cb77612fb67a8a27de11d8a9dacdb25", null ],
     [ "BuildResult", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#a4b7c62f96f21421b59553027f588e58a", null ],
     [ "Repack", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#a41b2ef177ef6bf166861e7d7787ba15d", null ],
-    [ "CreateFromT3DDirectory", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#a0aed8730228cc5ee2ab4a8940bf78bda", null ],
+    [ "CreateFromT3DDirectory", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#aa9d5ca9005ad188f61f735a34046a769", null ],
     [ "Dispose", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#a5fe798ca8e6d23199007fb89b910286a", null ],
     [ "Game", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#abdfa86b937cd9ace194ccf7f335c2f09", null ],
     [ "Blocks", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html#aa99824db29d56203fa9e027608b1d343", null ],

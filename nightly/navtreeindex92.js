@@ -1,5 +1,9 @@
 var NAVTREEINDEX92 =
 {
+"namespace_legendary_explorer_core_1_1_game_filesystem.html":[1,0,1,6],
+"namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53":[1,0,1,6,19],
+"namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53a0ba87809bd425495d3cdc6248b1de175":[1,0,1,6,19,1],
+"namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53a313cce250e2838225a7e98d037f2675c":[1,0,1,6,19,5],
 "namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53a8cfccaa80412ab13f5bfed3dda52787f":[1,0,1,6,19,2],
 "namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53adb3de5306eab8a487dc91cef634a20c6":[1,0,1,6,19,4],
 "namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53af1df0846b837d79d3fbee7fc06ac725d":[1,0,1,6,19,3],
@@ -245,9 +249,5 @@ var NAVTREEINDEX92 =
 "namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a8427238396095e126a81f42b6690b415":[1,0,1,19,27,7],
 "namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a87ace9eefd026fd57b2d6ba4dcb4cbda":[1,0,1,19,27,18],
 "namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a8a3ea40dfe4a24d98403898325537b65":[1,0,1,19,27,4],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a9852dd61aed3a5dd44d73a3aa08e1baa":[1,0,1,19,27,0],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564ab0bb305ef15b9ec3e91238c20c86428a":[1,0,1,19,27,6],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564abb5e2121559db2b414d00ef858050521":[1,0,1,19,27,17],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564acdda6a42847f060bf457e9ed3f06f373":[1,0,1,19,27,5],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564ad4a30316f2e5f2a7ba37af330b1250d5":[1,0,1,19,27,8]
+"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a9852dd61aed3a5dd44d73a3aa08e1baa":[1,0,1,19,27,0]
 };

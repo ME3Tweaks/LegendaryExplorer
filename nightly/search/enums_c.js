@@ -1,7 +1,7 @@
 var searchData=
 [
   ['materialexportlevel_0',['MaterialExportLevel',['../class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f.html#ad55c8495511b0b999007af622fb3992e',1,'LegendaryExplorerCore::Unreal::GLTF']]],
-  ['materialvaluetype_1',['MaterialValueType',['../class_legendary_explorer_core_1_1_shaders_1_1_l_e3_material_shader_compiler.html#a5d3baa0cb9f2d2251d97e86ef2d46e8b',1,'LegendaryExplorerCore::Shaders::LE3MaterialShaderCompiler']]],
+  ['materialvaluetype_1',['MaterialValueType',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a67502a12b7d204c800f05212b4f3e21a',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler']]],
   ['me1opcodes_2',['ME1OpCodes',['../class_legendary_explorer_core_1_1_m_e1_1_1_unreal_1_1_unhood_bytecode_1_1_bytecode_reader.html#a84a9b59e853b47f7c7e32aab6c079fb5',1,'LegendaryExplorerCore::ME1::Unreal::UnhoodBytecode::BytecodeReader']]],
   ['mebrowserwheelsubpages_3',['MEBrowserWheelSubPages',['../namespace_legendary_explorer_core_1_1_unreal.html#a3ce2e0dfb1242ae6c1923edbe0ece3f0',1,'LegendaryExplorerCore::Unreal']]],
   ['megame_4',['MEGame',['../namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8',1,'LegendaryExplorerCore::Packages']]],

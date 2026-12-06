@@ -1,5 +1,9 @@
 var NAVTREEINDEX84 =
 {
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_declaration.html#a5ec705234dee36490255b9f765301c64":[1,0,1,26,4,1,66,0],
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_declaration.html#a5ec705234dee36490255b9f765301c64":[2,0,0,26,4,0,66,0],
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_declaration.html#ab6d9f1f9eb6ccd0a04eb1e8781ec7335":[1,0,1,26,4,1,66,2],
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_declaration.html#ab6d9f1f9eb6ccd0a04eb1e8781ec7335":[2,0,0,26,4,0,66,2],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_declaration.html#ae1ac923247bde0c888c81b071aacfaea":[1,0,1,26,4,1,66,1],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_declaration.html#ae1ac923247bde0c888c81b071aacfaea":[2,0,0,26,4,0,66,1],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_pre_op_reference.html":[1,0,1,26,4,1,67],
@@ -245,9 +249,5 @@ var NAVTREEINDEX84 =
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html":[1,0,1,26,4,1,85],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html":[2,0,0,26,4,0,85],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#a3709b7d1469134c07f9aaed238fc2a38":[1,0,1,26,4,1,85,0],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#a3709b7d1469134c07f9aaed238fc2a38":[2,0,0,26,4,0,85,0],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#a790796b0b4c35872184c4fa444d86205":[1,0,1,26,4,1,85,1],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#a790796b0b4c35872184c4fa444d86205":[2,0,0,26,4,0,85,1],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#ab01fba3faaac6717ffd0714bb3bea564":[1,0,1,26,4,1,85,3],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#ab01fba3faaac6717ffd0714bb3bea564":[2,0,0,26,4,0,85,3]
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_switch_statement.html#a3709b7d1469134c07f9aaed238fc2a38":[2,0,0,26,4,0,85,0]
 };

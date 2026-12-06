@@ -119,7 +119,9 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('struct_legenda
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
 <tr class="memitem:a0241a9ee685365b342b4da772fbe354b" id="r_a0241a9ee685365b342b4da772fbe354b"><td class="memItemLeft">void&#160;</td><td class="memItemRight"><a class="el" href="#a0241a9ee685365b342b4da772fbe354b">RecomputeLE3UniformParameterValidity</a> ()</td></tr>
-<tr class="memdesc:a0241a9ee685365b342b4da772fbe354b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds the two LE3 validity flags for newly bound parameters. Native 0x7ff74ab37e30 accepts empty arrays, otherwise requires consecutive expression indices and 16-byte registers in one buffer. This must not run implicitly while loading existing shaders.  <br /></td></tr>
+<tr class="memdesc:a0241a9ee685365b342b4da772fbe354b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds the LE3 validity flags for newly bound parameters.  <br /></td></tr>
+<tr class="memitem:a860852ac88c0704148e761f7abe45f06" id="r_a860852ac88c0704148e761f7abe45f06"><td class="memItemLeft">void&#160;</td><td class="memItemRight"><a class="el" href="#a860852ac88c0704148e761f7abe45f06">RecomputeUniformParameterValidity</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game)</td></tr>
+<tr class="memdesc:a860852ac88c0704148e761f7abe45f06"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds the cached uniform-parameter validity flags (and LE1/LE2 vector start index) for newly bound parameters. Accepts empty arrays, otherwise requires consecutive expression indices and contiguous registers in one buffer (16-byte packed scalar vectors in LE3; 4-byte unpacked scalars in LE1/LE2). Must not run implicitly while loading.  <br /></td></tr>
 <tr class="memitem:a2c9997c4b78ce2b96879066fcadb5830" id="r_a2c9997c4b78ce2b96879066fcadb5830"><td class="memItemLeft">void&#160;</td><td class="memItemRight"><a class="el" href="#a2c9997c4b78ce2b96879066fcadb5830">Serialize</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_serializing_container.html">SerializingContainer</a> sc)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-attribs" class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
@@ -156,8 +158,10 @@ Public Attributes</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 id="header-properties" class="groupheader"><a id="properties" name="properties"></a>
 Properties</h2></td></tr>
 <tr class="memitem:aae353479b4ad10682a510005a12e2688" id="r_aae353479b4ad10682a510005a12e2688"><td class="memItemLeft">readonly bool&#160;</td><td class="memItemRight"><a class="el" href="#aae353479b4ad10682a510005a12e2688">HasContiguousPixelScalarParameters</a><code> [get]</code></td></tr>
-<tr class="memdesc:aae353479b4ad10682a510005a12e2688"><td class="mdescLeft">&#160;</td><td class="mdescRight">LE3's cached contiguous-register checks. Loading preserves the serialized values.  <br /></td></tr>
+<tr class="memdesc:aae353479b4ad10682a510005a12e2688"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cached contiguous-register checks. Loading preserves the serialized values.  <br /></td></tr>
 <tr class="memitem:a545bc8b31afe7a6752428299ba8901ca" id="r_a545bc8b31afe7a6752428299ba8901ca"><td class="memItemLeft">readonly bool&#160;</td><td class="memItemRight"><a class="el" href="#a545bc8b31afe7a6752428299ba8901ca">HasContiguousPixelVectorParameters</a><code> [get]</code></td></tr>
+<tr class="memitem:a7481aac488708ab84383e350836cbd7d" id="r_a7481aac488708ab84383e350836cbd7d"><td class="memItemLeft">readonly int&#160;</td><td class="memItemRight"><a class="el" href="#a7481aac488708ab84383e350836cbd7d">LE1LE2UniformPixelVectorStartIndex</a><code> [get]</code></td></tr>
+<tr class="memdesc:a7481aac488708ab84383e350836cbd7d"><td class="mdescLeft">&#160;</td><td class="mdescRight">LE1/LE2 index of the first vector entry in the combined serialized uniform parameter array, or -1 if none.  <br /></td></tr>
 </table>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
 <a id="a0241a9ee685365b342b4da772fbe354b" name="a0241a9ee685365b342b4da772fbe354b"></a>
@@ -183,7 +187,34 @@ Properties</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Rebuilds the two LE3 validity flags for newly bound parameters. Native 0x7ff74ab37e30 accepts empty arrays, otherwise requires consecutive expression indices and 16-byte registers in one buffer. This must not run implicitly while loading existing shaders. </p>
+<p>Rebuilds the LE3 validity flags for newly bound parameters. </p>
+
+</div>
+</div>
+<a id="a860852ac88c0704148e761f7abe45f06" name="a860852ac88c0704148e761f7abe45f06"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a860852ac88c0704148e761f7abe45f06">&#9670;&#160;</a></span>RecomputeUniformParameterValidity()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.BinaryConverters.Shaders.FMaterialPixelShaderParameters.RecomputeUniformParameterValidity </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Rebuilds the cached uniform-parameter validity flags (and LE1/LE2 vector start index) for newly bound parameters. Accepts empty arrays, otherwise requires consecutive expression indices and contiguous registers in one buffer (16-byte packed scalar vectors in LE3; 4-byte unpacked scalars in LE1/LE2). Must not run implicitly while loading. </p>
 
 </div>
 </div>
@@ -626,7 +657,7 @@ Properties</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>LE3's cached contiguous-register checks. Loading preserves the serialized values. </p>
+<p>Cached contiguous-register checks. Loading preserves the serialized values. </p>
 
 </div>
 </div>
@@ -649,6 +680,30 @@ Properties</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="a7481aac488708ab84383e350836cbd7d" name="a7481aac488708ab84383e350836cbd7d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7481aac488708ab84383e350836cbd7d">&#9670;&#160;</a></span>LE1LE2UniformPixelVectorStartIndex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">readonly int LegendaryExplorerCore.Unreal.BinaryConverters.Shaders.FMaterialPixelShaderParameters.LE1LE2UniformPixelVectorStartIndex</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel get">get</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>LE1/LE2 index of the first vector entry in the combined serialized uniform parameter array, or -1 if none. </p>
 
 </div>
 </div>

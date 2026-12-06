@@ -1,5 +1,9 @@
 var NAVTREEINDEX70 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#adc963b6444b27f664abe0f9e70bf29a0":[1,0,1,25,2,8,8],
+"class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#adc963b6444b27f664abe0f9e70bf29a0":[2,0,0,25,2,8,8],
+"class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#add878797570c897120e6fe24ad946fea":[1,0,1,25,2,8,36],
+"class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#add878797570c897120e6fe24ad946fea":[2,0,0,25,2,8,36],
 "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#ae8384fb889959a9d59d00c9b731fe17c":[1,0,1,25,2,8,34],
 "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#ae8384fb889959a9d59d00c9b731fe17c":[2,0,0,25,2,8,34],
 "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#af02084584df09c4d1d8efd94d083fb7c":[1,0,1,25,2,8,30],
@@ -245,9 +249,5 @@ var NAVTREEINDEX70 =
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#afe019c3c24fa372e4bca9fb565b8bfd7":[1,0,1,25,16,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#afe019c3c24fa372e4bca9fb565b8bfd7":[2,0,0,25,16,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html":[1,0,1,25,18],
-"class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html":[2,0,0,25,18],
-"class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html#a0531d70e557866e580162da033af7122":[1,0,1,25,18,27],
-"class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html#a0531d70e557866e580162da033af7122":[2,0,0,25,18,27],
-"class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html#a119fc0b3b6ac18b8191438d3c197fdab":[1,0,1,25,18,7],
-"class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html#a119fc0b3b6ac18b8191438d3c197fdab":[2,0,0,25,18,7]
+"class_legendary_explorer_core_1_1_unreal_1_1_d_l_c_package.html":[2,0,0,25,18]
 };

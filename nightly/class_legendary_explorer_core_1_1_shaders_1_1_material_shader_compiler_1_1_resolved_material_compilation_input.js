@@ -1,0 +1,10 @@
+var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input =
+[
+    [ "ResolvedMaterialCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#a822e3d54f20df946c58e0c7993af35ee", null ],
+    [ "GetStaticParametersSnapshot", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#a235517df84277e12854394dd23900c62", null ],
+    [ "BaseMaterial", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#a07d7335b49d0c1bf4334dd0dbf2d8440", null ],
+    [ "RequestedMaterialInstance", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#a1032e3984064ccdabde0e83a6acc05b4", null ],
+    [ "RequestedMaterial", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#acf62cc04b7bfba0a23360ae3ed882843", null ],
+    [ "EngineDefaultTexture", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#a548018fafb6f53adfede013e0199ae19", null ],
+    [ "WorldDefaultTexture", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html#a0fc81b4820cdf21aa1a34e58d1f5e37e", null ]
+];

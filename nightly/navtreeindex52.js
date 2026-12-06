@@ -1,5 +1,9 @@
 var NAVTREEINDEX52 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#a13990e2c28d80425a51e39c7c1dd6d8f":[1,0,1,25,1,86,3],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#a13990e2c28d80425a51e39c7c1dd6d8f":[2,0,0,25,1,86,3],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#a405e09ffae0750bac2c429713824bdef":[1,0,1,25,1,86,1],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#a405e09ffae0750bac2c429713824bdef":[2,0,0,25,1,86,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#ae4b55d8590657e0560b753fd98ff273c":[1,0,1,25,1,86,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#ae4b55d8590657e0560b753fd98ff273c":[2,0,0,25,1,86,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_light_map__5.html#ae5d0b9ee8269a15b982ed4349579ad4b":[1,0,1,25,1,86,2],
@@ -166,8 +170,8 @@ var NAVTREEINDEX52 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource.html#af7b91445f56d44ff51f98053720bc965":[2,0,0,25,1,93,19],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html":[1,0,1,25,1,93,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html":[2,0,0,25,1,93,0],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a362c24cab3d25db6c03c93bad35bd22d":[1,0,1,25,1,93,0,4],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a362c24cab3d25db6c03c93bad35bd22d":[2,0,0,25,1,93,0,4],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a401907a12dba805d3c0678170661bfee":[1,0,1,25,1,93,0,4],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a401907a12dba805d3c0678170661bfee":[2,0,0,25,1,93,0,4],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a8be2fd3d3c42b72978ee0086ed1268b8":[1,0,1,25,1,93,0,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a8be2fd3d3c42b72978ee0086ed1268b8":[2,0,0,25,1,93,0,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#aaec3bec671c4d061c7b2e6c6d88a11b9":[1,0,1,25,1,93,0,3],
@@ -245,9 +249,5 @@ var NAVTREEINDEX52 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#a627a0786533d08e839cb2bb59cbc081c":[1,0,1,25,1,98,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#a627a0786533d08e839cb2bb59cbc081c":[2,0,0,25,1,98,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#a99764bc22a8a0eab9fb74870dd06c4d9":[1,0,1,25,1,98,2],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#a99764bc22a8a0eab9fb74870dd06c4d9":[2,0,0,25,1,98,2],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#ab4117864f39811786df7e656bb0d25f9":[1,0,1,25,1,98,5],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#ab4117864f39811786df7e656bb0d25f9":[2,0,0,25,1,98,5],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#ad78ab935634869dcd7b071b831a22e56":[1,0,1,25,1,98,4],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#ad78ab935634869dcd7b071b831a22e56":[2,0,0,25,1,98,4]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_uniform_expression_binary_op.html#a99764bc22a8a0eab9fb74870dd06c4d9":[2,0,0,25,1,98,2]
 };

@@ -179,8 +179,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a3c5ad045c0bd478e14cfc69409c3dcfa" id="r_a3c5ad045c0bd478e14cfc69409c3dcfa"><td class="memItemLeft">static List&lt; string &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a3c5ad045c0bd478e14cfc69409c3dcfa">GetBioXParentFiles</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string filenameWithoutExtension, bool includeNonBioPTiers, bool includeLocalizations, string bioFileExt, string localization)</td></tr>
 <tr class="memdesc:a3c5ad045c0bd478e14cfc69409c3dcfa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets the possible parent files of the specified package name according to the BioWare tier system.  <br /></td></tr>
 <tr class="memitem:aed5747fe34549c3e75da3dd7ce8d50a9" id="r_aed5747fe34549c3e75da3dd7ce8d50a9"><td class="memItemLeft">static <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#aed5747fe34549c3e75da3dd7ce8d50a9">EnsureClassIsInFile</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> pcc, string className, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_options_package.html">RelinkerOptionsPackage</a> rop, string gamePathOverride=null)</td></tr>
-<tr class="memitem:aefec59169d0ae2b1b2a08af444a8177b" id="r_aefec59169d0ae2b1b2a08af444a8177b"><td class="memItemLeft">static List&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#aefec59169d0ae2b1b2a08af444a8177b">GetAllReferencesOfExport</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, bool includeLink=false)</td></tr>
-<tr class="memdesc:aefec59169d0ae2b1b2a08af444a8177b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets a recursive list of things the specified export references.  <br /></td></tr>
+<tr class="memitem:ad03f344e224aad2bb4a99b4c3a82f9da" id="r_ad03f344e224aad2bb4a99b4c3a82f9da"><td class="memItemLeft">static IEnumerable&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#ad03f344e224aad2bb4a99b4c3a82f9da">GetAllReferencesOfExport</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, bool includeLink=false, HashSet&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; sharedVisited=null)</td></tr>
+<tr class="memdesc:ad03f344e224aad2bb4a99b4c3a82f9da"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets a recursive list of things the specified export references.  <br /></td></tr>
 <tr class="memitem:a4a0db6ecd96e962acd14755e1a0a4e37" id="r_a4a0db6ecd96e962acd14755e1a0a4e37"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a4a0db6ecd96e962acd14755e1a0a4e37">TryResolveImport</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_import_entry.html">ImportEntry</a> importEntry, out <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_package_cache.html">PackageCache</a> cache=null, string localization=@&quot;INT&quot;, bool unsafeLoad=false, IEnumerable&lt; string &gt; localDirFiles=null, Func&lt; string, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_package_cache.html">PackageCache</a>, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> &gt; fileResolver=null)</td></tr>
 <tr class="memdesc:a4a0db6ecd96e962acd14755e1a0a4e37"><td class="mdescLeft">&#160;</td><td class="mdescRight">Attempts to resolve the specified import and returns true or false if it did.  <br /></td></tr>
 <tr class="memitem:a54ddafd63c9a266a691a0fc38e8c2f41" id="r_a54ddafd63c9a266a691a0fc38e8c2f41"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_import_entry.html">ImportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#a54ddafd63c9a266a691a0fc38e8c2f41">ConvertExportToImport</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, string forcedPackageFile=null)</td></tr>
@@ -1419,8 +1419,8 @@ Static Public Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="aefec59169d0ae2b1b2a08af444a8177b" name="aefec59169d0ae2b1b2a08af444a8177b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aefec59169d0ae2b1b2a08af444a8177b">&#9670;&#160;</a></span>GetAllReferencesOfExport()</h2>
+<a id="ad03f344e224aad2bb4a99b4c3a82f9da" name="ad03f344e224aad2bb4a99b4c3a82f9da"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad03f344e224aad2bb4a99b4c3a82f9da">&#9670;&#160;</a></span>GetAllReferencesOfExport()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1429,14 +1429,19 @@ Static Public Member Functions</h2></td></tr>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">List&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; LegendaryExplorerCore.Packages.CloningImportingAndRelinking.EntryImporter.GetAllReferencesOfExport </td>
+          <td class="memname">IEnumerable&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; LegendaryExplorerCore.Packages.CloningImportingAndRelinking.EntryImporter.GetAllReferencesOfExport </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>export</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>includeLink</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>&#160;)</td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>includeLink</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">HashSet&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>sharedVisited</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -1451,6 +1456,7 @@ Static Public Member Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramname">export</td><td>The export to check</td></tr>
     <tr><td class="paramname">includeLink</td><td>If the link should be included, which can sometimes pull in way more stuff than you want</td></tr>
+    <tr><td class="paramname">sharedVisited</td><td>A shared visited set. When used, this method will only return referenced entries that are not already in this set.</td></tr>
   </table>
   </dd>
 </dl>

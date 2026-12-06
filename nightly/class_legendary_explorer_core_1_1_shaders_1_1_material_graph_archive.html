@@ -146,8 +146,8 @@ Public Member Functions</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
-<tr class="memitem:a0aed8730228cc5ee2ab4a8940bf78bda" id="r_a0aed8730228cc5ee2ab4a8940bf78bda"><td class="memItemLeft">static <a class="el" href="#a4b7c62f96f21421b59553027f588e58a">BuildResult</a>&#160;</td><td class="memItemRight"><a class="el" href="#a0aed8730228cc5ee2ab4a8940bf78bda">CreateFromT3DDirectory</a> (string sourceDirectory, string archivePath, string gameRoot=null, Action&lt; <a class="el" href="#aed34abcb600d0b7267024eeb32ddd47a">GraphBlock</a> &gt; blockCompleted=null)</td></tr>
-<tr class="memdesc:a0aed8730228cc5ee2ab4a8940bf78bda"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compiles a MaterialExport tree to binary graphs and reports individual import failures.  <br /></td></tr>
+<tr class="memitem:aa9d5ca9005ad188f61f735a34046a769" id="r_aa9d5ca9005ad188f61f735a34046a769"><td class="memItemLeft">static <a class="el" href="#a4b7c62f96f21421b59553027f588e58a">BuildResult</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa9d5ca9005ad188f61f735a34046a769">CreateFromT3DDirectory</a> (string sourceDirectory, string archivePath, string gameRoot=null, Action&lt; <a class="el" href="#aed34abcb600d0b7267024eeb32ddd47a">GraphBlock</a> &gt; blockCompleted=null, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game=MEGame.LE3, Func&lt; string, string,(string SourcePackage, string ObjectPath)?&gt; resolveSourceGraph=null)</td></tr>
+<tr class="memdesc:aa9d5ca9005ad188f61f735a34046a769"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compiles a MaterialExport tree to binary graphs and reports individual import failures.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-attribs" class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
@@ -426,8 +426,8 @@ Properties</h2></td></tr>
 
 </div>
 </div>
-<a id="a0aed8730228cc5ee2ab4a8940bf78bda" name="a0aed8730228cc5ee2ab4a8940bf78bda"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0aed8730228cc5ee2ab4a8940bf78bda">&#9670;&#160;</a></span>CreateFromT3DDirectory()</h2>
+<a id="aa9d5ca9005ad188f61f735a34046a769" name="aa9d5ca9005ad188f61f735a34046a769"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa9d5ca9005ad188f61f735a34046a769">&#9670;&#160;</a></span>CreateFromT3DDirectory()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -453,7 +453,17 @@ Properties</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; <a class="el" href="#aed34abcb600d0b7267024eeb32ddd47a">GraphBlock</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>blockCompleted</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+          <td class="paramtype">Action&lt; <a class="el" href="#aed34abcb600d0b7267024eeb32ddd47a">GraphBlock</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>blockCompleted</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span><span class="paramdefsep"> = </span><span class="paramdefval">MEGame::LE3</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; string, string,(string SourcePackage, string ObjectPath)?&gt;</td>          <td class="paramname"><span class="paramname"><em>resolveSourceGraph</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
         </tr>
       </table>
   </td>

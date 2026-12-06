@@ -1,5 +1,9 @@
 var NAVTREEINDEX42 =
 {
+"class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#ac494f00222b81c53118ab6bc0e342221":[1,0,1,20,1,15],
+"class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#ac494f00222b81c53118ab6bc0e342221":[2,0,0,20,1,15],
+"class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#acaec2dd9e0dda681f4a3f14991602803":[1,0,1,20,1,16],
+"class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#acaec2dd9e0dda681f4a3f14991602803":[2,0,0,20,1,16],
 "class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#aced3f1e545d479c0bdf796081be278e1":[1,0,1,20,1,24],
 "class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#aced3f1e545d479c0bdf796081be278e1":[2,0,0,20,1,24],
 "class_legendary_explorer_core_1_1_sharp_d_x_1_1_math_util.html#ad030f473ac30e22183df9f196860ab59":[1,0,1,20,1,7],
@@ -245,9 +249,5 @@ var NAVTREEINDEX42 =
 "class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a1af91041c6e2a7dd29c93ab460be5fdd":[1,0,1,23,1,3,6],
 "class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a1af91041c6e2a7dd29c93ab460be5fdd":[2,0,0,23,1,3,6],
 "class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a31d28af4f2268bc71fda766b8d5440e9":[1,0,1,23,1,3,7],
-"class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a31d28af4f2268bc71fda766b8d5440e9":[2,0,0,23,1,3,7],
-"class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a435796e8ad9b8e5ce5766d20986baee9":[1,0,1,23,1,3,4],
-"class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a435796e8ad9b8e5ce5766d20986baee9":[2,0,0,23,1,3,4],
-"class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a77222db5b0a4d8eeab6c2263a7f1a8ca":[1,0,1,23,1,3,3],
-"class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a77222db5b0a4d8eeab6c2263a7f1a8ca":[2,0,0,23,1,3,3]
+"class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_m_e2_m_e3_t_l_k_base.html#a31d28af4f2268bc71fda766b8d5440e9":[2,0,0,23,1,3,7]
 };

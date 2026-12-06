@@ -1,5 +1,9 @@
 var NAVTREEINDEX45 =
 {
+"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a527697c835c8d29fcb06dc853ef6ab30":[1,0,1,22,6,0,68],
+"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a527697c835c8d29fcb06dc853ef6ab30":[2,0,0,22,6,0,68],
+"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a538557e30b89bc9c83f2a07cd9358e6c":[1,0,1,22,6,0,66],
+"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a538557e30b89bc9c83f2a07cd9358e6c":[2,0,0,22,6,0,66],
 "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a53a4c970b36e5e0760b5d709b8ca8099":[1,0,1,22,6,0,33],
 "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a53a4c970b36e5e0760b5d709b8ca8099":[2,0,0,22,6,0,33],
 "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a53de4cc7ded095ad88594a34de1852b3":[1,0,1,22,6,0,88],
@@ -245,9 +249,5 @@ var NAVTREEINDEX45 =
 "class_legendary_explorer_core_1_1_u_d_k_1_1_convert_to_u_d_k.html#aaab4c117bb0b812a6679828a4071e6e7":[1,0,1,24,0,2],
 "class_legendary_explorer_core_1_1_u_d_k_1_1_convert_to_u_d_k.html#aaab4c117bb0b812a6679828a4071e6e7":[2,0,0,24,0,2],
 "class_legendary_explorer_core_1_1_u_d_k_1_1_convert_to_u_d_k.html#af6215733d2c2c30c2e339de2340cad64":[1,0,1,24,0,4],
-"class_legendary_explorer_core_1_1_u_d_k_1_1_convert_to_u_d_k.html#af6215733d2c2c30c2e339de2340cad64":[2,0,0,24,0,4],
-"class_legendary_explorer_core_1_1_u_d_k_1_1_lighting_import_setup.html":[1,0,1,24,1],
-"class_legendary_explorer_core_1_1_u_d_k_1_1_lighting_import_setup.html":[2,0,0,24,1],
-"class_legendary_explorer_core_1_1_u_d_k_1_1_lighting_import_setup.html#a0d85a242878c765efe1e8576903d1a6a":[1,0,1,24,1,8],
-"class_legendary_explorer_core_1_1_u_d_k_1_1_lighting_import_setup.html#a0d85a242878c765efe1e8576903d1a6a":[2,0,0,24,1,8]
+"class_legendary_explorer_core_1_1_u_d_k_1_1_convert_to_u_d_k.html#af6215733d2c2c30c2e339de2340cad64":[2,0,0,24,0,4]
 };

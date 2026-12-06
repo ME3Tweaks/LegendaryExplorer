@@ -4,5 +4,5 @@ var class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_
     [ "TextureIndex", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#ab9636a318292edf355df3bcf7f44cec2", null ],
     [ "UScale", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#ab859c39fcb7b7517822b206eb7d22b3c", null ],
     [ "VScale", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#aaec3bec671c4d061c7b2e6c6d88a11b9", null ],
-    [ "Unk", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a362c24cab3d25db6c03c93bad35bd22d", null ]
+    [ "MaterialPropertyMask", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource_1_1_texture_lookup.html#a401907a12dba805d3c0678170661bfee", null ]
 ];
