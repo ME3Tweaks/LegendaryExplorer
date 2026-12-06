@@ -210,7 +210,7 @@ public sealed class LightmassMaterialCapture : IDisposable
 
         effect.PixelShaderResources.Reset();
         PixelShader ps = context.GetCachedPixelShader(pixelShader.Guid, pixelShader.ShaderByteCode);
-        (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode);
+        (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode, proxy.VertexInputElements);
         effect.PrepDraw(dc, vs, ps, inputLayout, noBlending);
         dc.InputAssembler.SetVertexBuffers(MeshStaticLighting.VertexStreamSlot, new VertexBufferBinding(null, MeshStaticLighting.VertexStreamStride, 0));
         proxy.UpdateShaderParams(effect.VertexShaderConstantBuffer, effect.PixelShaderConstantBuffer, context, quad, vertexShader, pixelShader,

@@ -700,16 +700,14 @@ public sealed class LightAttenuationRenderer : IDisposable
         try
         {
             effect.PixelShaderResources.Reset();
-            var (vs, layout) = Context.GetCachedVertexShader(vertex.Guid, vertex.ShaderByteCode);
+            var (vs, layout) = Context.GetCachedVertexShader(vertex.Guid, vertex.ShaderByteCode, material.VertexInputElements);
             PixelShader ps = Context.GetCachedPixelShader(pixel.Guid, pixel.ShaderByteCode);
             effect.PrepDraw(ctx, vs, ps, layout, null);
             Span<byte> vb = effect.VertexShaderConstantBuffer;
             Span<byte> pb = effect.PixelShaderConstantBuffer;
             vb.Clear();
             pb.Clear();
-            if (vertex.VertexFactoryParameters.Parameters is not FLocalVertexFactoryShaderParameters vertexFactoryParameters)
-                throw new NotSupportedException($"{vertex.VertexFactoryParameters.VertexFactoryType} is not supported by the renderer");
-            vertexFactoryParameters.WriteValues(vb, Context, mesh, material);
+            vertex.VertexFactoryParameters.WriteValues(vb, Context, mesh, material);
             vertex.MaterialParameters.WriteValues(vb, Context, mesh, material);
             //in translated world space, like the vertex factory's positions
             vb.WriteVal(vertex.LightPosition, new Vector4(pass.LightPosition + effect.PreViewTranslation, 1));
@@ -741,7 +739,7 @@ public sealed class LightAttenuationRenderer : IDisposable
         try
         {
             effect.PixelShaderResources.Reset();
-            var (vs, layout) = Context.GetCachedVertexShader(vertex.Guid, vertex.ShaderByteCode);
+            var (vs, layout) = Context.GetCachedVertexShader(vertex.Guid, vertex.ShaderByteCode, material.VertexInputElements);
             PixelShader ps = pixel is not null
                 ? Context.GetCachedPixelShader(pixel.Guid, pixel.ShaderByteCode)
                 : DepthPixelShaderFor(vertex.Guid, shaders.DepthPixelShader);
@@ -750,7 +748,7 @@ public sealed class LightAttenuationRenderer : IDisposable
             Span<byte> pb = effect.PixelShaderConstantBuffer;
             vb.Clear();
             pb.Clear();
-            ((FLocalVertexFactoryShaderParameters)vertex.VertexFactoryParameters.Parameters).WriteValues(vb, Context, mesh, material);
+            vertex.VertexFactoryParameters.WriteValues(vb, Context, mesh, material);
             vertex.MaterialParameters.WriteValues(vb, Context, mesh, material);
             //the vertex factory's LocalToWorld includes the PreViewTranslation, so this removes it first (FShadowDepthVertexShader::SetParameters)
             vb.WriteVal(vertex.ProjectionMatrix, Matrix4x4.CreateTranslation(-effect.PreViewTranslation) * pass.WorldToShadow);

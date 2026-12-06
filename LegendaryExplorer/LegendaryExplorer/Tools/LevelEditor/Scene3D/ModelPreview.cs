@@ -239,7 +239,7 @@ file class LEShaderPreviewMaterial : ModelPreviewMaterial<LEVertex>
         if (vertexShader is null || pixelShader is null)
             return false;
         PixelShader ps = context.GetCachedPixelShader(pixelShader.Guid, pixelShader.ShaderByteCode);
-        (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode);
+        (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode, material.VertexInputElements);
         effect.PrepDraw(context.ImmediateContext, vs, ps, inputLayout, context.GetCachedBlendState(BlendDescription));
         //light-map UVs and samples. Unbound if there aren't any, since the shaders won't read them
         context.ImmediateContext.InputAssembler.SetVertexBuffers(MeshStaticLighting.VertexStreamSlot,
@@ -300,7 +300,7 @@ file class LEShaderPreviewMaterial : ModelPreviewMaterial<LEVertex>
             context.ImmediateContext.OutputMerger.SetDepthStencilState(context.LightPassDepthState);
             context.SetMeshRasterizerState(material.IsTwoSided, mesh.LocalToWorld.GetDeterminant() < 0);
             PixelShader ps = context.GetCachedPixelShader(pixelShader.Guid, pixelShader.ShaderByteCode);
-            (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode);
+            (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode, material.VertexInputElements);
             effect.PrepDraw(context.ImmediateContext, vs, ps, inputLayout, context.GetCachedBlendState(AdditiveBlendDescription));
             material.UpdateSHLightPassShaderParams(effect.VertexShaderConstantBuffer, effect.PixelShaderConstantBuffer, context, mesh, vertexShader, pixelShader,
                 incidentLighting);
@@ -400,7 +400,7 @@ file class LEShaderPreviewMaterial : ModelPreviewMaterial<LEVertex>
             context.ImmediateContext.OutputMerger.SetDepthStencilState(context.LightPassDepthState);
             context.SetMeshRasterizerState(material.IsTwoSided, mesh.LocalToWorld.GetDeterminant() < 0);
             PixelShader ps = context.GetCachedPixelShader(pixelShader.Guid, pixelShader.ShaderByteCode);
-            (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode);
+            (VertexShader vs, InputLayout inputLayout) = context.GetCachedVertexShader(vertexShader.Guid, vertexShader.ShaderByteCode, material.VertexInputElements);
             if (mesh.Decal is { } decal) context.SetDecalRasterizerState(decal, material.IsTwoSided, mesh.LocalToWorld.GetDeterminant() < 0);
             // The base pass already applied (1 - opacity) to the receiver. Extra translucent decal passes
             // multiply only the light contribution by opacity, preserving destination color and alpha.

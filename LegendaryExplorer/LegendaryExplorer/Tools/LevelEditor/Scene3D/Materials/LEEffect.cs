@@ -14,6 +14,8 @@ public unsafe class LEEffect : IDisposable
 {
     private readonly SharpDX.Direct3D11.Buffer VertexShaderGlobals;
     private readonly SharpDX.Direct3D11.Buffer VertexShaderConstants;
+    private readonly SharpDX.Direct3D11.Buffer VertexShaderBoneConstants;
+    private readonly SharpDX.Direct3D11.Buffer GpuSkinDefaultVertexBuffer;
     private readonly SharpDX.Direct3D11.Buffer PixelShaderGlobals;
     private readonly SharpDX.Direct3D11.Buffer PixelShaderConstants;
 
@@ -26,6 +28,25 @@ public unsafe class LEEffect : IDisposable
     private readonly BlendState HitProxyBlendState;
     private readonly DepthStencilState HitProxyDepthState;
     private const int HIT_PROXY_CONSTANT_BUFFER_SLOT = 3;
+    // Matches GpuSkinVertexFactory.usf (MAX_BONES = 75, VSBoneConstants : register(b3))
+    private const int MAX_BONES = 75;
+    private const int VS_BONE_CONSTANTS_SLOT = 3;
+    internal const int GPU_SKIN_VERTEX_STREAM_SLOT = 3;
+
+    /// <summary>
+    /// Vertex streams for FGPUSkinVertexFactory and FGPUSkinMorphVertexFactory shaders drawing an <see cref="LEVertex"/> mesh:
+    /// the mesh's own attributes in slot 0, plus constant identity bone weights and zero morph deltas in slot 3
+    /// </summary>
+    internal static readonly InputElement[] GpuSkinInputElements =
+    [
+        .. LEVertex.InputElements,
+        new InputElement("BLENDINDICES", 0, Format.R32G32B32A32_UInt, 0, GPU_SKIN_VERTEX_STREAM_SLOT, InputClassification.PerInstanceData, 0),
+        new InputElement("BLENDWEIGHT", 0, Format.R32G32B32A32_Float, 16, GPU_SKIN_VERTEX_STREAM_SLOT, InputClassification.PerInstanceData, 0),
+        new InputElement("TEXCOORD", 4, Format.R32G32B32A32_Float, 32, GPU_SKIN_VERTEX_STREAM_SLOT, InputClassification.PerInstanceData, 0),
+        new InputElement("TEXCOORD", 5, Format.R32G32B32A32_Float, 32, GPU_SKIN_VERTEX_STREAM_SLOT, InputClassification.PerInstanceData, 0),
+        new InputElement("TEXCOORD", 6, Format.R32G32B32A32_Float, 32, GPU_SKIN_VERTEX_STREAM_SLOT, InputClassification.PerInstanceData, 0),
+        new InputElement("TEXCOORD", 7, Format.R32G32B32_Float, 48, GPU_SKIN_VERTEX_STREAM_SLOT, InputClassification.PerInstanceData, 0),
+    ];
 
     // Reset whenever something else changes the context's bindings, see PixelShaderResourceBindings.
     public readonly PixelShaderResourceBindings PixelShaderResources = new();
@@ -62,6 +83,24 @@ public unsafe class LEEffect : IDisposable
         PixelShaderGlobals = new SharpDX.Direct3D11.Buffer(device, CONSTANT_BUFFER_MAX_SIZE, ResourceUsage.Default, BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
         VertexShaderConstants = new SharpDX.Direct3D11.Buffer(device, Utilities.SizeOf<LEVSConstants>(), ResourceUsage.Default, BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
         PixelShaderConstants = new SharpDX.Direct3D11.Buffer(device, Utilities.SizeOf<LEPSConstants>(), ResourceUsage.Default, BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
+
+        // Identity float4x3 bone matrices (column-major: 3 float4 registers per bone) for FGPUSkinVertexFactory shaders
+        var identityBones = new Vector4[MAX_BONES * 3];
+        for (int i = 0; i < MAX_BONES; i++)
+        {
+            identityBones[i * 3] = Vector4.UnitX;
+            identityBones[i * 3 + 1] = Vector4.UnitY;
+            identityBones[i * 3 + 2] = Vector4.UnitZ;
+        }
+        VertexShaderBoneConstants = SharpDX.Direct3D11.Buffer.Create(device, BindFlags.ConstantBuffer, identityBones, usage: ResourceUsage.Immutable);
+
+        // Constant per-instance defaults for GPU skin / morph inputs: bone 0 with weight 1, zero position delta, and 0.5 normal delta (TangentBias = x*2-1 -> 0)
+        var defaultGpuSkinVertex = new GpuSkinDefaultVertex
+        {
+            BlendWeights = Vector4.UnitX,
+            DeltaTangentZ = new Vector3(0.5f)
+        };
+        GpuSkinDefaultVertexBuffer = SharpDX.Direct3D11.Buffer.Create(device, BindFlags.VertexBuffer, [defaultGpuSkinVertex], usage: ResourceUsage.Immutable);
 
         VertexShaderConstantBufferAlloc = NativeMemory.Alloc(CONSTANT_BUFFER_MAX_SIZE);
         PixelShaderConstantBufferAlloc = NativeMemory.Alloc(CONSTANT_BUFFER_MAX_SIZE);
@@ -118,9 +157,11 @@ public unsafe class LEEffect : IDisposable
     {
         context.OutputMerger.SetBlendState(blendState);
         context.InputAssembler.InputLayout = inputLayout;
+        context.InputAssembler.SetVertexBuffers(GPU_SKIN_VERTEX_STREAM_SLOT, new VertexBufferBinding(GpuSkinDefaultVertexBuffer, GpuSkinDefaultVertex.Stride, 0));
         context.VertexShader.Set(vs);
         context.VertexShader.SetConstantBuffer(0, VertexShaderGlobals);
         context.VertexShader.SetConstantBuffer(1, VertexShaderConstants);
+        context.VertexShader.SetConstantBuffer(VS_BONE_CONSTANTS_SLOT, VertexShaderBoneConstants);
         context.PixelShader.Set(ps);
         context.PixelShader.SetConstantBuffer(0, PixelShaderGlobals);
         context.PixelShader.SetConstantBuffer(1, VertexShaderConstants);
@@ -236,6 +277,8 @@ public unsafe class LEEffect : IDisposable
             {
                 VertexShaderGlobals.Dispose();
                 VertexShaderConstants.Dispose();
+                VertexShaderBoneConstants.Dispose();
+                GpuSkinDefaultVertexBuffer.Dispose();
                 PixelShaderGlobals.Dispose();
                 PixelShaderConstants.Dispose();
                 HitProxyConstantBuffer.Dispose();
@@ -285,4 +328,15 @@ public struct LEPSConstants
     [FieldOffset(16 * 0)] public Vector4 ScreenPositionScaleBias;
     [FieldOffset(16 * 1)] public Vector4 MinZ_MaxZRatio;
     [FieldOffset(16 * 2)] public Vector4 DynamicScale;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuSkinDefaultVertex
+{
+    public uint BlendIndex0, BlendIndex1, BlendIndex2, BlendIndex3;
+    public Vector4 BlendWeights;
+    public Vector4 DeltaPosition;
+    public Vector3 DeltaTangentZ;
+    private float Padding;
+    public static unsafe int Stride = sizeof(GpuSkinDefaultVertex);
 }

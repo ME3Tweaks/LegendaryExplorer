@@ -139,7 +139,7 @@ internal sealed partial class MaterialGraphBuild
                 ResourceId = id, ResolvedStaticParameters = key, FriendlyName = instance.MemoryFullPath,
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata, GetFontTexturePages = assets.GetFontPages, ResolveDefaultObject = assets.GetDefaultObject,
-                SelectJobs = MaterialGraphBuildScopes.SelectJobs(scope)
+                SelectPlanJobs = MaterialGraphBuildScopes.SelectJobs(scope)
             }, new CompileProgress(p => progress?.Report($"{label} · {p.CompletedJobs}/{p.SelectedJobs} shaders")), token);
             token.ThrowIfCancellationRequested();
             if (result.Outcome != MaterialShaderCompileOutcome.SucceededFragment ||

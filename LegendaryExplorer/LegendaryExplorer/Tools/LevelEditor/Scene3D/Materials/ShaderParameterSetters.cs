@@ -643,7 +643,7 @@ internal static class ShaderParameterSetters
         buffer.WriteVal(p.FogStartDistance, Vector4.Zero);
     }
 
-    /// <summary>The vertex factory's values for the primitive (its Set and SetMesh): the local factory's (and its decal variant's), or the terrain's</summary>
+    /// <summary>The vertex factory's values for the primitive (its Set and SetMesh): the local factory's (and its decal variant's), GPU skin, or the terrain's</summary>
     public static void WriteValues(this FVertexFactoryParameterRef vertexFactory, Span<byte> buffer, MeshRenderContext context, IShaderPrimitive mesh, MaterialRenderProxy mat)
     {
         switch (vertexFactory.Parameters)
@@ -651,12 +651,36 @@ internal static class ShaderParameterSetters
             case FLocalVertexFactoryShaderParameters local:
                 local.WriteValues(buffer, context, mesh, mat);
                 break;
+            case FGPUSkinVertexFactoryShaderParameters gpuSkin when gpuSkin is not FGPUSkinDecalVertexFactoryShaderParameters:
+                gpuSkin.WriteValues(buffer, context, mesh);
+                break;
             case FTerrainVertexFactoryShaderParameters terrain when terrain is not FTerrainDecalVertexFactoryShaderParameters:
                 terrain.WriteValues(buffer, context, mesh);
                 break;
             default:
                 throw new NotSupportedException($"{vertexFactory.VertexFactoryType} is not supported by the renderer");
         }
+    }
+
+    // Matches LocalVertexFactory.usf's no-wound dummy value: MulMatrix(transpose(WoundEllipse), float4(pos, 1)) = (1, 0, 0), length = 1 -> (1, 0, 0, 1)
+    private static readonly Matrix4x4 NoWoundEllipse = new() { M14 = 1f };
+
+    /// <summary>
+    /// FGPUSkinVertexFactoryShaderParameters::Set and SetMesh, for an unskinned (or already CPU-skinned) mesh whose bone matrices are identity
+    /// (bound in VSBoneConstants by <see cref="LEEffect"/>) and whose positions are uncompressed
+    /// </summary>
+    public static void WriteValues(this FGPUSkinVertexFactoryShaderParameters p, Span<byte> buffer, MeshRenderContext context, IShaderPrimitive mesh)
+    {
+        buffer.WriteVal(p.LocalToWorld, TranslatedLocalToWorld(context, mesh));
+        // GpuSkinVertexFactory.usf packs LocalToWorldRotDeterminantFlip into WorldToLocal[3][0] (column 0's W, M14 in Matrix4x4)
+        Matrix4x4 worldToLocal = mesh.WorldToLocal;
+        worldToLocal.M14 = mesh.LocalToWorld.GetDeterminant() >= 0 ? 1f : -1f;
+        buffer.WriteVal(p.WorldToLocal, worldToLocal);
+        // LEVertex stores uncompressed positions directly, so UnpackedPosition = Position * 1 + 0
+        buffer.WriteVal(p.MeshOrigin, Vector3.Zero);
+        buffer.WriteVal(p.MeshExtension, Vector3.One);
+        buffer.WriteVal(p.WoundEllipse0, NoWoundEllipse);
+        buffer.WriteVal(p.WoundEllipse1, NoWoundEllipse);
     }
 
     /// <summary>

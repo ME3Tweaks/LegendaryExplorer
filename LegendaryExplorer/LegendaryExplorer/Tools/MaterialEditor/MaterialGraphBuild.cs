@@ -43,10 +43,18 @@ internal static class MaterialGraphBuildScopes
     public static bool IsPreview(this MaterialGraphBuildScope scope) => scope is MaterialGraphBuildScope.Preview or MaterialGraphBuildScope.LevelPreview;
 
     /// <summary>Which of the material's shaders a build of <paramref name="scope"/> compiles, or null for all of them</summary>
-    public static Func<Compiler.ShaderCompileTarget, bool> SelectJobs(MaterialGraphBuildScope scope) => scope switch
+    public static Func<Compiler.ShaderCompilePlan, Func<Compiler.ShaderCompileTarget, bool>> SelectJobs(MaterialGraphBuildScope scope) => scope switch
     {
-        MaterialGraphBuildScope.Preview => target => MaterialRenderProxy.IsAssetPreviewShader(target.ShaderTypeName, target.VertexFactoryTypeName),
-        MaterialGraphBuildScope.LevelPreview => target => MaterialRenderProxy.IsLevelEditorShader(target.ShaderTypeName, target.VertexFactoryTypeName),
+        MaterialGraphBuildScope.Preview => plan =>
+        {
+            string meshFactory = MaterialRenderProxy.SelectMeshVertexFactory(plan.Jobs.Select(job => (job.Target.ShaderTypeName, job.Target.VertexFactoryTypeName)));
+            return target => MaterialRenderProxy.IsAssetPreviewShader(target.ShaderTypeName, target.VertexFactoryTypeName, meshFactory);
+        },
+        MaterialGraphBuildScope.LevelPreview => plan =>
+        {
+            string meshFactory = MaterialRenderProxy.SelectMeshVertexFactory(plan.Jobs.Select(job => (job.Target.ShaderTypeName, job.Target.VertexFactoryTypeName)));
+            return target => MaterialRenderProxy.IsLevelEditorShader(target.ShaderTypeName, target.VertexFactoryTypeName, meshFactory);
+        },
         _ => null
     };
 }
@@ -234,7 +242,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                 GetTextureMetadata = assets.GetTextureMetadata,
                 GetFontTexturePages = assets.GetFontPages,
                 ResolveDefaultObject = assets.GetDefaultObject,
-                SelectJobs = MaterialGraphBuildScopes.SelectJobs(scope)
+                SelectPlanJobs = MaterialGraphBuildScopes.SelectJobs(scope)
             }, new CompileProgress(p => progress?.Report(
                 $"{label} · {p.CompletedJobs}/{p.SelectedJobs} shaders")), token);
             token.ThrowIfCancellationRequested();

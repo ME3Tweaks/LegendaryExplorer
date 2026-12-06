@@ -18,10 +18,14 @@ namespace LegendaryExplorer.Tools.LevelEditor.Scene3D;
 public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
 {
     internal const string VERTEX_FACTORY_TYPE_NAME = "FLocalVertexFactory";
+    internal const string GpuSkinVertexFactoryTypeName = "FGPUSkinVertexFactory";
+    internal const string GpuSkinMorphVertexFactoryTypeName = "FGPUSkinMorphVertexFactory";
     internal const string TerrainVertexFactoryTypeName = "FTerrainVertexFactory";
+    private static readonly string[] LocalFallbackVertexFactoryTypes = [GpuSkinVertexFactoryTypeName, GpuSkinMorphVertexFactoryTypeName];
+    private static readonly string[] MeshVertexFactoryPreference = [VERTEX_FACTORY_TYPE_NAME, .. LocalFallbackVertexFactoryTypes];
     internal string VertexFactoryType { get; set; } = VERTEX_FACTORY_TYPE_NAME;
-    /// <summary>The vertex streams the vertex factory's shaders read, for <see cref="MeshRenderContext.GetCachedVertexShader"/>. Null for FLocalVertexFactory's</summary>
-    internal InputElement[] VertexInputElements { get; }
+    /// <summary>The vertex streams the vertex factory's shaders read, for <see cref="MeshRenderContext.GetCachedVertexShader"/>. Null for FLocalVertexFactory's, populated for FGPUSkinVertexFactory's</summary>
+    internal InputElement[] VertexInputElements { get; private set; }
 
     /// <summary>Where a material's shaders are cached: the package to look in first, and the key (see <see cref="ShaderCacheManipulator.GetShaderMapId"/>)</summary>
     private sealed record ShaderMapSource(IMEPackage Package, StaticParameterSet Id, string Name);
@@ -88,10 +92,53 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     internal static readonly string[] ShaderTypeNames = GetShaderTypeNames(ELightMapType.LMT_None);
 
     /// <summary>
-    /// Whether a material's asset preview (<see cref="AssetPreviewScene"/>, a light-map-less surface with no level lights) can draw with this shader:
-    /// one of the base pass and shadow depth shaders <see cref="LoadShaders"/> reads, for FLocalVertexFactory. Light pass shaders are only for level lights
+    /// Which mesh vertex factory the renderer will draw with from <paramref name="targets"/>: FLocalVertexFactory if it has a usable base pass pair,
+    /// otherwise FGPUSkinVertexFactory, then FGPUSkinMorphVertexFactory. Returns FLocalVertexFactory if none are present.
     /// </summary>
-    internal static bool IsAssetPreviewShader(string shaderTypeName, string vertexFactoryTypeName) => vertexFactoryTypeName == VERTEX_FACTORY_TYPE_NAME &&
+    internal static string SelectMeshVertexFactory(IEnumerable<(string ShaderTypeName, string VertexFactoryTypeName)> targets)
+    {
+        Dictionary<string, HashSet<string>> shadersByFactory = null;
+        foreach ((string shaderTypeName, string vertexFactoryTypeName) in targets)
+        {
+            if (vertexFactoryTypeName is not null && ShaderTypeNames.Contains(shaderTypeName))
+            {
+                shadersByFactory ??= new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                if (!shadersByFactory.TryGetValue(vertexFactoryTypeName, out HashSet<string> shaders))
+                {
+                    shadersByFactory[vertexFactoryTypeName] = shaders = new HashSet<string>(StringComparer.Ordinal);
+                }
+                shaders.Add(shaderTypeName);
+            }
+        }
+        if (shadersByFactory is not null)
+        {
+            foreach (string factory in MeshVertexFactoryPreference)
+            {
+                if (shadersByFactory.TryGetValue(factory, out HashSet<string> shaders) && HasUsableBasePassPair(shaders))
+                    return factory;
+            }
+        }
+        return VERTEX_FACTORY_TYPE_NAME;
+    }
+
+    private static bool HasUsableBasePassPair(HashSet<string> shaderTypes)
+    {
+        foreach (BasePassShaderTypes pair in LitShaderTypes)
+            if (shaderTypes.Contains(pair.VertexShaderType) && shaderTypes.Contains(pair.PixelShaderType))
+                return true;
+        foreach (BasePassShaderTypes pair in UnlitShaderTypes)
+            if (shaderTypes.Contains(pair.VertexShaderType) && shaderTypes.Contains(pair.PixelShaderType))
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a material's asset preview (<see cref="AssetPreviewScene"/>, a light-map-less surface with no level lights) can draw with this shader:
+    /// one of the base pass and shadow depth shaders <see cref="LoadShaders"/> reads, for <paramref name="meshVertexFactory"/>
+    /// (FLocalVertexFactory by default, or the GPU skin fallback chosen by <see cref="SelectMeshVertexFactory"/>). Light pass shaders are only for level lights
+    /// </summary>
+    internal static bool IsAssetPreviewShader(string shaderTypeName, string vertexFactoryTypeName,
+        string meshVertexFactory = VERTEX_FACTORY_TYPE_NAME) => vertexFactoryTypeName == meshVertexFactory &&
         (ShaderTypeNames.Contains(shaderTypeName) || shaderTypeName is ShadowDepthVertexShaderType or ShadowDepthPixelShaderType);
 
     internal const string DecalVertexFactoryTypeName = "FLocalDecalVertexFactory";
@@ -100,13 +147,15 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     /// Whether the Level Editor's renderer can draw a level's meshes, decals and lights with this shader of a material's: a base pass shader for any
     /// light-map type (<see cref="LoadShaders"/>), a shadow depth shader, a light pass for a point, spot or directional light with any static shadowing
     /// (<see cref="GetLightShaders"/>), the SH light pass (<see cref="GetSHLightPassShaders"/>) or a modulated shadow mesh shader
-    /// (<see cref="GetModShadowMeshShaders"/>), for a mesh (FLocalVertexFactory) or a decal (FLocalDecalVertexFactory); or, of the material's own shaders,
+    /// (<see cref="GetModShadowMeshShaders"/>), for a mesh (<paramref name="meshVertexFactory"/>) or a decal (FLocalDecalVertexFactory); or, of the material's own shaders,
     /// its light function's (<see cref="GetLightFunctionPixelShader"/>). Terrain is drawn with its own material resource, compiled apart from its materials'.
     /// What a level preview of a material's edit compiles: far fewer than its whole shader set
     /// </summary>
-    internal static bool IsLevelEditorShader(string shaderTypeName, string vertexFactoryTypeName) => vertexFactoryTypeName is null
+    internal static bool IsLevelEditorShader(string shaderTypeName, string vertexFactoryTypeName,
+        string meshVertexFactory = VERTEX_FACTORY_TYPE_NAME) => vertexFactoryTypeName is null
         ? shaderTypeName == LightFunctionShaderType
-        : vertexFactoryTypeName is VERTEX_FACTORY_TYPE_NAME or DecalVertexFactoryTypeName && LevelEditorShaderTypeNames.Contains(shaderTypeName);
+        : (vertexFactoryTypeName == meshVertexFactory || vertexFactoryTypeName == DecalVertexFactoryTypeName)
+          && LevelEditorShaderTypeNames.Contains(shaderTypeName);
 
     private const string LightFunctionShaderType = "FLightFunctionPixelShader";
 
@@ -570,14 +619,38 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
             //the shadow depth shaders are read in the same lookup, when the material has any to use (see PrepareShadowShaders)
             string[] shadowShaderTypes = !CastsShadowDepth ? [] : CastsMaskedShadow ? [ShadowDepthVertexShaderType, ShadowDepthPixelShaderType]
                 : HasUndisplacedVertices ? [] : [ShadowDepthVertexShaderType];
+            string[] requestedShaderTypes = [.. GetShaderTypeNames(LightMapType), .. shadowShaderTypes];
             (ShaderMap, Shader[] shaders) = ShaderCacheManipulator.GetMaterialShaderMapAndShaders(mat.Package, mat.Id, Context.GetSeekFreeShaderCache,
-                vertexFactoryShaders: true, [.. GetShaderTypeNames(LightMapType), .. shadowShaderTypes], VertexFactoryType);
+                vertexFactoryShaders: true, requestedShaderTypes, VertexFactoryType);
+            (UnrealVertexShader, UnrealPixelShader) = SelectShaders(shaders, IsUnlit, LightMapType, out bool usesLightMap);
+            // Some cooked skeletal-only materials (e.g. CombinedEffect_* materials) lack FLocalVertexFactory shaders; fall back to GPU skin factories
+            if ((UnrealVertexShader is null || UnrealPixelShader is null) && ShaderMap is not null && VertexFactoryType == VERTEX_FACTORY_TYPE_NAME)
+            {
+                foreach (string fallbackFactory in LocalFallbackVertexFactoryTypes)
+                {
+                    if (!ShaderMap.MeshShaderMaps.Any(m => m.VertexFactoryType.Name == fallbackFactory))
+                    {
+                        continue;
+                    }
+                    (_, Shader[] fallbackShaders) = ShaderCacheManipulator.GetMaterialShaderMapAndShaders(mat.Package, mat.Id, Context.GetSeekFreeShaderCache,
+                        vertexFactoryShaders: true, requestedShaderTypes, fallbackFactory);
+                    (Shader fallbackVs, Shader fallbackPs) = SelectShaders(fallbackShaders, IsUnlit, LightMapType, out bool fallbackUsesLightMap);
+                    if (fallbackVs is not null && fallbackPs is not null)
+                    {
+                        VertexFactoryType = fallbackFactory;
+                        VertexInputElements = LEEffect.GpuSkinInputElements;
+                        shaders = fallbackShaders;
+                        (UnrealVertexShader, UnrealPixelShader) = (fallbackVs, fallbackPs);
+                        usesLightMap = fallbackUsesLightMap;
+                        break;
+                    }
+                }
+            }
             SelectionColorIndex = Array.FindIndex(ShaderMap?.UniformPixelVectorExpressions ?? [],
                 expression => expression is MaterialUniformExpressionVectorParameter { ParameterName.Instanced: "SelectionColor" });
             ShadowDepthVertexShader = shaders.FirstOrDefault(shader => shader?.ShaderType.Name == ShadowDepthVertexShaderType);
             ShadowDepthPixelShader = shaders.FirstOrDefault(shader => shader?.ShaderType.Name == ShadowDepthPixelShaderType);
 
-            (UnrealVertexShader, UnrealPixelShader) = SelectShaders(shaders, IsUnlit, LightMapType, out bool usesLightMap);
             UsesLightMap = usesLightMap;
             if (usesLightMap)
             {
@@ -746,7 +819,11 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
                 //its shader map may lack only the base pass shaders that error is about, so the shadow shaders were still looked for
                 string baseShaderProblem = gameShaderError is null ? "" : $" (its other game shaders: {gameShaderError})";
                 (Shader vertex, Shader pixel) shaders = (ShadowDepthVertexShader, ShadowDepthPixelShader);
-                bool usable = shaders.vertex is TShadowDepthVertexShader { VertexFactoryParameters.Parameters: FLocalVertexFactoryShaderParameters };
+                bool usable = shaders.vertex is TShadowDepthVertexShader
+                {
+                    VertexFactoryParameters.Parameters: FLocalVertexFactoryShaderParameters
+                        or FGPUSkinVertexFactoryShaderParameters and not FGPUSkinDecalVertexFactoryShaderParameters
+                };
                 if (CastsMaskedShadow)
                 {
                     if (usable && shaders.pixel is TShadowDepthPixelShader ps)

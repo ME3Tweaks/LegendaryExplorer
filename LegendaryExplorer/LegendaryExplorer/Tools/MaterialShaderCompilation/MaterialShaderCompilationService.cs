@@ -83,6 +83,9 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         /// <summary>Optional: compiles only the planned jobs it selects (<see cref="Compiler.SelectJobs"/>), for a caller that
         /// needs only some of the shaders, such as a preview. The result is then never a complete shader set.</summary>
         public Func<Compiler.ShaderCompileTarget, bool> SelectJobs { get; init; }
+        /// <summary>Optional: inspects the full compile plan and returns a job filter (<see cref="Compiler.SelectJobs"/>),
+        /// e.g. so a preview compiles only the vertex factory the renderer will actually draw with. Applied before <see cref="SelectJobs"/>.</summary>
+        public Func<Compiler.ShaderCompilePlan, Func<Compiler.ShaderCompileTarget, bool>> SelectPlanJobs { get; init; }
     }
 
     public readonly record struct MaterialShaderCompileProgress(int CompletedJobs, int SelectedJobs, string CurrentTarget);
@@ -428,6 +431,8 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
             {
                 CompilePlan = compiler.BuildKnownSubsetCompilePlan(Translation, request.Resource,
                     request.EnvironmentContext, request.MaterialResourceShouldCache);
+                if (request.SelectPlanJobs != null && CompilePlan.Success && request.SelectPlanJobs(CompilePlan) is { } planFilter)
+                    CompilePlan = Compiler.SelectJobs(CompilePlan, planFilter);
                 if (request.SelectJobs != null) CompilePlan = Compiler.SelectJobs(CompilePlan, request.SelectJobs);
                 if (CompilePlan.Success)
                 {
