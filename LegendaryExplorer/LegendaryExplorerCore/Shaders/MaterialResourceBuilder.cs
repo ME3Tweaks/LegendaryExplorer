@@ -28,6 +28,8 @@ public static class MaterialResourceBuilder
     {
         ArgumentNullException.ThrowIfNull(translation);
         if (!translation.Success) throw new ArgumentException("A successful translation is required.", nameof(translation));
+        if (translation.TerrainCompilationInput != null)
+            throw new ArgumentException("Use BuildTerrain for terrain material translations.", nameof(translation));
         var textures = uniformExpressionTextures ?? translation.UniformExpressionTextures;
         if (textures.Count != translation.UniformExpressionTextures.Count)
             throw new ArgumentException("The destination texture list must map the translation's list one to one.", nameof(uniformExpressionTextures));
@@ -64,10 +66,65 @@ public static class MaterialResourceBuilder
             .OfType<MaterialUniformExpressionTextureParameter>().Select(u => u.ParameterName.Instanced).ToArray();
     }
 
+    /// <summary>
+    /// Builds a <see cref="TerrainMaterialResource"/> for one cached terrain layer-mask permutation, matching shipping
+    /// LE1/LE2/LE3 <c>FTerrainMaterialResource</c> layout (<c>TextureLookups</c> empty, <c>MaxTextureDependencyLength = 0</c>).
+    /// </summary>
+    public static TerrainMaterialResource BuildTerrain(TranslationResult translation, Guid id, int terrainUIndex,
+        IReadOnlyList<int> uniformExpressionTextures = null, Guid? lightingGuid = null, IReadOnlyList<Guid> materialIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(translation);
+        if (!translation.Success) throw new ArgumentException("A successful translation is required.", nameof(translation));
+        var terrainInput = translation.TerrainCompilationInput
+            ?? throw new ArgumentException("A terrain material translation is required.", nameof(translation));
+        if (uniformExpressionTextures == null && translation.UniformExpressionTextures.Contains(0))
+            throw new ArgumentException("Cross-package or headless terrain translations contain unresolved texture slots (0); resolve GetUniformExpressionTexturePaths(translation) into the destination package and pass uniformExpressionTextures.", nameof(uniformExpressionTextures));
+        var textures = uniformExpressionTextures ?? translation.UniformExpressionTextures;
+        if (textures.Count != translation.UniformExpressionTextures.Count)
+            throw new ArgumentException("The destination texture list must map the translation's list one to one.", nameof(uniformExpressionTextures));
+
+        Guid[] resolvedMaterialIds = materialIds != null
+            ? materialIds.ToArray()
+            : terrainInput.ActiveLayers
+                .Concat(terrainInput.NormalMapOverrideLayer != null ? [terrainInput.NormalMapOverrideLayer] : [])
+                .Where(l => l.BaseMaterialId is { } mid && mid != Guid.Empty)
+                .Select(l => l.BaseMaterialId.Value)
+                .Distinct()
+                .ToArray();
+
+        return new TerrainMaterialResource
+        {
+            CompileErrors = [],
+            TextureDependencyLengthMap = [],
+            MaxTextureDependencyLength = 0,
+            ID = id,
+            NumUserTexCoords = translation.NumUserTexCoords,
+            UniformExpressionTextures = textures.ToArray(),
+            // Disk slots 2..5 are Time, DynamicParameter, LightmapUVs and WPO-connected; the field names are shifted.
+            bUsesSceneColor = translation.UsesSceneColor,
+            bUsesSceneDepth = translation.UsesSceneDepth,
+            bUsesDynamicParameter = translation.UsesTime,
+            bUsesLightmapUVs = translation.UsesDynamicParameter,
+            bUsesMaterialVertexPositionOffset = translation.UsesLightmapUVs,
+            bUsesVertexColor = false,
+            UsingTransforms = translation.UsingTransforms,
+            TextureLookups = [],
+            Terrain = terrainUIndex,
+            Mask = new TerrainMaterialMask { NumBits = terrainInput.Mask.NumBits, BitMask = terrainInput.Mask.BitMask },
+            MaterialIds = resolvedMaterialIds,
+            LightingGuid = lightingGuid ?? Guid.NewGuid(),
+            bEnableSpecular = terrainInput.EnableSpecular
+        };
+    }
+
     /// <summary>The translation's textures as instanced full paths, for resolving into another package.</summary>
     public static IReadOnlyList<string> GetUniformExpressionTexturePaths(TranslationResult translation)
     {
         ArgumentNullException.ThrowIfNull(translation);
+        if (translation.UniformExpressionTextureEntries is { Count: > 0 } entries)
+            return entries.Select(e => e?.InstancedFullPath
+                ?? throw new InvalidOperationException("Translation contains a null texture entry.")).ToArray();
+        if (translation.UniformExpressionTextures.Count == 0) return [];
         var package = translation.Material.FileRef;
         return translation.UniformExpressionTextures.Select(uIndex => package.GetEntry(uIndex)?.InstancedFullPath
             ?? throw new InvalidOperationException($"Texture {uIndex} is not in {package.FilePath}.")).ToArray();

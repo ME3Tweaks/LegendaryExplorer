@@ -40,8 +40,12 @@ public class LE3TerrainVertexFactoryTests
             var macros = environment.CreateCandidate().EnvironmentMacros;
             Assert.AreEqual(morph, macros.ContainsKey("TERRAIN_MORPHING_ENABLED"));
             Assert.AreEqual(gradients, macros.ContainsKey("TERRAIN_MORPHING_GRADIENTS")); Assert.AreEqual(decal, macros.ContainsKey("DECAL_FACTORY"));
-            Assert.AreEqual("1", macros["WORLD_COORDS"]);
-            Assert.AreEqual(ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.MacroDefinitions.Single(m => m.Name == "WORLD_COORDS").Evidence);
+            Assert.AreEqual(decal, macros.ContainsKey("WORLD_COORDS"));
+            if (decal)
+            {
+                Assert.AreEqual("1", macros["WORLD_COORDS"]);
+                Assert.AreEqual(ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.MacroDefinitions.Single(m => m.Name == "WORLD_COORDS").Evidence);
+            }
             foreach (var macro in environment.MacroDefinitions.Where(m => m.Name is "TERRAIN_MORPHING_ENABLED" or "TERRAIN_MORPHING_GRADIENTS" or "DECAL_FACTORY"))
             { Assert.AreEqual("1", macro.Definition); Assert.AreEqual(ShaderEnvironmentEvidence.LE3RegistrationCallback, macro.Evidence); }
             Assert.AreEqual(ShaderEnvironmentEvidence.ShaderClientReconstruction, environment.CompileFlagsEvidence);
