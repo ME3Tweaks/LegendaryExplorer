@@ -231,6 +231,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             errors.Add("The material's Expressions property has an invalid array type.");
         var nodes = new List<Node>();
         var indices = new HashSet<int>();
+        bool anyNodeHasPosition = false;
         if (expressions != null)
         {
             foreach (var reference in expressions)
@@ -243,8 +244,10 @@ internal sealed class MaterialGraphDocument : IDisposable
                     continue;
                 }
                 var node = new Node(reference.Value, reference.Value, expression.ClassName, expression.GetProperties().DeepClone());
+                if (node.HasPosition)
+                    anyNodeHasPosition = true;
                 // Preserve authored positions. The editor arranges archived graphs after measuring their nodes.
-                if (!IsStock && !node.HasPosition)
+                else if (!IsStock)
                     node.Position = new((nodes.Count / 9) * 290, (nodes.Count % 9) * 155);
                 nodes.Add(node);
             }
@@ -269,19 +272,32 @@ internal sealed class MaterialGraphDocument : IDisposable
                 if (!indices.Add(reference.Value))
                     continue;
                 var node = new Node(reference.Value, reference.Value, comment.ClassName, comment.GetProperties().DeepClone());
-                if (!IsStock && !node.HasPosition)
+                if (node.HasPosition)
+                    anyNodeHasPosition = true;
+                else if (!IsStock)
                     node.Position = new((nodes.Count / 9) * 290, (nodes.Count % 9) * 155);
                 nodes.Add(node);
             }
         }
 
-        bool hasNullExpressions = expressions?.Any(r => r.Value == 0) == true;
-        bool hasWiring = props.OfType<StructProperty>().Any(p => p.GetProp<ObjectProperty>("Expression")?.Value is > 0);
-        bool looksStripped = hasNullExpressions || (nodes.Count > 0 && !hasWiring &&
-            nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(source.Game, "ParameterName", n.ClassName) != null &&
-                graphSource.FileRef.GetUExport(n.SourceIndex).GetProperty<IntProperty>(PositionX) == null));
-        GraphAvailable = IsStock || ((expressions != null || editorComments != null || hasWiring) && !looksStripped);
-        Draft = new(new(0, 0, ClassName, props), nodes, nextId, errors);
+        var rootNode = new Node(0, 0, ClassName, props);
+        if (IsStock)
+        {
+            GraphAvailable = true;
+        }
+        else
+        {
+            bool hasNullExpressions = expressions?.Any(r => r.Value == 0) == true;
+            bool hasWiring = ExistingInputs(rootNode, props, "").Any(input => input.Source > 0);
+            // Cooking strips non-parameter expressions (nulling inputs that pointed to them) and editor positions,
+            // while direct links from inputs to surviving parameter expressions can remain intact.
+            bool hasNullInput = nodes.Prepend(rootNode).SelectMany(n => ExistingInputs(n, n.Properties, ""))
+                .Any(input => input.ExpressionProperty is { Value: 0 } && !UsesConstant(input.Value));
+            bool looksStripped = hasNullExpressions || (nodes.Count > 0 && (!hasWiring || hasNullInput) && !anyNodeHasPosition &&
+                nodes.All(n => GlobalUnrealObjectInfo.GetPropertyInfo(source.Game, "ParameterName", n.ClassName) != null));
+            GraphAvailable = (expressions != null || editorComments != null || hasWiring) && !looksStripped;
+        }
+        Draft = new(rootNode, nodes, nextId, errors);
     }
 
     /// <summary>The source and the expressions it owns: what writing a draft in place replaces</summary>
@@ -851,8 +867,6 @@ internal sealed class MaterialGraphDocument : IDisposable
         Set("bIsMasked", blendMode is EBlendMode.BLEND_Masked or EBlendMode.BLEND_SoftMasked && masks);
 
         static bool Connected(StructProperty input) => input?.GetProp<ObjectProperty>("Expression") is { Value: not 0 };
-        // (an integer flag, as the compiler reads it, too)
-        static bool UsesConstant(StructProperty input) => input?.GetProp<Property>("UseConstant") is BoolProperty { Value: true } or IntProperty { Value: not 0 };
 
         void Set(string flag, bool value)
         {
@@ -860,6 +874,10 @@ internal sealed class MaterialGraphDocument : IDisposable
             else material.RemoveNamedProperty(flag);
         }
     }
+
+    // (an integer flag, as the compiler reads it, too)
+    private static bool UsesConstant(StructProperty input) =>
+        input?.GetProp<Property>("UseConstant") is BoolProperty { Value: true } or IntProperty { Value: not 0 };
 
     internal static IEnumerable<ObjectProperty> ObjectReferences(IEnumerable<Property> properties)
     {
