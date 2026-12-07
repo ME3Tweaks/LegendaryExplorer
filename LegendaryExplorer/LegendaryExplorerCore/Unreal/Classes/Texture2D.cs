@@ -367,10 +367,12 @@ namespace LegendaryExplorerCore.Unreal.Classes
         }
 
         /// <summary>
-        /// Finds the file holding a texture cache's data. Null means there's no such file, though it may be in an SFAR.
+        /// Finds the file holding a texture cache's data, the same file <see cref="GetTextureData(Texture2DMipInfo, MEGame, string, bool, List{string})"/> reads.
+        /// Null means there's no such file, though it may be in an SFAR.
         /// </summary>
+        /// <param name="packagePathForLocalLookup">Path of the package using the cache; caches beside it, or in the CookedPCConsole folder it is under, come first</param>
         /// <exception cref="FileNotFoundException">An ME1 texture package wasn't found</exception>
-        private static string FindTextureArchive(MEGame game, string textureCacheName, string gamePathToUse, List<string> additionalTFCs, string packagePathForLocalLookup)
+        public static string FindTextureArchive(MEGame game, string textureCacheName, string gamePathToUse, List<string> additionalTFCs, string packagePathForLocalLookup)
         {
             List<string> loadedFiles = MELoadedFiles.GetAllGameFiles(gamePathToUse, game, false, true);
             if (game == MEGame.ME1)

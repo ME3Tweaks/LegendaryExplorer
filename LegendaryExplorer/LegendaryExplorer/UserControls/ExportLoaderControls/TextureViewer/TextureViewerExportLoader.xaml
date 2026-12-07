@@ -9,6 +9,7 @@
              xmlns:sharedUi="clr-namespace:LegendaryExplorer.SharedUI"
              xmlns:scene3D="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls.LegacyScene3D"
              xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
+             xmlns:fa5="http://schemas.fontawesome.com/icons/"
              mc:Ignorable="d" 
              DataContext="{Binding RelativeSource={RelativeSource Self}}"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -16,6 +17,8 @@
         <Converters:EntryGameMatchVisibilityConverter x:Key="EntryGameMatchVisibilityConverter"/>
         <Converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
         <Converters:InverseBooleanConverter x:Key="InverseBooleanConverter"/>
+        <Converters:NullEnabledConverter x:Key="NullEnabledConverter"/>
+        <Converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
         <sharedUi:BindingProxy x:Key="bindingProxy" Data="{Binding}"/>
     </UserControl.Resources>
     <DockPanel>
@@ -63,7 +66,22 @@
                 </ComboBox>
                 <Button Grid.Row="0" Grid.Column="2" Content="Export to File" Command="{Binding ExportToPNGCommand}" Padding="5,2" Margin="3"/>
                 <Button Grid.Row="1" Grid.Column="2" Content="Import from File" Command="{Binding ReplaceFromPNGCommand}" Padding="5,2" Margin="3" />
-                <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding TextureCacheName, StringFormat='Texture Cache: {0}'}" VerticalAlignment="Center" Margin="3,6" Visibility="{Binding CurrentLoadedExport, Converter={StaticResource EntryGameMatchVisibilityConverter}, ConverterParameter=ME1_Not}"/>
+                <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding CurrentLoadedExport, Converter={StaticResource EntryGameMatchVisibilityConverter}, ConverterParameter=ME1_Not}">
+                    <TextBlock Text="{Binding TextureCacheName, StringFormat='Texture Cache: {0}'}" VerticalAlignment="Center" Margin="3,6"
+                               ToolTip="{Binding TextureCacheToolTip}">
+                        <TextBlock.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Copy TFC path" Click="CopyTextureCachePath_Click" IsEnabled="{Binding TextureCachePath, Converter={StaticResource NullEnabledConverter}}"/>
+                                <MenuItem Header="Show TFC in Explorer" Click="ShowTextureCacheInExplorer_Click" IsEnabled="{Binding TextureCachePath, Converter={StaticResource NullEnabledConverter}}"/>
+                            </ContextMenu>
+                        </TextBlock.ContextMenu>
+                    </TextBlock>
+                    <Button Click="ShowTextureCacheInExplorer_Click" ToolTip="{Binding TextureCachePath, StringFormat='Show in Explorer: {0}'}" VerticalAlignment="Center" Padding="2" Margin="0,3"
+                            Visibility="{Binding TextureCachePath, Converter={StaticResource NullVisibilityConverter}}">
+                        <fa5:ImageAwesome Icon="Solid_Search" Width="12" Height="12" Foreground="{DynamicResource Theme.Foreground.Primary}"/>
+                    </Button>
+                </StackPanel>
                 <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding TextureCRC, StringFormat='CRC: 0x{0:X8}', FallbackValue=CRC: 0x00000000}" 
                          VerticalAlignment="Center" Margin="3,6" Background="Transparent" BorderThickness="0" IsReadOnly="True" TextWrapping="Wrap"
                          MouseDown="CRC_MouseDown" ToolTip="Double click to copy CRC" />

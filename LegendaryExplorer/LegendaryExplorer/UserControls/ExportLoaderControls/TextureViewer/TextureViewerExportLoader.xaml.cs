@@ -64,6 +64,23 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             set => SetProperty(ref _textureCacheName, value);
         }
 
+        private string _textureCachePath;
+        /// <summary>
+        /// The file the external mips are read from, or null if they aren't external or the file wasn't found.
+        /// </summary>
+        public string TextureCachePath
+        {
+            get => _textureCachePath;
+            set => SetProperty(ref _textureCachePath, value);
+        }
+
+        private string _textureCacheToolTip;
+        public string TextureCacheToolTip
+        {
+            get => _textureCacheToolTip;
+            set => SetProperty(ref _textureCacheToolTip, value);
+        }
+
         #region DISPLAY OPTIONS
         private bool _setAlphaToBlack = true;
         public bool SetAlphaToBlack
@@ -488,6 +505,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public override void LoadExport(ExportEntry exportEntry)
         {
             TextureContext.Texture = null;
+            TextureCachePath = null;
+            TextureCacheToolTip = null;
             try
             {
                 MipList.ClearEx();
@@ -525,6 +544,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     if (cache == null && exportEntry.Game > MEGame.ME1)
                     {
                         TextureCacheName = "Package stored";
+                    }
+
+                    // ME1's external mips are in texture packages, and the cache label isn't shown for it
+                    var externalMip = mips.Find(x => x.storageType != StorageTypes.empty && ((int)x.storageType & (int)StorageFlags.externalFile) != 0);
+                    if (externalMip != null && exportEntry.Game != MEGame.ME1)
+                    {
+                        // Resolved the way the mips are read, so this is the file they come from
+                        TextureCachePath = LegendaryExplorerCore.Unreal.Classes.Texture2D.FindTextureArchive(exportEntry.Game, externalMip.TextureCacheName, null, null, exportEntry.FileRef.FilePath);
+                        TextureCacheToolTip = TextureCachePath ?? $"{externalMip.TextureCacheName}.tfc was not found on disk"
+                            + (exportEntry.Game == MEGame.ME3 ? "; it may be read from an official DLC's SFAR" : "");
                     }
 
                     if (exportEntry.FileRef.Game == MEGame.ME1)
@@ -636,8 +665,26 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             TextureContext.Texture = null;
             CurrentLoadedFormat = null;
+            TextureCachePath = null;
+            TextureCacheToolTip = null;
             MipList.ClearEx();
             CurrentLoadedExport = null;
+        }
+
+        private void CopyTextureCachePath_Click(object sender, RoutedEventArgs e)
+        {
+            if (TextureCachePath != null)
+            {
+                Clipboard.SetText(TextureCachePath);
+            }
+        }
+
+        private void ShowTextureCacheInExplorer_Click(object sender, RoutedEventArgs e)
+        {
+            if (TextureCachePath != null)
+            {
+                LegendaryExplorerCoreUtilities.OpenAndSelectFileInExplorer(TextureCachePath);
+            }
         }
 
         private void MipList_SelectedItemChanged(object sender, SelectionChangedEventArgs e)
