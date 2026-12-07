@@ -1,5 +1,9 @@
 var NAVTREEINDEX92 =
 {
+"namespace_legendary_explorer_core_1_1_compression.html":[1,0,1,2],
+"namespace_legendary_explorer_core_1_1_debug_tools.html":[1,0,1,3],
+"namespace_legendary_explorer_core_1_1_diagnostics.html":[1,0,1,4],
+"namespace_legendary_explorer_core_1_1_dialogue.html":[1,0,1,5],
 "namespace_legendary_explorer_core_1_1_game_filesystem.html":[1,0,1,6],
 "namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53":[1,0,1,6,19],
 "namespace_legendary_explorer_core_1_1_game_filesystem.html#a43f479aacbaa9f3944b3581287be5f53a0ba87809bd425495d3cdc6248b1de175":[1,0,1,6,19,1],
@@ -245,9 +249,5 @@ var NAVTREEINDEX92 =
 "namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a4b4e043bc670a4b6fc8b8984194b02f5":[1,0,1,19,27,20],
 "namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a602966c6c3063335663b8c0661f8f791":[1,0,1,19,27,15],
 "namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a69625ea756c01390f43db04e6bd2edc7":[1,0,1,19,27,2],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a834e9022e21563c4f32a8d3b82c3e1bb":[1,0,1,19,27,21],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a8427238396095e126a81f42b6690b415":[1,0,1,19,27,7],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a87ace9eefd026fd57b2d6ba4dcb4cbda":[1,0,1,19,27,18],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a8a3ea40dfe4a24d98403898325537b65":[1,0,1,19,27,4],
-"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a9852dd61aed3a5dd44d73a3aa08e1baa":[1,0,1,19,27,0]
+"namespace_legendary_explorer_core_1_1_shaders.html#a307e15ae16f109baf7a3ac784911e564a834e9022e21563c4f32a8d3b82c3e1bb":[1,0,1,19,27,21]
 };

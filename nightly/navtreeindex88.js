@@ -1,5 +1,9 @@
 var NAVTREEINDEX88 =
 {
+"functions_n.html":[2,2,0,14],
+"functions_o.html":[2,2,0,15],
+"functions_p.html":[2,2,0,16],
+"functions_prop.html":[2,2,4],
 "functions_prop.html":[2,2,4,0],
 "functions_prop_b.html":[2,2,4,1],
 "functions_prop_c.html":[2,2,4,2],
@@ -245,9 +249,5 @@ var NAVTREEINDEX88 =
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_file_path.html#aa8e7453326506d4f6f42bfca8e5c1995":[2,0,0,7,7,1,0],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_file_path.html#acf9b70b6590aae5f7e3d1374987f0d0b":[1,0,1,7,7,1,1],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_file_path.html#acf9b70b6590aae5f7e3d1374987f0d0b":[2,0,0,7,7,1,1],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_file_path.html#ae2313419de5cd72052a1a6c870bf3600":[1,0,1,7,7,1,4],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_file_path.html#ae2313419de5cd72052a1a6c870bf3600":[2,0,0,7,7,1,4],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_path.html":[1,0,1,7,7,2],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_path.html":[2,0,0,7,7,2],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_path.html#a188b48be2a429ea4e2ffa939ccad2bbe":[1,0,1,7,7,2,8]
+"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_absolute_file_path.html#ae2313419de5cd72052a1a6c870bf3600":[1,0,1,7,7,1,4]
 };

@@ -62,6 +62,7 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler =
     [ "GetKnownShaderTypeRegistrations", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a052d6f8b5aae84186094be4641cc4a8a", null ],
     [ "GetKnownShaderTypeRegistrations", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a68b48ea0455ebd7155bceb36188082d8", null ],
     [ "GetKnownVertexFactoryRegistrations", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a02e9cc4723f4376822cc3440ea88b65b", null ],
+    [ "GetKnownVertexFactoryRegistrations", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a01b1651152cd813dc96f0cb0b8df9bea", null ],
     [ "GetObservedVertexFactoryRegistrations", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a8c13a96125de67407b6a45b9a1dc1504", null ],
     [ "TryGetKnownVertexFactoryRegistration", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a42e8f2db94f3ef6df8156be5ee2e7a6f", null ],
     [ "TryGetKnownShaderTypeRegistration", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a274481842fc95d0fbc2ff4fc4ea72686", null ],

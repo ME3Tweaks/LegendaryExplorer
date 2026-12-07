@@ -151,6 +151,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a5f7210f8ecd0ca6b7c4f2a90ee54db84"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets texture data for the given mip.  <br /></td></tr>
 <tr class="memitem:aae87a4b0b4b4e2602a74b10a7789bd21" id="r_aae87a4b0b4b4e2602a74b10a7789bd21"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#aae87a4b0b4b4e2602a74b10a7789bd21">GetTextureData</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, byte[] mipData, <a class="el" href="namespace_legendary_explorer_core_1_1_unreal.html#ada9f16a120f6eb3951fcb1b4f0a93827">StorageTypes</a> storageType, bool decompress, int uncompressedSize, int compressedSize, int externalOffset, string textureCacheName, string gamePathToUse=null, List&lt; string &gt; additionalTFCs=null, string packagePathForLocalLookup=null)</td></tr>
 <tr class="memdesc:aae87a4b0b4b4e2602a74b10a7789bd21"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets texture data from the given data.  <br /></td></tr>
+<tr class="memitem:ab874a312b7d7a2ace7a395bf4ae5e8ba" id="r_ab874a312b7d7a2ace7a395bf4ae5e8ba"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#ab874a312b7d7a2ace7a395bf4ae5e8ba">FindTextureArchive</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string textureCacheName, string gamePathToUse, List&lt; string &gt; additionalTFCs, string packagePathForLocalLookup)</td></tr>
+<tr class="memdesc:ab874a312b7d7a2ace7a395bf4ae5e8ba"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the file holding a texture cache's data, the same file GetTextureData(Texture2DMipInfo, MEGame, string, bool, List&lt;string&gt;) reads. Null means there's no such file, though it may be in an SFAR.  <br /></td></tr>
 <tr class="memitem:a60be7ae3c5a3349968f06ef912bfd8c7" id="r_a60be7ae3c5a3349968f06ef912bfd8c7"><td class="memItemLeft">static uint&#160;</td><td class="memItemRight"><a class="el" href="#a60be7ae3c5a3349968f06ef912bfd8c7">GetMipCRC</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d_mip_info.html">Texture2DMipInfo</a> mip, string textureFormat, string gamePathToUse=null, List&lt; string &gt; additionalTFCs=null)</td></tr>
 <tr class="memitem:a910ebded02bf957aa6ea32e4f8de30a9" id="r_a910ebded02bf957aa6ea32e4f8de30a9"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#a910ebded02bf957aa6ea32e4f8de30a9">CreateBlankTextureMip</a> (int sizeX, int sizeY, <a class="el" href="namespace_legendary_explorer_core_1_1_textures.html#a00a75c8a054cd63f64b7bbecc2d61e09">PixelFormat</a> format)</td></tr>
 <tr class="memdesc:a910ebded02bf957aa6ea32e4f8de30a9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Generates the data for a single blank (black) mip of the given size.  <br /></td></tr>
@@ -604,6 +606,64 @@ Properties</h2></td></tr>
   <table class="exception">
     <tr><td class="paramname">Exception</td><td></td></tr>
     <tr><td class="paramname">FileNotFoundException</td><td></td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="ab874a312b7d7a2ace7a395bf4ae5e8ba" name="ab874a312b7d7a2ace7a395bf4ae5e8ba"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab874a312b7d7a2ace7a395bf4ae5e8ba">&#9670;&#160;</a></span>FindTextureArchive()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">string LegendaryExplorerCore.Unreal.Classes.Texture2D.FindTextureArchive </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>textureCacheName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>gamePathToUse</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">List&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>additionalTFCs</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>packagePathForLocalLookup</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Finds the file holding a texture cache's data, the same file GetTextureData(Texture2DMipInfo, MEGame, string, bool, List&lt;string&gt;) reads. Null means there's no such file, though it may be in an SFAR. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">packagePathForLocalLookup</td><td>Path of the package using the cache; caches beside it, or in the CookedPCConsole folder it is under, come first</td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="exception"><dt>Exceptions</dt><dd>
+  <table class="exception">
+    <tr><td class="paramname">FileNotFoundException</td><td>An <a class="el" href="namespace_legendary_explorer_core_1_1_m_e1.html">ME1</a> texture package wasn't found</td></tr>
   </table>
   </dd>
 </dl>

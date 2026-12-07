@@ -1,5 +1,7 @@
 var NAVTREEINDEX64 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh_triangle.html#ae1c35d304eb474cbdcf38e67b73950c5":[1,0,1,25,1,172,5],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh_triangle.html#ae1c35d304eb474cbdcf38e67b73950c5":[2,0,0,25,1,172,5],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh_triangle.html#af785fd0388579a27195b802579f32877":[1,0,1,25,1,172,8],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh_triangle.html#af785fd0388579a27195b802579f32877":[2,0,0,25,1,172,8],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh_vertex_buffer.html":[1,0,1,25,1,173],
@@ -247,7 +249,5 @@ var NAVTREEINDEX64 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html#afa496d026e496bc95f6d44f713f77c95":[1,0,1,25,1,182,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html#afa496d026e496bc95f6d44f713f77c95":[2,0,0,25,1,182,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html#afc6bd97b04b67d0c140101c4717f55a4":[1,0,1,25,1,182,2],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html#afc6bd97b04b67d0c140101c4717f55a4":[2,0,0,25,1,182,2],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_patch_bounds.html":[1,0,1,25,1,183],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_patch_bounds.html":[2,0,0,25,1,183]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html#afc6bd97b04b67d0c140101c4717f55a4":[2,0,0,25,1,182,2]
 };
