@@ -32,6 +32,7 @@ public partial class LevelEditor
         new(TerrainSculptTool.Smooth, "Smooth", "Evens out bumps under the brush; Shift sharpens them.", EFontAwesomeIcon.Solid_Water),
         new(TerrainSculptTool.Flatten, "Flatten", "Levels the ground under the brush to the height where the stroke began.", EFontAwesomeIcon.Solid_GripLines),
         new(TerrainSculptTool.Holes, "Holes", "Cuts holes in the patches under the brush; Shift fills them.", EFontAwesomeIcon.Solid_DotCircle),
+        new(TerrainSculptTool.Layer, "Paint layer", "Paints the selected terrain's chosen layer under the brush; Shift erases it.", EFontAwesomeIcon.Solid_PaintBrush),
     ];
 
     private readonly TerrainSculptMode sculptMode = new();
@@ -94,8 +95,12 @@ public partial class LevelEditor
     private void InitTerrainSculpting()
     {
         sculptMode.Refusal = terrain => SceneMutationRefusal is { } busy ? busy
-            : terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so it can't be sculpted."
+            : terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so it can't be edited."
             : null;
+        // (a layer of the selected terrain, chosen in the Terrain tab)
+        sculptMode.PaintLayer = terrain => terrain != selectedActor ? (0, $"Select {terrain.DisplayText} to paint its layers.")
+            : terrain.Shading is { } shading ? (shading.PaintLayer, null)
+            : (0, terrain.ShadingRefusal ?? $"{terrain.DisplayText}'s layers can't be painted.");
         sculptMode.OnRefused = refusal => SculptStatus = refusal;
         sculptMode.OnStrokeComplete = action =>
         {

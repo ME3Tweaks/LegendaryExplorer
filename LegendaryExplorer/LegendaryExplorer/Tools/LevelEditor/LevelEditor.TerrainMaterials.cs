@@ -66,6 +66,19 @@ public partial class LevelEditor
             var shared = shading.Settings.TerrainMaterials.Keys.ToHashSet();
             terrainsToRedraw.UnionWith(TerrainsOf(file).Where(t => t == terrain || t.Layers.Materials.Any(m => shared.Contains(m.TerrainMaterial))).Select(t => t.Export));
         }
+        QueueTerrainRefresh();
+    }
+
+    void IActorEditorContext.OnTerrainWeightsEdited(TerrainProxy terrain)
+    {
+        // (drawn again by the refresh, with its sections' masks: once the resources of those it has none for are compiled)
+        if (terrain.Export is not null) terrainsToRedraw.Add(terrain.Export);
+        QueueTerrainRefresh();
+    }
+
+    //refreshes the terrains' previews once their edits stop for a moment
+    private void QueueTerrainRefresh()
+    {
         terrainPreviewDelay ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
         {
             terrainPreviewDelay.Stop();
@@ -83,7 +96,7 @@ public partial class LevelEditor
                 .Select(c => new PackageUpdate(PackageChange.ExportData, c.UIndex))]);
     }
 
-    //the uncommitted edits file's terrains are built with: their shading settings' terrain values and terrain materials
+    //the uncommitted edits file's terrains are built with: their shading settings' terrain values and terrain materials, and their painted weights' masks
     private static TerrainMaterialBuild.TerrainMaterialBuildInputs WithShadingDrafts(OpenLevelFile file, TerrainMaterialBuild.TerrainMaterialBuildInputs inputs)
     {
         var terrains = TerrainsOf(file).ToDictionary(t => t.Export);
@@ -91,7 +104,8 @@ public partial class LevelEditor
         {
             TerrainProperties = terrain => terrains.GetValueOrDefault(terrain)?.DraftProperties(),
             // (as its terrains are drawn with them)
-            TerrainMaterials = terrainMaterial => TerrainProxy.TerrainMaterialDraftIn(file.Actors.OfType<TerrainProxy>(), terrainMaterial)
+            TerrainMaterials = terrainMaterial => TerrainProxy.TerrainMaterialDraftIn(file.Actors.OfType<TerrainProxy>(), terrainMaterial),
+            SectionMasks = terrain => terrains.GetValueOrDefault(terrain)?.DraftedSectionMasks()
         };
     }
 
@@ -126,6 +140,45 @@ public partial class LevelEditor
         {
             if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain layer material");
         }), tool);
+    }
+
+    //the Terrain tab's layer buttons (by Tag): they edit the layer to paint, or add one with the chosen setup
+    internal void TerrainLayerEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string edit } || selectedActor is not TerrainProxy { Shading: { } shading } terrain) return;
+        int layer = shading.PaintLayer, count = shading.PaintLayerChoices.Count;
+        string refusal = SceneMutationRefusal
+                         ?? (terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so its layers can't be edited." : null)
+                         ?? terrain.LayerEditRefusal
+                         ?? edit switch
+                         {
+                             "Add" => shading.SelectedLayerSetup is null ? $"{terrain.DisplayText}'s file has no layer setup to add a layer with." : null,
+                             "Up" => layer >= count - 1 ? "It's the top layer already." : null,
+                             "Down" => layer <= 0 ? "It's the bottom layer already." : null,
+                             _ => count == 0 ? $"{terrain.DisplayText} has no layers." : null
+                         };
+        if (refusal is not null)
+        {
+            MessageBox.Show(this, refusal, "Terrain layers");
+            return;
+        }
+        try
+        {
+            UndoHistory.Push(edit switch
+            {
+                "Add" => terrain.AddLayer(shading.SelectedLayerSetup.Setup),
+                "Up" => terrain.MoveLayer(layer, layer + 1),
+                "Down" => terrain.MoveLayer(layer, layer - 1),
+                "Hide" => terrain.SetLayerHidden(layer, !terrain.IsLayerHidden(layer)),
+                _ => terrain.RemoveLayer(layer)
+            });
+            // (still the layer it edited, where it is now)
+            shading.PaintLayer = edit switch { "Add" => count, "Up" => layer + 1, "Down" => layer - 1, "Remove" => Math.Clamp(layer, 0, Math.Max(0, count - 2)), _ => layer };
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            MessageBox.Show(this, $"{terrain.DisplayText}'s layers couldn't be edited: {error.Message}", "Terrain layers");
+        }
     }
 
     //what the level draws in a material reference's place (null for itself): as SubstituteMaterial reads it, for TerrainMaterialBuildInputs.Substitute
@@ -284,7 +337,7 @@ public partial class LevelEditor
 
     /// <summary>
     /// Before a commit of <paramref name="files"/>: the resources of their terrains that the commit changes what they're compiled from (their uncommitted
-    /// materials' replacements and swaps, and their terrains' shading settings), compiled whole, showing progress, for the commit to install
+    /// materials' replacements and swaps, and their terrains' shading settings), and those their painting needs, compiled whole, showing progress, for the commit to install
     /// (<see cref="ActorCommit.Commit"/>). Null if it was cancelled or failed, which the user is told
     /// </summary>
     private List<TerrainMaterialBuild> CompileTerrainsForCommit(IEnumerable<OpenLevelFile> files)
@@ -293,9 +346,11 @@ public partial class LevelEditor
         bool done = false;
         try
         {
-            foreach (var file in files.Where(f => (f.Materials is { HasChanges: true } || TerrainsOf(f).Any(t => t.HasShadingChanges)) && !f.IsCapture
-                         && f.Package.Game.IsLEGame()))
+            foreach (var file in files.Where(f => !f.IsCapture && f.Package.Game.IsLEGame()))
             {
+                // (a terrain whose filters read heights has other weights where it's moved to)
+                foreach (var terrain in TerrainsOf(file)) terrain.RefreshWeightsForTransform();
+                if (file.Materials is not { HasChanges: true } && !TerrainsOf(file).Any(t => t.HasShadingChanges || t.HasWeightChanges)) continue;
                 var terrains = TerrainsOf(file).Select(t => t.Export).ToList();
                 if (terrains.Count == 0) continue;
                 var build = TerrainMaterialBuild.Stage(file.Package, terrains, TerrainMaterialBuildScope.Full,

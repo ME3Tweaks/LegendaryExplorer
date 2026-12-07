@@ -488,6 +488,13 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
         ShaderMapOwner = new ShaderMapSource(package, (StaticParameterSet)resource.ID, name);
     }
 
+    /// <summary>A texture parameter samples <paramref name="texture"/> from now on, found by <paramref name="key"/> in <see cref="TextureMap"/></summary>
+    internal void SetTextureParameter(string name, string key, PreviewTextureCache.TextureEntry texture)
+    {
+        TextureParameterValues[name] = key;
+        TextureMap[key] = texture;
+    }
+
     /// <summary>
     /// Queues this material's shaders to be loaded by <see cref="MeshRenderContext.LoadPendingGameShaders"/>.
     /// (Otherwise they're loaded the first time they're needed.)

@@ -36,7 +36,7 @@ public sealed class TerrainComponentProxy : PrimitiveComponentProxy
         Mask = layers.SectionMask(mesh.Section);
         GameShadingError = terrain.GameShadingError
                            ?? (Mask is not { } mask ? $"its weight maps couldn't be read{(layers.Error is null ? "" : $": {layers.Error}")}"
-                               : layers.FindCachedMaterial(mask) is null ? $"the terrain has no cached material for its layers (mask {mask:X})"
+                               : !terrain.HasMaterialFor(context, mask) ? $"the terrain has no cached material for its layers (mask {mask:X})"
                                : !mesh.FitsGameVertices ? "the section is larger than the game's vertex format allows"
                                : null);
     }

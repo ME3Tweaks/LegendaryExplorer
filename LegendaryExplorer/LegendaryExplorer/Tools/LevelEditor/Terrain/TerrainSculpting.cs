@@ -18,6 +18,8 @@ public enum TerrainSculptTool
     Flatten,
     /// <summary>FModeTool_TerrainVisibility: makes holes in the patches under the brush, or fills them when inverted</summary>
     Holes,
+    /// <summary>FModeTool_TerrainPaint on a layer: raises its alpha under the brush, or lowers it when inverted (<see cref="TerrainPaintStroke"/>)</summary>
+    Layer,
 }
 
 /// <summary>A rectangle of the height field's vertices, inclusive</summary>
@@ -157,7 +159,7 @@ public sealed class TerrainStroke
     }
 
     /// <summary>UE3's RadiusStrength: 1 within the inner radius, fading linearly to 0 at the outer one, by distance in X and Y</summary>
-    private static float RadiusStrength(Vector3 center, int x, int y, float inner, float outer)
+    internal static float RadiusStrength(Vector3 center, int x, int y, float inner, float outer)
     {
         float distance = new Vector2(x - center.X, y - center.Y).Length();
         return distance <= inner ? 1 : distance < outer ? 1 - (distance - inner) / (outer - inner) : 0;

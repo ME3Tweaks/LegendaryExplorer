@@ -32,8 +32,13 @@ public sealed class TerrainLayerMaterials
     public IReadOnlyList<WeightedMaterial> Materials { get; }
     /// <summary>Terrain.WeightedTextureMaps: texture i holds the weights of materials 4i to 4i + 3. Null where an entry can't be resolved</summary>
     public IReadOnlyList<ExportEntry> WeightMaps { get; }
-    /// <summary>Why the layers or weight maps couldn't be read completely, or null</summary>
-    public string Error { get; }
+    /// <summary>Why the layers or weight maps couldn't be read completely, or null: too few weight maps for its layers too, unless they're drafted</summary>
+    public string Error => WeightMaps.Count >= NeededWeightMaps || DraftedWeightMaps?.Length >= NeededWeightMaps ? ReadError
+        : string.Join("; ", new[] { ReadError, $"{Materials.Count} layer materials need {NeededWeightMaps} weight maps, but the terrain has {WeightMaps.Count}" }.Where(e => e is not null));
+    /// <summary>Why the layers or the weight maps it has couldn't be read, or null</summary>
+    public string ReadError { get; }
+    /// <summary>How many weight maps its layer materials need: four materials to each</summary>
+    public int NeededWeightMaps => (Materials.Count + 3) / 4;
 
     private readonly byte[][] WeightMapData;
     private readonly int[] WeightMapWidths;
@@ -60,9 +65,7 @@ public sealed class TerrainLayerMaterials
             weightMaps[i] = Resolve(binary.WeightedTextureMaps[i], $"weight map {i}");
         }
         WeightMaps = weightMaps;
-        if (weightMaps.Length < (Materials.Count + 3) / 4)
-            errors.Add($"{Materials.Count} layer materials need {(Materials.Count + 3) / 4} weight maps, but the terrain has {weightMaps.Length}");
-        Error = errors.Count > 0 ? string.Join("; ", errors) : null;
+        ReadError = errors.Count > 0 ? string.Join("; ", errors) : null;
 
         ExportEntry DraftMaterial(TerrainMaterialDraft draft)
         {
@@ -83,11 +86,24 @@ public sealed class TerrainLayerMaterials
     }
 
     /// <summary>
-    /// The weight map texels (four bytes each, rows of the texture's width), or null if the texture can't be read. Read once, when first needed
+    /// The weight maps' texels as they're drawn now, if they've been made again from the terrain's alpha maps and filters (painted): one array per texture
+    /// (<see cref="TerrainWeightMaps.Pack(byte[][], int, int)"/>), rows of the height field's width. Null to read the cooked textures
     /// </summary>
-    private byte[] GetWeightMapData(int textureIndex, out int width)
+    public byte[][] DraftedWeightMaps { get; set; }
+
+    /// <summary>
+    /// The weight map texels (four bytes each, rows of the texture's width), or null if the texture can't be read: the drafted ones, or the cooked texture's,
+    /// read once, when first needed
+    /// </summary>
+    public byte[] GetWeightMapData(int textureIndex, out int width)
     {
         width = 0;
+        if (DraftedWeightMaps is { } drafted)
+        {
+            if ((uint)textureIndex >= (uint)drafted.Length) return null;
+            width = HeightField.NumVerticesX;
+            return drafted[textureIndex];
+        }
         if ((uint)textureIndex >= WeightMapData.Length || WeightMaps[textureIndex] is not { } export) return null;
         if (WeightMapData[textureIndex] is null)
         {
@@ -156,6 +172,13 @@ public sealed class TerrainLayerMaterials
         }
         return textures.Select((texture, i) => ($"TWeightMap{i}", texture)).ToList();
     }
+
+    /// <summary>
+    /// The weight maps a mask's resource samples, by parameter name (TWeightMap0 onwards, in the order of the textures its materials are in) and index into
+    /// Terrain.WeightedTextureMaps, whether the terrain has them or not
+    /// </summary>
+    public List<(string Name, int Index)> WeightMapSlots(ulong mask) => [.. Enumerable.Range(0, Materials.Count).Where(i => (mask & (1UL << i)) != 0)
+        .Select(i => i / 4).Distinct().Select((t, n) => ($"TWeightMap{n}", t))];
 
     /// <summary>Whether <see cref="WeightMapParameters"/> names every weight map as the compiled material samples it</summary>
     public bool WeightMapNamesMatch(ulong mask)

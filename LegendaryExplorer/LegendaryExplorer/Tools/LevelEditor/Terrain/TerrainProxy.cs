@@ -17,7 +17,7 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// each section is drawn with the cached terrain material of its layers, its light-map and shadow maps, and the level's lights; otherwise, or where that
 /// isn't possible, with neutral shading
 /// </summary>
-public sealed class TerrainProxy : ActorProxy
+public sealed partial class TerrainProxy : ActorProxy
 {
     /// <summary>Its height field's surface as its sections draw it, in the terrain's frame (which the sections are placed in)</summary>
     public override float? RayHit(Vector3 origin, Vector3 direction, float maxDistance) => RayHit(origin, direction, maxDistance, ignoreHoles: false);
@@ -88,7 +88,7 @@ public sealed class TerrainProxy : ActorProxy
         Shading?.NotifyEditable();
     }
 
-    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || IsHeightFieldDirty || HasShadingChanges;
+    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || IsHeightFieldDirty || HasShadingChanges || HasWeightChanges;
 
     /// <summary>Whether its shading settings were edited since they were committed (<see cref="Shading"/>)</summary>
     public bool HasShadingChanges => Shading?.HasChanges == true;
@@ -120,12 +120,16 @@ public sealed class TerrainProxy : ActorProxy
     internal static TerrainMaterialDraft TerrainMaterialDraftIn(IEnumerable<TerrainProxy> terrains, ExportEntry terrainMaterial) =>
         terrains.Where(t => t.PendingDeletion is null).Select(t => t.Shading?.DraftOf(terrainMaterial)).FirstOrDefault(d => d is not null);
 
-    /// <summary>Its properties as its shading settings are now: its export's, with an uncommitted specular or normal-map layer. Null if they're unedited</summary>
+    /// <summary>
+    /// Its properties as its shading settings and layers are now: its export's, with an uncommitted specular or normal-map layer, or edited Layers (or their
+    /// alpha map indices). Null if they're unedited
+    /// </summary>
     internal PropertyCollection DraftProperties()
     {
-        if (Shading is not { TerrainChanged: true } shading) return null;
+        bool shadingChanged = Shading is { TerrainChanged: true };
+        if (!shadingChanged && !LayersChanged) return null;
         var properties = Properties.DeepClone();
-        shading.Settings.Write(properties);
+        if (shadingChanged) Shading.Settings.Write(properties);
         return properties;
     }
 
@@ -159,11 +163,15 @@ public sealed class TerrainProxy : ActorProxy
     /// <summary>
     /// Moving, turning or scaling a terrain moves its collision, which its components save in world space; sculpting it changes its collision and patch
     /// bounds too. The commit writes the sculpted heights and holes, then its components' collision vertices, BV trees and patch bounds again
-    /// (<see cref="TerrainCollisionData"/>). A terrain whose height field or sections can't be read is refused, with nothing written
+    /// (<see cref="TerrainCollisionData"/>). A terrain whose height field or sections can't be read is refused, with nothing written. Painting writes its
+    /// alpha maps (with its binary), its layers' alpha map indices (with its properties) and the weight maps made from them
     /// </summary>
     public override void CommitChanges(PackageCache packageCache = null)
     {
         Matrix4x4 localToWorld = GameLocalToWorld;
+        writtenWeightMaps = null;
+        if (HasWeightChanges && HeightField is null)
+            throw new InvalidOperationException($"{Export.InstancedFullPath} couldn't be read ({LoadError}), so its painting can't be written.");
         if (IsHeightFieldDirty || localToWorld != collisionLocalToWorld)
         {
             //(the height field the view was made from, with its sculpted heights: any change to the terrain's export makes the view again)
@@ -173,7 +181,15 @@ public sealed class TerrainProxy : ActorProxy
             //(before the actor's own values, so a refusal leaves everything unwritten)
             TerrainCollisionData.Write(field, component => EffectiveLightingProperties.ReadPrimitive(component, cache), localToWorld,
                 TerrainCollisionData.HasCollision(Export, Properties, cache));
-            if (IsHeightFieldDirty) Export.WriteBinary(field.Binary);
+        }
+        if (IsHeightFieldDirty || HasWeightChanges)
+        {
+            // (its view keeps its weight maps as they are until the commit succeeds: one that fails puts the file back)
+            var binary = HeightField.Binary;
+            var maps = binary.WeightedTextureMaps;
+            binary.WeightedTextureMaps = writtenWeightMaps = WriteWeightMaps();
+            try { Export.WriteBinary(binary); }
+            finally { binary.WeightedTextureMaps = maps; }
         }
         // Its changed shading settings: its own, then its terrain materials' (whose resources the commit's terrain build has compiled for them)
         if (Shading is { HasChanges: true } shading)
@@ -189,6 +205,7 @@ public sealed class TerrainProxy : ActorProxy
     {
         collisionLocalToWorld = GameLocalToWorld;
         (committedHeights, committedInfo, IsHeightFieldDirty) = (null, null, false);
+        MarkWeightsClean();
         Shading?.MarkClean(Shading.Settings);
         base.MarkClean();
     }
@@ -243,6 +260,7 @@ public sealed class TerrainProxy : ActorProxy
         //(as committed: nothing has been sculpted since, or it was taken then)
         committedHeights ??= field.Binary.Heights.ToArray();
         committedInfo ??= field.Binary.InfoData.ToArray();
+        PrepareWeightsForSculpting();
         return new TerrainStroke(field, tool, localPosition);
     }
 
@@ -258,6 +276,7 @@ public sealed class TerrainProxy : ActorProxy
     {
         TerrainEdit edit = stroke.Finish();
         UpdateHeightFieldDirty();
+        if (weights is not null) OnWeightsChanged();
         return edit.IsEmpty ? null : new TerrainSculptAction(this, edit, stroke.Tool);
     }
 
@@ -266,6 +285,7 @@ public sealed class TerrainProxy : ActorProxy
     {
         if (stroke.Revert() is { } changed) RefreshSections(changed);
         UpdateHeightFieldDirty();
+        if (weights is not null) OnWeightsChanged();
     }
 
     /// <summary>Gives the height field the values from after a stroke (redo), or from before it (undo)</summary>
@@ -273,9 +293,11 @@ public sealed class TerrainProxy : ActorProxy
     {
         TerrainHeightField field = HeightField
             ?? throw new InvalidOperationException($"{Export.InstancedFullPath} couldn't be read ({LoadError}), so its sculpting can't be undone or redone.");
+        PrepareWeightsForSculpting();
         edit.Apply(field, after);
         RefreshSections(edit.Region);
         UpdateHeightFieldDirty();
+        if (weights is not null) OnWeightsChanged();
     }
 
     private void RefreshSections(TerrainRegion changed)
@@ -284,6 +306,7 @@ public sealed class TerrainProxy : ActorProxy
         {
             if (changed.Affects(component.Mesh.Section)) component.Mesh.Refresh();
         }
+        OnHeightsChanged(changed);
     }
 
     private void UpdateHeightFieldDirty()
@@ -299,9 +322,13 @@ public sealed class TerrainProxy : ActorProxy
         UpdateDirty();
     }
 
-    private void Load(MeshRenderContext context, TerrainHeightField sculpted = null)
+    /// <param name="makeWeights">Whether its weights are made here (as they are after it's been painted), and drawn: after its layers are edited</param>
+    private void Load(MeshRenderContext context, TerrainHeightField sculpted = null, bool makeWeights = false)
     {
         Dependencies = new PreviewMeshDependencies(Export, context.PackageCache);
+        //(made here, its weights are made again for what it's read as)
+        bool remakeWeights = makeWeights || weights is not null;
+        weights = null;
         HeightField = null;
         DrawnSections.Clear();
         Layers = null;
@@ -317,20 +344,29 @@ public sealed class TerrainProxy : ActorProxy
                 HeightField = null;
                 return;
             }
-            //read again for a dependency's change, not its own export's: the grid is the same, and it keeps what's been sculpted
+            //read again for a dependency's change, not its own export's: the grid is the same, and it keeps what's been sculpted and painted
             if (sculpted is not null)
             {
                 sculpted.Binary.Heights.CopyTo(HeightField.Binary.Heights, 0);
                 sculpted.Binary.InfoData.CopyTo(HeightField.Binary.InfoData, 0);
+                HeightField.Binary.AlphaMaps = sculpted.Binary.AlphaMaps;
             }
             HoleQuads = HeightField.Binary.InfoData.Count(f => (f & TerrainInfoFlags.TID_Visibility_Off) != 0);
             var cache = context.PackageCache;
-            Layers = new TerrainLayerMaterials(HeightField, entry =>
+            resolveLayerEntry = entry =>
             {
                 //Track imports too, including unresolved ones, so relinking a layer retries it.
                 Dependencies.Track(entry);
                 return entry as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)entry, cache);
-            }, TerrainMaterialDraftOf);
+            };
+            Layers = new TerrainLayerMaterials(HeightField, resolveLayerEntry, TerrainMaterialDraftOf);
+            // (its weights, if they're made here, made again with what its layers are now, before its sections read their masks from them)
+            if (remakeWeights)
+            {
+                if (Layers.ReadError is null && WeightModel().Problem(HeightField.Binary.AlphaMaps, HeightField.NumVerticesX * HeightField.NumVerticesY) is null)
+                    EnsureWeights();
+                UpdateWeightsDirty();
+            }
             GameShadingError = !Export.Game.IsLEGame() ? "game shaders are only supported for Legendary Edition games"
                 : HeightField.Binary.MaxCollisionDisplacement != 0 ? "the terrain has displacement, which isn't supported"
                 : null;
@@ -357,12 +393,13 @@ public sealed class TerrainProxy : ActorProxy
     /// </summary>
     internal MaterialRenderProxy GetMaterial(MeshRenderContext context, ulong mask, ELightMapType lightMapType)
     {
-        // (one compiled for what its layers are drawn with now, if they've changed: its own is for the materials as they were)
+        // (one compiled for what its layers are drawn with now, if they've changed, or for a mask its painting gave a section: its own is for the
+        // materials as they were)
         IMEPackage package = Export.FileRef;
-        TerrainMaterialResource resource = Layers.FindCachedMaterial(mask);
-        if (resource is null) return null;
+        TerrainMaterialResource resource;
         if (context.TerrainSubstitutes.TryGetValue(Export, out var substitute) && substitute.Resources.TryGetValue(mask, out var substituted))
             (package, resource) = (substitute.Package, substituted);
+        else if ((resource = Layers.FindCachedMaterial(mask)) is null) return null;
         if (Materials.TryGetValue((resource.ID, lightMapType), out MaterialRenderProxy material)) return material;
         material = new MaterialRenderProxy(context, $"{Export.InstancedFullPath} terrain material {resource.ID}", package, resource,
             MaterialRenderProxy.TerrainVertexFactoryTypeName, TerrainGameVertex.InputElements,
@@ -377,6 +414,8 @@ public sealed class TerrainProxy : ActorProxy
             }
         }
         material.TextureMap = textureMap;
+        materialMasks[material] = mask;
+        UseWeightTextures(material, mask);
         material.QueueGameShaderLoad(lightMapType);
         Materials.Add((resource.ID, lightMapType), material);
         return material;
@@ -418,7 +457,7 @@ public sealed class TerrainProxy : ActorProxy
             return false;
         Components.DisposeAndClear();
         ClearMaterials();
-        Load(Editor.RenderContext, IsHeightFieldDirty ? HeightField : null);
+        Load(Editor.RenderContext, IsHeightFieldDirty || committedAlphaMaps is not null ? HeightField : null);
         // (unedited, it takes on its terrain materials as another terrain's commit wrote them)
         if (Shading is { HasChanges: false } && Layers is not null) Shading.MarkClean(ReadShading(Editor.PackageCache));
         Shading?.RefreshLayers();
@@ -433,7 +472,13 @@ public sealed class TerrainProxy : ActorProxy
             material.CancelPendingShaderLoad();
         }
         Materials.Clear();
+        materialMasks.Clear();
+        DisposeWeightTextures();
     }
+
+    /// <summary>Whether a section with <paramref name="mask"/> can be drawn with a cached material: its own, or one compiled for its preview</summary>
+    internal bool HasMaterialFor(MeshRenderContext context, ulong mask) =>
+        context.TerrainSubstitutes.TryGetValue(Export, out var substitute) && substitute.Resources.ContainsKey(mask) || Layers.FindCachedMaterial(mask) is not null;
 
     protected override void Dispose(bool disposing)
     {

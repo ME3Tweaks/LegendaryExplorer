@@ -112,8 +112,14 @@ public sealed record TerrainShadingSettings(bool EnableSpecular, int NormalMapLa
         this with { TerrainMaterials = new Dictionary<ExportEntry, TerrainMaterialSettings>(TerrainMaterials) { [terrainMaterial] = settings } };
 }
 
-/// <summary>A choice of NormalMapLayer: an index into the terrain's Layers, or -1 for none</summary>
-public sealed record TerrainNormalMapChoice(int Index, string Label);
+/// <summary>A choice of one of the terrain's Layers, by index (-1 for none, of NormalMapLayer)</summary>
+public sealed record TerrainLayerChoice(int Index, string Label);
+
+/// <summary>A TerrainLayerSetup a layer can be added with</summary>
+public sealed record TerrainLayerSetupChoice(IEntry Setup)
+{
+    public string Label => Setup.InstancedFullPath;
+}
 
 /// <summary>
 /// A terrain's shading settings in the Terrain tab (<see cref="TerrainShadingSettings"/>), as edited until a commit writes them: its sections are drawn
@@ -158,12 +164,12 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
         set => Set(Settings with { EnableSpecular = value }, nameof(EnableSpecular));
     }
 
-    private IReadOnlyList<TerrainNormalMapChoice> normalMapChoices = [new(-1, "None")];
+    private IReadOnlyList<TerrainLayerChoice> normalMapChoices = [new(-1, "None")];
     /// <summary>
     /// NormalMapLayer's choices: none, then each of the terrain's Layers (not its weighted layers: the engine compiles the normal of the first weighted
     /// layer of the chosen layer's setup's first material, and a layer whose material isn't weighted changes nothing)
     /// </summary>
-    public IReadOnlyList<TerrainNormalMapChoice> NormalMapChoices => normalMapChoices;
+    public IReadOnlyList<TerrainLayerChoice> NormalMapChoices => normalMapChoices;
 
     public int NormalMapLayer
     {
@@ -172,6 +178,29 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
         {
             if (value >= -1 && value < normalMapChoices.Count - 1) Set(Settings with { NormalMapLayer = value }, nameof(NormalMapLayer));
         }
+    }
+
+    private IReadOnlyList<TerrainLayerChoice> paintLayerChoices = [];
+    /// <summary>The terrain's Layers, which the Paint layer tool paints one of</summary>
+    public IReadOnlyList<TerrainLayerChoice> PaintLayerChoices => paintLayerChoices;
+
+    private IReadOnlyList<TerrainLayerSetupChoice> layerSetupChoices = [];
+    /// <summary>The setups a layer can be added with: those of its file</summary>
+    public IReadOnlyList<TerrainLayerSetupChoice> LayerSetupChoices => layerSetupChoices;
+
+    private TerrainLayerSetupChoice selectedLayerSetup;
+    public TerrainLayerSetupChoice SelectedLayerSetup
+    {
+        get => selectedLayerSetup;
+        set => SetProperty(ref selectedLayerSetup, value);
+    }
+
+    private int paintLayer;
+    /// <summary>The layer the Paint layer tool paints, an index into its Layers</summary>
+    public int PaintLayer
+    {
+        get => paintLayer;
+        set => SetProperty(ref paintLayer, value);
     }
 
     private IReadOnlyList<TerrainLayerRow> layers = [];
@@ -191,10 +220,20 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
         int selected = selectedLayer?.Index ?? 0;
         layers = owner.Layers?.Materials.Select((m, i) => new TerrainLayerRow(this, i, m.TerrainMaterial, m.Material)).ToList() ?? [];
         var terrainLayers = (IEnumerable<StructProperty>)owner.Layers?.HeightField.Properties.GetProp<ArrayProperty<StructProperty>>("Layers") ?? [];
-        normalMapChoices = [new(-1, "None"), .. terrainLayers.Select((layer, i) => new TerrainNormalMapChoice(i, $"{i}: {NameOf(layer)}"))];
+        paintLayerChoices = [.. terrainLayers.Select((layer, i) => new TerrainLayerChoice(i,
+            $"{i}: {NameOf(layer)}{(layer.GetProp<BoolProperty>("Hidden")?.Value == true ? " (hidden)" : "")}"))];
+        normalMapChoices = [new(-1, "None"), .. terrainLayers.Select((layer, i) => new TerrainLayerChoice(i, $"{i}: {NameOf(layer)}"))];
+        var setup = selectedLayerSetup?.Setup;
+        layerSetupChoices = [.. owner.LayerSetups.Select(s => new TerrainLayerSetupChoice(s))];
+        OnPropertyChanged(nameof(LayerSetupChoices));
+        SelectedLayerSetup = layerSetupChoices.FirstOrDefault(c => c.Setup == setup) ?? layerSetupChoices.FirstOrDefault();
         OnPropertyChanged(nameof(Layers));
         OnPropertyChanged(nameof(NormalMapChoices));
         OnPropertyChanged(nameof(NormalMapLayer));
+        OnPropertyChanged(nameof(PaintLayerChoices));
+        // (the one it painted, if it still has it: by default the top one, which painting shows most of)
+        PaintLayer = paintLayer > 0 && paintLayer < paintLayerChoices.Count ? paintLayer : Math.Max(0, paintLayerChoices.Count - 1);
+        OnPropertyChanged(nameof(PaintLayer));
         SelectedLayer = layers.ElementAtOrDefault(selected) ?? layers.FirstOrDefault();
 
         //FTerrainLayer's Name, or its setup's if it has none

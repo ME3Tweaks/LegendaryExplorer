@@ -221,9 +221,10 @@ public static class ActorCommit
             else
             {
                 // A loft point can be dirty without moving: its spline values, or a connection rebuilt because the next point moved. A terrain, by being sculpted
-                // or by its shading settings
+                // or painted, or by its shading settings
                 if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy
-                        or TerrainProxy { IsHeightFieldDirty: true } or TerrainProxy { HasShadingChanges: true }) actor.CommitChanges();
+                        or TerrainProxy { IsHeightFieldDirty: true } or TerrainProxy { HasShadingChanges: true } or TerrainProxy { HasWeightChanges: true })
+                    actor.CommitChanges();
             }
             foreach (var mesh in actor.LightingMeshes) mesh.ExistingLighting?.Write();
             // A chosen mesh is written to its saved component (a draft's new component is made with it, and its materials: MeshActorProxy.CommitChanges)

@@ -28,6 +28,12 @@ public interface IActorEditorContext
     void OnTerrainShadingEdited(TerrainProxy terrain, TerrainShadingSettings before, TerrainShadingSettings after, string property) { }
 
     /// <summary>
+    /// A terrain's painting (or sculpting, when its filters read heights) changed the layers its sections weight: it's drawn again with their masks, once
+    /// what it needs for those is compiled
+    /// </summary>
+    void OnTerrainWeightsEdited(TerrainProxy terrain) { }
+
+    /// <summary>
     /// Whether <paramref name="terrain"/>'s preview resources are being compiled for what its layers are drawn as now: it's drawn again once they're done,
     /// so a change to what they're compiled from doesn't draw it again meanwhile, with the resources it has
     /// </summary>

@@ -108,7 +108,7 @@ public static class TerrainCollisionData
     }
 
     /// <summary>FMatrix::TransformFVector as the game computes it: x * row 0 + y * row 1 + z * row 2 + row 3</summary>
-    private static Vector3 TransformPosition(Vector3 v, Matrix4x4 m) => new(
+    internal static Vector3 TransformPosition(Vector3 v, Matrix4x4 m) => new(
         v.X * m.M11 + v.Y * m.M21 + v.Z * m.M31 + m.M41,
         v.X * m.M12 + v.Y * m.M22 + v.Z * m.M32 + m.M42,
         v.X * m.M13 + v.Y * m.M23 + v.Z * m.M33 + m.M43);

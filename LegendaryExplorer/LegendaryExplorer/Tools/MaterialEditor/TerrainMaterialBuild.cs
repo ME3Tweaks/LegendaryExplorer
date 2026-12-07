@@ -41,7 +41,8 @@ internal enum TerrainMaterialBuildScope
 /// its layers' mapping or highlight. A change to the terrain's specular, morphing or normal-map layer (its normal map's base material and mapping too)
 /// rebuilds all of them. A layer whose instance only changed parameter values isn't rebuilt: those apply at render time. A resource that was already out
 /// of date isn't rebuilt unless asked (<see cref="TerrainMaterialBuildInputs.AllMasks"/>). Only the masks the terrain has resources for are built, and
-/// resources of a mask with more layers than the terrain has are left as they are
+/// resources of a mask with more layers than the terrain has are left as they are, unless its weights are edited
+/// (<see cref="TerrainMaterialBuildInputs.SectionMasks"/>): then its resources are its sections' masks', and the missing ones are built too
 /// </para>
 /// </summary>
 internal sealed class TerrainMaterialBuild : IDisposable
@@ -59,9 +60,9 @@ internal sealed class TerrainMaterialBuild : IDisposable
         public IReadOnlyDictionary<ExportEntry, Draft> Drafts { get; init; }
         public Func<IEntry, ExportEntry, ExportEntry> Substitute { get; init; }
         /// <summary>
-        /// A terrain's properties as an unsaved edit has them (its Layers' highlights, bEnableSpecular, NormalMapLayer), or null for its export's. An edit
-        /// that changes which materials it weights (its layers' order, hiding one, or a highlight that merges or splits them) would need its weight maps
-        /// rebuilt from its alpha maps, which isn't supported: such a build is refused
+        /// A terrain's properties as an unsaved edit has them (its Layers' highlights and alpha map indices, bEnableSpecular, NormalMapLayer), or null for
+        /// its export's. An edit that changes which materials it weights (its layers' order, hiding one, or a highlight that merges or splits them) changes
+        /// its weights, so it needs <see cref="SectionMasks"/>: without them such a build is refused
         /// </summary>
         public Func<ExportEntry, PropertyCollection> TerrainProperties { get; init; }
         /// <summary>A TerrainMaterial's unsaved edit (its mapping and material), or null for what its export has</summary>
@@ -76,6 +77,13 @@ internal sealed class TerrainMaterialBuild : IDisposable
         /// same. Null to leave none out
         /// </summary>
         public Func<ExportEntry, IReadOnlyList<object>, bool> Skip { get; init; }
+        /// <summary>
+        /// A terrain's sections' masks with the weights an unsaved edit gives it (painted alpha maps, or its layers changed), or null for its committed
+        /// weights'. Its resources are then for these: those it has none for are built (all of them if the edit changes which materials it weights, as
+        /// their bits change meaning), and installing the build drops the others, giving those it keeps fresh lighting GUIDs as UE3 does when weights are
+        /// made again (ATerrain::UpdateRenderData)
+        /// </summary>
+        public Func<ExportEntry, IReadOnlySet<ulong>> SectionMasks { get; init; }
     }
 
     private const string StagingPackage = "LEXTerrainMaterialBuild";
@@ -107,6 +115,9 @@ internal sealed class TerrainMaterialBuild : IDisposable
 
     private sealed class Planned(ExportEntry terrain, string layerKey, bool specular, bool morphing, bool gradients, ResolvedLayer normalMapLayer, List<Mask> masks)
     {
+        //its sections' masks with its edited weights, which are what its resources are for once it's installed (and how many weighted layers it has), or null
+        public IReadOnlySet<ulong> SectionMasks { get; init; }
+        public int NumBits { get; init; }
         public ExportEntry Terrain { get; } = terrain;
         //(read when it's staged, for the compile)
         public string Name { get; } = terrain.ObjectName.Instanced;
@@ -180,12 +191,14 @@ internal sealed class TerrainMaterialBuild : IDisposable
             foreach (var terrain in terrains)
             {
                 var plan = build.Plan(terrain);
-                if (plan.Masks.Count == 0 || build.inputs.Skip?.Invoke(terrain, [.. plan.Masks.SelectMany(m => m.Layers.Select(l => (object)l.Base)
+                // (one with edited weights has resources to drop, and fresh lighting GUIDs to give, when it's installed)
+                if (plan.Masks.Count == 0 && (plan.SectionMasks is null || scope != TerrainMaterialBuildScope.Full)) continue;
+                if (plan.Masks.Count > 0 && build.inputs.Skip?.Invoke(terrain, [.. plan.Masks.SelectMany(m => m.Layers.Select(l => (object)l.Base)
                         .Prepend(m.Key).Prepend(m.BitMask)), plan.NormalMapLayer?.Base]) == true)
                     continue;
                 build.planned.Add(plan);
             }
-            if (build.planned.Count > 0)
+            if (build.planned.Any(p => p.Masks.Count > 0))
             {
                 build.mirror = new MirrorPackage(level, shaderMaps: false, build.loaded);
                 foreach (var plan in build.planned) build.StageLayers(plan);
@@ -209,40 +222,45 @@ internal sealed class TerrainMaterialBuild : IDisposable
         var committedProperties = terrain.GetProperties();
         var properties = inputs.TerrainProperties?.Invoke(terrain) ?? committedProperties;
         var entries = Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out var errors, properties);
-        // What each layer and the terrain are compiled from, as they're built and as they're committed. Its weighted layers are the same (their weight
-        // maps are what's committed)
+        var sectionMasks = inputs.SectionMasks?.Invoke(terrain);
+        // What each layer and the terrain are compiled from, as they're built and as they're committed. Unless its weights are edited, its weighted
+        // layers are the same (their weight maps are what's committed)
         var committed = properties == committedProperties ? entries : Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out _, committedProperties);
-        if (!committed.Select(e => (e.TerrainMaterial, e.Highlighted)).SequenceEqual(entries.Select(e => (e.TerrainMaterial, e.Highlighted))))
+        bool reweighted = !committed.Select(e => (e.TerrainMaterial, e.Highlighted)).SequenceEqual(entries.Select(e => (e.TerrainMaterial, e.Highlighted)));
+        if (reweighted && sectionMasks is null)
             throw new InvalidOperationException($"{terrain.InstancedFullPath}'s edit changes which materials it weights, so its weight maps would have to be " +
-                "made again from its alpha maps, which isn't supported.");
+                "made again from its alpha maps, which it doesn't have.");
         var layers = entries.Select(ResolveLayer).ToArray();
-        var changed = layers.Select((layer, i) => layer.Key != LayerInputs(committed[i], Compiler.TerrainMaterialMapping.FromExport(committed[i].TerrainMaterial))
+        // (a mask's bits mean other layers once they're reweighted: everything is built)
+        var changed = layers.Select((layer, i) => reweighted || layer.Key != LayerInputs(committed[i], Compiler.TerrainMaterialMapping.FromExport(committed[i].TerrainMaterial))
             || BaseChanged(layer)).ToArray();
         int normalMapLayer = NormalMapEntry(terrain, properties, entries);
         var normal = normalMapLayer < 0 ? null : layers[normalMapLayer];
         int committedNormal = NormalMapEntry(terrain, committedProperties, committed);
         string terrainKey = TerrainInputs(properties, normalMapLayer, normal?.Key);
-        bool terrainChanged = terrainKey != TerrainInputs(committedProperties, committedNormal, committedNormal < 0 ? null
+        bool terrainChanged = reweighted || terrainKey != TerrainInputs(committedProperties, committedNormal, committedNormal < 0 ? null
                 : LayerInputs(committed[committedNormal], Compiler.TerrainMaterialMapping.FromExport(committed[committedNormal].TerrainMaterial)))
             || normal is not null && changed[normalMapLayer];
         bool specular = properties.GetProp<BoolProperty>("bEnableSpecular")?.Value ?? false;
         bool morphing = properties.GetProp<BoolProperty>("bMorphingEnabled")?.Value ?? false;
         bool gradients = properties.GetProp<BoolProperty>("bMorphingGradientsEnabled")?.Value ?? false;
         string layerKey = LayerKeyOf(properties, entries);
-        if (!inputs.AllMasks && !terrainChanged && !changed.Contains(true)) return new(terrain, layerKey, specular, morphing, gradients, null, []);
+        Planned Unbuilt() => new(terrain, layerKey, specular, morphing, gradients, null, []) { SectionMasks = sectionMasks, NumBits = layers.Length };
+        if (!inputs.AllMasks && !terrainChanged && !changed.Contains(true) && sectionMasks is null) return Unbuilt();
         // (with a layer that can't be read, the others' indices aren't the weight maps')
         if (errors.Count > 0)
             throw new InvalidDataException($"{terrain.InstancedFullPath}'s layers can't be read: {string.Join(" ", errors)}");
 
         var rebuilt = new List<(ulong BitMask, int NumBits, ResolvedLayer[] Active)>();
-        foreach (var resource in terrain.GetBinaryData<Terrain>().CachedTerrainMaterials)
+        // (one of more layers than the terrain has is never drawn: ATerrain::GetCachedMaterial matches NumBits too)
+        var existing = terrain.GetBinaryData<Terrain>().CachedTerrainMaterials.Where(r => r.Mask.NumBits == layers.Length).Select(r => r.Mask.BitMask).ToHashSet();
+        // (with edited weights, its resources are its sections' masks', those it has none for built too)
+        foreach (ulong bitMask in sectionMasks?.Order() ?? (IEnumerable<ulong>)existing)
         {
-            // (one of more layers than the terrain has is never drawn: ATerrain::GetCachedMaterial matches NumBits too)
-            if (resource.Mask.NumBits != layers.Length || rebuilt.Any(m => m.BitMask == resource.Mask.BitMask)) continue;
-            var active = layers.Where(l => (resource.Mask.BitMask & (1UL << l.Index)) != 0).ToArray();
-            if (inputs.AllMasks || terrainChanged || active.Any(l => changed[l.Index])) rebuilt.Add((resource.Mask.BitMask, resource.Mask.NumBits, active));
+            var active = layers.Where(l => (bitMask & (1UL << l.Index)) != 0).ToArray();
+            if (inputs.AllMasks || terrainChanged || active.Any(l => changed[l.Index]) || !existing.Contains(bitMask)) rebuilt.Add((bitMask, layers.Length, active));
         }
-        if (rebuilt.Count == 0) return new(terrain, layerKey, specular, morphing, gradients, null, []);
+        if (rebuilt.Count == 0) return Unbuilt();
         // What's rebuilt has its base materials' resource IDs (read now: they're the level's), and can't be without them
         var used = rebuilt.SelectMany(m => m.Active).Append(normal).Where(l => l is not null).Select(l => l.Index).ToHashSet();
         foreach (int i in used)
@@ -255,7 +273,10 @@ internal sealed class TerrainMaterialBuild : IDisposable
             var active = m.Active.Select(l => layers[l.Index]).ToArray();
             return new Mask(m.BitMask, m.NumBits, MaterialIdsOf(active), active, string.Join("|", active.Select(l => l.Key).Prepend(terrainKey)));
         }).ToList();
-        return new(terrain, layerKey, specular, morphing, gradients, normal is null ? null : layers[normalMapLayer], masks);
+        return new(terrain, layerKey, specular, morphing, gradients, normal is null ? null : layers[normalMapLayer], masks)
+        {
+            SectionMasks = sectionMasks, NumBits = layers.Length
+        };
     }
 
     //what of the terrain its resources are compiled from, besides its layers' materials: its weighted layers, and the properties the compile reads
@@ -421,9 +442,10 @@ internal sealed class TerrainMaterialBuild : IDisposable
     {
         if (compiled) throw new InvalidOperationException("This build was already compiled.");
         token.ThrowIfCancellationRequested();
-        if (IsEmpty)
+        if (ResourceCount == 0)
         {
             compiled = true;
+            if (scope == TerrainMaterialBuildScope.LevelPreview) Preview = new Dictionary<ExportEntry, IReadOnlyDictionary<ulong, TerrainMaterialResource>>();
             return;
         }
         var shaderDirectory = MaterialShaderBuilds.FindShaderDirectory(game)
@@ -499,7 +521,7 @@ internal sealed class TerrainMaterialBuild : IDisposable
         if (installed) throw new InvalidOperationException("This build was already installed.");
         if (level != Level) throw new ArgumentException("A build is installed in the package it was compiled for.", nameof(level));
         if (IsEmpty) return;
-        // (sculpting or moving it changes nothing its resources are made from)
+        // (sculpting or moving it changes nothing its resources are made from: what it weights is checked when it's planned)
         foreach (var plan in planned)
             if (plan.Terrain.FileRef != level || LayerKeyOf(plan.Terrain.GetProperties(), Compiler.EnumerateTerrainWeightedLayers(plan.Terrain, ResolveEntry, out _)) != plan.LayerKey)
                 throw new InvalidOperationException($"{plan.Terrain.InstancedFullPath}'s layers changed while they compiled. Rebuild its terrain shaders.");
@@ -507,13 +529,23 @@ internal sealed class TerrainMaterialBuild : IDisposable
         foreach (var plan in planned)
         {
             var binary = plan.Terrain.GetBinaryData<Terrain>();
-            foreach (var mask in plan.Masks)
+            var resources = plan.Masks.Select(mask => Resource(mask, cache, level, plan.Terrain.UIndex, entry => (mirror.CounterpartOrImport(entry)
+                ?? throw new InvalidDataException($"{entry.InstancedFullPath}, which {plan.Terrain.ObjectName.Instanced}'s layers use, isn't in {Path.GetFileName(level.FilePath)}.")).UIndex)).ToList();
+            if (plan.SectionMasks is { } sectionMasks)
             {
-                var resource = Resource(mask, cache, level, plan.Terrain.UIndex, entry => (mirror.CounterpartOrImport(entry)
-                    ?? throw new InvalidDataException($"{entry.InstancedFullPath}, which {plan.Terrain.ObjectName.Instanced}'s layers use, isn't in {Path.GetFileName(level.FilePath)}.")).UIndex);
-                for (int i = 0; i < binary.CachedTerrainMaterials.Length; i++)
-                    if (binary.CachedTerrainMaterials[i].Mask.BitMask == mask.BitMask && binary.CachedTerrainMaterials[i].Mask.NumBits == mask.NumBits)
-                        binary.CachedTerrainMaterials[i] = resource;
+                // Its resources are its sections' masks': those it keeps, of the masks not rebuilt, and the rebuilt ones. (The others' shaders go with the
+                // compaction that follows the install)
+                var kept = binary.CachedTerrainMaterials.Where(r => r.Mask.NumBits == plan.NumBits && sectionMasks.Contains(r.Mask.BitMask)
+                    && resources.All(n => n.Mask.BitMask != r.Mask.BitMask)).DistinctBy(r => r.Mask.BitMask).ToList();
+                foreach (var resource in kept) resource.LightingGuid = Guid.NewGuid();
+                binary.CachedTerrainMaterials = [.. kept, .. resources];
+            }
+            else
+            {
+                foreach (var resource in resources)
+                    for (int i = 0; i < binary.CachedTerrainMaterials.Length; i++)
+                        if (binary.CachedTerrainMaterials[i].Mask.BitMask == resource.Mask.BitMask && binary.CachedTerrainMaterials[i].Mask.NumBits == resource.Mask.NumBits)
+                            binary.CachedTerrainMaterials[i] = resource;
             }
             plan.Terrain.WriteBinary(binary);
         }

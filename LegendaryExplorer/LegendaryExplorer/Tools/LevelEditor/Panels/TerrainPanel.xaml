@@ -110,6 +110,26 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <StackPanel Margin="0,6,0,0" DataContext="{Binding SelectedTerrain}" Visibility="{Binding Converter={StaticResource NullVisibilityConverter}}">
+                    <DockPanel>
+                        <TextBlock Text="Layer to paint" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   ToolTip="Which of the selected terrain's layers Paint layer paints, and the layer buttons below edit. A layer takes its share of the weight before those below it; layer 0 takes what the layers above it leave, so painting it erases them"/>
+                        <ComboBox ItemsSource="{Binding PaintLayerChoices}" DisplayMemberPath="Label" SelectedValuePath="Index" SelectedValue="{Binding PaintLayer}"
+                                  AutomationProperties.Name="Terrain layer to paint"/>
+                    </DockPanel>
+                    <WrapPanel Margin="0,4,0,0">
+                        <Button Content="Raise" Tag="Up" Click="TerrainLayerEdit_Click" Margin="0,0,4,4" ToolTip="Move the layer above the next one: it takes its weight before that layer does"/>
+                        <Button Content="Lower" Tag="Down" Click="TerrainLayerEdit_Click" Margin="0,0,4,4" ToolTip="Move the layer below the one under it"/>
+                        <Button Content="Hide / show" Tag="Hide" Click="TerrainLayerEdit_Click" Margin="0,0,4,4" ToolTip="A hidden layer weights nothing, and leaves its share to the layers below it"/>
+                        <Button Content="Remove" Tag="Remove" Click="TerrainLayerEdit_Click" Margin="0,0,4,4" ToolTip="Remove the layer from the terrain"/>
+                    </WrapPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Add layer" Tag="Add" Click="TerrainLayerEdit_Click" Margin="4,0,0,0"
+                                ToolTip="Add a layer with the chosen setup on top of the others. Nothing of it shows until it's painted"/>
+                        <ComboBox ItemsSource="{Binding LayerSetupChoices}" DisplayMemberPath="Label" SelectedItem="{Binding SelectedLayerSetup}"
+                                  AutomationProperties.Name="Terrain layer setup to add" ToolTip="The layer setups in the terrain's file"/>
+                    </DockPanel>
+                </StackPanel>
                 <TextBlock Text="Brush" FontWeight="SemiBold" Margin="0,12,0,4"/>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="112"/><ColumnDefinition Width="37"/></Grid.ColumnDefinitions>
@@ -123,7 +143,7 @@
                     <TextBlock Grid.Row="2" Text="Strength" VerticalAlignment="Center" ToolTip="UE3's tool strength: raise / lower moves the brush's centre about ten times this many units a second"/>
                     <xctk:SingleUpDown Grid.Row="2" Grid.Column="1" Value="{Binding SculptStrength}" Minimum="0" DefaultValue="100" DisplayDefaultValueOnEmptyText="True" Increment="10" FormatString="F0" VerticalAlignment="Center" AutomationProperties.Name="Brush strength"/>
                 </Grid>
-                <TextBlock Text="Sculpting changes the terrain's heights, holes and collision when committed. Its baked lighting isn't made again until the level is rebaked." TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,10,0,0"/>
+                <TextBlock Text="Sculpting changes the terrain's heights, holes and collision when committed; painting or editing its layers, its layers' alpha maps and weight maps, compiling the cached materials its sections then need. Its baked lighting isn't made again until the level is rebaked." TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,10,0,0"/>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>
