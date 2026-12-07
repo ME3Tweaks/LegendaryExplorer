@@ -65,6 +65,8 @@
             <MenuItem Header="Open in WwiseEditor" Command="{Binding OpenExportInCommand}" CommandParameter="WwiseEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in Level Editor" Command="{Binding OpenExportInCommand}" CommandParameter="LevelEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in Material Editor" Command="{Binding OpenExportInCommand}" CommandParameter="MaterialEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
+            <MenuItem Header="Rebuild Terrain Shaders" ToolTip="Compiles this terrain's cached materials (or those of this package's terrains using this terrain material) from their layers' materials"
+                      Command="{Binding RebuildTerrainShadersCommand}" SharedUI:Bindings.VisibilityToEnabled="True"/>
 
             <MenuItem Header="{Binding Path=(packageEditor:PackageEditorWindow.FindReferencesMenuText), Mode=OneTime}"
                       ToolTip="Finds objects that reference this one" Command="{Binding FindReferencesCommand}" SharedUI:Bindings.VisibilityToEnabled="True"/>

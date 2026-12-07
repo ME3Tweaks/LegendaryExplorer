@@ -259,9 +259,9 @@ namespace LegendaryExplorerCore.Shaders
                         if (filtered.GetProp<ObjectProperty>("Material") is not { Value: not 0 } tmProp) continue;
                         var tm = Resolve(tmProp.Value, setup.FileRef, $"a material of {setup.InstancedFullPath}", "TerrainMaterial");
                         if (tm == null) continue;
+                        // FTerrainFilteredMaterial::BuildWeightMap merges by Material and Highlighted, keeping the first entry's HighlightColor
                         if (result.Any(m => string.Equals(m.TerrainMaterial.InstancedFullPath, tm.InstancedFullPath, StringComparison.OrdinalIgnoreCase) &&
-                            m.Highlighted == highlighted &&
-                            (!highlighted || UniformExpressionComparer.ColorIdentical(m.HighlightColor, highlightColor)))) continue;
+                            m.Highlighted == highlighted)) continue;
                         ExportEntry mat = tm.GetProperty<ObjectProperty>("Material") is { Value: not 0 } matProp
                             ? Resolve(matProp.Value, tm.FileRef, $"the material of {tm.InstancedFullPath}", "MaterialInterface")
                             : null;

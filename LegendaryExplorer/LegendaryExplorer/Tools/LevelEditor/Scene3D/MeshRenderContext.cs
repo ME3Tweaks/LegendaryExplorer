@@ -57,6 +57,13 @@ internal readonly record struct MaterialSubstitute(ExportEntry Replacement, IRea
 }
 
 /// <summary>
+/// A terrain's cached materials drawn in place of its own in a level (<see cref="MeshRenderContext.TerrainSubstitutes"/>): resources compiled for what
+/// its layers are drawn with there (TerrainMaterialBuild), by layer mask, whose textures' indices are into <paramref name="Package"/>, which has their
+/// shaders
+/// </summary>
+internal sealed record TerrainSubstitute(IMEPackage Package, IReadOnlyDictionary<ulong, TerrainMaterialResource> Resources);
+
+/// <summary>
 /// Handles rendering of mesh data
 /// </summary>
 public partial class MeshRenderContext : RenderContext
@@ -265,6 +272,12 @@ public partial class MeshRenderContext : RenderContext
     /// </summary>
     internal IReadOnlyDictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute> MaterialSubstitutes { get; set; } =
         new Dictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute>();
+
+    /// <summary>
+    /// Terrains' cached materials drawn in place of their own, compiled for the substitutes of their layers' materials (<see cref="MaterialSubstitutes"/>),
+    /// keyed by each terrain's export. Replaced whole, never changed; a terrain reads it when its sections' materials are made
+    /// </summary>
+    internal IReadOnlyDictionary<ExportEntry, TerrainSubstitute> TerrainSubstitutes { get; set; } = new Dictionary<ExportEntry, TerrainSubstitute>();
 
     /// <summary>
     /// What a material is drawn as in <paramref name="level"/>, read as the parent of <paramref name="child"/> (null for a mesh's): its replacement there in

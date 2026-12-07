@@ -205,14 +205,21 @@ public partial class LevelEditor
         }
         using (migration)
         {
+            // Before the commit begins, which then installs them: the shaders of the terrains its materials change, compiled with progress shown
+            var terrainBuilds = CompileTerrainsForCommit(OpenFiles.Where(files.Contains));
+            if (terrainBuilds is null) return false;
             // The decal migration and every actor write are one package edit: a failure anywhere restores all the files and leaves every edit pending.
             // It's made on this thread, and with pending deletions it includes a scan of each package for references. Only the cursor shows it: drawing
             // the busy overlay first would mean running the dispatcher's queue in the middle of the commit
             Exception failure = null;
             Mouse.OverrideCursor = Cursors.Wait;
-            try { ActorCommit.Commit(OpenFiles.Where(files.Contains).ToList(), migration.Apply, migration.Moves.Select(m => (ActorProxy)m.Actor).ToHashSet(), sources); }
+            try { ActorCommit.Commit(OpenFiles.Where(files.Contains).ToList(), migration.Apply, migration.Moves.Select(m => (ActorProxy)m.Actor).ToHashSet(), sources, terrainBuilds: terrainBuilds); }
             catch (Exception error) when (error is not OutOfMemoryException) { failure = error; }
-            finally { Mouse.OverrideCursor = null; }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+                foreach (var build in terrainBuilds) build.Dispose();
+            }
             if (failure is not null)
             {
                 MessageBox.Show(this, $"Nothing was committed: {failure.Message}", "Commit Changes");

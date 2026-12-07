@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorer.Lightmaps.Game;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
@@ -23,8 +25,12 @@ public static class ActorCommit
     /// <param name="skipped">Actors neither written nor accepted (decals the migration moved to another package)</param>
     /// <param name="sources">The cache other files' assets are copied from (<see cref="AssetPorting.CopyIn"/>), shared with the migration; by default the commit's own</param>
     /// <param name="alsoSnapshot">Packages other than the copies' sources whose assets are copied from them as they are in memory (<see cref="ActorCloning.SourceSnapshots"/>)</param>
-    public static void Commit(IReadOnlyList<OpenLevelFile> files, Action beforeActors = null, IReadOnlySet<ActorProxy> skipped = null, PackageCache sources = null,
-        IEnumerable<IMEPackage> alsoSnapshot = null)
+    /// <param name="terrainBuilds">
+    /// The resources of the files' terrains whose layers' materials their uncommitted materials change, compiled for them before the commit began, which it
+    /// installs (the game drops a terrain resource whose MaterialIds aren't its layers' base materials')
+    /// </param>
+    internal static void Commit(IReadOnlyList<OpenLevelFile> files, Action beforeActors = null, IReadOnlySet<ActorProxy> skipped = null, PackageCache sources = null,
+        IEnumerable<IMEPackage> alsoSnapshot = null, IReadOnlyList<TerrainMaterialBuild> terrainBuilds = null)
     {
         using var ownSources = sources is null ? new PackageCache() : null;
         sources ??= ownSources;
@@ -103,6 +109,12 @@ public static class ActorCommit
                 ActorDeletionPlan.Apply(deletionPlans);
                 // Once every reference is written, the materials replaced and swapped are referred to no more
                 foreach (var (_, commit) in materials) commit.Finish();
+                // Then the terrains drawn with them have resources for what they are now, and the maps those replace are dropped
+                if (terrainBuilds is { Count: > 0 })
+                {
+                    foreach (var build in terrainBuilds) build.Install(build.Level);
+                    foreach (var level in terrainBuilds.Select(b => b.Level).Distinct()) ShaderCacheManipulator.CompactSeekFreeShaderCaches(level, localOnly: true);
+                }
                 // An actor drawn with a material that changed (its own reference to it, or its mesh's, in a slot it doesn't override) bakes differently
                 foreach (var (file, commit) in materials) unbaked.AddRange(DrawnWithChanged(file, commit));
                 // Until a bake: a deleted actor's light or shadows are still baked into its level, which is marked for it

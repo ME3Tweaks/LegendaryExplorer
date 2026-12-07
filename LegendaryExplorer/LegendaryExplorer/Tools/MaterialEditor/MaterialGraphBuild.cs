@@ -77,6 +77,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     //the base graph an instance's static permutation is compiled from, as a material of its own in the mirror, if it was written when staging
     private ExportEntry instanceGraph;
     private IReadOnlyDictionary<int, int> nodeIds = new Dictionary<int, int>();
+    //the package's terrains whose layers use the material, rebuilt with it in place
+    private TerrainMaterialBuild terrainBuild;
     private bool applied;
 
     private sealed record CompiledResource(int ExportIndex, Guid Id, StaticParameterSet Key,
@@ -86,6 +88,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     public IMEPackage Package => mirror.Package;
     /// <summary>What it compiled, in <see cref="Package"/></summary>
     public ExportEntry Material { get; private set; }
+    /// <summary>The package's terrains whose layers' resources it rebuilds, as their base material is rebuilt in place</summary>
+    public int TerrainCount => terrainBuild?.Terrains.Count ?? 0;
 
     private MaterialGraphBuild(MaterialGraphDocument document, MaterialGraphDocument.State graph, string newName, MaterialGraphBuildScope scope,
         MirrorPackage mirror)
@@ -112,7 +116,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         IProgress<string> progress, CancellationToken token, ImportedTextureCache importedTextures = null, PackageCache loadedFiles = null)
     {
         token.ThrowIfCancellationRequested();
-        var shaderDirectory = FindShaderDirectory(destination.Game);
+        var shaderDirectory = MaterialShaderBuilds.FindShaderDirectory(destination.Game);
         if (shaderDirectory == null)
             throw new DirectoryNotFoundException($"Set LEX's {destination.Game} installation path to compile materials.");
 
@@ -123,6 +127,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             if (document.IsInstance) build.StageInstance(destination);
             else build.StageMaterial(destination);
             await Task.Run(() => build.CompileAsync(shaderDirectory, destination.FilePath, importedTextures, progress, token), token);
+            await build.CompileTerrainsAsync(destination, loadedFiles, progress, token);
             return build;
         }
         catch
@@ -132,12 +137,27 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         }
     }
 
-    internal static string FindShaderDirectory(MEGame game)
+    /// <summary>
+    /// A base material's edit in place changes its resource's ID, which the package's terrains using it record in their resources' MaterialIds: the game
+    /// drops those that differ. So their resources are rebuilt with it (<see cref="TerrainMaterialBuild"/>). Called on the package's thread
+    /// </summary>
+    private async Task CompileTerrainsAsync(IMEPackage destination, PackageCache loadedFiles, IProgress<string> progress, CancellationToken token)
     {
-        static string ShadersOf(MEGame candidate) =>
-            MEDirectories.GetDefaultGamePath(candidate) is { } root && Directory.Exists(Path.Combine(root, "Engine", "Shaders"))
-                ? Path.Combine(root, "Engine", "Shaders") : null;
-        return ShadersOf(game) ?? (game.IsLEGame3() ? ShadersOf(MEGame.LE3) : null);
+        if (scope != MaterialGraphBuildScope.MaterialAndInstances || newName != null || document.IsInstance || !document.HasSource) return;
+        var terrains = TerrainMaterialBuild.TerrainsOf(destination).ToList();
+        if (terrains.Count == 0) return;
+        token.ThrowIfCancellationRequested();
+        var source = destination.GetUExport(document.SourceIndex);
+        var baseId = resources.Single(r => r.ExportIndex == Material.UIndex).Id;
+        terrainBuild = TerrainMaterialBuild.Stage(destination, terrains, TerrainMaterialBuildScope.Full, new()
+        {
+            Drafts = new Dictionary<ExportEntry, TerrainMaterialBuild.Draft> { [source] = new(document, graph, baseId) }
+        }, loadedFiles);
+        if (terrainBuild.IsEmpty) return;
+        int count = terrainBuild.Terrains.Count;
+        var terrainProgress = progress is null ? null : new Progress<string>(message =>
+            progress.Report($"{count} terrain{(count == 1 ? "" : "s")} use{(count == 1 ? "s" : "")} this material. {message}"));
+        await Task.Run(() => terrainBuild.CompileAsync(terrainProgress, token), token);
     }
 
     //writes the graph into the mirror, with the package's static-permutation instances of it that an edit in place recompiles
@@ -280,6 +300,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         if (written.ClassName != Material.ClassName || !written.MemoryFullPath.Equals(Material.MemoryFullPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The compiled material no longer matches what it's applied as.");
         Install(destination, written);
+        terrainBuild?.Install(destination);
         // Each build installs its shaders under new ids, so the maps it replaced, and their shaders, are dropped here. Those the game's global shader
         // cache also has are kept: the package is left using its own.
         ShaderCacheManipulator.CompactSeekFreeShaderCaches(destination, localOnly: true);
@@ -303,32 +324,11 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                 $"{entry.InstancedFullPath}, which the compiled material uses, isn't in {Path.GetFileName(package.FilePath)}.")).UIndex;
         }
 
-        var cacheExport = package.CreateShaderCache();
-        if (cacheExport.ClassName != "ShaderCache")
-            throw new InvalidDataException("SeekFreeShaderCache is occupied by another export.");
-        var cache = cacheExport.GetBinaryData<ShaderCache>();
-
+        var (cacheExport, cache) = MaterialShaderBuilds.ShaderCacheOf(package);
         foreach (var group in resources.GroupBy(r => r.Key))
         {
             var compiled = group.First();
-            var fragment = compiled.Result.Fragment.Cache;
-            if (fragment.MaterialShaderMaps.Count != 1 ||
-                !fragment.MaterialShaderMaps.TryGetValue(compiled.Key, out var map) ||
-                map.ID != compiled.Id || map.StaticParameters != compiled.Key ||
-                cache.MaterialShaderMaps.ContainsKey(compiled.Key))
-                throw new InvalidDataException("The compiled shader map key is invalid or already in use.");
-
-            var references = map.Shaders.Values.Concat(map.MeshShaderMaps.SelectMany(m => m.Shaders.Values));
-            foreach (var reference in references)
-                if (reference == null || !fragment.Shaders.TryGetValue(reference.Id, out var shader) ||
-                    shader.Guid != reference.Id || shader.ShaderType != reference.ShaderType ||
-                    shader.ShaderByteCode is not { Length: > 0 } || cache.Shaders.ContainsKey(reference.Id))
-                    throw new InvalidDataException("A compiled shader reference is invalid or already in use.");
-
-            MergeCrcs(fragment.ShaderTypeCRCMap, cache.ShaderTypeCRCMap, package.Game);
-            MergeCrcs(fragment.VertexFactoryTypeCRCMap, cache.VertexFactoryTypeCRCMap, package.Game);
-            // A shader map refers to no object (its textures are indices into its material's resource's), so it's the same in either package.
-            fragment.MergeInto(cache);
+            MaterialShaderBuilds.MergeFragment(cache, compiled.Result.Fragment.Cache, compiled.Key, compiled.Id, package.Game);
         }
 
         foreach (var compiled in resources)
@@ -356,16 +356,6 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         cacheExport.WriteBinary(cache);
     }
 
-    private static void MergeCrcs(UMultiMap<NameReference, uint> source, UMultiMap<NameReference, uint> target, MEGame game)
-    {
-        foreach (var pair in source)
-        {
-            if (!target.TryGetValue(pair.Key, out var existing)) target.Add(pair.Key, pair.Value);
-            else if (existing != pair.Value)
-                throw new InvalidDataException($"The installed {game} shader sources disagree with the cache CRC for {pair.Key} ({pair.Value:X8} vs {existing:X8}).");
-        }
-    }
-
     /// <summary>
     /// <paramref name="instance"/> and its parents up to <paramref name="ancestor"/>, all in its package (<paramref name="local"/>'s), or null if its
     /// parents leave the package before reaching it: those in another file can't be any of the package's descendants
@@ -382,21 +372,6 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             current = next;
         }
         return null;
-    }
-
-    /// <summary>A package's exports, by reference or by an import of one at the path the game has it in memory</summary>
-    private sealed class LocalExports(IMEPackage package)
-    {
-        //made the first time an import is looked up
-        private ILookup<string, ExportEntry> byMemoryPath;
-
-        public ExportEntry Of(int index) => package.GetEntry(index) switch
-        {
-            ExportEntry export => export,
-            ImportEntry import => (byMemoryPath ??= package.Exports.ToLookup(e => e.MemoryFullPath, StringComparer.OrdinalIgnoreCase))[import.InstancedFullPath]
-                .FirstOrDefault(e => e.ClassName == import.ClassName),
-            _ => null
-        };
     }
 
     private static StaticParameterSet GetEffectiveKey(List<ExportEntry> parents, MaterialGraphDocument.State graph, Guid id)
@@ -433,109 +408,11 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             .Select(name => textures.GetValueOrDefault(name)).Where(index => index != 0).ToArray();
     }
 
-    private sealed class CompileProgress(Action<MaterialShaderCompileProgress> report) : IProgress<MaterialShaderCompileProgress>
+    public void Dispose()
     {
-        public void Report(MaterialShaderCompileProgress value) => report(value);
+        terrainBuild?.Dispose();
+        mirror.Dispose();
     }
-
-    /// <param name="stage">The mirror compiled in</param>
-    /// <param name="destinationFile">The file it mirrors, whose imports it has: what what's read from other files is kept for</param>
-    private sealed class CompilationAssets(IMEPackage stage, string destinationFile, ImportedTextureCache imported) : IDisposable
-    {
-        private readonly PackageCache headers = new();
-        private readonly LocalExports inStage = new(stage);
-        private readonly Dictionary<string, TextureMetadataReader> readers = new(StringComparer.OrdinalIgnoreCase);
-
-        public Compiler.TextureCompilationMetadata GetTextureMetadata(IEntry entry)
-        {
-            var import = entry as ImportEntry;
-            var texture = entry as ExportEntry ?? FindInStage(import);
-            //only what's read from another file is kept: the stage's own textures are the graph's, which can change between builds
-            if (texture == null && import != null)
-            {
-                if (imported?.Get(destinationFile, import) is { } cached) return cached;
-                texture = EntryImporter.ResolveImport(import, headers, "INT", unsafeLoad: true);
-            }
-            if (texture == null) return null;
-            if (texture.FileRef == stage)
-                return WithFlipBook(Compiler.TextureCompilationMetadata.FromExport(texture), texture.GetProperties(), texture);
-            string file = texture.FileRef.FilePath;
-            var written = File.GetLastWriteTimeUtc(file);
-            var reader = GetReader(file);
-            var metadata = WithFlipBook(reader.Read(texture.InstancedFullPath), ReadProperties(reader, texture), texture);
-            if (import != null) imported?.Add(destinationFile, import, file, written, metadata);
-            return metadata;
-        }
-
-        public IReadOnlyList<IEntry> GetFontPages(IEntry font)
-        {
-            var entry = Resolve(font);
-            if (entry == null) return null;
-            var props = entry.FileRef == stage ? entry.GetProperties() : ReadProperties(GetReader(entry.FileRef.FilePath), entry);
-            return props.GetProp<ArrayProperty<ObjectProperty>>("Textures")?.Select(p =>
-            {
-                if (p.Value == 0) return null;
-                var texture = entry.FileRef.GetEntry(p.Value) ?? throw new InvalidDataException($"Invalid font texture in {entry.InstancedFullPath}.");
-                if (texture.FileRef == stage) return texture;
-                string path = texture is ExportEntry export ? export.MemoryFullPath : texture.InstancedFullPath;
-                return stage.FindEntry(path, texture.ClassName) ?? stage.Exports.FirstOrDefault(e =>
-                           e.ClassName == texture.ClassName && e.MemoryFullPath.Equals(path, StringComparison.OrdinalIgnoreCase))
-                       ?? stage.GetEntryOrAddImport(path, texture.ClassName, (texture as ImportEntry)?.PackageFile ?? "Engine");
-            }).ToArray();
-        }
-
-        /// <summary>The stage's entry for an object a class defaults a reference to: its export or import at that path, or one added</summary>
-        public IEntry GetDefaultObject(string path, string className) => stage.FindEntry(path, className) ??
-            stage.Exports.FirstOrDefault(e => e.ClassName == className && e.MemoryFullPath.Equals(path, StringComparison.OrdinalIgnoreCase)) ??
-            stage.GetEntryOrAddImport(path, className, "Engine");
-
-        private ExportEntry Resolve(IEntry entry) => entry as ExportEntry ?? FindInStage(entry as ImportEntry) ??
-            (entry is ImportEntry import ? EntryImporter.ResolveImport(import, headers, "INT", unsafeLoad: true) : null);
-
-        //(an import of the stage's own export, at its path in memory)
-        private ExportEntry FindInStage(ImportEntry import) => import == null ? null : inStage.Of(import.UIndex);
-
-        private TextureMetadataReader GetReader(string path)
-        {
-            if (!readers.TryGetValue(path, out var reader))
-            {
-                reader = TextureMetadataReader.Open(path);
-                readers.Add(path, reader);
-            }
-            return reader;
-        }
-
-        private static PropertyCollection ReadProperties(TextureMetadataReader reader, ExportEntry identity)
-        {
-            var entry = reader.Package.GetUExport(identity.UIndex);
-            using var data = reader.Package.OpenExportDataStream(entry);
-            data.Position = entry.GetPropertyStart();
-            return PropertyCollection.ReadProps(entry, data, entry.ClassName, entry: entry);
-        }
-
-        private static Compiler.TextureCompilationMetadata WithFlipBook(Compiler.TextureCompilationMetadata metadata,
-            PropertyCollection properties, ExportEntry texture)
-        {
-            if (!texture.IsA("TextureFlipBook")) return metadata;
-            float Count(string name) => properties.GetProp<Property>(name) switch
-            {
-                IntProperty i => i.Value,
-                ByteProperty b => b.Value,
-                FloatProperty f => f.Value,
-                _ => 1
-            };
-            return new(metadata.Dimension, metadata.CompressionSettings, metadata.UnpackMin, metadata.UnpackMax,
-                new Vector2(1 / Count("HorizontalImages"), 1 / Count("VerticalImages")));
-        }
-
-        public void Dispose()
-        {
-            foreach (var reader in readers.Values) reader.Dispose();
-            headers.Dispose();
-        }
-    }
-
-    public void Dispose() => mirror.Dispose();
 }
 
 /// <param name="NodeId">The graph node it's with, or null for one that isn't any one node's</param>
@@ -547,30 +424,3 @@ internal sealed class MaterialGraphBuildException(IReadOnlyList<MaterialGraphBui
 {
     public IReadOnlyList<MaterialGraphBuildError> Errors { get; } = errors;
 }
-
-/// <summary>
-/// The compilation metadata of the textures a material's builds import from other files, kept between builds: reading it opens those files, most of a
-/// build's translation time. Keyed by the destination package's file and the import; an entry is read again once the file it came from has changed.
-/// Only results are kept: the files aren't held open, so they can still be saved. Thread-safe
-/// </summary>
-internal sealed class ImportedTextureCache
-{
-    private readonly Dictionary<(string Destination, string Import, string Class), (string File, DateTime Written, Compiler.TextureCompilationMetadata Metadata)> entries = new();
-    private readonly Lock sync = new();
-
-    public Compiler.TextureCompilationMetadata Get(string destination, ImportEntry import)
-    {
-        lock (sync)
-            return entries.TryGetValue(Key(destination, import), out var entry) && File.GetLastWriteTimeUtc(entry.File) == entry.Written ? entry.Metadata : null;
-    }
-
-    /// <param name="written">When <paramref name="file"/> was last written, from before <paramref name="metadata"/> was read from it</param>
-    public void Add(string destination, ImportEntry import, string file, DateTime written, Compiler.TextureCompilationMetadata metadata)
-    {
-        lock (sync) entries[Key(destination, import)] = (file, written, metadata);
-    }
-
-    private static (string, string, string) Key(string destination, ImportEntry import) =>
-        (destination?.ToLowerInvariant(), import.InstancedFullPath.ToLowerInvariant(), import.ClassName);
-}
-

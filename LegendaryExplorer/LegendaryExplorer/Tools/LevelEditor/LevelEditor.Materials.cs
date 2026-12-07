@@ -602,6 +602,8 @@ public partial class LevelEditor
                      .Where(key => !previous.TryGetValue(key, out var was) || !substitutes.TryGetValue(key, out var now) || was != now)
                      .Select(key => key.Material).Distinct().ToList())
             QueuePreviewUpdate(material.FileRef, [new PackageUpdate(PackageChange.ExportData, material.UIndex)]);
+        // (and the terrains drawn with them, whose own resources are compiled from them)
+        RefreshTerrainSubstitutes();
     }
 
     /// <summary>

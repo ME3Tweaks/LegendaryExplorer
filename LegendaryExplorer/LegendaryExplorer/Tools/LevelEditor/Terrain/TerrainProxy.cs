@@ -262,12 +262,17 @@ public sealed class TerrainProxy : ActorProxy
     /// </summary>
     internal MaterialRenderProxy GetMaterial(MeshRenderContext context, ulong mask, ELightMapType lightMapType)
     {
-        if (Layers.FindCachedMaterial(mask) is not { } resource) return null;
+        // (one compiled for what its layers are drawn with now, if they've changed: its own is for the materials as they were)
+        IMEPackage package = Export.FileRef;
+        TerrainMaterialResource resource = Layers.FindCachedMaterial(mask);
+        if (resource is null) return null;
+        if (context.TerrainSubstitutes.TryGetValue(Export, out var substitute) && substitute.Resources.TryGetValue(mask, out var substituted))
+            (package, resource) = (substitute.Package, substituted);
         if (Materials.TryGetValue((resource.ID, lightMapType), out MaterialRenderProxy material)) return material;
-        material = new MaterialRenderProxy(context, $"{Export.InstancedFullPath} terrain material {resource.ID}", Export.FileRef, resource,
+        material = new MaterialRenderProxy(context, $"{Export.InstancedFullPath} terrain material {resource.ID}", package, resource,
             MaterialRenderProxy.TerrainVertexFactoryTypeName, TerrainGameVertex.InputElements,
             Layers.WeightMapParameters(mask).Select(p => (p.Name, (IEntry)p.Texture)),
-            Layers.Materials.Select(m => m.Material).Where(m => m is not null));
+            Layers.Materials.Select(m => m.Material).Where(m => m is not null), Export.FileRef);
         var textureMap = new Dictionary<string, PreviewTextureCache.TextureEntry>();
         foreach (IEntry texture in material.Textures)
         {

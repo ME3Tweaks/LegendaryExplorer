@@ -159,17 +159,34 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
 
     private const string LightFunctionShaderType = "FLightFunctionPixelShader";
 
+    //a point, spot or directional light's pass with any static shadowing (GetLightShaders)
+    private static readonly HashSet<string> LightPassShaderTypeNames =
+    [
+        .. from light in new[] { "FSpotLightPolicy", "FDirectionalLightPolicy", "FPointLightPolicy" }
+           from shadowing in new[] { "FShadowTexturePolicy", "FSignedDistanceFieldShadowTexturePolicy", "FShadowVertexBufferPolicy", "FNoStaticShadowingPolicy" }
+           from stage in new[] { "TLightVertexShader", "TLightPixelShader" }
+           select $"{stage}{light}{shadowing}"
+    ];
+
     private static readonly HashSet<string> LevelEditorShaderTypeNames =
     [
         .. Enum.GetValues<ELightMapType>().SelectMany(GetShaderTypeNames),
         ShadowDepthVertexShaderType, ShadowDepthPixelShaderType,
-        .. from light in new[] { "FSpotLightPolicy", "FDirectionalLightPolicy", "FPointLightPolicy" }
-           from shadowing in new[] { "FShadowTexturePolicy", "FSignedDistanceFieldShadowTexturePolicy", "FShadowVertexBufferPolicy", "FNoStaticShadowingPolicy" }
-           from stage in new[] { "TLightVertexShader", "TLightPixelShader" }
-           select $"{stage}{light}{shadowing}",
+        .. LightPassShaderTypeNames,
         "TLightVertexShaderFSphericalHarmonicLightPolicyFNoStaticShadowingPolicy", "TLightPixelShaderFSphericalHarmonicLightPolicyFNoStaticShadowingPolicy",
         "FModShadowMeshVertexShader", "FModShadowMeshPixelShader"
     ];
+
+    /// <summary>
+    /// Whether the Level Editor draws a terrain section with this shader of its FTerrainMaterialResource (<see cref="TerrainVertexFactoryTypeName"/>):
+    /// the base pass for one of <paramref name="lightMapTypes"/> (or the pairs <see cref="SelectShaders(IEnumerable{Shader}, bool, ELightMapType, out bool)"/>
+    /// falls back to), or a point, spot or directional light's pass. Not its modulated shadow shaders: terrain's shadows aren't drawn. What a level
+    /// preview of a terrain's layers compiles
+    /// </summary>
+    /// <param name="lightMapTypes">The light-map types its sections are drawn with; null for any</param>
+    internal static bool IsLevelEditorTerrainShader(string shaderTypeName, string vertexFactoryTypeName, IReadOnlyCollection<ELightMapType> lightMapTypes) =>
+        vertexFactoryTypeName == TerrainVertexFactoryTypeName && (LightPassShaderTypeNames.Contains(shaderTypeName) ||
+            (lightMapTypes ?? Enum.GetValues<ELightMapType>()).Any(type => GetShaderTypeNames(type).Contains(shaderTypeName)));
 
     private static string[] GetShaderTypeNames(ELightMapType lightMapType) => GetLightMapShaderTypes(lightMapType).Concat(LitShaderTypes).Concat(UnlitShaderTypes)
         .SelectMany(types => new[] { types.VertexShaderType, types.PixelShaderType })
@@ -435,9 +452,11 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     /// UE3 gives terrain material resources fixed properties: opaque, lit and one-sided
     /// </summary>
     /// <param name="package">The package the resource is in: its textures' indices are into it, and its shaders are looked for in its shader cache first</param>
+    /// <param name="level">The level it's drawn in, whose substitutes its parameter materials are read as (<see cref="MeshRenderContext.MaterialSubstitutes"/>), if it isn't <paramref name="package"/></param>
     internal MaterialRenderProxy(MeshRenderContext context, string name, IMEPackage package, MaterialResource resource, string vertexFactoryType,
-        InputElement[] vertexInputElements, IEnumerable<(string Name, IEntry Texture)> textureParameters, IEnumerable<ExportEntry> parameterMaterials)
-        : base(package.Game, name, SubstituteIn(context, package))
+        InputElement[] vertexInputElements, IEnumerable<(string Name, IEntry Texture)> textureParameters, IEnumerable<ExportEntry> parameterMaterials,
+        IMEPackage level = null)
+        : base(package.Game, name, SubstituteIn(context, level ?? package))
     {
         Context = context;
         VertexFactoryType = vertexFactoryType;

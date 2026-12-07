@@ -862,7 +862,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         var inputs = custom.InputSignatures;
         return MaterialCustomCodeDialog.Edit(Window.GetWindow(this), custom.Title, custom.FunctionSignature(inputs), custom.Code,
-            inputs, MaterialGraphBuild.FindShaderDirectory(destination?.Game ?? MEGame.LE3));
+            inputs, MaterialShaderBuilds.FindShaderDirectory(destination?.Game ?? MEGame.LE3));
     }
 
     private AssetReference PickTexture(string label, MaterialReferenceRequirement requirement) =>
@@ -1343,6 +1343,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
             if (save)
             {
                 var applied = result.Apply(destination);
+                int terrains = result.TerrainCount;
                 // What the instance preview copied may be what was applied.
                 ReleaseInstancePreviewMirror();
                 // Reopen with the real expression UIndexes. Future edits can update those exports.
@@ -1360,7 +1361,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
                 SelectedNodes.Clear();
                 ClearHistory();
                 RefreshNodes();
-                Status.Text = $"Applied {applied.InstancedFullPath}. {AppliedHint}";
+                string rebuilt = terrains == 0 ? "" : $" Rebuilt the shaders of {terrains} terrain{(terrains == 1 ? "" : "s")} using it.";
+                Status.Text = $"Applied {applied.InstancedFullPath}.{rebuilt} {AppliedHint}";
                 MaterialChanged?.Invoke(this, EventArgs.Empty);
                 Applied?.Invoke(this, new(source, applied));
             }
