@@ -108,7 +108,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public void LoadCommands()
         {
-            CreateShadersCopyCommand = new GenericCommand(CreateShadersCopy, CanCreateShadersCopy);
             SearchForShaderCommand = new GenericCommand(SearchForShader, ShadersAreLoaded);
             ExportShaderMapCommand = new GenericCommand(ExportMapShaders, ShadersAreLoaded);
             ReplaceShaderCommand = new GenericCommand(ReplaceShader, CanCreateShadersCopy);
@@ -499,34 +498,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private bool CanCreateShadersCopy() => CurrentLoadedExport?.ClassName == "Material" && !IsBusy &&
                                                LoadedContent_Panel.Visibility == Visibility.Visible;
-
-        private void CreateShadersCopy()
-        {
-            IsBusy = true;
-            BusyText = "Copying Shaders";
-            Task.Run(() =>
-            {
-                var newGuid = ShaderCacheManipulator.CopyRefShadersToLocal(CurrentLoadedExport, true);
-                if (newGuid == null)
-                    throw new Exception("Material Shader Map has disappeared!");
-                return newGuid.Value;
-            }).ContinueWithOnUIThread(prevTask =>
-            {
-                if (prevTask.Exception is AggregateException aggregateException)
-                {
-                    new ExceptionHandlerDialog(aggregateException).ShowDialog();
-                    IsBusy = false;
-                    return;
-                }
-
-                LoadShaders();
-                MessageBox.Show(Window.GetWindow(this),
-                    "This material now has its own unique shaders in the local SeekFreeShaderCache." +
-                    "Porting this material to another package will bring the shaders along to that package's shader cache.\n\n" +
-                    "You should change this material's name, so it will not conflict with other instances that use its original shaders.");
-            });
-        }
-
 
         private void ReplaceShader()
         {
