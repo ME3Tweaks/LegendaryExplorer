@@ -5,11 +5,16 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using LegendaryExplorer.Lightmaps.Game;
+using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
@@ -17,17 +22,111 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// Terrains drawn with their layers' materials as the level draws them: a terrain's sections draw with its own cached materials (FTerrainMaterialResource),
 /// compiled from its layers' base materials, so when what the level draws in a base material's place changes (its uncommitted materials, or the material
 /// editor's preview: <see cref="MeshRenderContext.MaterialSubstitutes"/>), the resources of the masks using it are compiled for that, in the background,
-/// and drawn instead (<see cref="MeshRenderContext.TerrainSubstitutes"/>). A commit of uncommitted materials compiles the terrains' resources whole, first,
-/// and installs them with it (<see cref="TerrainMaterialBuild"/>)
+/// and drawn instead (<see cref="MeshRenderContext.TerrainSubstitutes"/>). So are those that a terrain's uncommitted shading settings change (the Terrain
+/// tab's: <see cref="TerrainProxy.Shading"/>). A commit of either compiles the terrains' resources whole, first, and installs them with it
+/// (<see cref="TerrainMaterialBuild"/>)
 /// </summary>
 public partial class LevelEditor
 {
-    //each terrain's preview: what it was compiled from (TerrainMaterialBuildInputs.Skip's key) and the build it's drawn from
+    //each terrain's preview: what it was compiled from (TerrainMaterialBuildInputs.Skip's key) and the build it's drawn from. Its terrains are those of the
+    //open files: a refresh drops the others
     private readonly Dictionary<ExportEntry, (IReadOnlyList<object> Key, TerrainSubstitute Substitute, TerrainMaterialBuild Build)> terrainPreviews = [];
-    private CancellationTokenSource terrainPreviewCancellation;
-    private int terrainPreviewRequest;
+    //the terrains whose previews are compiling, with what each is compiled from: each is drawn again once it's done. One compiles at a time
+    private readonly Dictionary<ExportEntry, TerrainPreviewCompile> terrainCompiles = [];
+    private readonly SemaphoreSlim terrainCompileTurn = new(1);
+    //what the status bar was last told of a terrain whose preview can't be compiled
+    private string terrainProblemShown;
     //where the files levels import from are opened for terrain builds, which are staged here, one at a time
     private PackageCache terrainBuildFiles;
+
+    /// <summary>The selected terrain's shading settings, or null</summary>
+    public EditableTerrain SelectedTerrain => (selectedActor as TerrainProxy)?.Shading;
+    public bool IsTerrainSelected => SelectedTerrain is not null;
+
+    //a compile of the previews after terrains' shading settings changed, waiting for them to stop changing (a number being dragged)
+    private DispatcherTimer terrainPreviewDelay;
+    //the terrains whose shading settings changed since the last refresh, which it draws again, once their previews are compiled if they need them
+    private readonly HashSet<ExportEntry> terrainsToRedraw = [];
+
+    private sealed class TerrainPreviewCompile(IReadOnlyList<object> key)
+    {
+        public IReadOnlyList<object> Key { get; } = key;
+        public CancellationTokenSource Cancellation { get; } = new();
+    }
+
+    bool IActorEditorContext.IsTerrainPreviewCompiling(ExportEntry terrain) => terrainCompiles.ContainsKey(terrain);
+
+    void IActorEditorContext.OnTerrainShadingEdited(TerrainProxy terrain, TerrainShadingSettings before, TerrainShadingSettings after, string property)
+    {
+        if (before is not null && !_isApplyingUndoRedo) UndoHistory.Push(new TerrainShadingAction(terrain, before, after, property));
+        // It, and its file's terrains that share its terrain materials, are drawn again with what their layers' materials are drawn as now, by the
+        // refresh below: once it has compiled what they need (drawn now, they'd look as they did)
+        if (terrain.OwningFile is { } file && terrain.Shading is { } shading)
+        {
+            var shared = shading.Settings.TerrainMaterials.Keys.ToHashSet();
+            terrainsToRedraw.UnionWith(TerrainsOf(file).Where(t => t == terrain || t.Layers.Materials.Any(m => shared.Contains(m.TerrainMaterial))).Select(t => t.Export));
+        }
+        terrainPreviewDelay ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
+        {
+            terrainPreviewDelay.Stop();
+            RefreshTerrainSubstitutes();
+        }, Dispatcher);
+        terrainPreviewDelay.Stop();
+        terrainPreviewDelay.Start();
+    }
+
+    //draws terrains' sections again (as a change to them would), reading what they're drawn with now
+    private void RedrawTerrains(IEnumerable<ExportEntry> terrains)
+    {
+        foreach (var terrain in terrains.Where(t => OpenFiles.Any(f => f.Package == t.FileRef)).ToList())
+            QueuePreviewUpdate(terrain.FileRef, [.. terrain.GetChildren<ExportEntry>().Where(c => c.ClassName == "TerrainComponent")
+                .Select(c => new PackageUpdate(PackageChange.ExportData, c.UIndex))]);
+    }
+
+    //the uncommitted edits file's terrains are built with: their shading settings' terrain values and terrain materials
+    private static TerrainMaterialBuild.TerrainMaterialBuildInputs WithShadingDrafts(OpenLevelFile file, TerrainMaterialBuild.TerrainMaterialBuildInputs inputs)
+    {
+        var terrains = TerrainsOf(file).ToDictionary(t => t.Export);
+        return inputs with
+        {
+            TerrainProperties = terrain => terrains.GetValueOrDefault(terrain)?.DraftProperties(),
+            // (as its terrains are drawn with them)
+            TerrainMaterials = terrainMaterial => TerrainProxy.TerrainMaterialDraftIn(file.Actors.OfType<TerrainProxy>(), terrainMaterial)
+        };
+    }
+
+    internal void TerrainLayerMaterial_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: TerrainLayerRow layer } || SelectedTerrain is not { } terrain) return;
+        if (layer.EditRefusal is { } refusal)
+        {
+            MessageBox.Show(this, refusal, "Terrain layer material");
+            return;
+        }
+        UsePick(new AssetPickRequest($"{layer.TerrainMaterial.ObjectName.Instanced}'s Material", terrain.Package, AssetKind.Material)
+        {
+            Problem = (entry, cache) => EffectiveLightingProperties.Resolve(entry, cache) is { } material && material.IsA("DecalMaterial")
+                ? $"{material.ObjectName.Instanced} is a decal material, which terrain can't be drawn with." : null
+        }, material =>
+        {
+            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain layer material");
+        });
+    }
+
+    //a terrain layer's Edit, New material and New instance buttons (by Tag)
+    internal void TerrainLayerMaterialTool_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: TerrainLayerRow layer, Tag: string tool } || selectedActor is not TerrainProxy terrain) return;
+        if (layer.EditRefusal is { } refusal)
+        {
+            MessageBox.Show(this, refusal, "Terrain layer material");
+            return;
+        }
+        UseMaterialTool(new MaterialTarget(terrain, layer.Material, $"{layer.TerrainMaterial.ObjectName.Instanced}'s Material", "Material", [], material =>
+        {
+            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain layer material");
+        }), tool);
+    }
 
     //what the level draws in a material reference's place (null for itself): as SubstituteMaterial reads it, for TerrainMaterialBuildInputs.Substitute
     private Func<IEntry, ExportEntry, ExportEntry> TerrainLayerSubstitute(IMEPackage level) => (reference, child) =>
@@ -43,89 +142,150 @@ public partial class LevelEditor
         file.Actors.OfType<TerrainProxy>().Where(t => t.Export is not null && t.PendingDeletion is null && t.Layers is not null).ToList();
 
     /// <summary>
-    /// Compiles, in the background, the previews of the terrains whose layers' base materials are drawn as something else now (or no longer are), and once
-    /// they're compiled, draws them. A terrain whose layers are drawn as they were keeps its preview. Each call replaces the last's compile
+    /// Compiles, in the background, the previews of the terrains whose layers are drawn as something else now (or no longer are), and once each is
+    /// compiled, draws it. A terrain whose preview, or the one compiling for it, is of what its layers are drawn as now keeps it; one whose layers are
+    /// drawn as they're committed is drawn with its own resources. One that can't be compiled is drawn as it was, and the status bar says why
     /// </summary>
-    private async void RefreshTerrainSubstitutes()
+    private void RefreshTerrainSubstitutes()
     {
         if (PreviewClosed) return;
-        terrainPreviewCancellation?.Cancel();
-        int request = ++terrainPreviewRequest;
-        //each terrain's new preview, or null for none; those not here keep theirs
-        var changed = new Dictionary<ExportEntry, (IReadOnlyList<object> Key, TerrainMaterialBuild Build)>();
-        var cancellation = terrainPreviewCancellation = new CancellationTokenSource();
-        try
+        var drawn = new HashSet<ExportEntry>();
+        var redraw = new List<ExportEntry>();
+        bool previewsChanged = false;
+        string problem = null;
+        foreach (var file in OpenFiles.Where(f => f.Package.Game.IsLEGame()))
         {
-            foreach (var file in OpenFiles.Where(f => f.Package.Game.IsLEGame()))
+            var level = file.Package;
+            foreach (var terrain in TerrainsOf(file))
             {
-                var level = file.Package;
-                foreach (var terrain in TerrainsOf(file))
+                var export = terrain.Export;
+                drawn.Add(export);
+                // (what it's compiled from: the same as the compile's, or else the preview's, keeps that)
+                bool compiling = false, previewed = false;
+                IReadOnlyList<object> key = null;
+                TerrainMaterialBuild build;
+                try
                 {
-                    IReadOnlyList<object> key = null;
                     var lightMapTypes = terrain.Components.OfType<TerrainComponentProxy>().Where(c => c.GameMaterial is not null).Select(c => c.LightMapType).Distinct().ToList();
-                    var build = TerrainMaterialBuild.Stage(level, [terrain.Export], TerrainMaterialBuildScope.LevelPreview, new()
+                    build = TerrainMaterialBuild.Stage(level, [export], TerrainMaterialBuildScope.LevelPreview, WithShadingDrafts(file, new()
                     {
                         Substitute = TerrainLayerSubstitute(level),
                         LightMapTypes = lightMapTypes.Count == 0 ? null : lightMapTypes,
-                        // (one whose layers are drawn as they were for its preview keeps it)
-                        Skip = (_, inputs) => (key = inputs) is not null && terrainPreviews.TryGetValue(terrain.Export, out var kept) && kept.Key.SequenceEqual(inputs)
-                    }, terrainBuildFiles ??= new PackageCache());
-                    if (!build.IsEmpty) changed[terrain.Export] = (key, build);
-                    else
-                    {
-                        build.Dispose();
-                        // (not skipped: none of its layers is drawn as something else)
-                        if (!(key is not null && terrainPreviews.TryGetValue(terrain.Export, out var kept) && kept.Key.SequenceEqual(key)) && terrainPreviews.ContainsKey(terrain.Export))
-                            changed[terrain.Export] = (null, null);
-                    }
+                        // (called once, as it's one terrain with something to rebuild: what it's built from is kept for its preview)
+                        Skip = (_, inputs) =>
+                        {
+                            key = inputs;
+                            compiling = terrainCompiles.TryGetValue(export, out var compile) && compile.Key.SequenceEqual(inputs);
+                            previewed = !compiling && terrainPreviews.TryGetValue(export, out var preview) && preview.Key.SequenceEqual(inputs);
+                            return compiling || previewed;
+                        }
+                    }), terrainBuildFiles ??= new PackageCache());
                 }
-            }
-            // (and those of terrains no longer drawn)
-            foreach (var terrain in terrainPreviews.Keys.Where(t => !OpenFiles.Any(f => TerrainsOf(f).Any(p => p.Export == t)))) changed.TryAdd(terrain, (null, null));
-            if (changed.Count == 0) return;
-            var builds = changed.Values.Select(c => c.Build).OfType<TerrainMaterialBuild>().ToList();
-            if (builds.Count > 0)
-                await Task.Run(async () =>
+                catch (Exception error) when (error is not OutOfMemoryException)
                 {
-                    foreach (var build in builds) await build.CompileAsync(null, cancellation.Token);
-                }, cancellation.Token);
+                    // (drawn as it was, with the preview it has)
+                    problem ??= $"{terrain.DisplayText} can't be drawn with its layers' changed materials: {error.Message}";
+                    Debug.WriteLine(error);
+                    if (StopTerrainCompile(export)) redraw.Add(export);
+                    continue;
+                }
+                if (compiling)
+                {
+                    build.Dispose();
+                    continue;
+                }
+                // (a compile stopped here is drawn again by what replaces it, or now)
+                bool stopped = StopTerrainCompile(export);
+                if (!build.IsEmpty)
+                {
+                    CompileTerrainPreview(export, key, build);
+                    continue;
+                }
+                build.Dispose();
+                // Nothing of its layers is drawn as something else: it's drawn with its own resources
+                if (!previewed && terrainPreviews.Remove(export, out var old))
+                {
+                    retiredMaterialPackages.Add((old.Build.Package, export.FileRef, old.Build));
+                    previewsChanged = true;
+                    redraw.Add(export);
+                }
+                else if (stopped) redraw.Add(export);
+            }
+        }
+        // (and those of terrains no longer drawn)
+        foreach (var terrain in terrainCompiles.Keys.Where(t => !drawn.Contains(t)).ToList()) StopTerrainCompile(terrain);
+        foreach (var terrain in terrainPreviews.Keys.Where(t => !drawn.Contains(t)).ToList())
+        {
+            // (let go of at the next preview refresh, which the redraw starts. Not Retire: that refreshes the substitutes, and so this, again)
+            terrainPreviews.Remove(terrain, out var old);
+            retiredMaterialPackages.Add((old.Build.Package, terrain.FileRef, old.Build));
+            previewsChanged = true;
+        }
+        if (previewsChanged) RenderContext.TerrainSubstitutes = terrainPreviews.ToDictionary(p => p.Key, p => p.Value.Substitute);
+        // Those edited since are drawn again now, unless a compile draws them once it's done
+        redraw.AddRange(terrainsToRedraw.Where(t => drawn.Contains(t) && !terrainCompiles.ContainsKey(t)));
+        terrainsToRedraw.Clear();
+        RedrawTerrains(redraw.Distinct());
+        // (once none fails, what it said of the last that did is cleared)
+        if (problem is not null) StatusBar_LeftMostText.Text = terrainProblemShown = problem;
+        else if (terrainProblemShown is not null && StatusBar_LeftMostText.Text == terrainProblemShown) StatusBar_LeftMostText.Text = terrainProblemShown = null;
+    }
+
+    //compiles terrain's preview from build, in the background, after those before it; once it's done, it's drawn with it, unless it was stopped
+    private async void CompileTerrainPreview(ExportEntry terrain, IReadOnlyList<object> key, TerrainMaterialBuild build)
+    {
+        var compile = terrainCompiles[terrain] = new TerrainPreviewCompile(key);
+        var token = compile.Cancellation.Token;
+        bool hasTurn = false;
+        try
+        {
+            await terrainCompileTurn.WaitAsync(token);
+            hasTurn = true;
+            await Task.Run(() => build.CompileAsync(null, token), token);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            foreach (var (_, build) in changed.Values) build?.Dispose();
-            if (error is OperationCanceledException || request != terrainPreviewRequest || PreviewClosed) return;
-            // (they're drawn as they were)
-            StatusBar_LeftMostText.Text = $"A terrain can't be drawn with its layers' changed materials: {error.Message}";
+            build.Dispose();
+            // (one stopped is drawn again by what stopped it)
+            if (terrainCompiles.GetValueOrDefault(terrain) != compile) return;
+            terrainCompiles.Remove(terrain);
+            if (PreviewClosed) return;
+            StatusBar_LeftMostText.Text = terrainProblemShown = $"{terrain.ObjectName.Instanced} can't be drawn with its layers' changed materials: {error.Message}";
             Debug.WriteLine(error);
+            RedrawTerrains([terrain]);
             return;
         }
         finally
         {
-            if (terrainPreviewCancellation == cancellation) terrainPreviewCancellation = null;
-            cancellation.Dispose();
+            if (hasTurn) terrainCompileTurn.Release();
+            compile.Cancellation.Dispose();
         }
-        if (request != terrainPreviewRequest || PreviewClosed)
+        // (closing the window or its files stops every compile first)
+        if (terrainCompiles.GetValueOrDefault(terrain) != compile)
         {
-            foreach (var (_, build) in changed.Values) build?.Dispose();
+            build.Dispose();
             return;
         }
-        foreach (var (terrain, (key, build)) in changed)
-        {
-            // (let go of at the next preview refresh, which the update below starts. Not Retire: that refreshes the substitutes, and so this, again)
-            if (terrainPreviews.Remove(terrain, out var old)) retiredMaterialPackages.Add((old.Build.Package, terrain.FileRef, old.Build));
-            if (build is not null) terrainPreviews[terrain] = (key, new TerrainSubstitute(build.Package, build.Preview[terrain]), build);
-        }
+        terrainCompiles.Remove(terrain);
+        // (let go of at the next preview refresh, which the redraw starts. Not Retire: that refreshes the substitutes, and so this, again)
+        if (terrainPreviews.Remove(terrain, out var old)) retiredMaterialPackages.Add((old.Build.Package, terrain.FileRef, old.Build));
+        terrainPreviews[terrain] = (key, new TerrainSubstitute(build.Package, build.Preview[terrain]), build);
         RenderContext.TerrainSubstitutes = terrainPreviews.ToDictionary(p => p.Key, p => p.Value.Substitute);
-        // Its sections are made again (as a change to them would make them), reading it
-        foreach (var terrain in changed.Keys.Where(t => OpenFiles.Any(f => f.Package == t.FileRef)))
-            QueuePreviewUpdate(terrain.FileRef, [.. terrain.GetChildren<ExportEntry>().Where(c => c.ClassName == "TerrainComponent")
-                .Select(c => new PackageUpdate(PackageChange.ExportData, c.UIndex))]);
+        RedrawTerrains([terrain]);
+    }
+
+    //stops the compile of terrain's preview, if it has one, which the caller draws again (it was waiting for it): returns whether it had
+    private bool StopTerrainCompile(ExportEntry terrain)
+    {
+        if (!terrainCompiles.Remove(terrain, out var compile)) return false;
+        compile.Cancellation.Cancel();
+        return true;
     }
 
     /// <summary>
-    /// Before a commit of <paramref name="files"/>: the resources of their terrains whose layers' materials the commit changes (their uncommitted
-    /// materials' replacements and swaps), compiled whole, showing progress, for the commit to install (<see cref="ActorCommit.Commit"/>). Null if it was
-    /// cancelled or failed, which the user is told
+    /// Before a commit of <paramref name="files"/>: the resources of their terrains that the commit changes what they're compiled from (their uncommitted
+    /// materials' replacements and swaps, and their terrains' shading settings), compiled whole, showing progress, for the commit to install
+    /// (<see cref="ActorCommit.Commit"/>). Null if it was cancelled or failed, which the user is told
     /// </summary>
     private List<TerrainMaterialBuild> CompileTerrainsForCommit(IEnumerable<OpenLevelFile> files)
     {
@@ -133,12 +293,13 @@ public partial class LevelEditor
         bool done = false;
         try
         {
-            foreach (var file in files.Where(f => f.Materials is { HasChanges: true } && !f.IsCapture && f.Package.Game.IsLEGame()))
+            foreach (var file in files.Where(f => (f.Materials is { HasChanges: true } || TerrainsOf(f).Any(t => t.HasShadingChanges)) && !f.IsCapture
+                         && f.Package.Game.IsLEGame()))
             {
                 var terrains = TerrainsOf(file).Select(t => t.Export).ToList();
                 if (terrains.Count == 0) continue;
                 var build = TerrainMaterialBuild.Stage(file.Package, terrains, TerrainMaterialBuildScope.Full,
-                    new() { Substitute = TerrainLayerSubstitute(file.Package) }, terrainBuildFiles ??= new PackageCache());
+                    WithShadingDrafts(file, new() { Substitute = TerrainLayerSubstitute(file.Package) }), terrainBuildFiles ??= new PackageCache());
                 if (build.IsEmpty) build.Dispose();
                 else builds.Add(build);
             }
@@ -178,8 +339,9 @@ public partial class LevelEditor
     //once every file has closed: what they were drawn from is let go of as replaced materials are
     private void DropTerrainPreviews()
     {
-        terrainPreviewCancellation?.Cancel();
-        terrainPreviewRequest++;
+        terrainPreviewDelay?.Stop();
+        foreach (var terrain in terrainCompiles.Keys.ToList()) StopTerrainCompile(terrain);
+        terrainsToRedraw.Clear();
         foreach (var (terrain, preview) in terrainPreviews) retiredMaterialPackages.Add((preview.Build.Package, terrain.FileRef, preview.Build));
         terrainPreviews.Clear();
         RenderContext.TerrainSubstitutes = new Dictionary<ExportEntry, TerrainSubstitute>();
@@ -188,7 +350,8 @@ public partial class LevelEditor
     //once the window has closed
     private void ReleaseTerrainBuilds()
     {
-        terrainPreviewCancellation?.Cancel();
+        terrainPreviewDelay?.Stop();
+        foreach (var terrain in terrainCompiles.Keys.ToList()) StopTerrainCompile(terrain);
         foreach (var (_, _, build) in terrainPreviews.Values) build.Dispose();
         terrainPreviews.Clear();
         terrainBuildFiles?.Dispose();

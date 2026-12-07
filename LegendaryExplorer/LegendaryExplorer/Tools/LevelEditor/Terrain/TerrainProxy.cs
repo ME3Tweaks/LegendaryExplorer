@@ -3,6 +3,7 @@ using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
+using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using System;
 using System.Collections.Generic;
@@ -60,13 +61,100 @@ public sealed class TerrainProxy : ActorProxy
     /// <summary>Whether its heights or holes have been sculpted since they were committed</summary>
     public bool IsHeightFieldDirty { get; private set; }
 
+    /// <summary>
+    /// Its specular, normal-map layer and its layers' terrain materials as the Terrain tab edits them (<see cref="EditableTerrain"/>); null for a terrain
+    /// whose layers couldn't be read, or that isn't a Legendary Edition one
+    /// </summary>
+    public EditableTerrain Shading { get; }
+
     public TerrainProxy(IActorEditorContext context, ExportEntry actorExport) : base(context, actorExport)
     {
         Load(context.RenderContext);
         collisionLocalToWorld = GameLocalToWorld;
+        if (Layers is not null && Export.Game.IsLEGame())
+        {
+            Shading = new EditableTerrain(this, ReadShading(context.PackageCache));
+            Shading.RefreshLayers();
+        }
     }
 
-    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || IsHeightFieldDirty;
+    //its shading settings as committed: its export's, and its layers' terrain materials that are its package's own
+    private TerrainShadingSettings ReadShading(PackageCache cache) => TerrainShadingSettings.Read(Properties,
+        Layers.Materials.Select(m => m.TerrainMaterial).Where(tm => tm.FileRef == Export.FileRef), cache);
+
+    internal override void NotifyReadOnlyChanged()
+    {
+        base.NotifyReadOnlyChanged();
+        Shading?.NotifyEditable();
+    }
+
+    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || IsHeightFieldDirty || HasShadingChanges;
+
+    /// <summary>Whether its shading settings were edited since they were committed (<see cref="Shading"/>)</summary>
+    public bool HasShadingChanges => Shading?.HasChanges == true;
+
+    /// <summary>Why its shading settings can't be edited, or null</summary>
+    internal string ShadingRefusal => IsReadOnly ? $"{DisplayText} is in a read-only file."
+        : !Export.Game.IsLEGame() ? "Only Legendary Edition terrains' materials can be compiled."
+        : Layers is null ? $"{DisplayText} couldn't be read ({LoadError})."
+        : Layers.Error is { } error ? $"{DisplayText}'s layers can't be read completely: {error}."
+        : null;
+
+    /// <summary>
+    /// Why <paramref name="terrainMaterial"/>, which this terrain's layers use, can't be edited here: another terrain in its file has an uncommitted edit of it
+    /// (each edits it in its own history; one to be deleted too, as undoing that brings its edit back), or null
+    /// </summary>
+    internal string SharedTerrainMaterialRefusal(ExportEntry terrainMaterial) =>
+        OwningFile?.Actors.OfType<TerrainProxy>().FirstOrDefault(t => t != this && t.Shading?.DraftOf(terrainMaterial) is not null) is { } other
+            ? $"{other.DisplayText} has an uncommitted edit of {terrainMaterial.ObjectName.Instanced}: undo or commit it first."
+            : null;
+
+    /// <summary>
+    /// The uncommitted edit of <paramref name="terrainMaterial"/> the terrains of its file are drawn and built with (one terrain's at most:
+    /// <see cref="SharedTerrainMaterialRefusal"/>), or null. Not a terrain's that's to be deleted: a commit doesn't write it
+    /// </summary>
+    internal TerrainMaterialDraft TerrainMaterialDraftOf(ExportEntry terrainMaterial) =>
+        TerrainMaterialDraftIn(OwningFile?.Actors.OfType<TerrainProxy>() ?? [this], terrainMaterial);
+
+    /// <summary><see cref="TerrainMaterialDraftOf"/>, among <paramref name="terrains"/>, a file's</summary>
+    internal static TerrainMaterialDraft TerrainMaterialDraftIn(IEnumerable<TerrainProxy> terrains, ExportEntry terrainMaterial) =>
+        terrains.Where(t => t.PendingDeletion is null).Select(t => t.Shading?.DraftOf(terrainMaterial)).FirstOrDefault(d => d is not null);
+
+    /// <summary>Its properties as its shading settings are now: its export's, with an uncommitted specular or normal-map layer. Null if they're unedited</summary>
+    internal PropertyCollection DraftProperties()
+    {
+        if (Shading is not { TerrainChanged: true } shading) return null;
+        var properties = Properties.DeepClone();
+        shading.Settings.Write(properties);
+        return properties;
+    }
+
+    internal void OnShadingEdited(TerrainShadingSettings before, TerrainShadingSettings after, string property)
+    {
+        UpdateDirty();
+        Editor?.OnTerrainShadingEdited(this, before, after, property);
+    }
+
+    internal void OnShadingRestored()
+    {
+        UpdateDirty();
+        Editor?.OnTerrainShadingEdited(this, null, null, null);
+    }
+
+    //a commit writes changed shading settings' other files' materials, which are copied in first
+    internal override IEnumerable<AssetReference> AssetsToCopy => base.AssetsToCopy.Concat(Shading is null ? []
+        : Shading.ChangedTerrainMaterials.Where(c => c.Settings.Material != c.Clean.Material).Select(c => c.Settings.Material).Where(m => m is not null));
+
+    internal override Action UseCopiedAssets(Func<AssetReference, AssetReference> copyOf)
+    {
+        var restore = base.UseCopiedAssets(copyOf);
+        var restoreShading = Shading?.UseCopiedMaterials(copyOf);
+        return () =>
+        {
+            restoreShading?.Invoke();
+            restore();
+        };
+    }
 
     /// <summary>
     /// Moving, turning or scaling a terrain moves its collision, which its components save in world space; sculpting it changes its collision and patch
@@ -87,6 +175,12 @@ public sealed class TerrainProxy : ActorProxy
                 TerrainCollisionData.HasCollision(Export, Properties, cache));
             if (IsHeightFieldDirty) Export.WriteBinary(field.Binary);
         }
+        // Its changed shading settings: its own, then its terrain materials' (whose resources the commit's terrain build has compiled for them)
+        if (Shading is { HasChanges: true } shading)
+        {
+            if (shading.TerrainChanged) shading.Settings.Write(Properties);
+            foreach (var (terrainMaterial, settings, clean) in shading.ChangedTerrainMaterials) settings.Write(terrainMaterial, clean);
+        }
         base.CommitChanges(packageCache);
     }
 
@@ -95,6 +189,7 @@ public sealed class TerrainProxy : ActorProxy
     {
         collisionLocalToWorld = GameLocalToWorld;
         (committedHeights, committedInfo, IsHeightFieldDirty) = (null, null, false);
+        Shading?.MarkClean(Shading.Settings);
         base.MarkClean();
     }
 
@@ -235,7 +330,7 @@ public sealed class TerrainProxy : ActorProxy
                 //Track imports too, including unresolved ones, so relinking a layer retries it.
                 Dependencies.Track(entry);
                 return entry as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)entry, cache);
-            });
+            }, TerrainMaterialDraftOf);
             GameShadingError = !Export.Game.IsLEGame() ? "game shaders are only supported for Legendary Edition games"
                 : HeightField.Binary.MaxCollisionDisplacement != 0 ? "the terrain has displacement, which isn't supported"
                 : null;
@@ -317,9 +412,16 @@ public sealed class TerrainProxy : ActorProxy
         //Structural actor edits use the editor's actor rebuild path. Dependency refreshes preserve pending transforms and undo identity.
         if (package == Pcc && updatedExports.Contains(Export.UIndex)) return false;
         if (!force && !Dependencies.IsAffectedBy(package, updatedExports)) return false;
+        // (a layer material's change, say, waits for the resources compiled for it, which draw it again: only a change to its sections does now)
+        if (!force && Editor?.IsTerrainPreviewCompiling(Export) == true
+            && !(package == Pcc && updatedExports.Any(i => Pcc.GetEntry(i) is ExportEntry { ClassName: "TerrainComponent" } c && c.Parent == Export)))
+            return false;
         Components.DisposeAndClear();
         ClearMaterials();
         Load(Editor.RenderContext, IsHeightFieldDirty ? HeightField : null);
+        // (unedited, it takes on its terrain materials as another terrain's commit wrote them)
+        if (Shading is { HasChanges: false } && Layers is not null) Shading.MarkClean(ReadShading(Editor.PackageCache));
+        Shading?.RefreshLayers();
         NotifyCoverageChanged();
         return true;
     }

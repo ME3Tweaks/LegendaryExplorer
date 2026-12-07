@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LegendaryExplorer.Lightmaps.Game;
 using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialShaderCompilation;
@@ -34,10 +35,13 @@ internal enum TerrainMaterialBuildScope
 /// materials, as they are or as they'll be (a draft of one, or what a level draws in one's place), made in a mirror of their package
 /// (<see cref="MirrorPackage"/>). Installing it writes each rebuilt resource to its terrain and its shaders to the package's shader cache.
 /// <para>
-/// A resource is rebuilt if its MaterialIds aren't what the game expects of the layers now: for each of its mask's layers that has a material, its base
-/// material's resource ID (FTerrainMaterialResource::PostLoad drops the shader map of one that differs, and the section draws with DefaultMaterial).
-/// So a layer whose base material changed is rebuilt, and one whose instance only changed parameter values isn't: those apply at render time.
-/// Only the masks the terrain has resources for are built, and resources of a mask with more layers than the terrain has are left as they are
+/// A resource is rebuilt if what it's compiled from changes from what's committed: one of its layers' base material (a draft of it, or another one in
+/// its place: its resource ID changes, and FTerrainMaterialResource::PostLoad drops the shader map of a resource whose MaterialIds differ), or what an
+/// unsaved edit changes (<see cref="TerrainMaterialBuildInputs.TerrainProperties"/>, <see cref="TerrainMaterialBuildInputs.TerrainMaterials"/>): one of
+/// its layers' mapping or highlight. A change to the terrain's specular, morphing or normal-map layer (its normal map's base material and mapping too)
+/// rebuilds all of them. A layer whose instance only changed parameter values isn't rebuilt: those apply at render time. A resource that was already out
+/// of date isn't rebuilt unless asked (<see cref="TerrainMaterialBuildInputs.AllMasks"/>). Only the masks the terrain has resources for are built, and
+/// resources of a mask with more layers than the terrain has are left as they are
 /// </para>
 /// </summary>
 internal sealed class TerrainMaterialBuild : IDisposable
@@ -54,13 +58,22 @@ internal sealed class TerrainMaterialBuild : IDisposable
     {
         public IReadOnlyDictionary<ExportEntry, Draft> Drafts { get; init; }
         public Func<IEntry, ExportEntry, ExportEntry> Substitute { get; init; }
-        /// <summary>Every resource of the terrains with as many layers as they have, not only those whose MaterialIds differ</summary>
+        /// <summary>
+        /// A terrain's properties as an unsaved edit has them (its Layers' highlights, bEnableSpecular, NormalMapLayer), or null for its export's. An edit
+        /// that changes which materials it weights (its layers' order, hiding one, or a highlight that merges or splits them) would need its weight maps
+        /// rebuilt from its alpha maps, which isn't supported: such a build is refused
+        /// </summary>
+        public Func<ExportEntry, PropertyCollection> TerrainProperties { get; init; }
+        /// <summary>A TerrainMaterial's unsaved edit (its mapping and material), or null for what its export has</summary>
+        public Func<ExportEntry, TerrainMaterialDraft> TerrainMaterials { get; init; }
+        /// <summary>Every resource of the terrains with as many layers as they have, not only those the inputs change</summary>
         public bool AllMasks { get; init; }
         /// <summary>For <see cref="TerrainMaterialBuildScope.LevelPreview"/>: the light-map types the sections are drawn with; null for any</summary>
         public IReadOnlyCollection<ELightMapType> LightMapTypes { get; init; }
         /// <summary>
-        /// Whether a terrain is left out, given what it would be built from: each mask to rebuild, then its layers' base materials as they're built (empty if
-        /// none is rebuilt). Two builds from equal keys build the same. Null to leave none out
+        /// Whether a terrain with resources to rebuild is left out, given what they'd be built from: each mask to rebuild, what else it's compiled from (a
+        /// string), and its layers' base materials as they're built; then the normal map's base material, or null. Two builds from equal keys build the
+        /// same. Null to leave none out
         /// </summary>
         public Func<ExportEntry, IReadOnlyList<object>, bool> Skip { get; init; }
     }
@@ -68,8 +81,10 @@ internal sealed class TerrainMaterialBuild : IDisposable
     private const string StagingPackage = "LEXTerrainMaterialBuild";
 
     //one resource to build, in a terrain's CachedTerrainMaterials
-    private sealed class Mask(ulong bitMask, int numBits, Guid[] materialIds, ResolvedLayer[] layers)
+    private sealed class Mask(ulong bitMask, int numBits, Guid[] materialIds, ResolvedLayer[] layers, string key)
     {
+        //what it's compiled from besides its layers' base materials
+        public string Key { get; } = key;
         public ulong BitMask { get; } = bitMask;
         public int NumBits { get; } = numBits;
         public Guid[] MaterialIds { get; } = materialIds;
@@ -78,19 +93,41 @@ internal sealed class TerrainMaterialBuild : IDisposable
         public MaterialShaderCompileResult Result { get; set; }
     }
 
-    //a weighted layer, with its base material as it's built (null if it has no material) and where that is
-    private sealed record ResolvedLayer(int Index, Compiler.TerrainWeightedLayerEntry Entry, ExportEntry Base, bool HasMaterial, Guid BaseId);
+    /// <summary>
+    /// A weighted layer as it's built, read when it's staged (the compile reads only this and the mirror): its TerrainMaterial's name and mapping, what
+    /// else it's compiled from (<see cref="Key"/>), its material reference (null if it has none), and that reference's base material (null if its chain
+    /// ends without one) and resource ID. <see cref="Problem"/> is why its base material can't be found, which matters only if it's rebuilt
+    /// </summary>
+    private sealed record ResolvedLayer(int Index, Compiler.TerrainWeightedLayerEntry Entry, string Name, Compiler.TerrainMaterialMapping Mapping, string Key,
+        IEntry Reference, ExportEntry Base, string Problem)
+    {
+        public bool HasMaterial => Reference is not null;
+        public Guid BaseId { get; init; }
+    }
 
-    private sealed class Planned(ExportEntry terrain, string layerKey, ResolvedLayer[] layers, ResolvedLayer normalMapLayer, List<Mask> masks)
+    private sealed class Planned(ExportEntry terrain, string layerKey, bool specular, bool morphing, bool gradients, ResolvedLayer normalMapLayer, List<Mask> masks)
     {
         public ExportEntry Terrain { get; } = terrain;
+        //(read when it's staged, for the compile)
+        public string Name { get; } = terrain.ObjectName.Instanced;
+        public string Path { get; } = terrain.InstancedFullPath;
+        public int UIndex { get; } = terrain.UIndex;
         public string LayerKey { get; } = layerKey;
-        public ResolvedLayer[] Layers { get; } = layers;
+        public bool Specular { get; } = specular;
+        public bool Morphing { get; } = morphing;
+        public bool Gradients { get; } = gradients;
         public ResolvedLayer NormalMapLayer { get; } = normalMapLayer;
         public List<Mask> Masks { get; } = masks;
     }
 
-    private readonly MirrorPackage mirror;
+    private readonly IMEPackage level;
+    private readonly MEGame game;
+    private readonly string levelPath;
+    //where the files the level imports from are opened: the caller's, or the build's own
+    private readonly PackageCache loaded;
+    private readonly bool ownsLoaded;
+    //made once there's something to build
+    private MirrorPackage mirror;
     private readonly TerrainMaterialBuildScope scope;
     private readonly TerrainMaterialBuildInputs inputs;
     private readonly List<Planned> planned = [];
@@ -102,46 +139,57 @@ internal sealed class TerrainMaterialBuild : IDisposable
     private bool compiled, installed;
 
     /// <summary>The package it's compiled for, whose terrains it rebuilds</summary>
-    public IMEPackage Level => mirror.Level;
+    public IMEPackage Level => level;
     /// <summary>The terrains it rebuilds resources of</summary>
     public IReadOnlyList<ExportEntry> Terrains => planned.Select(p => p.Terrain).ToList();
     /// <summary>How many resources it rebuilds</summary>
     public int ResourceCount => planned.Sum(p => p.Masks.Count);
     public bool IsEmpty => planned.Count == 0;
-    /// <summary>The mirror it's compiled in, which a preview draws from</summary>
-    public IMEPackage Package => mirror.Package;
+    /// <summary>The mirror it's compiled in, which a preview draws from; null for an empty build</summary>
+    public IMEPackage Package => mirror?.Package;
     /// <summary>
     /// Once a <see cref="TerrainMaterialBuildScope.LevelPreview"/> build has compiled: each terrain's rebuilt resources by mask, their textures' indices
     /// into <see cref="Package"/>, whose shader cache has their shaders
     /// </summary>
     public IReadOnlyDictionary<ExportEntry, IReadOnlyDictionary<ulong, TerrainMaterialResource>> Preview { get; private set; }
 
-    private TerrainMaterialBuild(MirrorPackage mirror, TerrainMaterialBuildScope scope, TerrainMaterialBuildInputs inputs)
+    private TerrainMaterialBuild(IMEPackage level, PackageCache loaded, TerrainMaterialBuildScope scope, TerrainMaterialBuildInputs inputs)
     {
-        this.mirror = mirror;
+        this.level = level;
+        game = level.Game;
+        levelPath = level.FilePath;
+        ownsLoaded = loaded is null;
+        this.loaded = loaded ?? new PackageCache();
         this.scope = scope;
         this.inputs = inputs;
     }
 
     /// <summary>
-    /// Plans and stages a build of <paramref name="terrains"/>' resources, terrains of <paramref name="level"/>, whose layers' materials changed (or all of
-    /// them: <see cref="TerrainMaterialBuildInputs.AllMasks"/>): each base material it uses is written into the mirror. Called on the thread that owns
-    /// <paramref name="level"/> (and the substitutes' packages). An empty build has nothing to compile
+    /// Plans and stages a build of <paramref name="terrains"/>' resources, terrains of <paramref name="level"/>, that the inputs change (or all of them:
+    /// <see cref="TerrainMaterialBuildInputs.AllMasks"/>): each base material it uses is written into the mirror. Called on the thread that owns
+    /// <paramref name="level"/> (and the substitutes' packages). An empty build has nothing to compile. A terrain is refused only if it has something to
+    /// rebuild that can't be: its layers can't be read, or a rebuilt layer's base material can't be found or compiled
     /// </summary>
     /// <param name="loaded">Where the files <paramref name="level"/> imports from are kept open between builds, or null to open them for this one</param>
     public static TerrainMaterialBuild Stage(IMEPackage level, IEnumerable<ExportEntry> terrains, TerrainMaterialBuildScope scope,
         TerrainMaterialBuildInputs inputs, PackageCache loaded = null)
     {
-        var build = new TerrainMaterialBuild(new MirrorPackage(level, shaderMaps: false, loaded), scope, inputs ?? new());
+        var build = new TerrainMaterialBuild(level, loaded, scope, inputs ?? new());
         try
         {
             foreach (var terrain in terrains)
             {
                 var plan = build.Plan(terrain);
-                if (build.inputs.Skip?.Invoke(terrain, [.. plan.Masks.SelectMany(m => m.Layers.Select(l => (object)l.Base).Prepend(m.BitMask))]) == true) continue;
-                if (plan.Masks.Count > 0) build.planned.Add(plan);
+                if (plan.Masks.Count == 0 || build.inputs.Skip?.Invoke(terrain, [.. plan.Masks.SelectMany(m => m.Layers.Select(l => (object)l.Base)
+                        .Prepend(m.Key).Prepend(m.BitMask)), plan.NormalMapLayer?.Base]) == true)
+                    continue;
+                build.planned.Add(plan);
             }
-            foreach (var plan in build.planned) build.StageLayers(plan);
+            if (build.planned.Count > 0)
+            {
+                build.mirror = new MirrorPackage(level, shaderMaps: false, build.loaded);
+                foreach (var plan in build.planned) build.StageLayers(plan);
+            }
             return build;
         }
         catch
@@ -158,63 +206,153 @@ internal sealed class TerrainMaterialBuild : IDisposable
     private Planned Plan(ExportEntry terrain)
     {
         if (!terrain.Game.IsLEGame()) throw new NotSupportedException($"{terrain.Game} terrain materials can't be compiled.");
-        var entries = Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out var errors);
+        var committedProperties = terrain.GetProperties();
+        var properties = inputs.TerrainProperties?.Invoke(terrain) ?? committedProperties;
+        var entries = Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out var errors, properties);
+        // What each layer and the terrain are compiled from, as they're built and as they're committed. Its weighted layers are the same (their weight
+        // maps are what's committed)
+        var committed = properties == committedProperties ? entries : Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out _, committedProperties);
+        if (!committed.Select(e => (e.TerrainMaterial, e.Highlighted)).SequenceEqual(entries.Select(e => (e.TerrainMaterial, e.Highlighted))))
+            throw new InvalidOperationException($"{terrain.InstancedFullPath}'s edit changes which materials it weights, so its weight maps would have to be " +
+                "made again from its alpha maps, which isn't supported.");
+        var layers = entries.Select(ResolveLayer).ToArray();
+        var changed = layers.Select((layer, i) => layer.Key != LayerInputs(committed[i], Compiler.TerrainMaterialMapping.FromExport(committed[i].TerrainMaterial))
+            || BaseChanged(layer)).ToArray();
+        int normalMapLayer = NormalMapEntry(terrain, properties, entries);
+        var normal = normalMapLayer < 0 ? null : layers[normalMapLayer];
+        int committedNormal = NormalMapEntry(terrain, committedProperties, committed);
+        string terrainKey = TerrainInputs(properties, normalMapLayer, normal?.Key);
+        bool terrainChanged = terrainKey != TerrainInputs(committedProperties, committedNormal, committedNormal < 0 ? null
+                : LayerInputs(committed[committedNormal], Compiler.TerrainMaterialMapping.FromExport(committed[committedNormal].TerrainMaterial)))
+            || normal is not null && changed[normalMapLayer];
+        bool specular = properties.GetProp<BoolProperty>("bEnableSpecular")?.Value ?? false;
+        bool morphing = properties.GetProp<BoolProperty>("bMorphingEnabled")?.Value ?? false;
+        bool gradients = properties.GetProp<BoolProperty>("bMorphingGradientsEnabled")?.Value ?? false;
+        string layerKey = LayerKeyOf(properties, entries);
+        if (!inputs.AllMasks && !terrainChanged && !changed.Contains(true)) return new(terrain, layerKey, specular, morphing, gradients, null, []);
+        // (with a layer that can't be read, the others' indices aren't the weight maps')
         if (errors.Count > 0)
             throw new InvalidDataException($"{terrain.InstancedFullPath}'s layers can't be read: {string.Join(" ", errors)}");
-        var layers = entries.Select((entry, i) => ResolveLayer(i, entry)).ToArray();
-        var binary = terrain.GetBinaryData<Terrain>();
-        int normalMapLayer = terrain.GetProperty<IntProperty>("NormalMapLayer")?.Value ?? -1;
-        var masks = new List<Mask>();
-        foreach (var resource in binary.CachedTerrainMaterials)
+
+        var rebuilt = new List<(ulong BitMask, int NumBits, ResolvedLayer[] Active)>();
+        foreach (var resource in terrain.GetBinaryData<Terrain>().CachedTerrainMaterials)
         {
             // (one of more layers than the terrain has is never drawn: ATerrain::GetCachedMaterial matches NumBits too)
-            if (resource.Mask.NumBits != layers.Length || masks.Any(m => m.BitMask == resource.Mask.BitMask)) continue;
+            if (resource.Mask.NumBits != layers.Length || rebuilt.Any(m => m.BitMask == resource.Mask.BitMask)) continue;
             var active = layers.Where(l => (resource.Mask.BitMask & (1UL << l.Index)) != 0).ToArray();
-            var ids = MaterialIdsOf(active);
-            if (inputs.AllMasks || !ids.SequenceEqual(resource.MaterialIds ?? [])) masks.Add(new(resource.Mask.BitMask, resource.Mask.NumBits, ids, active));
+            if (inputs.AllMasks || terrainChanged || active.Any(l => changed[l.Index])) rebuilt.Add((resource.Mask.BitMask, resource.Mask.NumBits, active));
         }
-        return new(terrain, LayerKeyOf(terrain, entries), layers, normalMapLayer >= 0 && normalMapLayer < layers.Length ? layers[normalMapLayer] : null, masks);
+        if (rebuilt.Count == 0) return new(terrain, layerKey, specular, morphing, gradients, null, []);
+        // What's rebuilt has its base materials' resource IDs (read now: they're the level's), and can't be without them
+        var used = rebuilt.SelectMany(m => m.Active).Append(normal).Where(l => l is not null).Select(l => l.Index).ToHashSet();
+        foreach (int i in used)
+        {
+            if (layers[i].Problem is { } problem) throw new InvalidDataException(problem);
+            layers[i] = layers[i] with { BaseId = layers[i].Base is { } baseMaterial ? IdOf(baseMaterial) : Guid.Empty };
+        }
+        var masks = rebuilt.Select(m =>
+        {
+            var active = m.Active.Select(l => layers[l.Index]).ToArray();
+            return new Mask(m.BitMask, m.NumBits, MaterialIdsOf(active), active, string.Join("|", active.Select(l => l.Key).Prepend(terrainKey)));
+        }).ToList();
+        return new(terrain, layerKey, specular, morphing, gradients, normal is null ? null : layers[normalMapLayer], masks);
     }
 
     //what of the terrain its resources are compiled from, besides its layers' materials: its weighted layers, and the properties the compile reads
-    private static string LayerKeyOf(ExportEntry terrain, IEnumerable<Compiler.TerrainWeightedLayerEntry> entries)
-    {
-        var properties = terrain.GetProperties();
-        return string.Join("|", entries.Select(e => $"{e.TerrainMaterial.InstancedFullPath}:{e.Highlighted}").Append(string.Join(",",
+    private static string LayerKeyOf(PropertyCollection properties, IEnumerable<Compiler.TerrainWeightedLayerEntry> entries) =>
+        string.Join("|", entries.Select(e => $"{e.TerrainMaterial.InstancedFullPath}:{e.Highlighted}").Append(string.Join(",",
             properties.GetProp<IntProperty>("NormalMapLayer")?.Value ?? -1, properties.GetProp<BoolProperty>("bEnableSpecular")?.Value ?? false,
             properties.GetProp<BoolProperty>("bMorphingEnabled")?.Value ?? false, properties.GetProp<BoolProperty>("bMorphingGradientsEnabled")?.Value ?? false)));
+
+    //what a weighted layer's resources are compiled from besides its base material: its highlight and its mapping
+    private static string LayerInputs(Compiler.TerrainWeightedLayerEntry entry, Compiler.TerrainMaterialMapping mapping)
+    {
+        var m = mapping.LocalToMapping;
+        return FormattableString.Invariant($"{entry.Highlighted}:{entry.HighlightColor.R:R},{entry.HighlightColor.G:R},{entry.HighlightColor.B:R}:{mapping.MappingType}:")
+            + FormattableString.Invariant($"{m.M11:R},{m.M12:R},{m.M13:R},{m.M21:R},{m.M22:R},{m.M23:R},{m.M31:R},{m.M32:R},{m.M33:R},{m.M41:R},{m.M42:R},{m.M43:R}");
     }
+
+    //what all of a terrain's resources are compiled from besides its layers: its specular and morphing, and its normal map's weighted layer and that layer's
+    //inputs
+    private static string TerrainInputs(PropertyCollection properties, int normalMapLayer, string normalInputs) =>
+        string.Join(",", properties.GetProp<BoolProperty>("bEnableSpecular")?.Value ?? false, properties.GetProp<BoolProperty>("bMorphingEnabled")?.Value ?? false,
+            properties.GetProp<BoolProperty>("bMorphingGradientsEnabled")?.Value ?? false, normalMapLayer, normalInputs ?? "");
+
+    /// <summary>
+    /// The weighted layer whose material's normal every resource compiles in place of its layers' (FTerrainMaterialResource's MP_Normal, UE3's
+    /// UnTerrainRender.cpp): NormalMapLayer is an index into the terrain's Layers, whose setup's first material is the first weighted layer of that
+    /// TerrainMaterial, whatever its highlight. -1 if there's none (no NormalMapLayer, or one out of range, without a setup or material, or whose material
+    /// isn't weighted), which compiles the layers' own normals
+    /// </summary>
+    private int NormalMapEntry(ExportEntry terrain, PropertyCollection properties, IReadOnlyList<Compiler.TerrainWeightedLayerEntry> entries)
+    {
+        int index = properties.GetProp<IntProperty>("NormalMapLayer")?.Value ?? -1;
+        var layers = properties.GetProp<ArrayProperty<StructProperty>>("Layers");
+        if (index < 0 || layers is null || index >= layers.Count
+            || layers[index].GetProp<ObjectProperty>("Setup") is not { Value: not 0 } setupReference
+            || terrain.FileRef.GetEntry(setupReference.Value) is not { } setupEntry || ResolveEntry(setupEntry) is not { } setup
+            || setup.GetProperty<ArrayProperty<StructProperty>>("Materials") is not { Count: > 0 } materials
+            || materials[0].GetProp<ObjectProperty>("Material") is not { Value: not 0 } materialReference
+            || setup.FileRef.GetEntry(materialReference.Value) is not { } materialEntry || ResolveEntry(materialEntry) is not { } terrainMaterial)
+            return -1;
+        for (int i = 0; i < entries.Count; i++)
+            if (entries[i].TerrainMaterial == terrainMaterial) return i;
+        return -1;
+    }
+
+    //a terrain material's material reference as it's committed; null for none
+    private static IEntry CommittedMaterialOf(ExportEntry terrainMaterial) =>
+        terrainMaterial.GetProperty<ObjectProperty>("Material") is { Value: not 0 } reference ? terrainMaterial.FileRef.GetEntry(reference.Value) : null;
 
     // FTerrainMaterialResource::PreSave: each layer with a material, in order, gives its base material's resource ID (zero if it has none)
     private static Guid[] MaterialIdsOf(IEnumerable<ResolvedLayer> layers) => layers.Where(l => l.HasMaterial).Select(l => l.BaseId).ToArray();
 
-    //an entry of the level or a file it imports from, as an export (null if it can't be found)
-    private ExportEntry ResolveEntry(IEntry entry) => entry as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)entry, mirror.Loaded);
+    //a base material's resource ID as it's built: its draft's, or its own
+    private Guid IdOf(ExportEntry baseMaterial) => inputs.Drafts?.TryGetValue(baseMaterial, out var draft) == true ? draft.ResourceId
+        : baseMaterial.GetBinaryData<Material>()?.SM3MaterialResource?.ID ?? Guid.Empty;
 
-    private ResolvedLayer ResolveLayer(int index, Compiler.TerrainWeightedLayerEntry entry)
+    //an entry of the level or a file it imports from, as an export (null if it can't be found)
+    private ExportEntry ResolveEntry(IEntry entry) => entry as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)entry, loaded);
+
+    //a weighted layer as it's built: its unsaved edit's mapping and material, or its export's, and that material in the build
+    private ResolvedLayer ResolveLayer(Compiler.TerrainWeightedLayerEntry entry, int index)
     {
         var tm = entry.TerrainMaterial;
-        if (tm.GetProperty<ObjectProperty>("Material") is not { Value: not 0 } reference) return new(index, entry, null, false, Guid.Empty);
-        var baseMaterial = BaseOf(tm.FileRef.GetEntry(reference.Value), tm.InstancedFullPath);
-        Guid id = baseMaterial is null ? Guid.Empty
-            : inputs.Drafts?.TryGetValue(baseMaterial, out var draft) == true ? draft.ResourceId
-            : baseMaterial.GetBinaryData<Material>()?.SM3MaterialResource?.ID ?? Guid.Empty;
-        return new(index, entry, baseMaterial, true, id);
+        var draft = inputs.TerrainMaterials?.Invoke(tm);
+        var mapping = draft?.Mapping ?? Compiler.TerrainMaterialMapping.FromExport(tm);
+        var reference = draft is not null ? draft.Material : CommittedMaterialOf(tm);
+        string problem = null;
+        var baseMaterial = reference is null ? null : BaseOf(reference, tm.InstancedFullPath, substituted: true, out problem);
+        return new(index, entry, tm.ObjectName.Instanced, mapping, LayerInputs(entry, mapping), reference, baseMaterial, problem);
     }
 
-    // UMaterialInstance::GetMaterial: the parent chain's base Material. An instance's static parameters are ignored: terrain compiles the base's
-    // resource. Null if the chain ends without one (the game draws it with DefaultMaterial)
-    private ExportEntry BaseOf(IEntry reference, string user)
+    //whether a layer's base material, as it's built, isn't what it's committed as (or is a draft of that)
+    private bool BaseChanged(ResolvedLayer layer)
     {
+        var reference = CommittedMaterialOf(layer.Entry.TerrainMaterial);
+        if (reference is null || !layer.HasMaterial) return (reference is null) == layer.HasMaterial;
+        var committedBase = BaseOf(reference, layer.Entry.TerrainMaterial.InstancedFullPath, substituted: false, out string problem);
+        // (one that can't be found either way is unchanged if it's the same reference)
+        if (problem is not null || layer.Problem is not null) return problem is null || layer.Problem is null || reference != layer.Reference;
+        return committedBase != layer.Base || layer.Base is not null && inputs.Drafts?.ContainsKey(layer.Base) == true;
+    }
+
+    // UMaterialInstance::GetMaterial: the parent chain's base Material, as the build has it (substituted) or as committed. An instance's static
+    // parameters are ignored: terrain compiles the base's resource. Null if the chain ends without one (the game draws it with DefaultMaterial), or if a
+    // material in it can't be found (problem says why)
+    private ExportEntry BaseOf(IEntry reference, string user, bool substituted, out string problem)
+    {
+        problem = null;
         var visited = new HashSet<ExportEntry>();
         ExportEntry child = null;
         while (reference is not null)
         {
-            var material = Resolve(reference, child)
-                ?? throw new InvalidDataException($"{reference.InstancedFullPath}, a material {user} uses, can't be found.");
-            if (!visited.Add(material)) throw new InvalidDataException($"{material.InstancedFullPath}'s parents loop.");
-            if (material.IsA("Material")) return material;
-            if (!material.IsA("MaterialInstance")) throw new InvalidDataException($"{material.InstancedFullPath}, a material {user} uses, is a {material.ClassName}.");
+            var material = substituted ? Resolve(reference, child) : ResolveEntry(reference);
+            if (material is null) problem = $"{reference.InstancedFullPath}, a material {user} uses, can't be found.";
+            else if (!visited.Add(material)) problem = $"{material.InstancedFullPath}'s parents loop.";
+            else if (material.IsA("Material")) return material;
+            else if (!material.IsA("MaterialInstance")) problem = $"{material.InstancedFullPath}, a material {user} uses, is a {material.ClassName}.";
+            if (problem is not null) return null;
             child = material;
             reference = material.GetProperty<ObjectProperty>("Parent") is { Value: not 0 } parent ? material.FileRef.GetEntry(parent.Value) : null;
         }
@@ -225,12 +363,12 @@ internal sealed class TerrainMaterialBuild : IDisposable
     //parent) is to what the level has at its path, as committing it makes it, if the level has one
     private ExportEntry Resolve(IEntry reference, ExportEntry child)
     {
-        if (reference.FileRef != mirror.Level && !IsLoaded(reference.FileRef) &&
-            mirror.Level.FindEntry(reference.InstancedFullPath, reference.ClassName) is { } own) reference = own;
+        if (reference.FileRef != level && !IsLoaded(reference.FileRef) &&
+            level.FindEntry(reference.InstancedFullPath, reference.ClassName) is { } own) reference = own;
         return inputs.Substitute?.Invoke(reference, child) ?? ResolveEntry(reference);
     }
 
-    private bool IsLoaded(IMEPackage file) => mirror.Loaded.Cache.TryGetValue(file.FilePath, out var opened) && opened == file;
+    private bool IsLoaded(IMEPackage file) => loaded.Cache.TryGetValue(file.FilePath, out var opened) && opened == file;
 
     private void StageLayers(Planned plan)
     {
@@ -238,10 +376,11 @@ internal sealed class TerrainMaterialBuild : IDisposable
             StageBase(layer.Base);
         if (plan.Masks.Any(m => m.Layers.Length > 1))
             placeholder ??= mirror.Package.GetEntryOrAddImport("EngineMaterials.WeightMapPlaceholderTexture", "Texture2D", "Engine");
-        if (plan.Masks.Any(m => m.Layers.Length == 0 || m.Layers.Any(l => l.Base is null)) && fallback is null)
+        // (UE3 compiles a terrain material without a base material as DefaultMaterial: the normal map's too)
+        if ((plan.Masks.Any(m => m.Layers.Length == 0 || m.Layers.Any(l => l.Base is null)) || plan.NormalMapLayer is { Base: null }) && fallback is null)
         {
             var import = mirror.Package.GetEntryOrAddImport("EngineMaterials.DefaultMaterial", "Material", "Engine") as ImportEntry;
-            var defaultMaterial = import is null ? null : EntryImporter.ResolveImport(import, mirror.Loaded)
+            var defaultMaterial = (import is null ? null : EntryImporter.ResolveImport(import, loaded))
                 ?? throw new InvalidDataException("EngineMaterials.DefaultMaterial, which a layer without a material is drawn with, can't be found.");
             fallback = new(StageBase(defaultMaterial));
         }
@@ -255,7 +394,7 @@ internal sealed class TerrainMaterialBuild : IDisposable
         var name = new NameReference(baseMaterial.ObjectName.Name, staged.Count + 1);
         if (inputs.Drafts?.TryGetValue(baseMaterial, out var draft) == true)
             written = draft.Document.WriteGraphInto(mirror, draft.Graph, stagingPackage, name, false, out _);
-        else if (baseMaterial.FileRef == mirror.Level || IsLoaded(baseMaterial.FileRef))
+        else if (baseMaterial.FileRef == level || IsLoaded(baseMaterial.FileRef))
         {
             using var document = new MaterialGraphDocument(baseMaterial);
             if (!document.GraphAvailable)
@@ -266,7 +405,7 @@ internal sealed class TerrainMaterialBuild : IDisposable
         {
             // A substitute (an uncommitted material, or a preview of one) has its graph, in a package at the level's path whose imports are the level's
             using var edit = PackageEditScope.Begin(mirror.Package);
-            written = AssetPorting.Port(baseMaterial, mirror.Package, mirror.Loaded, stagingPackage, keepImports: true);
+            written = AssetPorting.Port(baseMaterial, mirror.Package, loaded, stagingPackage, keepImports: true);
             written.ObjectName = name;
             edit.Complete();
         }
@@ -274,7 +413,10 @@ internal sealed class TerrainMaterialBuild : IDisposable
         return written;
     }
 
-    /// <summary>Compiles what was staged. Run on another thread: it reads only the mirror</summary>
+    /// <summary>
+    /// Compiles what was staged. Run on another thread: it reads only what was read when it was staged, and the mirror (which a preview's shaders are
+    /// written to)
+    /// </summary>
     public async Task CompileAsync(IProgress<string> progress, CancellationToken token)
     {
         if (compiled) throw new InvalidOperationException("This build was already compiled.");
@@ -284,28 +426,23 @@ internal sealed class TerrainMaterialBuild : IDisposable
             compiled = true;
             return;
         }
-        var game = mirror.Level.Game;
         var shaderDirectory = MaterialShaderBuilds.FindShaderDirectory(game)
             ?? throw new DirectoryNotFoundException($"Set LEX's {game} installation path to compile terrain materials.");
         var snapshot = LE3ShaderSourceSnapshot.FromDirectory(shaderDirectory, 1252);
-        using var assets = new CompilationAssets(Package, mirror.Level.FilePath, null);
+        using var assets = new CompilationAssets(Package, levelPath, null);
         var compiler = new MaterialShaderCompilationService(new() { Enabled = true });
         bool preview = scope == TerrainMaterialBuildScope.LevelPreview;
         var lightMapTypes = inputs.LightMapTypes;
         int count = ResourceCount, done = 0;
         foreach (var plan in planned)
         {
-            var properties = plan.Terrain.GetProperties();
-            bool specular = properties.GetProp<BoolProperty>("bEnableSpecular")?.Value ?? false;
-            bool morphing = properties.GetProp<BoolProperty>("bMorphingEnabled")?.Value ?? false;
-            bool gradients = properties.GetProp<BoolProperty>("bMorphingGradientsEnabled")?.Value ?? false;
             foreach (var mask in plan.Masks)
             {
                 token.ThrowIfCancellationRequested();
-                string label = $"Compiling {plan.Terrain.ObjectName.Instanced}'s layers ({++done}/{count})";
+                string label = $"Compiling {plan.Name}'s layers ({++done}/{count})";
                 progress?.Report($"{label}…");
                 var input = new Compiler.ResolvedTerrainCompilationInput(game, new TerrainMaterialMask { NumBits = mask.NumBits, BitMask = mask.BitMask },
-                    mask.Layers.Select(ToInput).ToArray(), specular, morphing, gradients, mask.Layers.Length > 1 ? placeholder : null, fallback,
+                    mask.Layers.Select(ToInput).ToArray(), plan.Specular, plan.Morphing, plan.Gradients, mask.Layers.Length > 1 ? placeholder : null, fallback,
                     ToInput(plan.NormalMapLayer));
                 var result = await compiler.CompileMaterialAsync(new()
                 {
@@ -321,16 +458,21 @@ internal sealed class TerrainMaterialBuild : IDisposable
                 if (result.Outcome != MaterialShaderCompileOutcome.SucceededFragment || !preview && (!result.IsCompleteShaderSet || result.IsZeroJobPlan))
                 {
                     string errors = result.Errors.Count == 0 ? "the compiler did not produce a complete, nonempty shader set." : string.Join(Environment.NewLine, result.Errors);
-                    throw new InvalidDataException($"{plan.Terrain.InstancedFullPath}'s layers {input.FriendlyName["TerrainMaterialResource:".Length..]} didn't compile: {errors}");
+                    throw new InvalidDataException($"{plan.Path}'s layers {input.FriendlyName["TerrainMaterialResource:".Length..]} didn't compile: {errors}");
                 }
                 mask.Result = result;
             }
         }
         compiled = true;
-        if (preview) Preview = InstallPreview();
+        if (preview)
+        {
+            Preview = InstallPreview();
+            // (a preview is kept while it's drawn, which needs only what's installed)
+            foreach (var mask in planned.SelectMany(p => p.Masks)) mask.Result = null;
+        }
 
-        Compiler.ResolvedTerrainLayer ToInput(ResolvedLayer layer) => layer is null ? null : new(layer.Index, layer.Entry.TerrainMaterial.ObjectName.Instanced,
-            Compiler.TerrainMaterialMapping.FromExport(layer.Entry.TerrainMaterial), layer.Base is null ? null : new(staged[layer.Base]),
+        Compiler.ResolvedTerrainLayer ToInput(ResolvedLayer layer) => layer is null ? null : new(layer.Index, layer.Name, layer.Mapping,
+            layer.Base is null ? null : new(staged[layer.Base]),
             layer.Entry.Highlighted, layer.Entry.HighlightColor, layer.HasMaterial ? layer.BaseId : null);
     }
 
@@ -340,7 +482,7 @@ internal sealed class TerrainMaterialBuild : IDisposable
         var (cacheExport, cache) = MaterialShaderBuilds.ShaderCacheOf(Package);
         var preview = new Dictionary<ExportEntry, IReadOnlyDictionary<ulong, TerrainMaterialResource>>();
         foreach (var plan in planned)
-            preview[plan.Terrain] = plan.Masks.ToDictionary(m => m.BitMask, m => Resource(m, cache, Package, plan.Terrain.UIndex, entry => entry.UIndex));
+            preview[plan.Terrain] = plan.Masks.ToDictionary(m => m.BitMask, m => Resource(m, cache, Package, plan.UIndex, entry => entry.UIndex));
         cacheExport.WriteBinary(cache);
         return preview;
     }
@@ -355,11 +497,11 @@ internal sealed class TerrainMaterialBuild : IDisposable
         if (scope != TerrainMaterialBuildScope.Full) throw new InvalidOperationException("A preview build has only the preview's shaders, and can't be installed.");
         if (!compiled) throw new InvalidOperationException("The build hasn't been compiled.");
         if (installed) throw new InvalidOperationException("This build was already installed.");
-        if (level != mirror.Level) throw new ArgumentException("A build is installed in the package it was compiled for.", nameof(level));
+        if (level != Level) throw new ArgumentException("A build is installed in the package it was compiled for.", nameof(level));
         if (IsEmpty) return;
         // (sculpting or moving it changes nothing its resources are made from)
         foreach (var plan in planned)
-            if (plan.Terrain.FileRef != level || LayerKeyOf(plan.Terrain, Compiler.EnumerateTerrainWeightedLayers(plan.Terrain, ResolveEntry, out _)) != plan.LayerKey)
+            if (plan.Terrain.FileRef != level || LayerKeyOf(plan.Terrain.GetProperties(), Compiler.EnumerateTerrainWeightedLayers(plan.Terrain, ResolveEntry, out _)) != plan.LayerKey)
                 throw new InvalidOperationException($"{plan.Terrain.InstancedFullPath}'s layers changed while they compiled. Rebuild its terrain shaders.");
         var (cacheExport, cache) = MaterialShaderBuilds.ShaderCacheOf(level);
         foreach (var plan in planned)
@@ -404,7 +546,7 @@ internal sealed class TerrainMaterialBuild : IDisposable
 
     public void Dispose()
     {
-        foreach (var plan in planned) foreach (var mask in plan.Masks) mask.Result = null;
-        mirror.Dispose();
+        mirror?.Dispose();
+        if (ownsLoaded) loaded.Dispose();
     }
 }

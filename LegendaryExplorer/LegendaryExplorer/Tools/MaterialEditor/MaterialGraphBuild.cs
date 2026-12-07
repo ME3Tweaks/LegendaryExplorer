@@ -149,11 +149,17 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         token.ThrowIfCancellationRequested();
         var source = destination.GetUExport(document.SourceIndex);
         var baseId = resources.Single(r => r.ExportIndex == Material.UIndex).Id;
-        terrainBuild = TerrainMaterialBuild.Stage(destination, terrains, TerrainMaterialBuildScope.Full, new()
+        var staged = TerrainMaterialBuild.Stage(destination, terrains, TerrainMaterialBuildScope.Full, new()
         {
             Drafts = new Dictionary<ExportEntry, TerrainMaterialBuild.Draft> { [source] = new(document, graph, baseId) }
         }, loadedFiles);
-        if (terrainBuild.IsEmpty) return;
+        // (no terrain uses it: there's nothing to install)
+        if (staged.IsEmpty)
+        {
+            staged.Dispose();
+            return;
+        }
+        terrainBuild = staged;
         int count = terrainBuild.Terrains.Count;
         var terrainProgress = progress is null ? null : new Progress<string>(message =>
             progress.Report($"{count} terrain{(count == 1 ? "" : "s")} use{(count == 1 ? "s" : "")} this material. {message}"));

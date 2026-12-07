@@ -2,11 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Texture2D = LegendaryExplorerCore.Unreal.Classes.Texture2D;
 
 namespace LegendaryExplorer.Lightmaps.Game;
+
+/// <summary>
+/// An unsaved edit of a TerrainMaterial: its mapping (its mapping type and UTerrainMaterial::UpdateMappingTransform's LocalToMapping), or null if that isn't
+/// edited (it's drawn and compiled with its stored LocalToMapping), and its Material, an entry of the terrain's package or another package's export, or null
+/// for none
+/// </summary>
+public sealed record TerrainMaterialDraft(MaterialShaderCompiler.TerrainMaterialMapping Mapping, IEntry Material);
 
 /// <summary>
 /// A terrain's layer materials as UE3 combines them for rendering. ATerrain::CacheWeightMaps numbers the TerrainMaterials of its layers' setups
@@ -30,32 +38,18 @@ public sealed class TerrainLayerMaterials
     private readonly byte[][] WeightMapData;
     private readonly int[] WeightMapWidths;
 
-    public TerrainLayerMaterials(TerrainHeightField heightField, Func<IEntry, ExportEntry> resolve)
+    /// <param name="materialOf">
+    /// A terrain material's unsaved edit, whose material is drawn in place of its own, or null; null to read every terrain material's own
+    /// </param>
+    public TerrainLayerMaterials(TerrainHeightField heightField, Func<IEntry, ExportEntry> resolve, Func<ExportEntry, TerrainMaterialDraft> materialOf = null)
     {
         HeightField = heightField;
-        var materials = new List<WeightedMaterial>();
         var errors = new List<string>();
-        List<StructProperty> layers = heightField.Properties.GetProp<ArrayProperty<StructProperty>>("Layers")?.ToList() ?? [];
-        for (int layerIndex = layers.Count - 1; layerIndex >= 0; layerIndex--)
-        {
-            StructProperty layer = layers[layerIndex];
-            if (layer.GetProp<BoolProperty>("Hidden")?.Value is true) continue;
-            if (layer.GetProp<ObjectProperty>("Setup") is not { Value: not 0 } setupProp) continue;
-            ExportEntry setup = Resolve(setupProp.Value, $"layer {layerIndex}'s setup");
-            if (setup is null) continue;
-            bool highlighted = layer.GetProp<BoolProperty>("Highlighted")?.Value ?? false;
-            foreach (StructProperty filtered in setup.GetProperty<ArrayProperty<StructProperty>>("Materials") ?? Enumerable.Empty<StructProperty>())
-            {
-                if (filtered.GetProp<ObjectProperty>("Material") is not { Value: not 0 } terrainMaterialProp) continue;
-                ExportEntry terrainMaterial = Resolve(terrainMaterialProp.Value, $"a material of {setup.InstancedFullPath}", setup.FileRef);
-                if (terrainMaterial is null) continue;
-                if (materials.Any(m => m.TerrainMaterial.InstancedFullPath == terrainMaterial.InstancedFullPath && m.Highlighted == highlighted)) continue;
-                ExportEntry material = terrainMaterial.GetProperty<ObjectProperty>("Material") is { Value: not 0 } materialProp
-                    ? Resolve(materialProp.Value, $"the material of {terrainMaterial.InstancedFullPath}", terrainMaterial.FileRef) : null;
-                materials.Add(new WeightedMaterial(terrainMaterial, material, highlighted));
-            }
-        }
-        Materials = materials;
+        // (the terrain's Layers as the view has them, which may be edited)
+        var entries = MaterialShaderCompiler.EnumerateTerrainWeightedLayers(heightField.Export, resolve, out var layerErrors, heightField.Properties);
+        errors.AddRange(layerErrors);
+        Materials = entries.Select(e => new WeightedMaterial(e.TerrainMaterial, materialOf?.Invoke(e.TerrainMaterial) is { } draft ? DraftMaterial(draft) : e.Material,
+            e.Highlighted)).ToList();
 
         Terrain binary = heightField.Binary;
         var weightMaps = new ExportEntry[binary.WeightedTextureMaps.Length];
@@ -66,9 +60,17 @@ public sealed class TerrainLayerMaterials
             weightMaps[i] = Resolve(binary.WeightedTextureMaps[i], $"weight map {i}");
         }
         WeightMaps = weightMaps;
-        if (weightMaps.Length < (materials.Count + 3) / 4)
-            errors.Add($"{materials.Count} layer materials need {(materials.Count + 3) / 4} weight maps, but the terrain has {weightMaps.Length}");
+        if (weightMaps.Length < (Materials.Count + 3) / 4)
+            errors.Add($"{Materials.Count} layer materials need {(Materials.Count + 3) / 4} weight maps, but the terrain has {weightMaps.Length}");
         Error = errors.Count > 0 ? string.Join("; ", errors) : null;
+
+        ExportEntry DraftMaterial(TerrainMaterialDraft draft)
+        {
+            if (draft.Material is null) return null;
+            var material = resolve(draft.Material);
+            if (material is null) errors.Add($"the edited material ({draft.Material.InstancedFullPath}) could not be found");
+            return material;
+        }
 
         ExportEntry Resolve(int uIndex, string what, IMEPackage package = null)
         {

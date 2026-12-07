@@ -21,6 +21,18 @@ public interface IActorEditorContext
 
     void OnDecalEdited(DecalActorProxy actor, DecalSettings before, DecalSettings after, string property) { }
 
+    /// <summary>
+    /// A terrain's uncommitted shading settings changed (<see cref="TerrainProxy.Shading"/>): by an edit of <paramref name="property"/>, from
+    /// <paramref name="before"/> to <paramref name="after"/>, or by an undo step (all three null), so it and the terrains sharing its materials are drawn again
+    /// </summary>
+    void OnTerrainShadingEdited(TerrainProxy terrain, TerrainShadingSettings before, TerrainShadingSettings after, string property) { }
+
+    /// <summary>
+    /// Whether <paramref name="terrain"/>'s preview resources are being compiled for what its layers are drawn as now: it's drawn again once they're done,
+    /// so a change to what they're compiled from doesn't draw it again meanwhile, with the resources it has
+    /// </summary>
+    bool IsTerrainPreviewCompiling(ExportEntry terrain) => false;
+
     /// <summary>A mesh component was given another mesh to draw, or its own again (<see cref="StaticMeshComponentProxy.ShowMesh"/>), by an edit or an undo step</summary>
     void OnMeshChosen(StaticMeshComponentProxy mesh) { }
 

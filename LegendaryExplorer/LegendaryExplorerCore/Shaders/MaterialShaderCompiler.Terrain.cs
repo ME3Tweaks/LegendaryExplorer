@@ -113,7 +113,10 @@ namespace LegendaryExplorerCore.Shaders
             public ResolvedMaterialCompilationInput MaterialInput { get; }
             public bool Highlighted { get; }
             public LinearColor HighlightColor { get; }
-            /// <summary>Base material resource ID recorded in <see cref="TerrainMaterialResource.MaterialIds"/>.</summary>
+            /// <summary>
+            /// Base material resource ID recorded in <see cref="TerrainMaterialResource.MaterialIds"/>: null if the layer has no material, <see cref="Guid.Empty"/>
+            /// if its material has no base material.
+            /// </summary>
             public Guid? BaseMaterialId { get; }
 
             public ResolvedTerrainLayer(int layerIndex, string terrainMaterialName, TerrainMaterialMapping mapping,
@@ -230,8 +233,9 @@ namespace LegendaryExplorerCore.Shaders
         /// Enumerates a <c>Terrain</c> actor's weighted layer materials in UE3's <c>ATerrain::CacheWeightMaps</c> order.
         /// Mirrors <c>FTerrainFilteredMaterial::BuildWeightMap</c> without depending on UI or heightfield types.
         /// </summary>
+        /// <param name="terrainProperties">The terrain's properties to read its <c>Layers</c> from instead of its export's (an unsaved edit of them), or null</param>
         public static IReadOnlyList<TerrainWeightedLayerEntry> EnumerateTerrainWeightedLayers(ExportEntry terrainExport,
-            Func<IEntry, ExportEntry> resolveEntry, out IReadOnlyList<string> errors)
+            Func<IEntry, ExportEntry> resolveEntry, out IReadOnlyList<string> errors, PropertyCollection terrainProperties = null)
         {
             ArgumentNullException.ThrowIfNull(terrainExport);
             ArgumentNullException.ThrowIfNull(resolveEntry);
@@ -240,7 +244,8 @@ namespace LegendaryExplorerCore.Shaders
 
             var result = new List<TerrainWeightedLayerEntry>();
             var errorList = new List<string>();
-            var layers = terrainExport.GetProperty<ArrayProperty<StructProperty>>("Layers");
+            var layers = terrainProperties is null ? terrainExport.GetProperty<ArrayProperty<StructProperty>>("Layers")
+                : terrainProperties.GetProp<ArrayProperty<StructProperty>>("Layers");
             if (layers != null)
             {
                 for (int layerIndex = layers.Count - 1; layerIndex >= 0; layerIndex--)

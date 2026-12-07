@@ -26,8 +26,8 @@ public static class ActorCommit
     /// <param name="sources">The cache other files' assets are copied from (<see cref="AssetPorting.CopyIn"/>), shared with the migration; by default the commit's own</param>
     /// <param name="alsoSnapshot">Packages other than the copies' sources whose assets are copied from them as they are in memory (<see cref="ActorCloning.SourceSnapshots"/>)</param>
     /// <param name="terrainBuilds">
-    /// The resources of the files' terrains whose layers' materials their uncommitted materials change, compiled for them before the commit began, which it
-    /// installs (the game drops a terrain resource whose MaterialIds aren't its layers' base materials')
+    /// The resources of the files' terrains that their uncommitted materials or their terrains' shading settings change, compiled for them before the commit
+    /// began, which it installs (the game drops a terrain resource whose MaterialIds aren't its layers' base materials')
     /// </param>
     internal static void Commit(IReadOnlyList<OpenLevelFile> files, Action beforeActors = null, IReadOnlySet<ActorProxy> skipped = null, PackageCache sources = null,
         IEnumerable<IMEPackage> alsoSnapshot = null, IReadOnlyList<TerrainMaterialBuild> terrainBuilds = null)
@@ -221,7 +221,9 @@ public static class ActorCommit
             else
             {
                 // A loft point can be dirty without moving: its spline values, or a connection rebuilt because the next point moved. A terrain, by being sculpted
-                if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy or TerrainProxy { IsHeightFieldDirty: true }) actor.CommitChanges();
+                // or by its shading settings
+                if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy
+                        or TerrainProxy { IsHeightFieldDirty: true } or TerrainProxy { HasShadingChanges: true }) actor.CommitChanges();
             }
             foreach (var mesh in actor.LightingMeshes) mesh.ExistingLighting?.Write();
             // A chosen mesh is written to its saved component (a draft's new component is made with it, and its materials: MeshActorProxy.CommitChanges)

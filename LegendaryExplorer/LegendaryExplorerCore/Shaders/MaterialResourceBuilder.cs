@@ -83,14 +83,11 @@ public static class MaterialResourceBuilder
         if (textures.Count != translation.UniformExpressionTextures.Count)
             throw new ArgumentException("The destination texture list must map the translation's list one to one.", nameof(uniformExpressionTextures));
 
+        // FTerrainMaterialResource::PreSave: each masked layer with a material, in layer order, gives its base material's resource ID (zero if it has
+        // none). Not the normal-map layer, and not deduplicated: PostLoad reads them back one per masked layer
         Guid[] resolvedMaterialIds = materialIds != null
             ? materialIds.ToArray()
-            : terrainInput.ActiveLayers
-                .Concat(terrainInput.NormalMapOverrideLayer != null ? [terrainInput.NormalMapOverrideLayer] : [])
-                .Where(l => l.BaseMaterialId is { } mid && mid != Guid.Empty)
-                .Select(l => l.BaseMaterialId.Value)
-                .Distinct()
-                .ToArray();
+            : terrainInput.ActiveLayers.Where(l => l.BaseMaterialId.HasValue).Select(l => l.BaseMaterialId.Value).ToArray();
 
         return new TerrainMaterialResource
         {
