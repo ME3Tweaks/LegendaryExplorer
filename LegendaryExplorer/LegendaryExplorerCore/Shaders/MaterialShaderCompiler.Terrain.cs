@@ -234,8 +234,17 @@ namespace LegendaryExplorerCore.Shaders
         /// Mirrors <c>FTerrainFilteredMaterial::BuildWeightMap</c> without depending on UI or heightfield types.
         /// </summary>
         /// <param name="terrainProperties">The terrain's properties to read its <c>Layers</c> from instead of its export's (an unsaved edit of them), or null</param>
+        /// <param name="setupTerrainMaterials">
+        /// The terrain materials of a layer setup's <c>Materials</c>, in order, to read instead of its export's (an unsaved edit of them: entries of any
+        /// package, null for a filtered material without one), or null for its export's; null to read every setup's own
+        /// </param>
+        /// <param name="layerSetupEntry">
+        /// The entry a layer's <c>Setup</c> reference is of, in place of the terrain's package's entry at that index (an editor's new setup, not in the
+        /// package yet: an entry of any package), or null for the package's
+        /// </param>
         public static IReadOnlyList<TerrainWeightedLayerEntry> EnumerateTerrainWeightedLayers(ExportEntry terrainExport,
-            Func<IEntry, ExportEntry> resolveEntry, out IReadOnlyList<string> errors, PropertyCollection terrainProperties = null)
+            Func<IEntry, ExportEntry> resolveEntry, out IReadOnlyList<string> errors, PropertyCollection terrainProperties = null,
+            Func<ExportEntry, IReadOnlyList<IEntry>> setupTerrainMaterials = null, Func<int, IEntry> layerSetupEntry = null)
         {
             ArgumentNullException.ThrowIfNull(terrainExport);
             ArgumentNullException.ThrowIfNull(resolveEntry);
@@ -253,22 +262,24 @@ namespace LegendaryExplorerCore.Shaders
                     var layer = layers[layerIndex];
                     if (layer.GetProp<BoolProperty>("Hidden")?.Value is true) continue;
                     if (layer.GetProp<ObjectProperty>("Setup") is not { Value: not 0 } setupProp) continue;
-                    var setup = Resolve(setupProp.Value, terrainExport.FileRef, $"layer {layerIndex}'s setup", "TerrainLayerSetup");
+                    var setup = Resolve(layerSetupEntry is null ? terrainExport.FileRef.GetEntry(setupProp.Value) : layerSetupEntry(setupProp.Value), setupProp.Value,
+                        $"layer {layerIndex}'s setup", "TerrainLayerSetup");
                     if (setup == null) continue;
                     bool highlighted = layer.GetProp<BoolProperty>("Highlighted")?.Value ?? false;
                     LinearColor highlightColor = ReadHighlightColor(layer.GetProp<StructProperty>("HighlightColor"));
-                    var filteredMaterials = setup.GetProperty<ArrayProperty<StructProperty>>("Materials");
-                    if (filteredMaterials == null) continue;
-                    foreach (var filtered in filteredMaterials)
+                    // (each filtered material's TerrainMaterial: one without weights nothing)
+                    var terrainMaterials = setupTerrainMaterials?.Invoke(setup)?.Where(e => e != null).Select(e => (Entry: e, e.UIndex))
+                        ?? ((IEnumerable<StructProperty>)setup.GetProperty<ArrayProperty<StructProperty>>("Materials") ?? [])
+                            .Select(f => f.GetProp<ObjectProperty>("Material")?.Value ?? 0).Where(u => u != 0).Select(u => (Entry: setup.FileRef.GetEntry(u), UIndex: u));
+                    foreach (var (tmEntry, tmIndex) in terrainMaterials)
                     {
-                        if (filtered.GetProp<ObjectProperty>("Material") is not { Value: not 0 } tmProp) continue;
-                        var tm = Resolve(tmProp.Value, setup.FileRef, $"a material of {setup.InstancedFullPath}", "TerrainMaterial");
+                        var tm = Resolve(tmEntry, tmIndex, $"a material of {setup.InstancedFullPath}", "TerrainMaterial");
                         if (tm == null) continue;
                         // FTerrainFilteredMaterial::BuildWeightMap merges by Material and Highlighted, keeping the first entry's HighlightColor
                         if (result.Any(m => string.Equals(m.TerrainMaterial.InstancedFullPath, tm.InstancedFullPath, StringComparison.OrdinalIgnoreCase) &&
                             m.Highlighted == highlighted)) continue;
                         ExportEntry mat = tm.GetProperty<ObjectProperty>("Material") is { Value: not 0 } matProp
-                            ? Resolve(matProp.Value, tm.FileRef, $"the material of {tm.InstancedFullPath}", "MaterialInterface")
+                            ? Resolve(tm.FileRef.GetEntry(matProp.Value), matProp.Value, $"the material of {tm.InstancedFullPath}", "MaterialInterface")
                             : null;
                         result.Add(new TerrainWeightedLayerEntry(result.Count, tm, mat, highlighted, highlightColor));
                     }
@@ -277,9 +288,8 @@ namespace LegendaryExplorerCore.Shaders
             errors = errorList.AsReadOnly();
             return result.AsReadOnly();
 
-            ExportEntry Resolve(int uIndex, IMEPackage package, string what, string expectedClass)
+            ExportEntry Resolve(IEntry entry, int uIndex, string what, string expectedClass)
             {
-                IEntry entry = package.GetEntry(uIndex);
                 ExportEntry export = entry == null ? null : resolveEntry(entry);
                 if (export == null)
                 {

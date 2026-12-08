@@ -144,7 +144,7 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding FilePath}" Padding="12,6" Margin="0,0,3,0" Background="{StaticResource EditorPanel}">
+                        <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding FilePath}" Padding="12,6" Margin="0,0,3,0" Background="{StaticResource EditorPanel}">
                             <StackPanel Orientation="Horizontal">
                                 <fa:ImageAwesome Icon="Regular_File" Width="12" Margin="0,0,8,0" Foreground="{StaticResource EditorText}"/>
                                 <TextBlock Text="{Binding FileName}"/>
@@ -163,8 +163,8 @@
                     <WrapPanel VerticalAlignment="Center">
                         <Button Command="{Binding OpenFileCommand}" ToolTip="Open a level (Ctrl+O)"><StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Regular_FolderOpen" Width="14" Margin="0,0,7,0" Foreground="{StaticResource EditorText}"/><TextBlock Text="Open"/></StackPanel></Button>
                         <Button Command="{Binding SaveAllCommand}" ToolTip="Save all open packages (Ctrl+S)"><StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Regular_Save" Width="14" Margin="0,0,7,0" Foreground="{StaticResource EditorText}"/><TextBlock Text="Save All"/></StackPanel></Button>
-                        <Button x:Name="UndoMenuItem" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo"><fa:ImageAwesome Icon="Solid_Undo" Width="14" Foreground="{StaticResource EditorText}"/></Button>
-                        <Button x:Name="RedoMenuItem" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo"><fa:ImageAwesome Icon="Solid_Redo" Width="14" Foreground="{StaticResource EditorText}"/></Button>
+                        <Button Style="{StaticResource EditorIconButton}" x:Name="UndoMenuItem" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo"><fa:ImageAwesome Icon="Solid_Undo" Width="14" Foreground="{StaticResource EditorText}"/></Button>
+                        <Button Style="{StaticResource EditorIconButton}" x:Name="RedoMenuItem" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo"><fa:ImageAwesome Icon="Solid_Redo" Width="14" Foreground="{StaticResource EditorText}"/></Button>
                         <Border Style="{StaticResource EditorToolbarSeparator}"/>
                         <Border Background="{StaticResource EditorInput}" CornerRadius="2" Padding="2">
                             <StackPanel Orientation="Horizontal">
@@ -182,6 +182,11 @@
                                 <local:TransformSettingsPanel DataContext="{Binding Data, Source={StaticResource bindingProxy}}"/>
                             </xctk:DropDownButton.DropDownContent>
                         </xctk:DropDownButton>
+                        <Border Style="{StaticResource EditorToolbarSeparator}"/>
+                        <Button Command="{Binding OpenTerrainEditorCommand}" Visibility="{Binding CanEditScene, Converter={StaticResource BoolToVisibilityConverter}}"
+                                ToolTip="Open the Terrain editor: manage, sculpt and paint the selected terrain" AutomationProperties.Name="Terrain editor">
+                            <StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Solid_Mountain" Width="14" Margin="0,0,7,0" Foreground="{StaticResource EditorText}"/><TextBlock Text="Terrain"/></StackPanel>
+                        </Button>
                     </WrapPanel>
                 </DockPanel>
             </Border>
@@ -285,9 +290,6 @@
                         </TabItem>
                         <TabItem Header="Place Actors" Visibility="{Binding CanEditScene, Converter={StaticResource BoolToVisibilityConverter}}">
                             <local:PlaceActorsPanel/>
-                        </TabItem>
-                        <TabItem Header="Terrain" Visibility="{Binding CanEditScene, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <local:TerrainPanel/>
                         </TabItem>
                         <TabItem Header="Problems">
                             <local:ProblemsPanel/>

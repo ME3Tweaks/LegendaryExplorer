@@ -33,7 +33,7 @@
             <TextBlock Text="No uncommitted changes." Foreground="{StaticResource EditorMuted}" Margin="10,6" Visibility="{Binding HasPendingChanges, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
             <ListBox ItemsSource="{Binding PendingChanges}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Visibility="{Binding HasPendingChanges, Converter={StaticResource BoolToVisibilityConverter}}">
                 <ListBox.ItemTemplate><DataTemplate>
-                    <Button Command="{Binding Data.SelectChangedActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" HorizontalContentAlignment="Stretch" Padding="3,0" ToolTip="{Binding PendingChangeStatus}">
+                    <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.SelectChangedActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" HorizontalContentAlignment="Stretch" Padding="3,0" ToolTip="{Binding PendingChangeStatus}">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="55"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding ChangeKind}" Foreground="{StaticResource EditorDirty}"/>

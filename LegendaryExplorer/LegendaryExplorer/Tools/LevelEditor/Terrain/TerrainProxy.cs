@@ -78,9 +78,11 @@ public sealed partial class TerrainProxy : ActorProxy
         }
     }
 
-    //its shading settings as committed: its export's, and its layers' terrain materials that are its package's own
-    private TerrainShadingSettings ReadShading(PackageCache cache) => TerrainShadingSettings.Read(Properties,
-        Layers.Materials.Select(m => m.TerrainMaterial).Where(tm => tm.FileRef == Export.FileRef), cache);
+    //its shading settings as committed: its export's, and its package's own terrain materials and layer setups
+    private TerrainShadingSettings ReadShading(PackageCache cache) => TerrainShadingSettings.Read(Properties, OwnAssets("TerrainMaterial"),
+        OwnAssets("TerrainLayerSetup"), cache);
+
+    private IEnumerable<ExportEntry> OwnAssets(string className) => Pcc.Exports.Where(e => e.ClassName == className && !e.IsDefaultObject && !e.IsArchetype);
 
     internal override void NotifyReadOnlyChanged()
     {
@@ -120,6 +122,66 @@ public sealed partial class TerrainProxy : ActorProxy
     internal static TerrainMaterialDraft TerrainMaterialDraftIn(IEnumerable<TerrainProxy> terrains, ExportEntry terrainMaterial) =>
         terrains.Where(t => t.PendingDeletion is null).Select(t => t.Shading?.DraftOf(terrainMaterial)).FirstOrDefault(d => d is not null);
 
+    //the terrains of its file (or itself, before it has one)
+    private IEnumerable<TerrainProxy> FileTerrains => OwningFile?.Actors.OfType<TerrainProxy>() ?? [this];
+
+    /// <summary>
+    /// Why <paramref name="layerSetup"/>, one of its package's own, can't be edited here, or null: another terrain in its file has an uncommitted edit of it,
+    /// or a terrain that uses it can't have its weights made again (which every edit of it does)
+    /// </summary>
+    internal string SharedLayerSetupRefusal(ExportEntry layerSetup)
+    {
+        if (FileTerrains.FirstOrDefault(t => t != this && t.Shading?.LayerSetupDraftOf(layerSetup) is not null) is { } other)
+            return $"{other.DisplayText} has an uncommitted edit of {layerSetup.ObjectName.Instanced}: undo or commit it first.";
+        return LayerSetupUsers(layerSetup).Select(t => t.WeightEditRefusal("reweighted")).FirstOrDefault(r => r is not null);
+    }
+
+    /// <summary>The Materials of <paramref name="layerSetup"/> as the uncommitted edit of it the terrains of its file are drawn and built with has them, or null</summary>
+    internal IReadOnlyList<TerrainFilteredMaterialSettings> LayerSetupDraftOf(ExportEntry layerSetup) => LayerSetupDraftIn(FileTerrains, layerSetup);
+
+    /// <summary><see cref="LayerSetupDraftOf"/>, among <paramref name="terrains"/>, a file's</summary>
+    internal static IReadOnlyList<TerrainFilteredMaterialSettings> LayerSetupDraftIn(IEnumerable<TerrainProxy> terrains, ExportEntry layerSetup) =>
+        terrains.Where(t => t.PendingDeletion is null).Select(t => t.Shading?.LayerSetupDraftOf(layerSetup)).FirstOrDefault(d => d is not null);
+
+    /// <summary>The terrains of its file, itself among them, that are kept by a commit and use <paramref name="layerSetup"/></summary>
+    internal IEnumerable<TerrainProxy> LayerSetupUsers(ExportEntry layerSetup) => FileTerrains.Where(t => t.PendingDeletion is null && t.UsesLayerSetup(layerSetup));
+
+    /// <summary>The terrain materials of its file: its own and those it imports</summary>
+    internal IEnumerable<IEntry> TerrainMaterialEntries => OwnAssets("TerrainMaterial").Concat<IEntry>(Pcc.Imports.Where(i => i.ClassName == "TerrainMaterial"));
+
+    /// <summary>An entry of its file (a layer's setup, or a setup's terrain material) as its export: itself, or the one an import resolves to; null if none</summary>
+    internal ExportEntry ResolveLayerEntry(IEntry entry) =>
+        entry as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)entry, Editor.RenderContext.PackageCache);
+
+    /// <summary>Whether one of its Layers has <paramref name="layerSetup"/>, an export of its package or one of its new ones</summary>
+    internal bool UsesLayerSetup(ExportEntry layerSetup) =>
+        (layerSetup.FileRef == Pcc ? layerSetup.UIndex : layerSetup.FileRef == newTerrainAssets ? NewSetupReference(layerSetup) : (int?)null) is { } reference
+        && LayerReferences.Contains(reference);
+
+    //its Layers' Setup references
+    private IEnumerable<int> LayerReferences => ((IEnumerable<StructProperty>)Properties.GetProp<ArrayProperty<StructProperty>>("Layers") ?? [])
+        .Select(l => l.GetProp<ObjectProperty>("Setup")?.Value ?? 0);
+
+    // A new layer setup (CreateLayerSetup) is in no file until a commit makes it in this one, so its Layers refer to it by this until then: below
+    // every import's index, so that anything reading them without LayerSetupEntry finds nothing there
+    private const int NewSetupReferences = int.MinValue;
+    private static int NewSetupReference(ExportEntry newSetup) => NewSetupReferences + newSetup.UIndex;
+    private static bool IsNewSetupReference(int reference) => reference < NewSetupReferences + (1 << 24);
+
+    /// <summary>The entry a layer's Setup <paramref name="reference"/> is of: one of its file's, or one of its new ones (<see cref="CreateLayerSetup"/>); null if none</summary>
+    internal IEntry LayerSetupEntry(int reference) => IsNewSetupReference(reference) ? newTerrainAssets?.GetEntry(reference - NewSetupReferences) : Pcc.GetEntry(reference);
+
+    //how its Layers refer to layerSetup, one of its file's entries or of its new ones
+    private int LayerSetupReference(IEntry layerSetup) => layerSetup.FileRef == Pcc ? layerSetup.UIndex
+        : layerSetup.FileRef == newTerrainAssets && layerSetup is ExportEntry newSetup ? NewSetupReference(newSetup)
+        : throw new ArgumentException($"{layerSetup.InstancedFullPath} isn't one of {TemporaryPackages.FileName(Pcc.FilePath)}'s layer setups.", nameof(layerSetup));
+
+    /// <summary>The layer setups made for it (<see cref="CreateLayerSetup"/>) that its Layers have: a commit puts them in its file</summary>
+    internal IReadOnlyList<ExportEntry> NewLayerSetups => [.. LayerReferences.Where(IsNewSetupReference).Distinct().Select(LayerSetupEntry).OfType<ExportEntry>()];
+
+    /// <summary>Whether <paramref name="layerSetup"/> is one made for it (<see cref="CreateLayerSetup"/>), its Layers having it or not</summary>
+    internal bool IsNewLayerSetup(ExportEntry layerSetup) => layerSetup.FileRef == newTerrainAssets && newTerrainAssets is not null;
+
     /// <summary>
     /// Its properties as its shading settings and layers are now: its export's, with an uncommitted specular or normal-map layer, or edited Layers (or their
     /// alpha map indices). Null if they're unedited
@@ -136,13 +198,24 @@ public sealed partial class TerrainProxy : ActorProxy
     internal void OnShadingEdited(TerrainShadingSettings before, TerrainShadingSettings after, string property)
     {
         UpdateDirty();
+        ReweighLayerSetupUsers(before, after);
         Editor?.OnTerrainShadingEdited(this, before, after, property);
     }
 
-    internal void OnShadingRestored()
+    /// <summary>After an undo step put back other settings: as <see cref="OnShadingEdited"/>, without a step of its own</summary>
+    internal void OnShadingRestored(TerrainShadingSettings before, TerrainShadingSettings after)
     {
         UpdateDirty();
-        Editor?.OnTerrainShadingEdited(this, null, null, null);
+        ReweighLayerSetupUsers(before, after);
+        Editor?.OnTerrainShadingEdited(this, before, after, null);
+    }
+
+    //the terrains of its file that use a layer setup whose settings changed have their weights made again, with what their setups are now
+    private void ReweighLayerSetupUsers(TerrainShadingSettings before, TerrainShadingSettings after)
+    {
+        var changed = after.LayerSetupsChangedFrom(before).ToList();
+        if (changed.Count == 0) return;
+        foreach (var terrain in FileTerrains.Where(t => t.HeightField is not null && changed.Any(t.UsesLayerSetup)).ToList()) terrain.ReweighLayers();
     }
 
     //a commit writes changed shading settings' other files' materials, which are copied in first
@@ -191,14 +264,40 @@ public sealed partial class TerrainProxy : ActorProxy
             try { Export.WriteBinary(binary); }
             finally { binary.WeightedTextureMaps = maps; }
         }
+        // Its new layer setups, which its Layers have, are made in its file
+        var addedSetups = AddNewLayerSetups();
         // Its changed shading settings: its own, then its terrain materials' (whose resources the commit's terrain build has compiled for them)
+        // (new terrain materials first, which its setups refer to; each written whole; a new setup's only if its Layers still have it)
         if (Shading is { HasChanges: true } shading)
         {
             if (shading.TerrainChanged) shading.Settings.Write(Properties);
-            foreach (var (terrainMaterial, settings, clean) in shading.ChangedTerrainMaterials) settings.Write(terrainMaterial, clean);
+            var added = AddNewTerrainMaterials(shading);
+            foreach (var (terrainMaterial, settings, clean) in shading.ChangedTerrainMaterials)
+            {
+                if (added.TryGetValue(terrainMaterial, out var addedMaterial)) settings.Write(addedMaterial, null);
+                else settings.Write(terrainMaterial, clean);
+            }
+            foreach (var (layerSetup, settings) in shading.ChangedLayerSetups)
+            {
+                if (layerSetup.FileRef == Pcc) settings.Write(layerSetup);
+                else if (addedSetups.TryGetValue(layerSetup, out var addedSetup)) settings.Write(addedSetup);
+            }
+        }
+        // (its Layers referring to its new setups as they're made: a new array, so a commit that's rolled back puts back the one it had)
+        madeLayerSetups = addedSetups.Count > 0;
+        if (madeLayerSetups)
+        {
+            var layers = (ArrayProperty<StructProperty>)Properties.GetProp<ArrayProperty<StructProperty>>("Layers").DeepClone();
+            foreach (var layer in layers)
+                if (layer.GetProp<ObjectProperty>("Setup") is { } reference && IsNewSetupReference(reference.Value))
+                    reference.Value = addedSetups[(ExportEntry)LayerSetupEntry(reference.Value)].UIndex;
+            Properties.AddOrReplaceProp(layers);
         }
         base.CommitChanges(packageCache);
     }
+
+    //whether its last commit made new layer setups, which its Layers now have: its layer list is read again once it succeeds
+    private bool madeLayerSetups;
 
     //(a commit that's rolled back puts the collision and heights back too, so only one that succeeds moves them)
     public override void MarkClean()
@@ -206,7 +305,11 @@ public sealed partial class TerrainProxy : ActorProxy
         collisionLocalToWorld = GameLocalToWorld;
         (committedHeights, committedInfo, IsHeightFieldDirty) = (null, null, false);
         MarkWeightsClean();
-        Shading?.MarkClean(Shading.Settings);
+        // (as the commit wrote them: its new terrain materials are its file's now)
+        Shading?.MarkClean(ReadShading(Editor.PackageCache));
+        // (its new layer setups are its file's now, which its Layers have)
+        if (madeLayerSetups) Shading?.RefreshLayers();
+        madeLayerSetups = false;
         base.MarkClean();
     }
 
@@ -306,6 +409,7 @@ public sealed partial class TerrainProxy : ActorProxy
         {
             if (changed.Affects(component.Mesh.Section)) component.Mesh.Refresh();
         }
+        // (and next to it, whose slopes they're in)
         OnHeightsChanged(changed);
     }
 
@@ -329,6 +433,8 @@ public sealed partial class TerrainProxy : ActorProxy
         //(made here, its weights are made again for what it's read as)
         bool remakeWeights = makeWeights || weights is not null;
         weights = null;
+        //(its export may have changed)
+        committedWeighted = null;
         HeightField = null;
         DrawnSections.Clear();
         Layers = null;
@@ -359,7 +465,7 @@ public sealed partial class TerrainProxy : ActorProxy
                 Dependencies.Track(entry);
                 return entry as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)entry, cache);
             };
-            Layers = new TerrainLayerMaterials(HeightField, resolveLayerEntry, TerrainMaterialDraftOf);
+            Layers = new TerrainLayerMaterials(HeightField, resolveLayerEntry, TerrainMaterialDraftOf, LayerSetupDraftOf, LayerSetupEntry);
             // (its weights, if they're made here, made again with what its layers are now, before its sections read their masks from them)
             if (remakeWeights)
             {
@@ -484,5 +590,70 @@ public sealed partial class TerrainProxy : ActorProxy
     {
         base.Dispose(disposing);
         ClearMaterials();
+        if (newTerrainAssets is not null) TemporaryPackages.Release(newTerrainAssets);
+        newTerrainAssets = null;
+    }
+
+    //the terrain materials and layer setups made for it, until a commit puts those its settings and Layers still have in its file (a package of its own,
+    //as nothing is written to its file until then)
+    private IMEPackage newTerrainAssets;
+
+    /// <summary>
+    /// Throws why a new terrain material or layer setup can't be at <paramref name="path"/> in its file: something there has it, or another new one will
+    /// </summary>
+    internal void CheckNewAssetPath(string path)
+    {
+        if (Pcc.FindEntry(path) is not null || FileTerrains.Any(t => (t.Shading?.NewTerrainMaterials ?? []).Concat(t.NewLayerSetups)
+                .Any(asset => asset.InstancedFullPath.Equals(path, StringComparison.OrdinalIgnoreCase))))
+            throw new ArgumentException($"'{path}' already exists.");
+        Tools.MaterialEditor.NewExportPath.ForCopy(Pcc, path, null, out _, out _);
+    }
+
+    /// <summary>
+    /// Makes a TerrainMaterial at <paramref name="path"/> (<see cref="CheckNewAssetPath"/>), with UE3's defaults, for its settings to have: a commit puts
+    /// it in its file there, if they still have it
+    /// </summary>
+    internal ExportEntry CreateTerrainMaterial(string path) => CreateAsset(path, "TerrainMaterial");
+
+    /// <summary>
+    /// Makes a TerrainLayerSetup at <paramref name="path"/> (<see cref="CheckNewAssetPath"/>), with no filtered materials, for its Layers to have: a commit
+    /// puts it in its file there, if they still have it
+    /// </summary>
+    internal ExportEntry CreateLayerSetup(string path) => CreateAsset(path, "TerrainLayerSetup");
+
+    private ExportEntry CreateAsset(string path, string className)
+    {
+        CheckNewAssetPath(path);
+        newTerrainAssets ??= TemporaryPackages.Create(Pcc, "new terrain assets");
+        var place = Tools.MaterialEditor.NewExportPath.Parse(newTerrainAssets, path, null);
+        var asset = new ExportEntry(newTerrainAssets, place.CreateParent(newTerrainAssets), place.ObjectName)
+        {
+            Class = newTerrainAssets.GetEntryOrAddImport($"Engine.{className}", "Class"),
+            ObjectFlags = UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone
+        };
+        newTerrainAssets.AddExport(asset);
+        return asset;
+    }
+
+    //for a commit: puts the new layer setups its Layers have in its file, at their paths, with no properties (the commit then writes their settings).
+    //Returns them by the new ones they're of
+    private Dictionary<ExportEntry, ExportEntry> AddNewLayerSetups() => NewLayerSetups.ToDictionary(created => created, created => AddAsset(created, "TerrainLayerSetup"));
+
+    //for a commit: puts its new terrain materials in its file, at their paths, as they're made (the commit then writes their settings). Returns them by
+    //the new ones they're of
+    private Dictionary<ExportEntry, ExportEntry> AddNewTerrainMaterials(EditableTerrain shading) =>
+        shading.NewTerrainMaterials.ToDictionary(created => created, created => AddAsset(created, "TerrainMaterial"));
+
+    //a new asset's export in its file, at its path
+    private ExportEntry AddAsset(ExportEntry created, string className)
+    {
+        var place = Tools.MaterialEditor.NewExportPath.ForCopy(Pcc, created.InstancedFullPath, null, out _, out _);
+        var asset = new ExportEntry(Pcc, place.CreateParent(Pcc), place.ObjectName)
+        {
+            Class = Pcc.GetEntryOrAddImport($"Engine.{className}", "Class"),
+            ObjectFlags = UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone
+        };
+        Pcc.AddExport(asset);
+        return asset;
     }
 }

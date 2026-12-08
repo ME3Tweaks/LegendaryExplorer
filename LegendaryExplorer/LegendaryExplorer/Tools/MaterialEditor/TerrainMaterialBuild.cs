@@ -67,6 +67,16 @@ internal sealed class TerrainMaterialBuild : IDisposable
         public Func<ExportEntry, PropertyCollection> TerrainProperties { get; init; }
         /// <summary>A TerrainMaterial's unsaved edit (its mapping and material), or null for what its export has</summary>
         public Func<ExportEntry, TerrainMaterialDraft> TerrainMaterials { get; init; }
+        /// <summary>
+        /// A TerrainLayerSetup's Materials as an unsaved edit has them, or null for its export's. Like an edit of a terrain's Layers, one that changes which
+        /// materials a terrain weights needs <see cref="SectionMasks"/>
+        /// </summary>
+        public Func<ExportEntry, IReadOnlyList<TerrainFilteredMaterialSettings>> LayerSetups { get; init; }
+        /// <summary>
+        /// The entry a terrain's layer's Setup reference is of, as an unsaved edit has it (a new setup, not in the level yet), or null for the level's entry
+        /// there; null to read every reference from the level
+        /// </summary>
+        public Func<ExportEntry, int, IEntry> LayerSetupEntry { get; init; }
         /// <summary>Every resource of the terrains with as many layers as they have, not only those the inputs change</summary>
         public bool AllMasks { get; init; }
         /// <summary>For <see cref="TerrainMaterialBuildScope.LevelPreview"/>: the light-map types the sections are drawn with; null for any</summary>
@@ -221,22 +231,25 @@ internal sealed class TerrainMaterialBuild : IDisposable
         if (!terrain.Game.IsLEGame()) throw new NotSupportedException($"{terrain.Game} terrain materials can't be compiled.");
         var committedProperties = terrain.GetProperties();
         var properties = inputs.TerrainProperties?.Invoke(terrain) ?? committedProperties;
-        var entries = Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out var errors, properties);
+        Func<int, IEntry> setupEntry = inputs.LayerSetupEntry is { } layerSetupEntry ? reference => layerSetupEntry(terrain, reference) ?? terrain.FileRef.GetEntry(reference) : null;
+        var entries = Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out var errors, properties,
+            inputs.LayerSetups is null ? null : setup => inputs.LayerSetups(setup)?.Select(m => m.TerrainMaterial).ToList(), setupEntry);
         var sectionMasks = inputs.SectionMasks?.Invoke(terrain);
         // What each layer and the terrain are compiled from, as they're built and as they're committed. Unless its weights are edited, its weighted
         // layers are the same (their weight maps are what's committed)
-        var committed = properties == committedProperties ? entries : Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out _, committedProperties);
+        var committed = properties == committedProperties && inputs.LayerSetups is null ? entries
+            : Compiler.EnumerateTerrainWeightedLayers(terrain, ResolveEntry, out _, committedProperties);
         bool reweighted = !committed.Select(e => (e.TerrainMaterial, e.Highlighted)).SequenceEqual(entries.Select(e => (e.TerrainMaterial, e.Highlighted)));
         if (reweighted && sectionMasks is null)
-            throw new InvalidOperationException($"{terrain.InstancedFullPath}'s edit changes which materials it weights, so its weight maps would have to be " +
-                "made again from its alpha maps, which it doesn't have.");
+            throw new InvalidOperationException($"{terrain.InstancedFullPath}'s edit changes which materials it weights, but its weights weren't made again " +
+                "for them, so which materials its sections draw isn't known.");
         var layers = entries.Select(ResolveLayer).ToArray();
         // (a mask's bits mean other layers once they're reweighted: everything is built)
         var changed = layers.Select((layer, i) => reweighted || layer.Key != LayerInputs(committed[i], Compiler.TerrainMaterialMapping.FromExport(committed[i].TerrainMaterial))
             || BaseChanged(layer)).ToArray();
-        int normalMapLayer = NormalMapEntry(terrain, properties, entries);
+        int normalMapLayer = NormalMapEntry(terrain, properties, entries, inputs.LayerSetups, setupEntry);
         var normal = normalMapLayer < 0 ? null : layers[normalMapLayer];
-        int committedNormal = NormalMapEntry(terrain, committedProperties, committed);
+        int committedNormal = NormalMapEntry(terrain, committedProperties, committed, null, null);
         string terrainKey = TerrainInputs(properties, normalMapLayer, normal?.Key);
         bool terrainChanged = reweighted || terrainKey != TerrainInputs(committedProperties, committedNormal, committedNormal < 0 ? null
                 : LayerInputs(committed[committedNormal], Compiler.TerrainMaterialMapping.FromExport(committed[committedNormal].TerrainMaterial)))
@@ -303,18 +316,18 @@ internal sealed class TerrainMaterialBuild : IDisposable
     /// The weighted layer whose material's normal every resource compiles in place of its layers' (FTerrainMaterialResource's MP_Normal, UE3's
     /// UnTerrainRender.cpp): NormalMapLayer is an index into the terrain's Layers, whose setup's first material is the first weighted layer of that
     /// TerrainMaterial, whatever its highlight. -1 if there's none (no NormalMapLayer, or one out of range, without a setup or material, or whose material
-    /// isn't weighted), which compiles the layers' own normals
+    /// isn't weighted), which compiles the layers' own normals. A setup's Materials are <paramref name="setupMaterials"/>' draft of them, if it has one
     /// </summary>
-    private int NormalMapEntry(ExportEntry terrain, PropertyCollection properties, IReadOnlyList<Compiler.TerrainWeightedLayerEntry> entries)
+    private int NormalMapEntry(ExportEntry terrain, PropertyCollection properties, IReadOnlyList<Compiler.TerrainWeightedLayerEntry> entries,
+        Func<ExportEntry, IReadOnlyList<TerrainFilteredMaterialSettings>> setupMaterials, Func<int, IEntry> setupEntry)
     {
         int index = properties.GetProp<IntProperty>("NormalMapLayer")?.Value ?? -1;
         var layers = properties.GetProp<ArrayProperty<StructProperty>>("Layers");
         if (index < 0 || layers is null || index >= layers.Count
             || layers[index].GetProp<ObjectProperty>("Setup") is not { Value: not 0 } setupReference
-            || terrain.FileRef.GetEntry(setupReference.Value) is not { } setupEntry || ResolveEntry(setupEntry) is not { } setup
-            || setup.GetProperty<ArrayProperty<StructProperty>>("Materials") is not { Count: > 0 } materials
-            || materials[0].GetProp<ObjectProperty>("Material") is not { Value: not 0 } materialReference
-            || setup.FileRef.GetEntry(materialReference.Value) is not { } materialEntry || ResolveEntry(materialEntry) is not { } terrainMaterial)
+            || (setupEntry ?? terrain.FileRef.GetEntry)(setupReference.Value) is not { } layerSetup || ResolveEntry(layerSetup) is not { } setup
+            || (setupMaterials?.Invoke(setup) ?? TerrainWeightMaps.TerrainLayerSetupMaterials(setup)) is not { Count: > 0 } materials
+            || materials[0].TerrainMaterial is not { } materialEntry || ResolveEntry(materialEntry) is not { } terrainMaterial)
             return -1;
         for (int i = 0; i < entries.Count; i++)
             if (entries[i].TerrainMaterial == terrainMaterial) return i;

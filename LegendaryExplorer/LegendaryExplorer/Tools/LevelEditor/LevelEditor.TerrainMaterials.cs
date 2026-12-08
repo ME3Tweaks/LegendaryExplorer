@@ -58,13 +58,14 @@ public partial class LevelEditor
 
     void IActorEditorContext.OnTerrainShadingEdited(TerrainProxy terrain, TerrainShadingSettings before, TerrainShadingSettings after, string property)
     {
-        if (before is not null && !_isApplyingUndoRedo) UndoHistory.Push(new TerrainShadingAction(terrain, before, after, property));
-        // It, and its file's terrains that share its terrain materials, are drawn again with what their layers' materials are drawn as now, by the
-        // refresh below: once it has compiled what they need (drawn now, they'd look as they did)
-        if (terrain.OwningFile is { } file && terrain.Shading is { } shading)
+        if (property is not null && !_isApplyingUndoRedo) UndoHistory.Push(new TerrainShadingAction(terrain, before, after, property));
+        // It, and its file's terrains that use the terrain materials that changed, are drawn again with what their layers' materials are drawn as now, by
+        // the refresh below: once it has compiled what they need (drawn now, they'd look as they did). (Those that use a layer setup that changed were
+        // weighted again, which draws them again too)
+        if (terrain.OwningFile is { } file)
         {
-            var shared = shading.Settings.TerrainMaterials.Keys.ToHashSet();
-            terrainsToRedraw.UnionWith(TerrainsOf(file).Where(t => t == terrain || t.Layers.Materials.Any(m => shared.Contains(m.TerrainMaterial))).Select(t => t.Export));
+            var changed = after.TerrainMaterialsChangedFrom(before).ToHashSet();
+            terrainsToRedraw.UnionWith(TerrainsOf(file).Where(t => t == terrain || t.Layers.Materials.Any(m => changed.Contains(m.TerrainMaterial))).Select(t => t.Export));
         }
         QueueTerrainRefresh();
     }
@@ -96,7 +97,8 @@ public partial class LevelEditor
                 .Select(c => new PackageUpdate(PackageChange.ExportData, c.UIndex))]);
     }
 
-    //the uncommitted edits file's terrains are built with: their shading settings' terrain values and terrain materials, and their painted weights' masks
+    //the uncommitted edits file's terrains are built with: their shading settings' terrain values, terrain materials and layer setups, and their painted
+    //(or weighted again) weights' masks
     private static TerrainMaterialBuild.TerrainMaterialBuildInputs WithShadingDrafts(OpenLevelFile file, TerrainMaterialBuild.TerrainMaterialBuildInputs inputs)
     {
         var terrains = TerrainsOf(file).ToDictionary(t => t.Export);
@@ -105,16 +107,18 @@ public partial class LevelEditor
             TerrainProperties = terrain => terrains.GetValueOrDefault(terrain)?.DraftProperties(),
             // (as its terrains are drawn with them)
             TerrainMaterials = terrainMaterial => TerrainProxy.TerrainMaterialDraftIn(file.Actors.OfType<TerrainProxy>(), terrainMaterial),
+            LayerSetups = layerSetup => TerrainProxy.LayerSetupDraftIn(file.Actors.OfType<TerrainProxy>(), layerSetup),
+            LayerSetupEntry = (terrain, reference) => terrains.GetValueOrDefault(terrain)?.LayerSetupEntry(reference),
             SectionMasks = terrain => terrains.GetValueOrDefault(terrain)?.DraftedSectionMasks()
         };
     }
 
     internal void TerrainLayerMaterial_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: TerrainLayerRow layer } || SelectedTerrain is not { } terrain) return;
+        if (sender is not FrameworkElement { DataContext: TerrainMaterialRow layer } element || SelectedTerrain is not { } terrain) return;
         if (layer.EditRefusal is { } refusal)
         {
-            MessageBox.Show(this, refusal, "Terrain layer material");
+            MessageBox.Show(Window.GetWindow(element) ?? this, refusal, "Terrain material");
             return;
         }
         UsePick(new AssetPickRequest($"{layer.TerrainMaterial.ObjectName.Instanced}'s Material", terrain.Package, AssetKind.Material)
@@ -123,61 +127,66 @@ public partial class LevelEditor
                 ? $"{material.ObjectName.Instanced} is a decal material, which terrain can't be drawn with." : null
         }, material =>
         {
-            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain layer material");
+            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(Window.GetWindow(element) ?? this, problem, "Terrain material");
         });
     }
 
-    //a terrain layer's Edit, New material and New instance buttons (by Tag)
+    //a terrain material's Edit, New material and New instance buttons (by Tag)
     internal void TerrainLayerMaterialTool_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: TerrainLayerRow layer, Tag: string tool } || selectedActor is not TerrainProxy terrain) return;
+        if (sender is not Button { DataContext: TerrainMaterialRow layer, Tag: string tool } button || selectedActor is not TerrainProxy terrain) return;
         if (layer.EditRefusal is { } refusal)
         {
-            MessageBox.Show(this, refusal, "Terrain layer material");
+            MessageBox.Show(Window.GetWindow(button) ?? this, refusal, "Terrain material");
             return;
         }
         UseMaterialTool(new MaterialTarget(terrain, layer.Material, $"{layer.TerrainMaterial.ObjectName.Instanced}'s Material", "Material", [], material =>
         {
-            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain layer material");
+            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain material");
         }), tool);
     }
 
-    //the Terrain tab's layer buttons (by Tag): they edit the layer to paint, or add one with the chosen setup
+    /// <summary>
+    /// The Paint tab's layer buttons (by Tag): they edit the selected layer, or a row's (its hide button), or add one with the setup a menu item is of
+    /// (or a new one)
+    /// </summary>
     internal void TerrainLayerEdit_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string edit } || selectedActor is not TerrainProxy { Shading: { } shading } terrain) return;
-        int layer = shading.PaintLayer, count = shading.PaintLayerChoices.Count;
-        string refusal = SceneMutationRefusal
-                         ?? (terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so its layers can't be edited." : null)
-                         ?? terrain.LayerEditRefusal
+        if (sender is not FrameworkElement { Tag: string edit } element || selectedActor is not TerrainProxy { Shading: { } shading } terrain) return;
+        int selected = shading.PaintLayer, layer = element.DataContext is TerrainLayerItem item ? item.Index : selected, count = shading.LayerCount;
+        var choice = element.DataContext as TerrainLayerSetupChoice;
+        IEntry setup = choice?.Setup;
+        var owner = Window.GetWindow(element) ?? this;
+        string refusal = TerrainLayerEditRefusal(terrain)
                          ?? edit switch
                          {
-                             "Add" => shading.SelectedLayerSetup is null ? $"{terrain.DisplayText}'s file has no layer setup to add a layer with." : null,
+                             "Add" => choice is null ? "Choose a layer setup to add a layer with." : null,
                              "Up" => layer >= count - 1 ? "It's the top layer already." : null,
                              "Down" => layer <= 0 ? "It's the bottom layer already." : null,
                              _ => count == 0 ? $"{terrain.DisplayText} has no layers." : null
                          };
         if (refusal is not null)
         {
-            MessageBox.Show(this, refusal, "Terrain layers");
+            MessageBox.Show(owner, refusal, "Terrain layers");
             return;
         }
         try
         {
+            if (edit == "Add" && choice.IsNew && (setup = AskNewLayerSetup(owner, terrain, shading)) is null) return;
             UndoHistory.Push(edit switch
             {
-                "Add" => terrain.AddLayer(shading.SelectedLayerSetup.Setup),
+                "Add" => terrain.AddLayer(setup),
                 "Up" => terrain.MoveLayer(layer, layer + 1),
                 "Down" => terrain.MoveLayer(layer, layer - 1),
                 "Hide" => terrain.SetLayerHidden(layer, !terrain.IsLayerHidden(layer)),
                 _ => terrain.RemoveLayer(layer)
             });
-            // (still the layer it edited, where it is now)
-            shading.PaintLayer = edit switch { "Add" => count, "Up" => layer + 1, "Down" => layer - 1, "Remove" => Math.Clamp(layer, 0, Math.Max(0, count - 2)), _ => layer };
+            // (still the layer it edited, where it is now; hiding another keeps the selected one)
+            shading.PaintLayer = edit switch { "Add" => count, "Up" => layer + 1, "Down" => layer - 1, "Remove" => Math.Clamp(layer, 0, Math.Max(0, count - 2)), _ => selected };
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            MessageBox.Show(this, $"{terrain.DisplayText}'s layers couldn't be edited: {error.Message}", "Terrain layers");
+            MessageBox.Show(owner, $"{terrain.DisplayText}'s layers couldn't be edited: {error.Message}", "Terrain layers");
         }
     }
 

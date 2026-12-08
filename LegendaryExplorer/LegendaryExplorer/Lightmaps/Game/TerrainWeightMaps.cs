@@ -6,6 +6,7 @@ using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Compiler = LegendaryExplorerCore.Shaders.MaterialShaderCompiler;
 
 namespace LegendaryExplorer.Lightmaps.Game;
@@ -56,9 +57,12 @@ public sealed class TerrainWeightMaps
     /// does (<see cref="Compiler.EnumerateTerrainWeightedLayers"/>' TerrainMaterial and Highlighted, read from the same properties): one entry per
     /// TerrainMaterial and highlight
     /// </summary>
+    /// <param name="setupMaterials">A layer setup's Materials as an unsaved edit has them, or null for its export's; null to read every setup's own</param>
+    /// <param name="setupEntry">The entry a layer's Setup reference is of (<see cref="Compiler.EnumerateTerrainWeightedLayers"/>' layerSetupEntry), or null for <paramref name="package"/>'s</param>
     public static TerrainWeightMaps Read(IMEPackage package, PropertyCollection terrain, IReadOnlyList<(ExportEntry TerrainMaterial, bool Highlighted)> weighted,
-        Func<IEntry, ExportEntry> resolve)
+        Func<IEntry, ExportEntry> resolve, Func<ExportEntry, IReadOnlyList<TerrainFilteredMaterialSettings>> setupMaterials = null, Func<int, IEntry> setupEntry = null)
     {
+        setupEntry ??= package.GetEntry;
         var layers = new List<Layer>();
         foreach (var layer in (IEnumerable<StructProperty>)terrain.GetProp<ArrayProperty<StructProperty>>("Layers") ?? [])
         {
@@ -66,13 +70,12 @@ public sealed class TerrainWeightMaps
             bool highlighted = layer.GetProp<BoolProperty>("Highlighted")?.Value ?? false;
             var materials = new List<FilteredMaterial>();
             if (layer.GetProp<BoolProperty>("Hidden")?.Value != true && layer.GetProp<ObjectProperty>("Setup") is { Value: not 0 } setupReference
-                && package.GetEntry(setupReference.Value) is { } setupEntry && resolve(setupEntry) is { } setup)
+                && setupEntry(setupReference.Value) is { } layerSetup && resolve(layerSetup) is { } setup)
             {
-                foreach (var filtered in (IEnumerable<StructProperty>)setup.GetProperty<ArrayProperty<StructProperty>>("Materials") ?? [])
+                foreach (var filtered in setupMaterials?.Invoke(setup) ?? TerrainLayerSetupMaterials(setup))
                 {
                     // (one without a TerrainMaterial weights nothing: BuildWeightMap returns at once)
-                    if (filtered.GetProp<ObjectProperty>("Material") is not { Value: not 0 } tmReference || setup.FileRef.GetEntry(tmReference.Value) is not { } tm)
-                        continue;
+                    if (filtered.TerrainMaterial is not { } tm) continue;
                     int index = -1;
                     for (int i = 0; i < weighted.Count; i++)
                         if (weighted[i].Highlighted == highlighted && string.Equals(weighted[i].TerrainMaterial.InstancedFullPath, tm.InstancedFullPath, StringComparison.OrdinalIgnoreCase))
@@ -81,20 +84,19 @@ public sealed class TerrainWeightMaps
                             break;
                         }
                     if (index < 0) continue;
-                    materials.Add(new FilteredMaterial(index, filtered.GetProp<BoolProperty>("UseNoise")?.Value ?? false, F(filtered, "NoiseScale", 0),
-                        F(filtered, "NoisePercent", 0), Limit(filtered, "MinHeight"), Limit(filtered, "MaxHeight"), Limit(filtered, "MinSlope"),
-                        Limit(filtered, "MaxSlope"), F(filtered, "Alpha", 1)));
+                    materials.Add(new FilteredMaterial(index, filtered.UseNoise, filtered.NoiseScale, filtered.NoisePercent, filtered.MinHeight,
+                        filtered.MaxHeight, filtered.MinSlope, filtered.MaxSlope, filtered.Alpha));
                 }
             }
             layers.Add(new Layer(alphaMap, materials));
         }
         return new TerrainWeightMaps(layers, weighted.Count);
-
-        static float F(StructProperty s, string name, float fallback) => s.GetProp<FloatProperty>(name)?.Value ?? fallback;
-        static FilterLimit Limit(StructProperty s, string name) => s.GetProp<StructProperty>(name) is { } limit
-            ? new FilterLimit(limit.GetProp<BoolProperty>("Enabled")?.Value ?? false, F(limit, "Base", 0), F(limit, "NoiseScale", 0), F(limit, "NoiseAmount", 0))
-            : default;
     }
+
+    /// <summary>A layer setup's Materials, as its export has them</summary>
+    public static IReadOnlyList<TerrainFilteredMaterialSettings> TerrainLayerSetupMaterials(ExportEntry setup) =>
+        ((IEnumerable<StructProperty>)setup.GetProperty<ArrayProperty<StructProperty>>("Materials") ?? [])
+        .Select(m => TerrainFilteredMaterialSettings.Read(m, setup.FileRef)).ToList();
 
     /// <summary>Why the weights can't be made from <paramref name="alphaMaps"/>, or null: a layer's alpha map index is out of range, or an alpha map isn't one per vertex</summary>
     public string Problem(AlphaMap[] alphaMaps, int vertexCount)
@@ -284,5 +286,50 @@ public static class TerrainNoise
         int h = hash & 15;
         float u = h < 8 || h == 12 || h == 13 ? x : y, v = h < 4 || h == 12 || h == 13 ? y : 0;
         return ((h & 2) == 0 ? v : -v) + ((h & 1) == 0 ? u : -u);
+    }
+}
+
+/// <summary>
+/// An FTerrainFilteredMaterial of a TerrainLayerSetup: its TerrainMaterial (an entry of the setup's package; null for none, which weights nothing), its
+/// noise, height and slope filters and its alpha, which the game's weights are made with (<see cref="TerrainWeightMaps"/>)
+/// </summary>
+public sealed record TerrainFilteredMaterialSettings(IEntry TerrainMaterial, bool UseNoise, float NoiseScale, float NoisePercent,
+    TerrainWeightMaps.FilterLimit MinHeight, TerrainWeightMaps.FilterLimit MaxHeight, TerrainWeightMaps.FilterLimit MinSlope,
+    TerrainWeightMaps.FilterLimit MaxSlope, float Alpha)
+{
+    /// <summary>One as UE3's editor adds one: unfiltered, its full alpha</summary>
+    public static TerrainFilteredMaterialSettings New(IEntry terrainMaterial) => new(terrainMaterial, false, 0, 0, default, default, default, default, 1);
+
+    /// <summary>One as a setup of <paramref name="package"/> stores it: what's left out of it is what the game's weights are made with</summary>
+    public static TerrainFilteredMaterialSettings Read(StructProperty filtered, IMEPackage package)
+    {
+        static float F(StructProperty s, string name, float fallback) => s.GetProp<FloatProperty>(name)?.Value ?? fallback;
+        static TerrainWeightMaps.FilterLimit Limit(StructProperty s, string name) => s.GetProp<StructProperty>(name) is { } limit
+            ? new(limit.GetProp<BoolProperty>("Enabled")?.Value ?? false, F(limit, "Base", 0), F(limit, "NoiseScale", 0), F(limit, "NoiseAmount", 0))
+            : default;
+        return new(filtered.GetProp<ObjectProperty>("Material") is { Value: not 0 } material ? package.GetEntry(material.Value) : null,
+            filtered.GetProp<BoolProperty>("UseNoise")?.Value ?? false, F(filtered, "NoiseScale", 0), F(filtered, "NoisePercent", 0),
+            Limit(filtered, "MinHeight"), Limit(filtered, "MaxHeight"), Limit(filtered, "MinSlope"), Limit(filtered, "MaxSlope"), F(filtered, "Alpha", 1));
+    }
+
+    /// <summary>
+    /// It as a whole struct of <paramref name="package"/>'s, its members in their order, as shipping setups store them. A terrain material of another
+    /// package (a new one) must be in it by now, at its path
+    /// </summary>
+    public StructProperty ToStruct(IMEPackage package)
+    {
+        var game = package.Game;
+        int terrainMaterial = TerrainMaterial is null ? 0 : TerrainMaterial.FileRef == package ? TerrainMaterial.UIndex
+            : package.FindEntry(TerrainMaterial.InstancedFullPath)?.UIndex
+              ?? throw new InvalidOperationException($"{TerrainMaterial.InstancedFullPath} isn't in {System.IO.Path.GetFileName(package.FilePath)}.");
+        bool limitImmutable = GlobalUnrealObjectInfo.IsImmutable("FilterLimit", game);
+        StructProperty Limit(TerrainWeightMaps.FilterLimit limit, string name) => new("FilterLimit",
+            [new BoolProperty(limit.Enabled, "Enabled"), new FloatProperty(limit.Base, "Base"), new FloatProperty(limit.NoiseScale, "NoiseScale"),
+                new FloatProperty(limit.NoiseAmount, "NoiseAmount")], name, limitImmutable);
+        return new StructProperty("TerrainFilteredMaterial",
+            [new BoolProperty(UseNoise, "UseNoise"), new FloatProperty(NoiseScale, "NoiseScale"), new FloatProperty(NoisePercent, "NoisePercent"),
+                Limit(MinHeight, "MinHeight"), Limit(MaxHeight, "MaxHeight"), Limit(MinSlope, "MinSlope"), Limit(MaxSlope, "MaxSlope"),
+                new FloatProperty(Alpha, "Alpha"), new ObjectProperty(terrainMaterial, "Material")],
+            null, GlobalUnrealObjectInfo.IsImmutable("TerrainFilteredMaterial", game));
     }
 }

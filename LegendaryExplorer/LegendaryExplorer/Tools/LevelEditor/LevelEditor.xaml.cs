@@ -1235,6 +1235,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
         CloseAllFiles();
         ReleaseAll();
+        terrainWindow?.CloseForGood();
         //a search of the game's files for missing assets
         scanCancellation?.Cancel();
         scanCancellation?.Dispose();

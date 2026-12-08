@@ -119,7 +119,8 @@ public sealed class TerrainStroke
                 break;
             case TerrainSculptTool.Holes:
             {
-                var (startX, startY, endX, endY) = HoleQuads(Field, new TerrainRegion(minX, minY, maxX, maxY));
+                //(within the radius: the Terrain editor's Holes brush has no falloff)
+                var (startX, startY, endX, endY) = HoleQuads(Field, BrushVertices(Field, localPosition, localInner));
                 bool hole = !inverted;
                 for (int y = startY; y < endY; y++)
                 for (int x = startX; x < endX; x++)

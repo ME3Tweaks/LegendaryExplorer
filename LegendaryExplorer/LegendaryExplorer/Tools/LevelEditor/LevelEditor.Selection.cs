@@ -288,6 +288,7 @@ public partial class LevelEditor
             OnPropertyChanged(nameof(IsDecalSelected));
             OnPropertyChanged(nameof(SelectedTerrain));
             OnPropertyChanged(nameof(IsTerrainSelected));
+            OnPropertyChanged(nameof(SelectedTerrainActor));
             SelectedDecal?.RefreshFilterCandidates();
             RenderContext.SplineGizmo.Attach = selectedActor as SplineActorProxy;
             OnPropertyChanged(nameof(SelectedSpline));

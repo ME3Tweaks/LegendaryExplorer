@@ -23,7 +23,7 @@
                 <ItemsControl ItemsSource="{Binding RecentSets}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Command="{Binding Data.OpenRecentSetCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding TooltipText}" HorizontalContentAlignment="Left" Margin="0,2" Padding="7">
+                            <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.OpenRecentSetCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding TooltipText}" HorizontalContentAlignment="Left" Margin="0,2" Padding="7">
                                 <DockPanel>
                                     <Image DockPanel.Dock="Left" Source="{Binding Game, Converter={StaticResource GameToImageIconConverter}}" Height="16" Width="16" Margin="0,1,8,0" VerticalAlignment="Top"/>
                                     <StackPanel>

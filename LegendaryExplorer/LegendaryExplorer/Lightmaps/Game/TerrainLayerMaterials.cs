@@ -46,12 +46,16 @@ public sealed class TerrainLayerMaterials
     /// <param name="materialOf">
     /// A terrain material's unsaved edit, whose material is drawn in place of its own, or null; null to read every terrain material's own
     /// </param>
-    public TerrainLayerMaterials(TerrainHeightField heightField, Func<IEntry, ExportEntry> resolve, Func<ExportEntry, TerrainMaterialDraft> materialOf = null)
+    /// <param name="setupMaterials">A layer setup's Materials as an unsaved edit has them, or null for its export's; null to read every setup's own</param>
+    /// <param name="setupEntry">The entry a layer's Setup reference is of (a new setup's, not in the file yet), or null for the terrain's package's</param>
+    public TerrainLayerMaterials(TerrainHeightField heightField, Func<IEntry, ExportEntry> resolve, Func<ExportEntry, TerrainMaterialDraft> materialOf = null,
+        Func<ExportEntry, IReadOnlyList<TerrainFilteredMaterialSettings>> setupMaterials = null, Func<int, IEntry> setupEntry = null)
     {
         HeightField = heightField;
         var errors = new List<string>();
-        // (the terrain's Layers as the view has them, which may be edited)
-        var entries = MaterialShaderCompiler.EnumerateTerrainWeightedLayers(heightField.Export, resolve, out var layerErrors, heightField.Properties);
+        // (the terrain's Layers as the view has them, which may be edited, and its setups' drafts)
+        var entries = MaterialShaderCompiler.EnumerateTerrainWeightedLayers(heightField.Export, resolve, out var layerErrors, heightField.Properties,
+            setupMaterials is null ? null : setup => setupMaterials(setup)?.Select(m => m.TerrainMaterial).ToList(), setupEntry);
         errors.AddRange(layerErrors);
         Materials = entries.Select(e => new WeightedMaterial(e.TerrainMaterial, materialOf?.Invoke(e.TerrainMaterial) is { } draft ? DraftMaterial(draft) : e.Material,
             e.Highlighted)).ToList();

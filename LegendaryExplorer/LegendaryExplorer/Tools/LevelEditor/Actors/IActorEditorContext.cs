@@ -23,7 +23,8 @@ public interface IActorEditorContext
 
     /// <summary>
     /// A terrain's uncommitted shading settings changed (<see cref="TerrainProxy.Shading"/>): by an edit of <paramref name="property"/>, from
-    /// <paramref name="before"/> to <paramref name="after"/>, or by an undo step (all three null), so it and the terrains sharing its materials are drawn again
+    /// <paramref name="before"/> to <paramref name="after"/>, or by an undo step (<paramref name="property"/> null), so it and the terrains sharing what
+    /// changed are drawn again
     /// </summary>
     void OnTerrainShadingEdited(TerrainProxy terrain, TerrainShadingSettings before, TerrainShadingSettings after, string property) { }
 

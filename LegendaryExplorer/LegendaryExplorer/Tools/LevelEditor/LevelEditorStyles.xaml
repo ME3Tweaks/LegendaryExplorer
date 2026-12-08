@@ -12,6 +12,8 @@
     <SolidColorBrush x:Key="EditorMuted" Color="#ADADAD"/>
     <SolidColorBrush x:Key="EditorAccent" Color="#286DA8"/>
     <SolidColorBrush x:Key="EditorHover" Color="#424242"/>
+    <!-- The outline of a button with text, so it reads as a button; icon-only buttons are flat (EditorIconButton) -->
+    <SolidColorBrush x:Key="EditorButtonOutline" Color="#5E5E5E"/>
     <SolidColorBrush x:Key="EditorDirty" Color="#E7B65B"/>
     <SolidColorBrush x:Key="EditorProblem" Color="#E0705F"/>
     <SolidColorBrush x:Key="EditorX" Color="#973E3E"/>
@@ -103,7 +105,9 @@
             </ControlTemplate>
         </Setter.Value></Setter>
     </Style>
-    <Style TargetType="Button" BasedOn="{StaticResource EditorButtonBase}"/>
+    <!-- A button with text is outlined; one with only an icon uses EditorIconButton (or EditorCompactButton), and a list row EditorButtonBase -->
+    <Style TargetType="Button" BasedOn="{StaticResource EditorButtonBase}"><Setter Property="BorderBrush" Value="{StaticResource EditorButtonOutline}"/></Style>
+    <Style x:Key="EditorIconButton" TargetType="Button" BasedOn="{StaticResource EditorButtonBase}"/>
     <Style x:Key="EditorDropDownButton" TargetType="xctk:DropDownButton">
         <Setter Property="Foreground" Value="{StaticResource EditorText}"/>
         <Setter Property="Background" Value="{StaticResource EditorInput}"/>
@@ -152,11 +156,13 @@
     </Style>
     <Style x:Key="EditorCompactButton" TargetType="Button" BasedOn="{StaticResource EditorButtonBase}"><Setter Property="Padding" Value="5,4"/></Style>
     <Style TargetType="ToggleButton" BasedOn="{StaticResource EditorButtonBase}">
+        <Setter Property="BorderBrush" Value="{StaticResource EditorButtonOutline}"/>
         <Style.Triggers><Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{StaticResource EditorAccent}"/></Trigger></Style.Triggers>
     </Style>
     <!-- Whether time-based material effects move (MeshRenderContext.MaterialTimeTicks): its stopwatch is lit while they do, and dimmed while they hold still -->
     <Style x:Key="MaterialTimeToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
         <Setter Property="Padding" Value="7,4"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="AutomationProperties.Name" Value="Material time"/>
         <Style.Triggers><Trigger Property="IsChecked" Value="False"><Setter Property="Foreground" Value="{StaticResource EditorMuted}"/></Trigger></Style.Triggers>
     </Style>
@@ -196,8 +202,9 @@
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template"><Setter.Value>
             <ControlTemplate TargetType="TextBox">
+                <!-- (TextBoxBase gives PART_ContentHost the Padding itself: a margin of it too would double it) -->
                 <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2">
-                    <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                    <ScrollViewer x:Name="PART_ContentHost"/>
                 </Border>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource EditorAccent}"/></Trigger>
@@ -211,7 +218,7 @@
             <ControlTemplate TargetType="xctk:WatermarkTextBox">
                 <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2">
                     <Grid>
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                        <ScrollViewer x:Name="PART_ContentHost"/>
                         <ContentPresenter x:Name="Watermark" Content="{TemplateBinding Watermark}" ContentTemplate="{TemplateBinding WatermarkTemplate}" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" TextElement.Foreground="{StaticResource EditorMuted}"/>
                     </Grid>
                 </Border>
@@ -229,13 +236,51 @@
         <Setter Property="Background" Value="{StaticResource EditorInput}"/>
         <Setter Property="Foreground" Value="{StaticResource EditorText}"/>
         <Setter Property="BorderBrush" Value="{StaticResource EditorBorder}"/>
-        <Setter Property="Padding" Value="4,3"/>
-        <Setter Property="MinHeight" Value="26"/>
+        <Setter Property="Padding" Value="4,1"/>
+        <Setter Property="MinHeight" Value="24"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="TextAlignment" Value="Right"/>
     </Style>
     <Style TargetType="xctk:SingleUpDown" BasedOn="{StaticResource EditorNumericBox}"/>
     <Style TargetType="xctk:IntegerUpDown" BasedOn="{StaticResource EditorNumericBox}"/>
+    <!-- A slider: a dark track filled with the accent up to its thumb -->
+    <Style x:Key="EditorSliderTrackButton" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="RepeatButton">
+                <Border Background="Transparent"><Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"/></Border>
+            </ControlTemplate>
+        </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="Slider">
+        <Setter Property="Focusable" Value="True"/>
+        <Setter Property="IsMoveToPointEnabled" Value="True"/>
+        <Setter Property="MinHeight" Value="20"/>
+        <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="Slider">
+                <Track x:Name="PART_Track" VerticalAlignment="Center">
+                    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource EditorSliderTrackButton}" Background="{StaticResource EditorAccent}" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+                    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource EditorSliderTrackButton}" Background="{StaticResource EditorBorder}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+                    <Track.Thumb>
+                        <Thumb>
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Ellipse x:Name="Knob" Width="12" Height="12" Fill="{StaticResource EditorText}" Stroke="{StaticResource EditorAccent}" StrokeThickness="1"/>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Knob" Property="Fill" Value="White"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Track.Thumb>
+                </Track>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value></Setter>
+    </Style>
     <Style x:Key="EditorSpinnerButton" TargetType="RepeatButton">
         <Setter Property="Foreground" Value="{StaticResource EditorMuted}"/>
         <Setter Property="Background" Value="Transparent"/>

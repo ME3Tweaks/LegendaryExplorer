@@ -132,7 +132,7 @@ public sealed class TerrainSculptMode
 
     /// <summary>
     /// Outlines the brush on the terrain under the cursor (the stroke's, during one), as this frame's <see cref="Update"/> found it: its full-strength radius and how far it fades, or for the Holes
-    /// tool, the patches it sets (within the grid: past its edge, the tool sets the edge's quads)
+    /// tool, the patches within its radius it sets (within the grid: past its edge, the tool sets the edge's quads)
     /// </summary>
     public void Draw(LevelEditorRenderContext context)
     {
@@ -141,7 +141,7 @@ public sealed class TerrainSculptMode
         if (Tool is TerrainSculptTool.Holes)
         {
             if (target.HeightField is not { } field) return;
-            var (startX, startY, endX, endY) = TerrainStroke.HoleQuads(field, TerrainStroke.BrushVertices(field, local, outer));
+            var (startX, startY, endX, endY) = TerrainStroke.HoleQuads(field, TerrainStroke.BrushVertices(field, local, inner));
             (endX, endY) = (Math.Min(endX, field.NumVerticesX - 1), Math.Min(endY, field.NumVerticesY - 1));
             Outline(context, target, [new(startX, startY), new(endX, startY), new(endX, endY), new(startX, endY), new(startX, startY)], InnerColor);
             return;

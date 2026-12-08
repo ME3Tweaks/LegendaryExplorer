@@ -15,11 +15,12 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// </summary>
 public sealed partial class TerrainProxy
 {
-    /// <summary>The TerrainLayerSetups a layer can be added with: those of its file, its own and those it imports</summary>
+    /// <summary>The TerrainLayerSetups a layer can be added with: those of its file, its own and those it imports, and the new ones its Layers have</summary>
     internal IReadOnlyList<IEntry> LayerSetups =>
     [
         .. Pcc.Exports.Where(e => e.ClassName == "TerrainLayerSetup" && !e.IsDefaultObject && !e.IsArchetype),
-        .. Pcc.Imports.Where(i => i.ClassName == "TerrainLayerSetup")
+        .. Pcc.Imports.Where(i => i.ClassName == "TerrainLayerSetup"),
+        .. NewLayerSetups
     ];
 
     /// <summary>Whether layer <paramref name="layer"/> (an index into its Layers) is hidden</summary>
@@ -28,13 +29,16 @@ public sealed partial class TerrainProxy
     /// <summary>Why its layers can't be edited, or null</summary>
     public string LayerEditRefusal => WeightEditRefusal("edited");
 
-    /// <summary>Adds a layer with <paramref name="setup"/> (one of <see cref="LayerSetups"/>) on top of the others, without an alpha map: nothing of it shows until it's painted</summary>
+    /// <summary>
+    /// Adds a layer with <paramref name="setup"/> (one of <see cref="LayerSetups"/>, or a new one: <see cref="CreateLayerSetup"/>) on top of the others,
+    /// without an alpha map: nothing of it shows until it's painted
+    /// </summary>
     public TerrainLayersAction AddLayer(IEntry setup) => EditLayers(layers =>
     {
         // (a TerrainLayer as UE3 makes one, named after its setup)
         var layer = new StructProperty("TerrainLayer", GlobalUnrealObjectInfo.getDefaultStructValue(Export.Game, "TerrainLayer", true, Pcc), isImmutable: false);
         layer.Properties.AddOrReplaceProp(new StrProperty(setup.ObjectName.Instanced, "Name"));
-        layer.Properties.AddOrReplaceProp(new ObjectProperty(setup, "Setup"));
+        layer.Properties.AddOrReplaceProp(new ObjectProperty(LayerSetupReference(setup), "Setup"));
         layer.Properties.AddOrReplaceProp(new IntProperty(-1, "AlphaMapIndex"));
         layers.Add(layer);
     }, "Add terrain layer");
@@ -49,6 +53,13 @@ public sealed partial class TerrainProxy
         layers.RemoveAt(layer);
         layers.Insert(to, moved);
     }, "Reorder terrain layers");
+
+    /// <summary>
+    /// Gives layer <paramref name="layer"/> (an index into its Layers) <paramref name="setup"/> (one of <see cref="LayerSetups"/>, or a new one:
+    /// <see cref="CreateLayerSetup"/>), which it then weights with
+    /// </summary>
+    public TerrainLayersAction ChangeLayerSetup(int layer, IEntry setup) =>
+        EditLayers(layers => layers[layer].Properties.AddOrReplaceProp(new ObjectProperty(LayerSetupReference(setup), "Setup")), "Change terrain layer setup");
 
     /// <summary>Hides layer <paramref name="layer"/>, which then weights nothing (and takes nothing from those below it), or shows it again</summary>
     public TerrainLayersAction SetLayerHidden(int layer, bool hidden) =>
@@ -71,7 +82,16 @@ public sealed partial class TerrainProxy
         TakeCommittedAlpha();
         if (layers is null) Properties.RemoveNamedProperty("Layers");
         else Properties.AddOrReplaceProp(layers);
-        // (read again with them, keeping what's been sculpted and painted)
+        ReweighLayers();
+    }
+
+    /// <summary>
+    /// Reads it again with its Layers and their setups as they are now, keeping what's been sculpted and painted, and draws it with its weights made here
+    /// (after its Layers or a setup they use were edited)
+    /// </summary>
+    internal void ReweighLayers()
+    {
+        if (HeightField is null) throw new InvalidOperationException($"{Export.InstancedFullPath} couldn't be read ({LoadError}), so its weights can't be made again.");
         Components.DisposeAndClear();
         ClearMaterials();
         Load(Editor.RenderContext, HeightField, makeWeights: true);

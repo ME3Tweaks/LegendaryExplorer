@@ -3,6 +3,7 @@ using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
+using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using SharpDX.Direct3D11;
@@ -46,8 +47,13 @@ public sealed partial class TerrainProxy
     private int[] writtenWeightMaps;
     //(how its layers' entries are found, set when it's read)
     private Func<IEntry, ExportEntry> resolveLayerEntry;
+    //the materials it weights as committed (its export's Layers and their setups' own), in order: read when they're first compared, until it's read again
+    private IReadOnlyList<(ExportEntry TerrainMaterial, bool Highlighted)> committedWeighted;
 
-    /// <summary>Whether its alpha maps or the weights made from them differ from what's committed</summary>
+    /// <summary>
+    /// Whether its alpha maps or the weights made from them differ from what's committed, or the materials they weight do: a new terrain material in
+    /// another's place has the same weights, but its sections' resources are made for other materials
+    /// </summary>
     public bool HasWeightChanges { get; private set; }
 
     /// <summary>
@@ -99,7 +105,7 @@ public sealed partial class TerrainProxy
 
     //what its weights are made from, as its layers are drawn now
     private TerrainWeightMaps WeightModel() => TerrainWeightMaps.Read(Pcc, HeightField.Properties,
-        [.. Layers.Materials.Select(m => (m.TerrainMaterial, m.Highlighted))], resolveLayerEntry);
+        [.. Layers.Materials.Select(m => (m.TerrainMaterial, m.Highlighted))], resolveLayerEntry, LayerSetupDraftOf, LayerSetupEntry);
 
     /// <summary>Makes its weights from its alpha maps, if they aren't yet, and draws them from now on</summary>
     private WeightState EnsureWeights()
@@ -265,13 +271,18 @@ public sealed partial class TerrainProxy
             Editor?.OnTerrainWeightsEdited(this);
     }
 
+    //whether the materials its weights are drawn for differ from those it weights as committed (an edit of its layers or their setups)
+    private bool WeightedMaterialsChanged => Layers is not null && !Layers.Materials.Select(m => (m.TerrainMaterial, m.Highlighted)).SequenceEqual(
+        committedWeighted ??= [.. MaterialShaderCompiler.EnumerateTerrainWeightedLayers(Export, resolveLayerEntry, out _).Select(e => (e.TerrainMaterial, e.Highlighted))]);
+
     private void UpdateWeightsDirty()
     {
         if (HeightField is null) return;
         bool alphaChanged = committedAlphaMaps is not null && (committedAlphaMaps.Length != HeightField.Binary.AlphaMaps.Length
             || committedAlphaMaps.Where((data, i) => !data.AsSpan().SequenceEqual(HeightField.Binary.AlphaMaps[i].Data)).Any() || LayersChanged);
         bool weightsChanged = weights is { } state && (state.Textures.Length != state.Committed.Length
-            || state.Textures.Where((data, i) => state.Committed[i] is not { } committed || !committed.AsSpan().SequenceEqual(data)).Any());
+            || state.Textures.Where((data, i) => state.Committed[i] is not { } committed || !committed.AsSpan().SequenceEqual(data)).Any()
+            || WeightedMaterialsChanged);
         if (HasWeightChanges == (alphaChanged || weightsChanged)) return;
         HasWeightChanges = alphaChanged || weightsChanged;
         UpdateDirty();
@@ -391,6 +402,7 @@ public sealed partial class TerrainProxy
     {
         committedAlphaMaps = null;
         committedLayers = null;
+        committedWeighted = null;
         if (weights is { } state) state.Committed = [.. state.Textures.Select(t => (byte[])t.Clone())];
         HasWeightChanges = false;
         // (weight maps it made or trashed: read again from what it wrote, its weights made again with them)
