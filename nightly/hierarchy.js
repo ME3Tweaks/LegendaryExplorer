@@ -1200,6 +1200,8 @@ var hierarchy =
     ] ],
     [ "LegendaryExplorerCore.Packages.CloningImportingAndRelinking.Relinker", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker.html", null ],
     [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.ResolvedMaterialCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html", null ],
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.ResolvedTerrainCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html", null ],
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.ResolvedTerrainLayer", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html", null ],
     [ "LegendaryExplorerCore.Shaders.LE3ShaderSourceCrc.Result", "class_legendary_explorer_core_1_1_shaders_1_1_l_e3_shader_source_crc_1_1_result.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.RigidSkinVertex", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_rigid_skin_vertex.html", null ],
     [ "LegendaryExplorerCore.Save.SaveRecordSerializable", "class_legendary_explorer_core_1_1_save_1_1_save_record_serializable.html", [
@@ -1420,6 +1422,7 @@ var hierarchy =
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStateManagement.SwitchPoint", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management_1_1_switch_point.html", null ],
     [ "LegendaryExplorerCore.Helpers.TaskExtensions", "class_legendary_explorer_core_1_1_helpers_1_1_task_extensions.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.TerrainBVNode", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_b_v_node.html", null ],
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TerrainMaterialMapping", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.TerrainMaterialMask", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_mask.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.TerrainPatchBounds", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_patch_bounds.html", null ],
     [ "LegendaryExplorerCore.Textures.TexConverter", "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html", null ],

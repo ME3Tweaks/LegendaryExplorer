@@ -1,5 +1,6 @@
 var NAVTREEINDEX35 =
 {
+"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a87edef8a586e3d1357bbff1d24db8804":[2,0,0,17,4,12],
 "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a8d7121673dc683b2379af3f39c2405a5":[1,0,1,17,4,3],
 "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a8d7121673dc683b2379af3f39c2405a5":[2,0,0,17,4,3],
 "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#aacaf6d8a2acc4d27356b6eff68c267bf":[1,0,1,17,4,7],
@@ -248,6 +249,5 @@ var NAVTREEINDEX35 =
 "class_legendary_explorer_core_1_1_save_1_1_character_statistics_save_record.html#af037675f930778ebdcab91a14ded5ece":[2,0,0,18,2,5],
 "class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html":[1,0,1,18,3],
 "class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html":[2,0,0,18,3],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#a43fd57334aa4c0c11575425b03536865":[1,0,1,18,3,2],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#a43fd57334aa4c0c11575425b03536865":[2,0,0,18,3,2]
+"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#a43fd57334aa4c0c11575425b03536865":[1,0,1,18,3,2]
 };

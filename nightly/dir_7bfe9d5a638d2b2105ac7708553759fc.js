@@ -14,6 +14,7 @@ var dir_7bfe9d5a638d2b2105ac7708553759fc =
     [ "MaterialGraphPropertyCodec.cs", "_material_graph_property_codec_8cs.html", null ],
     [ "MaterialResourceBuilder.cs", "_material_resource_builder_8cs.html", "_material_resource_builder_8cs" ],
     [ "MaterialShaderCompiler.cs", "_material_shader_compiler_8cs.html", "_material_shader_compiler_8cs" ],
+    [ "MaterialShaderCompiler.Terrain.cs", "_material_shader_compiler_8_terrain_8cs.html", "_material_shader_compiler_8_terrain_8cs" ],
     [ "RefShaderCacheReader.cs", "_ref_shader_cache_reader_8cs.html", "_ref_shader_cache_reader_8cs" ],
     [ "ShaderCacheManipulator.cs", "_shader_cache_manipulator_8cs.html", "_shader_cache_manipulator_8cs" ],
     [ "ShaderParameterBinder.cs", "_shader_parameter_binder_8cs.html", "_shader_parameter_binder_8cs" ],

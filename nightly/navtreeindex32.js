@@ -1,5 +1,6 @@
 var NAVTREEINDEX32 =
 {
+"class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_view.html#a2a06fdee54924661507f2b8a3d2b1126":[2,0,0,15,1,2,8],
 "class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_view.html#a420fcd54eadabff69642a43faf8dede6":[1,0,1,15,1,2,0],
 "class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_view.html#a420fcd54eadabff69642a43faf8dede6":[2,0,0,15,1,2,0],
 "class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_view.html#a4d7ec2843de4bf82964814f9e4376aa9":[1,0,1,15,1,2,7],
@@ -248,6 +249,5 @@ var NAVTREEINDEX32 =
 "class_legendary_explorer_core_1_1_packages_1_1_package_saver.html#ab011911f6bc9410163dd7cc962629ee9":[2,0,0,15,24,1],
 "class_legendary_explorer_core_1_1_packages_1_1_package_saver.html#ac33cb59ccd18e987d42900abbb4c7287":[1,0,1,15,24,7],
 "class_legendary_explorer_core_1_1_packages_1_1_package_saver.html#ac33cb59ccd18e987d42900abbb4c7287":[2,0,0,15,24,7],
-"class_legendary_explorer_core_1_1_packages_1_1_property_info.html":[1,0,1,15,26],
-"class_legendary_explorer_core_1_1_packages_1_1_property_info.html":[2,0,0,15,26]
+"class_legendary_explorer_core_1_1_packages_1_1_property_info.html":[1,0,1,15,26]
 };

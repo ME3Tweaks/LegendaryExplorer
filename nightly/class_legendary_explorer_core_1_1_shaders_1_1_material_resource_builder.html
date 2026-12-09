@@ -124,6 +124,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:aff7ffb965323037a030d936a559dbe84" id="r_aff7ffb965323037a030d936a559dbe84"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource.html">MaterialResource</a>&#160;</td><td class="memItemRight"><a class="el" href="#aff7ffb965323037a030d936a559dbe84">Build</a> (TranslationResult translation, <a class="el" href="_convert_extensions_8cs.html#add5aeb4d12283fa0452cb03a86feb9a3">Guid</a> id, IReadOnlyList&lt; int &gt; uniformExpressionTextures=null, IEnumerable&lt; int &gt; instanceParameterTextures=null)</td></tr>
 <tr class="memitem:a9db6b048345a966ccd57fdf2b49cf192" id="r_a9db6b048345a966ccd57fdf2b49cf192"><td class="memItemLeft">static IReadOnlyList&lt; string &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a9db6b048345a966ccd57fdf2b49cf192">GetInstanceTextureParameterOrder</a> (TranslationResult translation)</td></tr>
 <tr class="memdesc:a9db6b048345a966ccd57fdf2b49cf192"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compiled texture parameters in the order an instance permutation resource appends their effective values: the 2D texture uniforms, then the cube ones. Matches 3576/3585 shipping LE3 instance resources.  <br /></td></tr>
+<tr class="memitem:a6957cc67e443498bd43f344dea818f08" id="r_a6957cc67e443498bd43f344dea818f08"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html">TerrainMaterialResource</a>&#160;</td><td class="memItemRight"><a class="el" href="#a6957cc67e443498bd43f344dea818f08">BuildTerrain</a> (TranslationResult translation, <a class="el" href="_convert_extensions_8cs.html#add5aeb4d12283fa0452cb03a86feb9a3">Guid</a> id, int terrainUIndex, IReadOnlyList&lt; int &gt; uniformExpressionTextures)</td></tr>
+<tr class="memdesc:a6957cc67e443498bd43f344dea818f08"><td class="mdescLeft">&#160;</td><td class="mdescRight">Builds a TerrainMaterialResource for one cached terrain layer-mask permutation, matching shipping LE1/LE2/LE3 <code>FTerrainMaterialResource</code> layout (<code>TextureLookups</code> empty, <code>MaxTextureDependencyLength = 0</code>), with a new lighting GUID, as UE3 gives each new cached terrain material (<code>ATerrain::GetCachedMaterial</code>).  <br /></td></tr>
 <tr class="memitem:aa159913ca81f58b2d74987d6b033a552" id="r_aa159913ca81f58b2d74987d6b033a552"><td class="memItemLeft">static IReadOnlyList&lt; string &gt;&#160;</td><td class="memItemRight"><a class="el" href="#aa159913ca81f58b2d74987d6b033a552">GetUniformExpressionTexturePaths</a> (TranslationResult translation)</td></tr>
 <tr class="memdesc:aa159913ca81f58b2d74987d6b033a552"><td class="mdescLeft">&#160;</td><td class="mdescRight">The translation's textures as instanced full paths, for resolving into another package.  <br /></td></tr>
 <tr class="memitem:a08ec06514d22f2b36f1386c540302e02" id="r_a08ec06514d22f2b36f1386c540302e02"><td class="memItemLeft">static IReadOnlyList&lt; int &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a08ec06514d22f2b36f1386c540302e02">ResolveTexturePaths</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, IReadOnlyList&lt; string &gt; paths)</td></tr>
@@ -204,6 +206,53 @@ Static Public Member Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Compiled texture parameters in the order an instance permutation resource appends their effective values: the 2D texture uniforms, then the cube ones. Matches 3576/3585 shipping LE3 instance resources. </p>
+
+</div>
+</div>
+<a id="a6957cc67e443498bd43f344dea818f08" name="a6957cc67e443498bd43f344dea818f08"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6957cc67e443498bd43f344dea818f08">&#9670;&#160;</a></span>BuildTerrain()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_material_resource.html">TerrainMaterialResource</a> LegendaryExplorerCore.Shaders.MaterialResourceBuilder.BuildTerrain </td>
+          <td>(</td>
+          <td class="paramtype">TranslationResult</td>          <td class="paramname"><span class="paramname"><em>translation</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="_convert_extensions_8cs.html#add5aeb4d12283fa0452cb03a86feb9a3">Guid</a></td>          <td class="paramname"><span class="paramname"><em>id</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>terrainUIndex</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">IReadOnlyList&lt; int &gt;</td>          <td class="paramname"><span class="paramname"><em>uniformExpressionTextures</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Builds a TerrainMaterialResource for one cached terrain layer-mask permutation, matching shipping LE1/LE2/LE3 <code>FTerrainMaterialResource</code> layout (<code>TextureLookups</code> empty, <code>MaxTextureDependencyLength = 0</code>), with a new lighting GUID, as UE3 gives each new cached terrain material (<code>ATerrain::GetCachedMaterial</code>). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">uniformExpressionTextures</td><td>The translation's textures as UIndexes in the destination package, in translation order: a terrain translation's are its layers' materials' packages', which it leaves unresolved (0): resolve its <code>UniformExpressionTextureEntries</code> there.</td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

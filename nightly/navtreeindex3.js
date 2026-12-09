@@ -1,5 +1,6 @@
 var NAVTREEINDEX3 =
 {
+"_t_f_c_tools_8cs.html":[3,0,0,0,23,18],
 "_t_f_c_tools_8cs.html#ad332d4aac488d9ae63f0ca62fb357fae":[3,0,0,0,23,18,1],
 "_t_l_k_bit_array_8cs.html":[3,0,0,0,24,10],
 "_t_l_k_string_ref_8cs.html":[3,0,0,0,24,11],
@@ -19,9 +20,9 @@ var NAVTREEINDEX3 =
 "_texture_data_read_cache_8cs.html":[3,0,0,0,26,2,8],
 "_texture_l_o_d_info_8cs.html":[3,0,0,0,23,15],
 "_texture_load_overrides_8cs.html":[3,0,0,0,23,14],
-"_texture_metadata_reader_8cs.html":[3,0,0,0,20,18],
-"_texture_metadata_reader_8cs.html#a4c1314ee9601854805951becc53b606a":[3,0,0,0,20,18,2],
-"_texture_metadata_reader_8cs.html#a69a028c0670a559359b601c019602446":[3,0,0,0,20,18,1],
+"_texture_metadata_reader_8cs.html":[3,0,0,0,20,19],
+"_texture_metadata_reader_8cs.html#a4c1314ee9601854805951becc53b606a":[3,0,0,0,20,19,2],
+"_texture_metadata_reader_8cs.html#a69a028c0670a559359b601c019602446":[3,0,0,0,20,19,1],
 "_texture_movie_8cs.html":[3,0,0,0,26,1,60],
 "_texture_replace_callbacks_8cs.html":[3,0,0,0,23,16],
 "_texture_tree_view_entry_8cs.html":[3,0,0,0,23,1,1],
@@ -61,7 +62,7 @@ var NAVTREEINDEX3 =
 "_udk_texture_encoding_policy_8cs.html":[3,0,0,0,8,12],
 "_un_class_8cs.html":[3,0,0,0,12,0,0,6],
 "_un_function_8cs.html":[3,0,0,0,12,0,0,7],
-"_uniform_expression_comparer_8cs.html":[3,0,0,0,20,19],
+"_uniform_expression_comparer_8cs.html":[3,0,0,0,20,20],
 "_unreal_extensions_8cs.html":[3,0,0,0,7,4,22],
 "_unreal_flags_8cs.html":[3,0,0,0,26,29],
 "_unreal_package_file_8_edit_scope_8cs.html":[3,0,0,0,16,27],
@@ -248,6 +249,5 @@ var NAVTREEINDEX3 =
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a15a3ae5cab9d8135ea4373b3c51dacb4":[2,0,0,0,0,0,3],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a277a65670ca6b9087f04ed283635180f":[1,0,1,0,0,0,2],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a277a65670ca6b9087f04ed283635180f":[2,0,0,0,0,0,2],
-"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a27ac1a44afd6cb63c6f35ab92221a5ec":[1,0,1,0,0,0,6],
-"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a27ac1a44afd6cb63c6f35ab92221a5ec":[2,0,0,0,0,0,6]
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#a27ac1a44afd6cb63c6f35ab92221a5ec":[1,0,1,0,0,0,6]
 };

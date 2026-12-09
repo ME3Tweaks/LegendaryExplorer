@@ -13,6 +13,9 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler =
     [ "ShaderConstructionResult", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_construction_result.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_construction_result" ],
     [ "ShaderMapFragmentResult", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_map_fragment_result.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_map_fragment_result" ],
     [ "ShaderCacheFragmentResult", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_cache_fragment_result.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_cache_fragment_result" ],
+    [ "TerrainMaterialMapping", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping" ],
+    [ "ResolvedTerrainLayer", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer" ],
+    [ "ResolvedTerrainCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input" ],
     [ "TextureDimension", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7", [
       [ "Texture2D", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7aa6e2bae752d3bf4e34cb392bca789995", null ],
       [ "TextureCube", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7a0a152d9f3e1df14068c5857fb3352505", null ]
@@ -51,6 +54,7 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler =
     ] ],
     [ "MaterialShaderCompiler", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ade46e964f74b260688901347224daf92", null ],
     [ "MaterialShaderCompiler", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ad36cd0f6cf5e60c209f9fc287d441b2b", null ],
+    [ "MaterialShaderCompiler", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#aaf0000e3c356583d8b0b13398abdc8d6", null ],
     [ "HasExpressionTranslator", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#acd4edb19dcdd4626eecf6ea2589ff727", null ],
     [ "HasChannelOutputs", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a06787de3103a0d02c7b74ceb2c6381b9", null ],
     [ "GetOutputCount", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a968c9e6d96fb0ebf52445644a21a3316", null ],
@@ -104,8 +108,12 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler =
     [ "ReflectShaderBytecode", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#aeaf9d4b71be02cd99c934fd63204c60d", null ],
     [ "BuildProvisionalMaterialMacros", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a225991dd69b1a03aabf643e751c122ac", null ],
     [ "BuildProvisionalMaterialMacros", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a83bde358aa588c4e3a888b9a99ee1874", null ],
+    [ "TerrainWeightedLayerEntry", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ab8189a7bf1e970008ef18c151aa061ec", null ],
+    [ "EnumerateTerrainWeightedLayers", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ad1295c16db203b7cb9d53717da494067", null ],
     [ "Path", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ad52b3f4c338bb6a590dadc09dd58ee47", null ],
     [ "CapturedDefaultCompileFlags", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a1bdf785ead5587e1f1aaa4fc3ba57ad5", null ],
     [ "PreferFlowControlCompileFlag", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a1a6923b020374213e9f4dacbb4433099", null ],
-    [ "CompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a72766dbffb0467e93447bbf0ba7b4a08", null ]
+    [ "CompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a72766dbffb0467e93447bbf0ba7b4a08", null ],
+    [ "TerrainCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#aeee7f7338231d91bcfc118504b7c288b", null ],
+    [ "IsTerrainCompiler", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ad49c7c0fc33cce43bc809e8c0b4a1fc8", null ]
 ];

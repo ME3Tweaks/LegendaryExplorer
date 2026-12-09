@@ -31,6 +31,8 @@ var searchData=
   ['height_28',['height',['../class_legendary_explorer_core_1_1_textures_1_1_mip_map.html#aea8d5091e34f12e080c564ec96ce53d0',1,'LegendaryExplorerCore::Textures::MipMap']]],
   ['hidesubtitle_29',['HideSubtitle',['../class_legendary_explorer_core_1_1_dialogue_1_1_dialogue_node_extended.html#a9fb05fa18fb4baf4027ec6a91f614eba',1,'LegendaryExplorerCore::Dialogue::DialogueNodeExtended']]],
   ['higherlevelref_30',['HigherLevelRef',['../class_legendary_explorer_core_1_1_packages_1_1_reference_tree_base-1-g.html#aabda43fad9e404ce8076080f1ea9a13c',1,'LegendaryExplorerCore::Packages::ReferenceTreeBase-1-g']]],
-  ['highquality_31',['HighQuality',['../class_legendary_explorer_core_1_1_textures_1_1_mip_generation_options.html#a414370f10badccfb2fe95245e7998023',1,'LegendaryExplorerCore::Textures::MipGenerationOptions']]],
-  ['humanname_32',['HumanName',['../class_int_bank_chunk.html#af5cc7b7b5ee86813e30e32e6ade63e3a',1,'IntBankChunk.HumanName'],['../class_float_bank_chunk.html#af70b5ba46f613418d6016f9e9a93b12c',1,'FloatBankChunk.HumanName']]]
+  ['highlightcolor_31',['HighlightColor',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html#ad3ffe82fb6e559390860ab6530b222f9',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler::ResolvedTerrainLayer']]],
+  ['highlighted_32',['Highlighted',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html#aaf7be0fbcf4a019239ae4f8855c3e960',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler::ResolvedTerrainLayer']]],
+  ['highquality_33',['HighQuality',['../class_legendary_explorer_core_1_1_textures_1_1_mip_generation_options.html#a414370f10badccfb2fe95245e7998023',1,'LegendaryExplorerCore::Textures::MipGenerationOptions']]],
+  ['humanname_34',['HumanName',['../class_int_bank_chunk.html#af5cc7b7b5ee86813e30e32e6ade63e3a',1,'IntBankChunk.HumanName'],['../class_float_bank_chunk.html#af70b5ba46f613418d6016f9e9a93b12c',1,'FloatBankChunk.HumanName']]]
 ];

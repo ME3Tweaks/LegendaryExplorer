@@ -1,0 +1,7 @@
+var _material_shader_compiler_8_terrain_8cs =
+[
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler" ],
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TerrainMaterialMapping", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping" ],
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.ResolvedTerrainLayer", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer" ],
+    [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.ResolvedTerrainCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input" ]
+];

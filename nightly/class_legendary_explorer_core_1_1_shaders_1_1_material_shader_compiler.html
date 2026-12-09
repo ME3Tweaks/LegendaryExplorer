@@ -144,6 +144,12 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">A serialization-ready fragment covering every eligible job in an explicit caller plan. IsCompleteShaderSet reports native required membership only for a plan that covers the native required set; it never authorizes installation. Source CRC maps and material-resource installation remain separate. Uniform-expression trees are shared with the translation; array/key containers are detached.  <a href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_map_fragment_result.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ShaderCacheFragmentResult" id="r_ShaderCacheFragmentResult"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_cache_fragment_result.html">ShaderCacheFragmentResult</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">A detached, serializable cache fragment. Completeness is membership only, never installability.  <a href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_cache_fragment_result.html#details">More...</a><br /></td></tr>
+<tr class="memitem:TerrainMaterialMapping" id="r_TerrainMaterialMapping"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html">TerrainMaterialMapping</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">UV mapping for one <code>UTerrainMaterial</code> layer, mirroring UE3's <code>FTerrainMaterialCompiler::TextureCoordinate</code>: selects <code>TexCoords[2]</code> (XY), <code>TexCoords[3]</code> (XZ), or <code>TexCoords[4]</code> (YZ) and transforms by UvTransform.  <a href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ResolvedTerrainLayer" id="r_ResolvedTerrainLayer"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html">ResolvedTerrainLayer</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">One resolved weighted layer in a ResolvedTerrainCompilationInput, corresponding to an <code>FTerrainWeightedMaterial</code> entry in <code>ATerrain::WeightedMaterials</code>.  <a href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ResolvedTerrainCompilationInput" id="r_ResolvedTerrainCompilationInput"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html">ResolvedTerrainCompilationInput</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resolved compilation boundary for one <code>FTerrainMaterialResource</code> (one active layer-combination mask on a <code><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain.html">Terrain</a></code> actor). Mirrors ResolvedMaterialCompilationInput: the caller resolves layer packages, material instances, and placeholder/default material exports before constructing the compiler.  <a href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-types" class="groupheader"><a id="pub-types" name="pub-types"></a>
 Public Types</h2></td></tr>
@@ -240,6 +246,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:a225991dd69b1a03aabf643e751c122ac"><td class="mdescLeft">&#160;</td><td class="mdescRight">Builds the material-only portion of a provisional LE3 shader environment. Blend, lighting, and two-sided rules mirror ShaderClient's tested reconstruction; WORLD_COORDS incorporates confirmed unmirror usage as well as corpus-derived rules. LIGHTMAP_UV_ACCESS reflects the translated lightmap-UV request. Shader-type and vertex-factory defines are separate. Do not treat this result as a complete environment for bytecode compilation.  <br /></td></tr>
 <tr class="memitem:a83bde358aa588c4e3a888b9a99ee1874" id="r_a83bde358aa588c4e3a888b9a99ee1874"><td class="memItemLeft">IReadOnlyDictionary&lt; string, string &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a83bde358aa588c4e3a888b9a99ee1874">BuildProvisionalMaterialMacros</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material_resource.html">MaterialResource</a> resource, <a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_translation_result.html">TranslationResult</a> translation)</td></tr>
 <tr class="memdesc:a83bde358aa588c4e3a888b9a99ee1874"><td class="mdescLeft">&#160;</td><td class="mdescRight">Uses the current translation's permutation-specific usage state, not a parent's cooked resource flags.  <br /></td></tr>
+<tr class="memitem:ab8189a7bf1e970008ef18c151aa061ec" id="r_ab8189a7bf1e970008ef18c151aa061ec"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#ab8189a7bf1e970008ef18c151aa061ec">TerrainWeightedLayerEntry</a> (int LayerIndex, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> TerrainMaterial, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> Material, bool Highlighted, <a class="el" href="struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_linear_color.html">LinearColor</a> HighlightColor)</td></tr>
+<tr class="memdesc:ab8189a7bf1e970008ef18c151aa061ec"><td class="mdescLeft">&#160;</td><td class="mdescRight">One layer material entry discovered from <code>ATerrain::Layers</code> in <code>ATerrain::CacheWeightMaps</code> order (layers last-to-first, skipping hidden layers, each setup's filtered materials in order, deduplicated per <code>TerrainMaterial</code> + <code>Highlighted</code>).  <br /></td></tr>
+<tr class="memitem:aaf0000e3c356583d8b0b13398abdc8d6" id="r_aaf0000e3c356583d8b0b13398abdc8d6"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#aaf0000e3c356583d8b0b13398abdc8d6">MaterialShaderCompiler</a> (<a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html">ResolvedTerrainCompilationInput</a> terrainInput, Func&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_import_entry.html">ImportEntry</a>, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; resolveTextureImport=null, Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, <a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_texture_compilation_metadata.html">TextureCompilationMetadata</a> &gt; getTextureMetadata=null, Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, IReadOnlyList&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; &gt; getFontTexturePages=null, Func&lt; string, string, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; resolveDefaultObject=null)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
@@ -286,6 +295,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:ab76790b94b45b038f2aa679e423f7e07"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compares successful translation uniforms with an independently supplied map, retaining stage, array and ordinal distinctions. Texture indices compare only stored slots; no texture properties, resource UIndexes or native transient texture pointers are read. Unsupported or malformed trees fail closed, including cycles and excessive nesting. This optional diagnostic does not enable shader installation or completeness claims.  <br /></td></tr>
 <tr class="memitem:aeaf9d4b71be02cd99c934fd63204c60d" id="r_aeaf9d4b71be02cd99c934fd63204c60d"><td class="memItemLeft">static IReadOnlyList&lt; <a class="el" href="#ac2f4728528d6ff85e42648f3ba21235b">ShaderParameterBinding</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#aeaf9d4b71be02cd99c934fd63204c60d">ReflectShaderBytecode</a> (byte[] bytecode, out int instructionCount)</td></tr>
 <tr class="memdesc:aeaf9d4b71be02cd99c934fd63204c60d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inspects LE3 SM5 DXBC in compiler reflection order without a material or package write. This can also inspect shipping shader objects for calibration. Reflection alone does not establish translation provenance and cannot bypass ConstructKnownShader's checks.  <br /></td></tr>
+<tr class="memitem:ad1295c16db203b7cb9d53717da494067" id="r_ad1295c16db203b7cb9d53717da494067"><td class="memItemLeft">static IReadOnlyList&lt; <a class="el" href="#ab8189a7bf1e970008ef18c151aa061ec">TerrainWeightedLayerEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#ad1295c16db203b7cb9d53717da494067">EnumerateTerrainWeightedLayers</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> terrainExport, Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; resolveEntry, out IReadOnlyList&lt; string &gt; errors, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a> terrainProperties=null, Func&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>, IReadOnlyList&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; &gt; setupTerrainMaterials=null, Func&lt; int, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; layerSetupEntry=null)</td></tr>
+<tr class="memdesc:ad1295c16db203b7cb9d53717da494067"><td class="mdescLeft">&#160;</td><td class="mdescRight">Enumerates a <code><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain.html">Terrain</a></code> actor's weighted layer materials in UE3's <code>ATerrain::CacheWeightMaps</code> order. Mirrors <code>FTerrainFilteredMaterial::BuildWeightMap</code> without depending on UI or heightfield types.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-attribs" class="groupheader"><a id="pub-static-attribs" name="pub-static-attribs"></a>
 Static Public Attributes</h2></td></tr>
@@ -297,6 +308,8 @@ Static Public Attributes</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 id="header-properties" class="groupheader"><a id="properties" name="properties"></a>
 Properties</h2></td></tr>
 <tr class="memitem:a72766dbffb0467e93447bbf0ba7b4a08" id="r_a72766dbffb0467e93447bbf0ba7b4a08"><td class="memItemLeft"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html">ResolvedMaterialCompilationInput</a>&#160;</td><td class="memItemRight"><a class="el" href="#a72766dbffb0467e93447bbf0ba7b4a08">CompilationInput</a><code> [get]</code></td></tr>
+<tr class="memitem:aeee7f7338231d91bcfc118504b7c288b" id="r_aeee7f7338231d91bcfc118504b7c288b"><td class="memItemLeft"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html">ResolvedTerrainCompilationInput</a>&#160;</td><td class="memItemRight"><a class="el" href="#aeee7f7338231d91bcfc118504b7c288b">TerrainCompilationInput</a><code> [get]</code></td></tr>
+<tr class="memitem:ad49c7c0fc33cce43bc809e8c0b4a1fc8" id="r_ad49c7c0fc33cce43bc809e8c0b4a1fc8"><td class="memItemLeft">bool&#160;</td><td class="memItemRight"><a class="el" href="#ad49c7c0fc33cce43bc809e8c0b4a1fc8">IsTerrainCompiler</a><code> [get]</code></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>LE material compilation entry point. Graph analysis and the first exact HLSL expression subset are intentionally independent of the game's cooked material resource and shader cache: those do not contain the authored graph. Compile planning, D3D bytecode compilation and reflection are supported separately; shader-map construction still requires verified serialization rules. </p>
@@ -437,7 +450,7 @@ Properties</h2></td></tr>
 </div>
 <a name="doc-constructors" id="doc-constructors"></a><h2 id="header-doc-constructors" class="groupheader">Constructor &amp; Destructor Documentation</h2>
 <a id="ade46e964f74b260688901347224daf92" name="ade46e964f74b260688901347224daf92"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ade46e964f74b260688901347224daf92">&#9670;&#160;</a></span>MaterialShaderCompiler() <span class="overload">[1/2]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#ade46e964f74b260688901347224daf92">&#9670;&#160;</a></span>MaterialShaderCompiler() <span class="overload">[1/3]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -509,7 +522,7 @@ Properties</h2></td></tr>
 </div>
 </div>
 <a id="ad36cd0f6cf5e60c209f9fc287d441b2b" name="ad36cd0f6cf5e60c209f9fc287d441b2b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad36cd0f6cf5e60c209f9fc287d441b2b">&#9670;&#160;</a></span>MaterialShaderCompiler() <span class="overload">[2/2]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#ad36cd0f6cf5e60c209f9fc287d441b2b">&#9670;&#160;</a></span>MaterialShaderCompiler() <span class="overload">[2/3]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -521,6 +534,50 @@ Properties</h2></td></tr>
           <td class="memname">LegendaryExplorerCore.Shaders.MaterialShaderCompiler.MaterialShaderCompiler </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html">ResolvedMaterialCompilationInput</a></td>          <td class="paramname"><span class="paramname"><em>input</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_import_entry.html">ImportEntry</a>, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>resolveTextureImport</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, <a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_texture_compilation_metadata.html">TextureCompilationMetadata</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>getTextureMetadata</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, IReadOnlyList&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; &gt;</td>          <td class="paramname"><span class="paramname"><em>getFontTexturePages</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; string, string, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>resolveDefaultObject</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="aaf0000e3c356583d8b0b13398abdc8d6" name="aaf0000e3c356583d8b0b13398abdc8d6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aaf0000e3c356583d8b0b13398abdc8d6">&#9670;&#160;</a></span>MaterialShaderCompiler() <span class="overload">[3/3]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">LegendaryExplorerCore.Shaders.MaterialShaderCompiler.MaterialShaderCompiler </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html">ResolvedTerrainCompilationInput</a></td>          <td class="paramname"><span class="paramname"><em>terrainInput</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
@@ -2585,6 +2642,111 @@ Properties</h2></td></tr>
 
 </div>
 </div>
+<a id="ab8189a7bf1e970008ef18c151aa061ec" name="ab8189a7bf1e970008ef18c151aa061ec"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab8189a7bf1e970008ef18c151aa061ec">&#9670;&#160;</a></span>TerrainWeightedLayerEntry()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TerrainWeightedLayerEntry </td>
+          <td>(</td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>LayerIndex</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>TerrainMaterial</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>Material</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>Highlighted</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_linear_color.html">LinearColor</a></td>          <td class="paramname"><span class="paramname"><em>HighlightColor</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>One layer material entry discovered from <code>ATerrain::Layers</code> in <code>ATerrain::CacheWeightMaps</code> order (layers last-to-first, skipping hidden layers, each setup's filtered materials in order, deduplicated per <code>TerrainMaterial</code> + <code>Highlighted</code>). </p>
+
+</div>
+</div>
+<a id="ad1295c16db203b7cb9d53717da494067" name="ad1295c16db203b7cb9d53717da494067"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad1295c16db203b7cb9d53717da494067">&#9670;&#160;</a></span>EnumerateTerrainWeightedLayers()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">IReadOnlyList&lt; <a class="el" href="#ab8189a7bf1e970008ef18c151aa061ec">TerrainWeightedLayerEntry</a> &gt; LegendaryExplorerCore.Shaders.MaterialShaderCompiler.EnumerateTerrainWeightedLayers </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>terrainExport</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>resolveEntry</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">out IReadOnlyList&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>errors</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_property_collection.html">PropertyCollection</a></td>          <td class="paramname"><span class="paramname"><em>terrainProperties</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>, IReadOnlyList&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt; &gt;</td>          <td class="paramname"><span class="paramname"><em>setupTerrainMaterials</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">Func&lt; int, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>layerSetupEntry</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Enumerates a <code><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain.html">Terrain</a></code> actor's weighted layer materials in UE3's <code>ATerrain::CacheWeightMaps</code> order. Mirrors <code>FTerrainFilteredMaterial::BuildWeightMap</code> without depending on UI or heightfield types. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">terrainProperties</td><td>The terrain's properties to read its <code>Layers</code> from instead of its export's (an unsaved edit of them), or null</td></tr>
+    <tr><td class="paramname">setupTerrainMaterials</td><td>The terrain materials of a layer setup's <code>Materials</code>, in order, to read instead of its export's (an unsaved edit of them: entries of any package, null for a filtered material without one), or null for its export's; null to read every setup's own </td></tr>
+    <tr><td class="paramname">layerSetupEntry</td><td>The entry a layer's <code>Setup</code> reference is of, in place of the terrain's package's entry at that index (an editor's new setup, not in the package yet: an entry of any package), or null for the package's </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="ad52b3f4c338bb6a590dadc09dd58ee47" name="ad52b3f4c338bb6a590dadc09dd58ee47"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ad52b3f4c338bb6a590dadc09dd58ee47">&#9670;&#160;</a></span>Path</h2>
@@ -2677,8 +2839,53 @@ Properties</h2></td></tr>
 
 </div>
 </div>
-<hr/>The documentation for this class was generated from the following file:<ul>
+<a id="aeee7f7338231d91bcfc118504b7c288b" name="aeee7f7338231d91bcfc118504b7c288b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeee7f7338231d91bcfc118504b7c288b">&#9670;&#160;</a></span>TerrainCompilationInput</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html">ResolvedTerrainCompilationInput</a> LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TerrainCompilationInput</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel get">get</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="ad49c7c0fc33cce43bc809e8c0b4a1fc8" name="ad49c7c0fc33cce43bc809e8c0b4a1fc8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad49c7c0fc33cce43bc809e8c0b4a1fc8">&#9670;&#160;</a></span>IsTerrainCompiler</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.Shaders.MaterialShaderCompiler.IsTerrainCompiler</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel get">get</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<hr/>The documentation for this class was generated from the following files:<ul>
 <li>LegendaryExplorer/LegendaryExplorerCore/Shaders/<a class="el" href="_material_shader_compiler_8cs.html">MaterialShaderCompiler.cs</a></li>
+<li>LegendaryExplorer/LegendaryExplorerCore/Shaders/<a class="el" href="_material_shader_compiler_8_terrain_8cs.html">MaterialShaderCompiler.Terrain.cs</a></li>
 </ul>
 </div><!-- contents -->
 </div><!-- doc-content -->
