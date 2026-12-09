@@ -1,3 +1,4 @@
+using LegendaryExplorer.Lightmaps.Game;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -43,16 +44,23 @@ public sealed partial class TerrainProxy
         layers.Add(layer);
     }, "Add terrain layer");
 
-    /// <summary>Removes layer <paramref name="layer"/> (an index into its Layers). Its alpha map stays, unused</summary>
-    public TerrainLayersAction RemoveLayer(int layer) => EditLayers(layers => layers.RemoveAt(layer), "Remove terrain layer");
+    /// <summary>Removes layer <paramref name="layer"/> (an index into its Layers). Its alpha map stays, unused, and if it was the normal map's layer, none is</summary>
+    public TerrainLayersAction RemoveLayer(int layer) => EditLayers(layers => layers.RemoveAt(layer), "Remove terrain layer",
+        index => index == layer ? -1 : index > layer ? index - 1 : index);
 
-    /// <summary>Moves layer <paramref name="layer"/> to <paramref name="to"/>: a layer above another takes its weight first</summary>
+    /// <summary>
+    /// Moves layer <paramref name="layer"/> to <paramref name="to"/>: a layer above another takes its weight first. The normal map's layer stays the
+    /// same layer
+    /// </summary>
     public TerrainLayersAction MoveLayer(int layer, int to) => EditLayers(layers =>
     {
         var moved = layers[layer];
         layers.RemoveAt(layer);
         layers.Insert(to, moved);
-    }, "Reorder terrain layers");
+    }, "Reorder terrain layers", index => index == layer ? to
+        : layer < to && index > layer && index <= to ? index - 1
+        : to < layer && index >= to && index < layer ? index + 1
+        : index);
 
     /// <summary>
     /// Gives layer <paramref name="layer"/> (an index into its Layers) <paramref name="setup"/> (one of <see cref="LayerSetups"/>, or a new one:
@@ -65,14 +73,23 @@ public sealed partial class TerrainProxy
     public TerrainLayersAction SetLayerHidden(int layer, bool hidden) =>
         EditLayers(layers => layers[layer].Properties.AddOrReplaceProp(new BoolProperty(hidden, "Hidden")), hidden ? "Hide terrain layer" : "Show terrain layer");
 
-    private TerrainLayersAction EditLayers(Action<ArrayProperty<StructProperty>> edit, string description)
+    //moved gives where each layer is after the edit (-1 for one it removes), for NormalMapLayer, an index into Layers, to keep its layer; null if none moves
+    private TerrainLayersAction EditLayers(Action<ArrayProperty<StructProperty>> edit, string description, Func<int, int> moved = null)
     {
         if (LayerEditRefusal is { } refusal) throw new InvalidOperationException(refusal);
         var before = Properties.GetProp<ArrayProperty<StructProperty>>("Layers");
         var after = (ArrayProperty<StructProperty>)before?.DeepClone() ?? new ArrayProperty<StructProperty>("Layers");
         edit(after);
         ApplyLayers(after);
-        return new TerrainLayersAction(this, before, after, description);
+        TerrainShadingSettings shadingBefore = null, shadingAfter = null;
+        if (moved is not null && Shading is { NormalMapLayer: >= 0 } shading && moved(shading.NormalMapLayer) is var normalMapLayer
+            && normalMapLayer != shading.NormalMapLayer)
+        {
+            shadingBefore = shading.Settings;
+            shadingAfter = shadingBefore with { NormalMapLayer = normalMapLayer };
+            shading.Restore(shadingAfter);
+        }
+        return new TerrainLayersAction(this, before, after, description, shadingBefore, shadingAfter);
     }
 
     /// <summary>Gives it other Layers (an edit's, or an undo step's), and draws it with them, its weights made here</summary>
@@ -102,18 +119,50 @@ public sealed partial class TerrainProxy
         UpdateDirty();
         Editor?.OnTerrainWeightsEdited(this);
     }
+
+    /// <summary>
+    /// After an edit of a setup it uses that keeps the materials it weights (of a filtered material's alpha, noise or limits: every value typed or spun),
+    /// makes only its weights again, with its setups as they are now, and draws them, without reading it again as <see cref="ReweighLayers"/> does. False
+    /// if the edit changed the materials, or its weights can't be made
+    /// </summary>
+    internal bool RemakeWeightsOnly()
+    {
+        if (Layers is not { ReadError: null } layers || !new TerrainLayerMaterials(HeightField, resolveLayerEntry, TerrainMaterialDraftOf, LayerSetupDraftOf,
+                LayerSetupEntry).Materials.SequenceEqual(layers.Materials)) return false;
+        var model = WeightModel();
+        if (model.Problem(HeightField.Binary.AlphaMaps, HeightField.NumVerticesX * HeightField.NumVerticesY) is not null) return false;
+        if (weights is null) EnsureWeights();
+        else
+        {
+            weights.Model = model;
+            RecomputeWeights(new TerrainRegion(0, 0, HeightField.NumVerticesX - 1, HeightField.NumVerticesY - 1));
+        }
+        Shading?.RefreshLayers();
+        NotifyCoverageChanged();
+        OnWeightsChanged();
+        return true;
+    }
 }
 
-/// <summary>An edit of a terrain's Layers, undone and redone on its view</summary>
-public sealed class TerrainLayersAction(TerrainProxy terrain, ArrayProperty<StructProperty> before, ArrayProperty<StructProperty> after, string description) : IUndoAction
+/// <summary>An edit of a terrain's Layers, undone and redone on its view, with its shading settings if it moved the normal map's layer</summary>
+public sealed class TerrainLayersAction(TerrainProxy terrain, ArrayProperty<StructProperty> before, ArrayProperty<StructProperty> after, string description,
+    TerrainShadingSettings shadingBefore = null, TerrainShadingSettings shadingAfter = null) : IUndoAction
 {
     private readonly ActorRef actor = new(terrain);
 
     public string Description { get; } = description;
     public IEnumerable<AssetReference> Assets => [];
 
-    public void Undo() => ((TerrainProxy)actor.View).ApplyLayers(before);
-    public void Redo() => ((TerrainProxy)actor.View).ApplyLayers(after);
+    public void Undo() => Apply(before, shadingBefore);
+    public void Redo() => Apply(after, shadingAfter);
+
+    private void Apply(ArrayProperty<StructProperty> layers, TerrainShadingSettings shading)
+    {
+        var view = (TerrainProxy)actor.View;
+        view.ApplyLayers(layers);
+        if (shading is not null)
+            (view.Shading ?? throw new InvalidOperationException("The terrain can't be shaded with its layers' materials any more.")).Restore(shading);
+    }
     public bool IsOrphaned => actor.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [actor.Id];
 }

@@ -53,13 +53,18 @@ internal sealed class ShaderBuildDialog : Window
     {
         var dialog = new ShaderBuildDialog(title, work) { Owner = owner };
         dialog.ShowDialog();
-        if (dialog.failure is OperationCanceledException) return false;
+        // (one the user cancelled: another's cancellation is a failure)
+        if (dialog.failure is OperationCanceledException && dialog.cancelled) return false;
         if (dialog.failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(dialog.failure);
         return true;
     }
 
+    //whether the user cancelled it
+    private bool cancelled;
+
     private void Cancel()
     {
+        cancelled = true;
         cancel.IsEnabled = false;
         message.Text = "Cancelling…";
         cancellation.Cancel();

@@ -215,7 +215,8 @@ public sealed partial class TerrainProxy : ActorProxy
     {
         var changed = after.LayerSetupsChangedFrom(before).ToList();
         if (changed.Count == 0) return;
-        foreach (var terrain in FileTerrains.Where(t => t.HeightField is not null && changed.Any(t.UsesLayerSetup)).ToList()) terrain.ReweighLayers();
+        foreach (var terrain in FileTerrains.Where(t => t.HeightField is not null && changed.Any(t.UsesLayerSetup)).ToList())
+            if (!terrain.RemakeWeightsOnly()) terrain.ReweighLayers();
     }
 
     //a commit writes changed shading settings' other files' materials, which are copied in first
@@ -243,6 +244,9 @@ public sealed partial class TerrainProxy : ActorProxy
     {
         Matrix4x4 localToWorld = GameLocalToWorld;
         writtenWeightMaps = null;
+        // (one its view no longer has, as it was read again: the reference would be written as it is)
+        if (LayerReferences.Any(reference => IsNewSetupReference(reference) && LayerSetupEntry(reference) is null))
+            throw new InvalidOperationException($"{Export.InstancedFullPath} has a layer whose new setup is gone, as the terrain was read again.");
         if (HasWeightChanges && HeightField is null)
             throw new InvalidOperationException($"{Export.InstancedFullPath} couldn't be read ({LoadError}), so its painting can't be written.");
         if (IsHeightFieldDirty || localToWorld != collisionLocalToWorld)
@@ -271,11 +275,11 @@ public sealed partial class TerrainProxy : ActorProxy
         if (Shading is { HasChanges: true } shading)
         {
             if (shading.TerrainChanged) shading.Settings.Write(Properties);
-            var added = AddNewTerrainMaterials(shading);
+            var added = AddNewTerrainMaterials(shading, addedSetups.Keys);
             foreach (var (terrainMaterial, settings, clean) in shading.ChangedTerrainMaterials)
             {
                 if (added.TryGetValue(terrainMaterial, out var addedMaterial)) settings.Write(addedMaterial, null);
-                else settings.Write(terrainMaterial, clean);
+                else if (terrainMaterial.FileRef == Pcc) settings.Write(terrainMaterial, clean);
             }
             foreach (var (layerSetup, settings) in shading.ChangedLayerSetups)
             {
@@ -641,8 +645,14 @@ public sealed partial class TerrainProxy : ActorProxy
 
     //for a commit: puts its new terrain materials in its file, at their paths, as they're made (the commit then writes their settings). Returns them by
     //the new ones they're of
-    private Dictionary<ExportEntry, ExportEntry> AddNewTerrainMaterials(EditableTerrain shading) =>
-        shading.NewTerrainMaterials.ToDictionary(created => created, created => AddAsset(created, "TerrainMaterial"));
+    //(those a setup it writes draws: its file's, or a new one its Layers have. One made and then no longer drawn isn't)
+    private Dictionary<ExportEntry, ExportEntry> AddNewTerrainMaterials(EditableTerrain shading, IEnumerable<ExportEntry> newSetups)
+    {
+        var written = newSetups.ToHashSet();
+        var drawn = shading.Settings.LayerSetups.Where(p => p.Key.FileRef == Pcc || written.Contains(p.Key))
+            .SelectMany(p => p.Value.Materials).Select(m => m.TerrainMaterial).ToHashSet();
+        return shading.NewTerrainMaterials.Where(drawn.Contains).ToDictionary(created => created, created => AddAsset(created, "TerrainMaterial"));
+    }
 
     //a new asset's export in its file, at its path
     private ExportEntry AddAsset(ExportEntry created, string className)

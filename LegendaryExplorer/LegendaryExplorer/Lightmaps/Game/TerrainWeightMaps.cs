@@ -119,7 +119,6 @@ public sealed class TerrainWeightMaps
         int width = field.NumVerticesX;
         // (the game's 1/255, which it multiplies by)
         const float inverse255 = 1f / 255;
-        Span<Vector3> neighbours = stackalloc Vector3[8];
         for (int y = region.MinY; y <= region.MaxY; y++)
         for (int x = region.MinX; x <= region.MaxX; x++)
         {
@@ -159,6 +158,8 @@ public sealed class TerrainWeightMaps
                             && (material.MaxHeight.TestGreater(x, y, vertex.Z) || material.MinHeight.TestLess(x, y, vertex.Z))) continue;
                     }
                     if (material.UseNoise && !TerrainNoise.TestGreater(0.5f, material.NoiseScale, 1, x, y, material.NoisePercent)) continue;
+                    // (byte arithmetic, as BuildWeightMap's: an Alpha above 1 claims more than the layer has, which wraps in the game too. The editor
+                    // keeps Alpha within 0 to 1)
                     byte claimed = Clamp((int)(material.Alpha * layerWeight));
                     weights[material.Weighted][index] += claimed;
                     layerWeight -= claimed;
@@ -320,7 +321,7 @@ public sealed record TerrainFilteredMaterialSettings(IEntry TerrainMaterial, boo
     {
         var game = package.Game;
         int terrainMaterial = TerrainMaterial is null ? 0 : TerrainMaterial.FileRef == package ? TerrainMaterial.UIndex
-            : package.FindEntry(TerrainMaterial.InstancedFullPath)?.UIndex
+            : package.FindEntry(TerrainMaterial.InstancedFullPath, TerrainMaterial.ClassName)?.UIndex
               ?? throw new InvalidOperationException($"{TerrainMaterial.InstancedFullPath} isn't in {System.IO.Path.GetFileName(package.FilePath)}.");
         bool limitImmutable = GlobalUnrealObjectInfo.IsImmutable("FilterLimit", game);
         StructProperty Limit(TerrainWeightMaps.FilterLimit limit, string name) => new("FilterLimit",

@@ -106,7 +106,12 @@ public sealed record TerrainLayerSetupSettings(IReadOnlyList<TerrainFilteredMate
     }
 
     public bool Equals(TerrainLayerSetupSettings other) => other is not null && Materials.SequenceEqual(other.Materials);
-    public override int GetHashCode() => Materials.Count;
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var material in Materials) hash.Add(material);
+        return hash.ToHashCode();
+    }
 
     internal TerrainLayerSetupSettings With(int index, TerrainFilteredMaterialSettings material) =>
         new(Materials.Select((m, i) => i == index ? material : m).ToList());
@@ -335,12 +340,18 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
     private ExportEntry selectedSetup;
     private IEntry rowsSetup;
 
-    /// <summary>Why the selected layer's setup's filtered materials can't be edited, or null</summary>
-    public string SetupRefusal => SelectedLayerItem is not { } layer ? null
+    //SetupRefusal as of the selected layer's last refresh, which every filtered material row shows: working it out reads the weights of each terrain using the setup
+    private string setupRefusal;
+
+    /// <summary>Why the selected layer's setup's filtered materials can't be edited, or null, as it's shown</summary>
+    public string SetupRefusal => setupRefusal;
+    public bool IsSetupEditable => SetupRefusal is null;
+
+    //why the selected layer's setup's filtered materials can't be edited now, or null
+    private string CurrentSetupRefusal() => SelectedLayerItem is not { } layer ? null
         : layer.Setup is null ? "The layer has no setup, so it draws nothing. Choose one."
         : selectedSetup is null ? $"{layer.Setup.InstancedFullPath} isn't {TemporaryPackages.FileName(Package.FilePath)}'s own: edit it in the file it's in."
         : LayerSetupRefusal(selectedSetup);
-    public bool IsSetupEditable => SetupRefusal is null;
 
     /// <summary>What else uses the selected layer's setup, whose edits change them too, or null</summary>
     public string SetupUsage
@@ -441,11 +452,12 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
         IReadOnlyList<TerrainFilteredMaterialSettings> materials = selectedSetup is not null ? ShownMaterials(selectedSetup)
             : setup is not null && owner.ResolveLayerEntry(setup) is { } resolved ? TerrainLayerSetupSettings.Read(resolved).Materials
             : [];
+        setupRefusal = CurrentSetupRefusal();
         if (setup != rowsSetup || materials.Count != filteredMaterials.Count)
         {
             int selected = setup == rowsSetup ? selectedFilteredMaterial?.Index ?? 0 : 0;
             rowsSetup = setup;
-            filteredMaterials = [.. materials.Select((m, i) => new TerrainFilteredMaterialRow(this, selectedSetup, i, selectedSetup is null ? m : null))];
+            filteredMaterials = [.. materials.Select((m, i) => new TerrainFilteredMaterialRow(this, selectedSetup, i, m))];
             OnPropertyChanged(nameof(FilteredMaterials));
             SelectedFilteredMaterial = filteredMaterials.ElementAtOrDefault(Math.Min(selected, filteredMaterials.Count - 1));
         }
@@ -499,14 +511,14 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
     internal string SetLayerSetup(ExportEntry layerSetup, TerrainLayerSetupSettings settings, string property)
     {
         if (LayerSetupRefusal(layerSetup) is { } refusal) return refusal;
-        Set(Settings.With(layerSetup, settings), property);
+        Set(Settings.With(layerSetup, settings), $"{layerSetup.ObjectName.Instanced} {property}");
         return null;
     }
 
-    /// <summary>Adds a filtered material after the selected one (first if there's none) to the selected layer's setup, and selects it. Returns why it can't, or null</summary>
+    /// <summary>Adds a filtered material after the selected one (last if there's none) to the selected layer's setup, and selects it. Returns why it can't, or null</summary>
     internal string AddFilteredMaterial()
     {
-        if (SetupRefusal is { } refusal) return refusal;
+        if (CurrentSetupRefusal() is { } refusal) return refusal;
         var materials = SetupSettings(selectedSetup).Materials.ToList();
         int index = selectedFilteredMaterial is { } selected ? selected.Index + 1 : materials.Count;
         // (drawing what the selected one draws, as a start)
@@ -517,7 +529,7 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
     /// <summary>Removes the selected filtered material from the selected layer's setup. Returns why it can't, or null</summary>
     internal string RemoveFilteredMaterial()
     {
-        if (SetupRefusal is { } refusal) return refusal;
+        if (CurrentSetupRefusal() is { } refusal) return refusal;
         if (selectedFilteredMaterial is not { } selected) return "Select a filtered material to remove.";
         var materials = SetupSettings(selectedSetup).Materials.ToList();
         materials.RemoveAt(selected.Index);
@@ -527,7 +539,7 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
     /// <summary>Moves the selected filtered material <paramref name="by"/> places in the selected layer's setup. Returns why it can't, or null</summary>
     internal string MoveFilteredMaterial(int by)
     {
-        if (SetupRefusal is { } refusal) return refusal;
+        if (CurrentSetupRefusal() is { } refusal) return refusal;
         if (selectedFilteredMaterial is not { } selected) return "Select a filtered material to move.";
         var materials = SetupSettings(selectedSetup).Materials.ToList();
         int to = selected.Index + by;
@@ -551,7 +563,7 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
     /// </summary>
     internal string NewTerrainMaterial(string path)
     {
-        if (SetupRefusal is { } refusal) return refusal;
+        if (CurrentSetupRefusal() is { } refusal) return refusal;
         if (selectedFilteredMaterial is not { } selected) return "Select a filtered material to make a terrain material for.";
         var created = owner.CreateTerrainMaterial(path);
         var setup = SetupSettings(selectedSetup);
@@ -574,7 +586,7 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
     internal string SetTerrainMaterial(ExportEntry terrainMaterial, TerrainMaterialSettings settings, string property)
     {
         if (TerrainMaterialRefusal(terrainMaterial) is { } refusal) return refusal;
-        Set(Settings.With(terrainMaterial, settings), property);
+        Set(Settings.With(terrainMaterial, settings), $"{terrainMaterial.ObjectName.Instanced} {property}");
         return null;
     }
 
@@ -638,15 +650,16 @@ public sealed class EditableTerrain : NotifyPropertyChangedBase
 public sealed class TerrainFilteredMaterialRow : NotifyPropertyChangedBase
 {
     private readonly EditableTerrain terrain;
-    //the setup, if it's edited here; otherwise what it's shown as
+    //the setup, if it's edited here
     private readonly ExportEntry setup;
-    private readonly TerrainFilteredMaterialSettings foreign;
+    //what it was last shown as: what it's shown as if its setup isn't edited here
+    private TerrainFilteredMaterialSettings shown;
 
-    internal TerrainFilteredMaterialRow(EditableTerrain terrain, ExportEntry setup, int index, TerrainFilteredMaterialSettings foreign)
+    internal TerrainFilteredMaterialRow(EditableTerrain terrain, ExportEntry setup, int index, TerrainFilteredMaterialSettings shown)
     {
         this.terrain = terrain;
         this.setup = setup;
-        this.foreign = foreign;
+        this.shown = shown;
         Index = index;
         Limits =
         [
@@ -658,7 +671,8 @@ public sealed class TerrainFilteredMaterialRow : NotifyPropertyChangedBase
     }
 
     public int Index { get; }
-    internal TerrainFilteredMaterialSettings Current => setup is null ? foreign : terrain.ShownMaterials(setup)[Index];
+    // (one its setup no longer has, read before the rows are listed again after an edit removed it, is what it was)
+    internal TerrainFilteredMaterialSettings Current => setup is null ? shown : shown = terrain.ShownMaterials(setup).ElementAtOrDefault(Index) ?? shown;
 
     public string Label => Current.TerrainMaterial?.ObjectName.Instanced ?? "No terrain material";
 
@@ -681,7 +695,7 @@ public sealed class TerrainFilteredMaterialRow : NotifyPropertyChangedBase
     }
 
     /// <summary>Why it can't be edited, or null</summary>
-    public string EditRefusal => setup is null ? terrain.SetupRefusal : terrain.LayerSetupRefusal(setup);
+    public string EditRefusal => terrain.SetupRefusal;
     public bool IsEditable => EditRefusal is null;
 
     public TerrainMaterialChoice TerrainMaterial
@@ -698,7 +712,8 @@ public sealed class TerrainFilteredMaterialRow : NotifyPropertyChangedBase
         get => Current.Alpha;
         set
         {
-            if (float.IsFinite(value)) Set(s => s with { Alpha = value }, nameof(Alpha));
+            // (a share of the layer's weight: more than all of it wraps in the game's byte arithmetic, which BuildWeightMap does)
+            if (value is >= 0 and <= 1) Set(s => s with { Alpha = value }, nameof(Alpha));
         }
     }
 
@@ -731,8 +746,9 @@ public sealed class TerrainFilteredMaterialRow : NotifyPropertyChangedBase
 
     internal void Set(Func<TerrainFilteredMaterialSettings, TerrainFilteredMaterialSettings> change, string property)
     {
-        if (setup is null) return;
-        terrain.SetLayerSetup(setup, terrain.SetupSettings(setup).With(Index, change(Current)), property);
+        // (refused, as what's shown hadn't caught up yet: shown again, with why)
+        if (setup is null || terrain.SetLayerSetup(setup, terrain.SetupSettings(setup).With(Index, change(Current)), $"filtered material {Index} {property}") is not null)
+            terrain.NotifyEditable();
     }
 
     internal void Notify()
@@ -888,6 +904,7 @@ public sealed class TerrainMaterialRow : NotifyPropertyChangedBase
         get => Shown.MappingScale;
         set
         {
+            // (UE3 maps a scale of 0 as 1's, which a 0 typed here would only look like it changes)
             if (float.IsFinite(value) && value != 0) Set(s => s with { MappingScale = value }, nameof(MappingScale));
         }
     }
@@ -921,7 +938,8 @@ public sealed class TerrainMaterialRow : NotifyPropertyChangedBase
 
     private void Set(Func<TerrainMaterialSettings, TerrainMaterialSettings> change, string property)
     {
-        if (Settings is { } settings) terrain.SetTerrainMaterial(TerrainMaterial, change(settings), property);
+        // (refused, as what's shown hadn't caught up yet: shown again, with why)
+        if (Settings is not { } settings || terrain.SetTerrainMaterial(TerrainMaterial, change(settings), property) is not null) terrain.NotifyEditable();
     }
 
     internal void Notify()
@@ -931,7 +949,10 @@ public sealed class TerrainMaterialRow : NotifyPropertyChangedBase
     }
 }
 
-/// <summary>An edit of a terrain's shading settings; edits of one value made in quick succession (dragging a number) are one step</summary>
+/// <summary>
+/// An edit of a terrain's shading settings; edits of one value made in quick succession (dragging a number) are one step. <paramref name="property"/>
+/// names the value: which terrain material's, setup's and filtered material's it is, too
+/// </summary>
 public sealed class TerrainShadingAction(TerrainProxy terrain, TerrainShadingSettings before, TerrainShadingSettings after, string property) : IMergeableUndoAction
 {
     private readonly ActorRef subject = new(terrain);

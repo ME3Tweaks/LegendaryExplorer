@@ -162,9 +162,9 @@ public sealed class TerrainLayerMaterials
 
     /// <summary>
     /// The weight maps a section drawn with <paramref name="mask"/> binds: the textures of the masked materials, each once in material order, named
-    /// TWeightMap0, TWeightMap1… by their place in that list (FTerrainBatchInfo and UpdateData_RenderThread; LE1 RVAs 0x5FE320 and 0x60EE80). The
-    /// compiled material samples TWeightMap{material / 4}, so the two agree when the mask uses every texture up to its last; otherwise the material
-    /// samples its placeholder, as the game does
+    /// TWeightMap0, TWeightMap1… by their place in that list (FTerrainBatchInfo and UpdateData_RenderThread; LE1 RVAs 0x5FE320 and 0x60EE80). LEX
+    /// compiles a resource to sample them by those names. UE3 compiles TWeightMap{material / 4}, the same unless the mask skips a texture: then a
+    /// resource it compiled samples another texture, or its placeholder, as it does in the game
     /// </summary>
     public List<(string Name, ExportEntry Texture)> WeightMapParameters(ulong mask)
     {
@@ -178,22 +178,11 @@ public sealed class TerrainLayerMaterials
     }
 
     /// <summary>
-    /// The weight maps a mask's resource samples, by parameter name (TWeightMap0 onwards, in the order of the textures its materials are in) and index into
+    /// The weight maps a mask's section binds, by parameter name (TWeightMap0 onwards, in the order of the textures its materials are in) and index into
     /// Terrain.WeightedTextureMaps, whether the terrain has them or not
     /// </summary>
     public List<(string Name, int Index)> WeightMapSlots(ulong mask) => [.. Enumerable.Range(0, Materials.Count).Where(i => (mask & (1UL << i)) != 0)
         .Select(i => i / 4).Distinct().Select((t, n) => ($"TWeightMap{n}", t))];
-
-    /// <summary>Whether <see cref="WeightMapParameters"/> names every weight map as the compiled material samples it</summary>
-    public bool WeightMapNamesMatch(ulong mask)
-    {
-        var names = WeightMapParameters(mask);
-        for (int i = 0; i < Materials.Count; i++)
-        {
-            if ((mask & (1UL << i)) != 0 && i / 4 < WeightMaps.Count && !names.Contains(($"TWeightMap{i / 4}", WeightMaps[i / 4]))) return false;
-        }
-        return true;
-    }
 
     /// <summary>ATerrain::GetCachedMaterial: the cached resource whose mask matches (same material count and bits). Null if there isn't one</summary>
     public TerrainMaterialResource FindCachedMaterial(ulong mask) => HeightField.Binary.CachedTerrainMaterials

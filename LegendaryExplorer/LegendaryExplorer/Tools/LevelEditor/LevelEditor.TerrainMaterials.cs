@@ -38,6 +38,8 @@ public partial class LevelEditor
     private string terrainProblemShown;
     //where the files levels import from are opened for terrain builds, which are staged here, one at a time
     private PackageCache terrainBuildFiles;
+    //the metadata of the textures terrain builds import from other files, kept between them
+    private readonly ImportedTextureCache terrainImportedTextures = new();
 
     /// <summary>The selected terrain's shading settings, or null</summary>
     public EditableTerrain SelectedTerrain => (selectedActor as TerrainProxy)?.Shading;
@@ -82,6 +84,8 @@ public partial class LevelEditor
     {
         terrainPreviewDelay ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
         {
+            // (not while the editor is busy, as a commit is while its terrain shaders compile: the timer runs on, and refreshes once it's done)
+            if (_busyCount > 0) return;
             terrainPreviewDelay.Stop();
             RefreshTerrainSubstitutes();
         }, Dispatcher);
@@ -99,17 +103,20 @@ public partial class LevelEditor
 
     //the uncommitted edits file's terrains are built with: their shading settings' terrain values, terrain materials and layer setups, and their painted
     //(or weighted again) weights' masks
-    private static TerrainMaterialBuild.TerrainMaterialBuildInputs WithShadingDrafts(OpenLevelFile file, TerrainMaterialBuild.TerrainMaterialBuildInputs inputs)
+    private TerrainMaterialBuild.TerrainMaterialBuildInputs WithShadingDrafts(OpenLevelFile file, TerrainMaterialBuild.TerrainMaterialBuildInputs inputs)
     {
         var terrains = TerrainsOf(file).ToDictionary(t => t.Export);
         return inputs with
         {
+            ImportedTextures = terrainImportedTextures,
             TerrainProperties = terrain => terrains.GetValueOrDefault(terrain)?.DraftProperties(),
             // (as its terrains are drawn with them)
             TerrainMaterials = terrainMaterial => TerrainProxy.TerrainMaterialDraftIn(file.Actors.OfType<TerrainProxy>(), terrainMaterial),
             LayerSetups = layerSetup => TerrainProxy.LayerSetupDraftIn(file.Actors.OfType<TerrainProxy>(), layerSetup),
             LayerSetupEntry = (terrain, reference) => terrains.GetValueOrDefault(terrain)?.LayerSetupEntry(reference),
-            SectionMasks = terrain => terrains.GetValueOrDefault(terrain)?.DraftedSectionMasks()
+            SectionMasks = terrain => terrains.GetValueOrDefault(terrain)?.DraftedSectionMasks(),
+            // (as its sections are drawn from them: not its whole binary read again at each refresh)
+            CachedMaterials = terrain => terrains.GetValueOrDefault(terrain)?.HeightField?.Binary.CachedTerrainMaterials
         };
     }
 
@@ -142,7 +149,7 @@ public partial class LevelEditor
         }
         UseMaterialTool(new MaterialTarget(terrain, layer.Material, $"{layer.TerrainMaterial.ObjectName.Instanced}'s Material", "Material", [], material =>
         {
-            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "Terrain material");
+            if (layer.SetMaterial(material) is { } problem) MessageBox.Show(Window.GetWindow(button) ?? this, problem, "Terrain material");
         }), tool);
     }
 
@@ -179,7 +186,8 @@ public partial class LevelEditor
                 "Up" => terrain.MoveLayer(layer, layer + 1),
                 "Down" => terrain.MoveLayer(layer, layer - 1),
                 "Hide" => terrain.SetLayerHidden(layer, !terrain.IsLayerHidden(layer)),
-                _ => terrain.RemoveLayer(layer)
+                "Remove" => terrain.RemoveLayer(layer),
+                _ => throw new ArgumentException($"{edit} isn't a layer edit.", nameof(sender))
             });
             // (still the layer it edited, where it is now; hiding another keeps the selected one)
             shading.PaintLayer = edit switch { "Add" => count, "Up" => layer + 1, "Down" => layer - 1, "Remove" => Math.Clamp(layer, 0, Math.Max(0, count - 2)), _ => selected };
@@ -218,6 +226,7 @@ public partial class LevelEditor
         foreach (var file in OpenFiles.Where(f => f.Package.Game.IsLEGame()))
         {
             var level = file.Package;
+            var drafts = WithShadingDrafts(file, new() { Substitute = TerrainLayerSubstitute(level) });
             foreach (var terrain in TerrainsOf(file))
             {
                 var export = terrain.Export;
@@ -228,10 +237,10 @@ public partial class LevelEditor
                 TerrainMaterialBuild build;
                 try
                 {
-                    var lightMapTypes = terrain.Components.OfType<TerrainComponentProxy>().Where(c => c.GameMaterial is not null).Select(c => c.LightMapType).Distinct().ToList();
-                    build = TerrainMaterialBuild.Stage(level, [export], TerrainMaterialBuildScope.LevelPreview, WithShadingDrafts(file, new()
+                    // (those of its sections drawn with game shaders, or that will be once there's a resource for their masks)
+                    var lightMapTypes = terrain.Components.OfType<TerrainComponentProxy>().Where(c => c.CanHaveGameShading).Select(c => c.LightMapType).Distinct().ToList();
+                    build = TerrainMaterialBuild.Stage(level, [export], TerrainMaterialBuildScope.LevelPreview, drafts with
                     {
-                        Substitute = TerrainLayerSubstitute(level),
                         LightMapTypes = lightMapTypes.Count == 0 ? null : lightMapTypes,
                         // (called once, as it's one terrain with something to rebuild: what it's built from is kept for its preview)
                         Skip = (_, inputs) =>
@@ -241,7 +250,7 @@ public partial class LevelEditor
                             previewed = !compiling && terrainPreviews.TryGetValue(export, out var preview) && preview.Key.SequenceEqual(inputs);
                             return compiling || previewed;
                         }
-                    }), terrainBuildFiles ??= new PackageCache());
+                    }, terrainBuildFiles ??= new PackageCache());
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
@@ -329,11 +338,22 @@ public partial class LevelEditor
             return;
         }
         terrainCompiles.Remove(terrain);
-        // (let go of at the next preview refresh, which the redraw starts. Not Retire: that refreshes the substitutes, and so this, again)
-        if (terrainPreviews.Remove(terrain, out var old)) retiredMaterialPackages.Add((old.Build.Package, terrain.FileRef, old.Build));
-        terrainPreviews[terrain] = (key, new TerrainSubstitute(build.Package, build.Preview[terrain]), build);
-        RenderContext.TerrainSubstitutes = terrainPreviews.ToDictionary(p => p.Key, p => p.Value.Substitute);
-        RedrawTerrains([terrain]);
+        // (an async void's exception would end LEX: one drawing it is said as a compile's is)
+        try
+        {
+            var substitute = new TerrainSubstitute(build.Package, build.Preview[terrain]);
+            // (let go of at the next preview refresh, which the redraw starts. Not Retire: that refreshes the substitutes, and so this, again)
+            if (terrainPreviews.Remove(terrain, out var old)) retiredMaterialPackages.Add((old.Build.Package, terrain.FileRef, old.Build));
+            terrainPreviews[terrain] = (key, substitute, build);
+            RenderContext.TerrainSubstitutes = terrainPreviews.ToDictionary(p => p.Key, p => p.Value.Substitute);
+            RedrawTerrains([terrain]);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (terrainPreviews.GetValueOrDefault(terrain).Build != build) build.Dispose();
+            StatusBar_LeftMostText.Text = terrainProblemShown = $"{terrain.ObjectName.Instanced} can't be drawn with its layers' changed materials: {error.Message}";
+            Debug.WriteLine(error);
+        }
     }
 
     //stops the compile of terrain's preview, if it has one, which the caller draws again (it was waiting for it): returns whether it had
@@ -358,7 +378,15 @@ public partial class LevelEditor
             foreach (var file in files.Where(f => !f.IsCapture && f.Package.Game.IsLEGame()))
             {
                 // (a terrain whose filters read heights has other weights where it's moved to)
-                foreach (var terrain in TerrainsOf(file)) terrain.RefreshWeightsForTransform();
+                foreach (var terrain in TerrainsOf(file))
+                {
+                    try { terrain.RefreshWeightsForTransform(); }
+                    catch (Exception error) when (error is not OutOfMemoryException)
+                    {
+                        MessageBox.Show(this, $"Nothing was committed: {terrain.DisplayText}'s weights couldn't be made where it's moved to: {error.Message}", "Commit Changes");
+                        return null;
+                    }
+                }
                 if (file.Materials is not { HasChanges: true } && !TerrainsOf(file).Any(t => t.HasShadingChanges || t.HasWeightChanges)) continue;
                 var terrains = TerrainsOf(file).Select(t => t.Export).ToList();
                 if (terrains.Count == 0) continue;

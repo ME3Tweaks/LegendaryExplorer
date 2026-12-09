@@ -14,7 +14,7 @@ namespace LegendaryExplorerCore.Shaders
         /// <summary>
         /// UV mapping for one <c>UTerrainMaterial</c> layer, mirroring UE3's <c>FTerrainMaterialCompiler::TextureCoordinate</c>:
         /// selects <c>TexCoords[2]</c> (XY), <c>TexCoords[3]</c> (XZ), or <c>TexCoords[4]</c> (YZ) and transforms by
-        /// <c>LocalToMapping</c>.
+        /// <see cref="UvTransform"/>.
         /// </summary>
         public sealed class TerrainMaterialMapping
         {
@@ -29,10 +29,25 @@ namespace LegendaryExplorerCore.Shaders
                 LocalToMapping = localToMapping;
             }
 
+            /// <summary>
+            /// <c>LocalToMapping</c> without <c>UpdateMappingTransform</c>'s base direction: the scale, rotation and pans the compiler applies to the
+            /// mapping type's texture coordinates (LE1 RVA 0x60EBD0 reads them from the terrain material's values, as UE3 does)
+            /// </summary>
+            public Matrix4x4 UvTransform => Matrix4x4.Transpose(BaseDirection(MappingType)) * LocalToMapping;
+
+            //UTerrainMaterial::UpdateMappingTransform's: XZ and YZ swap rows of the scaled and rotated transform
+            private static Matrix4x4 BaseDirection(ETerrainMappingType mappingType) => mappingType switch
+            {
+                ETerrainMappingType.TMT_XZ => new Matrix4x4(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1),
+                ETerrainMappingType.TMT_YZ => new Matrix4x4(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1),
+                _ => Matrix4x4.Identity
+            };
+
             /// <summary>Computes <c>LocalToMapping</c> as <c>UTerrainMaterial::UpdateMappingTransform</c> does.</summary>
             public static TerrainMaterialMapping FromParameters(ETerrainMappingType mappingType = ETerrainMappingType.TMT_Auto,
                 float mappingScale = 4f, float mappingRotation = 0f, float mappingPanU = 0f, float mappingPanV = 0f)
             {
+                // (UTerrainMaterial::UpdateMappingTransform: a scale of 0 is 1's)
                 float invScale = mappingScale != 0f ? 1f / mappingScale : 1f;
                 float radians = mappingRotation * (MathF.PI / 180f);
                 float cos = MathF.Cos(radians);
@@ -44,7 +59,7 @@ namespace LegendaryExplorerCore.Shaders
                     sin * invScale, cos * invScale, 0f, 0f,
                     0f, 0f, invScale, 0f,
                     mappingPanU, mappingPanV, 0f, 1f);
-                return new TerrainMaterialMapping(mappingType, matrix);
+                return new TerrainMaterialMapping(mappingType, BaseDirection(mappingType) * matrix);
             }
 
             /// <summary>Reads mapping settings from a <c>TerrainMaterial</c> property collection, preferring stored <c>LocalToMapping</c>.</summary>
@@ -104,7 +119,7 @@ namespace LegendaryExplorerCore.Shaders
         /// </summary>
         public sealed class ResolvedTerrainLayer
         {
-            /// <summary>Zero-based index in <c>ATerrain::WeightedMaterials</c>; selects <c>TWeightMap{LayerIndex / 4}</c> and BGRA channel <c>LayerIndex % 4</c>.</summary>
+            /// <summary>Zero-based index in <c>ATerrain::WeightedMaterials</c>; selects weight map <c>LayerIndex / 4</c> and BGRA channel <c>LayerIndex % 4</c>.</summary>
             public int LayerIndex { get; }
             /// <summary>Object name of the <c>UTerrainMaterial</c> (used in <c>MaterialShaderMap.FriendlyName</c>).</summary>
             public string TerrainMaterialName { get; }
@@ -144,8 +159,6 @@ namespace LegendaryExplorerCore.Shaders
         public sealed class ResolvedTerrainCompilationInput
         {
             public MEGame Game { get; }
-            /// <summary>Optional <c>Terrain</c> actor export (null allowed for headless/synthetic compilation).</summary>
-            public ExportEntry Terrain { get; }
             public TerrainMaterialMask Mask { get; }
             /// <summary>Active layers selected by <see cref="Mask"/>, in ascending <see cref="ResolvedTerrainLayer.LayerIndex"/> order.</summary>
             public IReadOnlyList<ResolvedTerrainLayer> ActiveLayers { get; }
@@ -164,7 +177,7 @@ namespace LegendaryExplorerCore.Shaders
             public ResolvedTerrainCompilationInput(MEGame game, TerrainMaterialMask mask, IReadOnlyList<ResolvedTerrainLayer> activeLayers,
                 bool enableSpecular = false, bool morphingEnabled = false, bool morphingGradientsEnabled = false,
                 IEntry weightMapPlaceholderTexture = null, ResolvedMaterialCompilationInput fallbackMaterialInput = null,
-                ResolvedTerrainLayer normalMapOverrideLayer = null, ExportEntry terrain = null)
+                ResolvedTerrainLayer normalMapOverrideLayer = null)
             {
                 if (!IsSupportedGame(game))
                     throw new ArgumentException($"Only LE1, LE2, LE3 and LMP terrain materials are supported, not {game}.", nameof(game));
@@ -172,8 +185,6 @@ namespace LegendaryExplorerCore.Shaders
                 ArgumentNullException.ThrowIfNull(activeLayers);
                 if (mask.NumBits < 0 || mask.NumBits > 64)
                     throw new ArgumentOutOfRangeException(nameof(mask), "Terrain mask NumBits must be in [0, 64].");
-                if (terrain != null && (!IsSameGameFamily(terrain.Game, game) || !terrain.IsA("Terrain")))
-                    throw new ArgumentException("The optional terrain export must be a Terrain for the same game.", nameof(terrain));
 
                 var ordered = new ResolvedTerrainLayer[activeLayers.Count];
                 for (int i = 0; i < activeLayers.Count; i++)
@@ -208,7 +219,6 @@ namespace LegendaryExplorerCore.Shaders
                     throw new ArgumentException($"Normal-map override layer game {normalMapOverrideLayer.MaterialInput.BaseMaterial.Game} does not match {game}.", nameof(normalMapOverrideLayer));
 
                 Game = game;
-                Terrain = terrain;
                 Mask = new TerrainMaterialMask { NumBits = mask.NumBits, BitMask = mask.BitMask };
                 ActiveLayers = Array.AsReadOnly(ordered);
                 NormalMapOverrideLayer = normalMapOverrideLayer;

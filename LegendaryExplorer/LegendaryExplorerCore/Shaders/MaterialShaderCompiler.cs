@@ -34,6 +34,33 @@ namespace LegendaryExplorerCore.Shaders
             "WorldPositionOffset", "WrapLightingCoefficients"
         ];
 
+        // The inputs FTerrainMaterialResource takes from its layers, blended by weight; it gives the others itself
+        private static readonly string[] TerrainLayerInputs = ["Normal", "EmissiveColor", "DiffuseColor", "DiffusePower", "SpecularColor", "SpecularPower"];
+
+        /// <summary>
+        /// The materials a terrain compiles and the inputs it compiles of each, keyed as graph analysis keys their roots: with no layer masked, the
+        /// fallback material's every input but WorldPositionOffset; else each masked layer's material (or the fallback) for its layer inputs, without
+        /// Normal when the normal map layer gives it, and that layer's for Normal.
+        /// </summary>
+        private IEnumerable<(ResolvedMaterialCompilationInput Input, IEnumerable<string> RootInputs, string RootKeyPrefix)> TerrainMaterialPasses()
+        {
+            var terrain = TerrainCompilationInput;
+            if (terrain.ActiveLayers.Count == 0)
+            {
+                if (terrain.FallbackMaterialInput is { } fallback)
+                    yield return (fallback, MaterialInputs.Where(p => p != "WorldPositionOffset"), "");
+                yield break;
+            }
+            IEnumerable<string> layerInputs = terrain.NormalMapOverrideLayer != null ? TerrainLayerInputs.Where(p => p != "Normal") : TerrainLayerInputs;
+            foreach (var layer in terrain.ActiveLayers)
+            {
+                if ((layer.MaterialInput ?? terrain.FallbackMaterialInput) is { } input)
+                    yield return (input, layerInputs, $"[{layer.LayerIndex}]{layer.TerrainMaterialName}.");
+            }
+            if (terrain.NormalMapOverrideLayer is { } normalOverride && (normalOverride.MaterialInput ?? terrain.FallbackMaterialInput) is { } normalInput)
+                yield return (normalInput, ["Normal"], $"NormalOverride.{normalOverride.TerrainMaterialName}.");
+        }
+
         private readonly ExportEntry material;
         private readonly StaticParameterSet staticParameters;
         private readonly Func<ImportEntry, ExportEntry> resolveTextureImport;
@@ -1455,13 +1482,13 @@ namespace LegendaryExplorerCore.Shaders
             return effectiveMaterialPropertiesCache;
         }
 
-        private PropertyCollection EffectiveLayerProperties(ExportEntry targetMaterial, PackageCache packageCache = null)
+        private PropertyCollection EffectiveLayerProperties(ExportEntry targetMaterial)
         {
             effectiveLayerPropertiesCache ??= new Dictionary<ExportEntry, (byte[], PropertyCollection)>(ReferenceEqualityComparer.Instance);
             if (!effectiveLayerPropertiesCache.TryGetValue(targetMaterial, out var cached) ||
                 !targetMaterial.DataReadOnly.SequenceEqual(cached.Source))
             {
-                cached = (targetMaterial.DataReadOnly.ToArray(), targetMaterial.GetPropertiesIncludingInherited(packageCache));
+                cached = (targetMaterial.DataReadOnly.ToArray(), targetMaterial.GetPropertiesIncludingInherited());
                 effectiveLayerPropertiesCache[targetMaterial] = cached;
             }
             return cached.Properties;
@@ -2223,45 +2250,11 @@ namespace LegendaryExplorerCore.Shaders
             var seenReachable = new HashSet<ExportEntry>(ReferenceEqualityComparer.Instance);
             var seenUnreachable = new HashSet<ExportEntry>(ReferenceEqualityComparer.Instance);
 
-            var inputsToAnalyze = new List<string> { "Normal", "EmissiveColor", "DiffuseColor", "DiffusePower", "SpecularColor", "SpecularPower" };
-
-            using var archetypePackageCache = new PackageCache();
-            PropertyCollection ReadLayerProperties(ExportEntry layerMaterial) =>
-                includeMaterialResourceInputs ? EffectiveLayerProperties(layerMaterial, archetypePackageCache) : layerMaterial.GetProperties();
-
-            if (TerrainCompilationInput.ActiveLayers.Count == 0)
+            foreach (var (input, rootInputs, prefix) in TerrainMaterialPasses())
             {
-                if (TerrainCompilationInput.FallbackMaterialInput is { } fallback)
-                {
-                    var fallbackInputs = MaterialInputs.Where(p => p != "WorldPositionOffset");
-                    var sub = AnalyzeSingleMaterialGraphCore(fallback.BaseMaterial, fallback.GetStaticParametersSnapshot(),
-                        includeMaterialResourceInputs, ReadLayerProperties(fallback.BaseMaterial), fallbackInputs);
-                    Merge(sub, "");
-                }
-            }
-            else
-            {
-                foreach (var layer in TerrainCompilationInput.ActiveLayers)
-                {
-                    var matInput = layer.MaterialInput ?? TerrainCompilationInput.FallbackMaterialInput;
-                    if (matInput == null) continue;
-                    var layerInputs = TerrainCompilationInput.NormalMapOverrideLayer != null
-                        ? inputsToAnalyze.Where(p => p != "Normal")
-                        : inputsToAnalyze;
-                    var sub = AnalyzeSingleMaterialGraphCore(matInput.BaseMaterial, matInput.GetStaticParametersSnapshot(),
-                        includeMaterialResourceInputs, ReadLayerProperties(matInput.BaseMaterial), layerInputs);
-                    Merge(sub, $"[{layer.LayerIndex}]{layer.TerrainMaterialName}.");
-                }
-                if (TerrainCompilationInput.NormalMapOverrideLayer is { } normalOverride)
-                {
-                    var matInput = normalOverride.MaterialInput ?? TerrainCompilationInput.FallbackMaterialInput;
-                    if (matInput != null)
-                    {
-                        var sub = AnalyzeSingleMaterialGraphCore(matInput.BaseMaterial, matInput.GetStaticParametersSnapshot(),
-                            includeMaterialResourceInputs, ReadLayerProperties(matInput.BaseMaterial), ["Normal"]);
-                        Merge(sub, $"NormalOverride.{normalOverride.TerrainMaterialName}.");
-                    }
-                }
+                var properties = includeMaterialResourceInputs ? EffectiveLayerProperties(input.BaseMaterial) : input.BaseMaterial.GetProperties();
+                Merge(AnalyzeSingleMaterialGraphCore(input.BaseMaterial, input.GetStaticParametersSnapshot(), includeMaterialResourceInputs, properties,
+                    rootInputs), prefix);
             }
 
             // An expression reachable in any layer or normal-override pass must not also be reported unreachable.
@@ -2661,6 +2654,7 @@ namespace LegendaryExplorerCore.Shaders
                 MaterialHlsl = materialHlsl
             };
 
+            // (the translator's ~200 labels name an expression with the material being compiled: a terrain layer's, while its layer is)
             string ExpressionLabel(ExportEntry expression) => this.ExpressionLabel(expression, activeMaterial);
 
             CodeValue CompileMaterialResourceProperty(string propertyName, PropertyCollection targetProps, List<string> statements,
@@ -2691,8 +2685,15 @@ namespace LegendaryExplorerCore.Shaders
                 }
             }
 
-            PropertyCollection GetLayerEffectiveProperties(ExportEntry layerMaterial) =>
-                EffectiveLayerProperties(layerMaterial);
+            //propertyName of a layer's material (input), or of none, compiled as the material being compiled
+            CodeValue CompileTerrainMaterialProperty(ResolvedMaterialCompilationInput input, string propertyName, List<string> statements)
+            {
+                activeMaterial = input?.BaseMaterial;
+                activeStaticParameters = input?.GetStaticParametersSnapshot();
+                activeMaterialInput = input;
+                return CompileMaterialResourceProperty(propertyName, input is null ? null : EffectiveLayerProperties(activeMaterial), statements,
+                    new Dictionary<(int UIndex, int OutputIndex), CodeValue>());
+            }
 
             CodeValue CompileTerrainLayerProperty(ResolvedTerrainLayer layer, string propertyName, List<string> statements)
             {
@@ -2700,23 +2701,7 @@ namespace LegendaryExplorerCore.Shaders
                 activeTerrainMapping = layer.Mapping;
                 try
                 {
-                    CodeValue layerCode;
-                    if (matInput != null)
-                    {
-                        activeMaterial = matInput.BaseMaterial;
-                        activeStaticParameters = matInput.GetStaticParametersSnapshot();
-                        activeMaterialInput = matInput;
-                        var cache = new Dictionary<(int UIndex, int OutputIndex), CodeValue>();
-                        layerCode = CompileMaterialResourceProperty(propertyName, GetLayerEffectiveProperties(activeMaterial), statements, cache);
-                    }
-                    else
-                    {
-                        activeMaterial = null;
-                        activeStaticParameters = null;
-                        activeMaterialInput = null;
-                        var cache = new Dictionary<(int UIndex, int OutputIndex), CodeValue>();
-                        layerCode = CompileMaterialResourceProperty(propertyName, null, statements, cache);
-                    }
+                    var layerCode = CompileTerrainMaterialProperty(matInput, propertyName, statements);
                     if (layerCode != null && layer.Highlighted && propertyName == "EmissiveColor")
                     {
                         var highlight = Vector(MaterialValueType.Vector3, layer.HighlightColor.R, layer.HighlightColor.G, layer.HighlightColor.B);
@@ -2741,23 +2726,7 @@ namespace LegendaryExplorerCore.Shaders
                 if (TerrainCompilationInput.ActiveLayers.Count == 0)
                 {
                     activeTerrainMapping = null;
-                    CodeValue fallbackCode;
-                    var fallback = TerrainCompilationInput.FallbackMaterialInput;
-                    if (fallback != null)
-                    {
-                        activeMaterial = fallback.BaseMaterial;
-                        activeStaticParameters = fallback.GetStaticParametersSnapshot();
-                        activeMaterialInput = fallback;
-                        var cache = new Dictionary<(int UIndex, int OutputIndex), CodeValue>();
-                        fallbackCode = CompileMaterialResourceProperty(propertyName, GetLayerEffectiveProperties(activeMaterial), statements, cache);
-                    }
-                    else
-                    {
-                        activeMaterial = null;
-                        activeStaticParameters = null;
-                        activeMaterialInput = null;
-                        fallbackCode = CompileMaterialResourceProperty(propertyName, null, statements, new Dictionary<(int UIndex, int OutputIndex), CodeValue>());
-                    }
+                    var fallbackCode = CompileTerrainMaterialProperty(TerrainCompilationInput.FallbackMaterialInput, propertyName, statements);
                     if (fallbackCode == null) return null;
                     if (suppressSpecular)
                     {
@@ -2767,21 +2736,17 @@ namespace LegendaryExplorerCore.Shaders
                     return fallbackCode;
                 }
 
-                switch (propertyName)
+                if (!TerrainLayerInputs.Contains(propertyName))
                 {
-                    case "Opacity":
-                    case "OpacityMask":
-                        return Constant(1f);
-                    case "Distortion":
-                        return Vector(MaterialValueType.Vector2, 0f, 0f);
-                    case "TwoSidedLightingMask":
-                        return Constant(0f);
-                    case "CustomLighting":
-                    case "CustomLightingDiffuse":
-                    case "WrapLightingCoefficients":
-                        return Vector(MaterialValueType.Vector3, 0f, 0f, 0f);
-                    case "AnisotropicDirection":
-                        return Vector(MaterialValueType.Vector3, 0f, 1f, 0f);
+                    return propertyName switch
+                    {
+                        "Opacity" or "OpacityMask" => Constant(1f),
+                        "Distortion" => Vector(MaterialValueType.Vector2, 0f, 0f),
+                        "TwoSidedLightingMask" => Constant(0f),
+                        "CustomLighting" or "CustomLightingDiffuse" or "WrapLightingCoefficients" => Vector(MaterialValueType.Vector3, 0f, 0f, 0f),
+                        "AnisotropicDirection" => Vector(MaterialValueType.Vector3, 0f, 1f, 0f),
+                        _ => throw new ArgumentOutOfRangeException(nameof(propertyName), propertyName, "Not a material input.")
+                    };
                 }
 
                 if (propertyName == "Normal" && TerrainCompilationInput.NormalMapOverrideLayer is { } normalOverride)
@@ -2816,19 +2781,24 @@ namespace LegendaryExplorerCore.Shaders
 
                 CodeValue accumulated = null;
                 var weightMapSamples = new Dictionary<int, CodeValue>();
+                // Named as the game binds a section's weight maps: TWeightMap0 onwards, in order, for those its layers are in (FTerrainBatchInfo,
+                // UpdateData_RenderThread; LE1 RVAs 0x5FE320, 0x60EE80). UE3 compiles TWeightMap{LayerIndex / 4}, the same name whenever the layers are
+                // in every weight map up to their last; for a mask that skips one, the game binds another map to that name and draws the wrong weights
+                var weightMaps = TerrainCompilationInput.ActiveLayers.Select(l => l.LayerIndex / 4).Distinct().Order().ToList();
                 foreach (var layer in TerrainCompilationInput.ActiveLayers)
                 {
                     int weightMapIndex = layer.LayerIndex / 4;
+                    string weightMapName = $"TWeightMap{weightMaps.IndexOf(weightMapIndex)}";
                     if (!weightMapSamples.TryGetValue(weightMapIndex, out var wmSample))
                     {
-                        var wmUniform = CompileTextureUniform(TerrainCompilationInput.WeightMapPlaceholderTexture, true, $"TWeightMap{weightMapIndex}");
+                        var wmUniform = CompileTextureUniform(TerrainCompilationInput.WeightMapPlaceholderTexture, true, weightMapName);
                         var wmUv = CompileRawTextureCoordinate(0u, false, false, statements, bypassTerrainMapping: true);
                         wmSample = CompileRawTextureSample(wmUniform, false, wmUv, statements);
                         if (wmSample == null) return null;
                         weightMapSamples[weightMapIndex] = wmSample;
                     }
                     var (r, g, b, a) = TerrainWeightMapChannelMask(layer.LayerIndex);
-                    var weight = ComponentMask(wmSample, r, g, b, a, $"TWeightMap{weightMapIndex}");
+                    var weight = ComponentMask(wmSample, r, g, b, a, weightMapName);
                     if (weight == null) return null;
 
                     var layerCode = CompileTerrainLayerProperty(layer, propertyName, statements);
@@ -3071,16 +3041,16 @@ namespace LegendaryExplorerCore.Shaders
                         ETerrainMappingType.TMT_YZ => 4u,
                         _ => 2u
                     };
-                    var baseUv = EmitRawTexCoord(terrainUvIndex, unMirrorU, unMirrorV);
-                    var m = activeTerrainMapping.LocalToMapping;
+                    // (XZ and YZ take UnMirrorV for both, as UE3 and LE1 RVA 0x60EBD0 do)
+                    var baseUv = terrainUvIndex == 2u ? EmitRawTexCoord(terrainUvIndex, unMirrorU, unMirrorV) : EmitRawTexCoord(terrainUvIndex, unMirrorV, unMirrorV);
+                    var m = activeTerrainMapping.UvTransform;
                     // Native MSVC x64 evaluates AppendVector(U, V) arguments right-to-left (V before U).
                     var v = CompileDot(baseUv, Vector(MaterialValueType.Vector2, m.M12, m.M22), "TerrainMaterial", statements);
+                    if (v != null && m.M42 != 0f) v = CompileArithmetic(v, Constant(m.M42), "Add", "TerrainMaterial", statements);
                     if (v == null) return null;
-                    if (m.M42 != 0f) v = CompileArithmetic(v, Constant(m.M42), "Add", "TerrainMaterial", statements);
                     var u = CompileDot(baseUv, Vector(MaterialValueType.Vector2, m.M11, m.M21), "TerrainMaterial", statements);
+                    if (u != null && m.M41 != 0f) u = CompileArithmetic(u, Constant(m.M41), "Add", "TerrainMaterial", statements);
                     if (u == null) return null;
-                    if (m.M41 != 0f) u = CompileArithmetic(u, Constant(m.M41), "Add", "TerrainMaterial", statements);
-                    if (u == null || v == null) return null;
                     return CompileAppend(u, v, "TerrainMaterial");
                 }
                 return EmitRawTexCoord(coordinateIndex, unMirrorU, unMirrorV);
@@ -5567,11 +5537,7 @@ namespace LegendaryExplorerCore.Shaders
                     ? uniformExpressionPool.OfType<MaterialUniformExpressionTextureParameter>()
                         .FirstOrDefault(candidate => candidate.ParameterName == parameterName && SameTextureIdentity(TextureEntryOf(candidate), texture))
                     : FindOrdinaryTextureUniform(texture);
-                if (uniform != null)
-                {
-                    TryBackfillTerrainTextureEntry(uniform, texture);
-                    return uniform;
-                }
+                if (uniform != null) return uniform;
                 uniform = isParameter
                     ? new MaterialUniformExpressionTextureParameter { ExpressionType = "FMaterialUniformExpressionTextureParameter", ParameterName = parameterName, TextureIndex = -1 }
                     : new MaterialUniformExpressionTexture { ExpressionType = "FMaterialUniformExpressionTexture", TextureIndex = -1 };
@@ -5593,22 +5559,12 @@ namespace LegendaryExplorerCore.Shaders
             {
                 for (int i = 0; i < uniformExpressionTextureEntries.Count; i++)
                 {
-                    if (SameTextureIdentity(uniformExpressionTextureEntries[i], texture))
-                    {
-                        if (isTerrain && uniformExpressionTextures[i] == 0 && TerrainCompilationInput.Terrain != null &&
-                            ReferenceEquals(texture.FileRef, TerrainCompilationInput.Terrain.FileRef))
-                        {
-                            uniformExpressionTextures[i] = texture.UIndex;
-                        }
-                        return i;
-                    }
+                    if (SameTextureIdentity(uniformExpressionTextureEntries[i], texture)) return i;
                 }
                 int textureIndex = uniformExpressionTextureEntries.Count;
                 uniformExpressionTextureEntries.Add(texture);
-                int recordedUIndex = !isTerrain || (TerrainCompilationInput.Terrain != null && ReferenceEquals(texture.FileRef, TerrainCompilationInput.Terrain.FileRef))
-                    ? texture.UIndex
-                    : 0;
-                uniformExpressionTextures.Add(recordedUIndex);
+                // (a terrain's layers' textures are of their materials' packages: the caller resolves their entries in its own)
+                uniformExpressionTextures.Add(isTerrain ? 0 : texture.UIndex);
                 return textureIndex;
             }
 
@@ -5616,23 +5572,6 @@ namespace LegendaryExplorerCore.Shaders
             {
                 if (uniform == null || !unregisteredTextureUniforms.Remove(uniform, out var texture)) return;
                 uniform.TextureIndex = RegisterGlobalTexture(texture);
-            }
-
-            void TryBackfillTerrainTextureEntry(MaterialUniformExpressionTexture uniform, IEntry texture)
-            {
-                if (!isTerrain || TerrainCompilationInput.Terrain == null ||
-                    !ReferenceEquals(texture.FileRef, TerrainCompilationInput.Terrain.FileRef))
-                    return;
-                if (uniform.TextureIndex >= 0 && uniformExpressionTextures[uniform.TextureIndex] == 0)
-                {
-                    uniformExpressionTextures[uniform.TextureIndex] = texture.UIndex;
-                    uniformExpressionTextureEntries[uniform.TextureIndex] = texture;
-                }
-                else if (uniform.TextureIndex < 0 && unregisteredTextureUniforms.TryGetValue(uniform, out var pending) &&
-                    !ReferenceEquals(pending.FileRef, TerrainCompilationInput.Terrain.FileRef))
-                {
-                    unregisteredTextureUniforms[uniform] = texture;
-                }
             }
 
             // Native ordinary Texture compile interns the uniform with no texture index. Code
@@ -5645,10 +5584,6 @@ namespace LegendaryExplorerCore.Shaders
                     uniform = new MaterialUniformExpressionTexture { ExpressionType = "FMaterialUniformExpressionTexture", TextureIndex = -1 };
                     unregisteredTextureUniforms.Add(uniform, texture);
                     uniformExpressionPool.Add(uniform);
-                }
-                else
-                {
-                    TryBackfillTerrainTextureEntry(uniform, texture);
                 }
                 var samplers = isCube ? uniformCubeTextures : uniform2DTextures;
                 string Access()
@@ -7901,63 +7836,25 @@ namespace LegendaryExplorerCore.Shaders
             // separately so vertex-only/shared static branches cannot fabricate usage flags.
             if (IsTerrainCompiler)
             {
-                using var archetypePackageCache = new PackageCache();
-                var layerInputs = new[] { "Normal", "EmissiveColor", "DiffuseColor", "DiffusePower", "SpecularColor", "SpecularPower" };
-                if (TerrainCompilationInput.ActiveLayers.Count == 0)
+                foreach (var (input, rootInputs, prefix) in TerrainMaterialPasses())
                 {
-                    if (TerrainCompilationInput.FallbackMaterialInput is { } fallback)
-                    {
-                        var props = graph.IncludesMaterialResourceInputs
-                            ? EffectiveLayerProperties(fallback.BaseMaterial, archetypePackageCache)
-                            : fallback.BaseMaterial.GetProperties();
-                        flags |= InferMaterialPixelUsage(fallback.BaseMaterial, fallback.GetStaticParametersSnapshot(), props,
-                            graph.IncludesMaterialResourceInputs ? MaterialInputs.Append("TwoSidedLightingColor") : MaterialInputs,
-                            rootKeyPrefix: "");
-                    }
-                }
-                else
-                {
-                    foreach (var layer in TerrainCompilationInput.ActiveLayers)
-                    {
-                        var matInput = layer.MaterialInput ?? TerrainCompilationInput.FallbackMaterialInput;
-                        if (matInput == null) continue;
-                        var props = graph.IncludesMaterialResourceInputs
-                            ? EffectiveLayerProperties(matInput.BaseMaterial, archetypePackageCache)
-                            : matInput.BaseMaterial.GetProperties();
-                        var inputs = TerrainCompilationInput.NormalMapOverrideLayer != null
-                            ? layerInputs.Where(p => p != "Normal")
-                            : layerInputs;
-                        flags |= InferMaterialPixelUsage(matInput.BaseMaterial, matInput.GetStaticParametersSnapshot(), props,
-                            inputs, rootKeyPrefix: $"[{layer.LayerIndex}]{layer.TerrainMaterialName}.");
-                    }
-                    if (TerrainCompilationInput.NormalMapOverrideLayer is { } normalOverride)
-                    {
-                        var matInput = normalOverride.MaterialInput ?? TerrainCompilationInput.FallbackMaterialInput;
-                        if (matInput != null)
-                        {
-                            var props = graph.IncludesMaterialResourceInputs
-                                ? EffectiveLayerProperties(matInput.BaseMaterial, archetypePackageCache)
-                                : matInput.BaseMaterial.GetProperties();
-                            flags |= InferMaterialPixelUsage(matInput.BaseMaterial, matInput.GetStaticParametersSnapshot(), props,
-                                ["Normal"], rootKeyPrefix: $"NormalOverride.{normalOverride.TerrainMaterialName}.");
-                        }
-                    }
+                    var properties = graph.IncludesMaterialResourceInputs ? EffectiveLayerProperties(input.BaseMaterial) : input.BaseMaterial.GetProperties();
+                    flags |= InferMaterialPixelUsage(input.BaseMaterial, input.GetStaticParametersSnapshot(), properties, rootInputs, prefix);
                 }
                 return flags;
             }
-
-            var properties = EffectiveMaterialProperties();
-            flags |= InferMaterialPixelUsage(material, staticParameters, properties,
-                graph.IncludesMaterialResourceInputs ? MaterialInputs.Append("TwoSidedLightingColor") : MaterialInputs,
-                rootKeyPrefix: "");
-            return flags;
+            return flags | InferMaterialPixelUsage(material, staticParameters, EffectiveMaterialProperties(), MaterialInputs, rootKeyPrefix: "");
 
             uint InferMaterialPixelUsage(ExportEntry targetMaterial, StaticParameterSet targetStaticParams,
                 PropertyCollection targetProperties, IEnumerable<string> rootInputs, string rootKeyPrefix)
             {
                 uint materialFlags = 0;
                 var visited = new HashSet<int>();
-                bool perPixelCameraVector = targetProperties.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true;
+                // (the material resource's: FTerrainMaterialResource keeps FMaterial's UsesPerPixelCameraVector, FALSE, whatever its layers set, as
+                // the translator's ReflectionVector has it)
+                bool perPixelCameraVector = !IsTerrainCompiler && targetProperties.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true;
+                // (as AnalyzeSingleMaterialGraphCore roots them)
+                if (graph.IncludesMaterialResourceInputs && rootInputs.Contains("TwoSidedLightingMask")) rootInputs = rootInputs.Append("TwoSidedLightingColor");
                 foreach (string property in rootInputs)
                 {
                     if (property == "WorldPositionOffset") continue;

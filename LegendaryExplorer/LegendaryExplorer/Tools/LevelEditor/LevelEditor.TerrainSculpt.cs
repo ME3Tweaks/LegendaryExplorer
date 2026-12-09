@@ -29,7 +29,7 @@ public partial class LevelEditor
     public SculptOption[] SculptOptions { get; } =
     [
         new(TerrainSculptTool.Paint, "Raise / lower", "Shift-Click to lower.", EFontAwesomeIcon.Solid_Mountain),
-        new(TerrainSculptTool.Smooth, "Smooth", " Shift-Click to sharpen (kinda useless ngl).", EFontAwesomeIcon.Solid_Water),
+        new(TerrainSculptTool.Smooth, "Smooth", "Shift-Click to sharpen (kinda useless ngl).", EFontAwesomeIcon.Solid_Water),
         new(TerrainSculptTool.Flatten, "Flatten", "Flattens terrain. No Shift-click.", EFontAwesomeIcon.Solid_GripLines),
         new(TerrainSculptTool.Holes, "Holes", "Cuts holes. Shift-Click fills them.", EFontAwesomeIcon.Solid_DotCircle),
     ];

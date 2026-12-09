@@ -145,18 +145,23 @@ public sealed partial class TerrainProxy
         UploadWeights(region);
     }
 
-    /// <summary>Its weights made with where it is now, if its filters read heights and it has moved since they were made (before a commit of the move)</summary>
+    /// <summary>
+    /// Its weights made with where it is now, if its filters read heights and it has moved since they were made (before a commit of the move), and its
+    /// sections drawn with them. One whose weights can't be made here keeps its committed weight maps, as a move did before LEX made weights: the game
+    /// makes them again where it is when it loads
+    /// </summary>
     internal void RefreshWeightsForTransform()
     {
         if (Layers is null || HeightField is null || Layers.ReadError is not null) return;
         if (weights is null)
         {
-            if (GameLocalToWorld == collisionLocalToWorld || !WeightModel().UsesHeights) return;
+            if (GameLocalToWorld == collisionLocalToWorld || WeightModel() is not { UsesHeights: true } model
+                || model.Problem(HeightField.Binary.AlphaMaps, HeightField.NumVerticesX * HeightField.NumVerticesY) is not null) return;
             EnsureWeights();
         }
         else if (!weights.Model.UsesHeights || GameLocalToWorld == weights.LocalToWorld) return;
         RecomputeWeights(new TerrainRegion(0, 0, HeightField.NumVerticesX - 1, HeightField.NumVerticesY - 1));
-        UpdateWeightsDirty();
+        OnWeightsChanged();
     }
 
     /// <summary>
@@ -216,7 +221,7 @@ public sealed partial class TerrainProxy
         if (field.NumVerticesX != edit.NumVerticesX) throw new InvalidOperationException($"{Export.InstancedFullPath}'s height field has changed size since it was painted.");
         EnsureWeights();
         TakeCommittedAlpha();
-        if (after && edit.Created is var (layer, alphaMap) && field.Binary.AlphaMaps.Length == alphaMap) AddAlphaMap(layer, alphaMap);
+        if (after && edit.Created is var (layer, alphaMap)) AddAlphaMap(layer, alphaMap);
         byte[] values = after ? edit.After : edit.Before;
         for (int i = 0; i < edit.Indices.Length; i++) field.Binary.AlphaMaps[edit.Maps[i]].Data[edit.Indices[i]] = values[i];
         if (!after && edit.Created is var (createdLayer, createdMap)) RemoveAlphaMap(createdLayer, createdMap);
@@ -294,12 +299,11 @@ public sealed partial class TerrainProxy
         if (weights is { Model.UsesHeights: true }) RecomputeWeights(new TerrainRegion(region.MinX - 1, region.MinY - 1, region.MaxX + 1, region.MaxY + 1));
     }
 
-    //before a sculpting stroke or its undo: a terrain whose filters read heights has its weights made here from then on, as they'll change with its heights
+    //before a sculpting stroke or its undo: a terrain whose filters read heights has its weights made here from then on, as they'll change with its heights,
+    //if they can be (otherwise it keeps its committed weight maps, which the game makes again when it loads)
     private void PrepareWeightsForSculpting()
     {
-        if (weights is null && Layers is { Error: null } && WeightModel() is { UsesHeights: true } model
-            && model.Problem(HeightField.Binary.AlphaMaps, HeightField.NumVerticesX * HeightField.NumVerticesY) is null)
-            EnsureWeights();
+        if (weights is null && WeightEditRefusal("reweighted") is null && WeightModel().UsesHeights) EnsureWeights();
     }
 
     //material (of mask) samples its weight maps as they're made here, if they are: those it doesn't have an export for yet too, which a commit makes
@@ -319,15 +323,17 @@ public sealed partial class TerrainProxy
         if (weights is null || context?.Device is null || t >= weights.Textures.Length
             || (Layers.WeightMaps.ElementAtOrDefault(t) ?? Layers.WeightMaps.FirstOrDefault(w => w is not null)) is not { } export) return null;
         entry = new PreviewTextureCache.TextureEntry(context, export);
-        if (entry.Texture is not { } cooked || entry.ResidentView is not { } view)
+        if (entry.Texture is null)
         {
             entry.Dispose();
             return null;
         }
         int width = HeightField.NumVerticesX, height = HeightField.NumVerticesY;
+        // (TerrainWeightMaps.Pack's texels: four bytes, B G R A, as the game makes them, PF_A8R8G8B8)
+        const SharpDX.DXGI.Format format = SharpDX.DXGI.Format.B8G8R8A8_UNorm;
         var description = new Texture2DDescription
         {
-            Width = width, Height = height, MipLevels = 1, ArraySize = 1, Format = cooked.Description.Format, SampleDescription = new SharpDX.DXGI.SampleDescription(1, 0),
+            Width = width, Height = height, MipLevels = 1, ArraySize = 1, Format = format, SampleDescription = new SharpDX.DXGI.SampleDescription(1, 0),
             Usage = ResourceUsage.Default, BindFlags = BindFlags.ShaderResource
         };
         SharpDX.Direct3D11.Texture2D texture;
@@ -335,7 +341,7 @@ public sealed partial class TerrainProxy
         {
             fixed (byte* data = weights.Textures[t]) texture = new SharpDX.Direct3D11.Texture2D(context.Device, description, new SharpDX.DataRectangle((IntPtr)data, width * 4));
         }
-        entry.Adopt(TextureResources.Create(context.Device, new MeshRenderContext.LoadedTexture(texture, view.Description.Format, null), false), 0);
+        entry.Adopt(TextureResources.Create(context.Device, new MeshRenderContext.LoadedTexture(texture, format, null), false), 0);
         weightTextures[t] = entry;
         return entry;
     }
@@ -378,7 +384,7 @@ public sealed partial class TerrainProxy
         // (all checked before any is written)
         if (Layers.WeightMaps.Any(w => w is null || w.FileRef != Pcc))
             throw new InvalidOperationException($"{DisplayText}'s weight maps aren't all in its file, so its weights can't be written.");
-        if (state.Textures.Length > Layers.WeightMaps.Count && Layers.WeightMaps.Count == 0)
+        if (Layers.WeightMaps.Count == 0 && state.Textures.Length > 0)
             throw new InvalidOperationException($"{DisplayText} has no weight map, which the ones its layers need are made like.");
         var exports = Layers.WeightMaps.Take(state.Textures.Length).ToList();
         while (exports.Count < state.Textures.Length) exports.Add(EntryCloner.CloneEntry(Layers.WeightMaps[0]));

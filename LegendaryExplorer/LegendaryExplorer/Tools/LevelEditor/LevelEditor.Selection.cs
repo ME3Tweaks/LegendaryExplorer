@@ -134,6 +134,8 @@ public partial class LevelEditor
     public bool BuildMenuCanBakeSelected { get; private set; }
     public string BuildMenuBakeSelectedToolTip { get; private set; } = BakeSelectedDefaultToolTip;
     public string MenuPackageEditorRefusal { get; private set; }
+    //whether the menu is of a terrain the Terrain editor can choose
+    public bool MenuShowTerrainEditor { get; private set; }
 
     internal void UpdateContextMenuState(ActorProxy clicked)
     {
@@ -167,6 +169,8 @@ public partial class LevelEditor
             ? "Select a single actor to open in Package Editor."
             : (count == 1 ? targets[0].PackageEditorRefusal : "Select an actor first.");
 
+        MenuShowTerrainEditor = CanEditScene && clicked is TerrainProxy { IsDisposed: false, PendingDeletion: null };
+
         OnPropertyChanged(nameof(MenuDeleteHeader));
         OnPropertyChanged(nameof(MenuDeleteRefusal));
         OnPropertyChanged(nameof(MenuCanDelete));
@@ -184,6 +188,7 @@ public partial class LevelEditor
         OnPropertyChanged(nameof(MenuBakeSelectedRefusal));
         OnPropertyChanged(nameof(MenuCanBakeSelected));
         OnPropertyChanged(nameof(MenuPackageEditorRefusal));
+        OnPropertyChanged(nameof(MenuShowTerrainEditor));
     }
 
     //why targets can't all be deleted, or null (the menu item's tooltip, and Delete's message)

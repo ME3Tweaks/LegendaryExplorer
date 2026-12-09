@@ -28,6 +28,14 @@ public partial class LevelEditor
         terrainWindow.Activate();
     });
 
+    private ICommand openTerrainEditorForCommand;
+    /// <summary>The actor menu's Open Terrain Editor: selects the terrain it's of (if it isn't the selected one), and opens the Terrain editor on it</summary>
+    public ICommand OpenTerrainEditorForCommand => openTerrainEditorForCommand ??= new RelayCommand(parameter =>
+    {
+        if (parameter is TerrainProxy terrain) SelectedTerrainActor = terrain;
+        OpenTerrainEditorCommand.Execute(null);
+    });
+
     /// <summary>The terrains of the open files that are kept by a commit, for the Terrain editor to choose from</summary>
     public IReadOnlyList<TerrainProxy> TerrainChoices =>
         [.. OpenFiles.SelectMany(f => f.Actors.OfType<TerrainProxy>()).Where(t => !t.IsDisposed && t.PendingDeletion is null)];
@@ -117,7 +125,8 @@ public partial class LevelEditor
             "Add" => shading.AddFilteredMaterial(),
             "Up" => shading.MoveFilteredMaterial(-1),
             "Down" => shading.MoveFilteredMaterial(1),
-            _ => shading.RemoveFilteredMaterial()
+            "Remove" => shading.RemoveFilteredMaterial(),
+            _ => throw new ArgumentException($"{edit} isn't a filtered material edit.", nameof(sender))
         };
         if (refusal is not null) MessageBox.Show(Window.GetWindow(button) ?? this, refusal, "Filtered materials");
     }

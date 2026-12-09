@@ -127,7 +127,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             if (document.IsInstance) build.StageInstance(destination);
             else build.StageMaterial(destination);
             await Task.Run(() => build.CompileAsync(shaderDirectory, destination.FilePath, importedTextures, progress, token), token);
-            await build.CompileTerrainsAsync(destination, loadedFiles, progress, token);
+            await build.CompileTerrainsAsync(destination, importedTextures, loadedFiles, progress, token);
             return build;
         }
         catch
@@ -141,7 +141,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     /// A base material's edit in place changes its resource's ID, which the package's terrains using it record in their resources' MaterialIds: the game
     /// drops those that differ. So their resources are rebuilt with it (<see cref="TerrainMaterialBuild"/>). Called on the package's thread
     /// </summary>
-    private async Task CompileTerrainsAsync(IMEPackage destination, PackageCache loadedFiles, IProgress<string> progress, CancellationToken token)
+    private async Task CompileTerrainsAsync(IMEPackage destination, ImportedTextureCache importedTextures, PackageCache loadedFiles, IProgress<string> progress,
+        CancellationToken token)
     {
         if (scope != MaterialGraphBuildScope.MaterialAndInstances || newName != null || document.IsInstance || !document.HasSource) return;
         var terrains = TerrainMaterialBuild.TerrainsOf(destination).ToList();
@@ -151,7 +152,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         var baseId = resources.Single(r => r.ExportIndex == Material.UIndex).Id;
         var staged = TerrainMaterialBuild.Stage(destination, terrains, TerrainMaterialBuildScope.Full, new()
         {
-            Drafts = new Dictionary<ExportEntry, TerrainMaterialBuild.Draft> { [source] = new(document, graph, baseId) }
+            Drafts = new Dictionary<ExportEntry, TerrainMaterialBuild.Draft> { [source] = new(document, graph, baseId) },
+            ImportedTextures = importedTextures
         }, loadedFiles);
         // (no terrain uses it: there's nothing to install)
         if (staged.IsEmpty)
