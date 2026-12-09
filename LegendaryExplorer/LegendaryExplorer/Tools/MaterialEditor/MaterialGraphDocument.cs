@@ -720,6 +720,54 @@ internal sealed class MaterialGraphDocument : IDisposable
         return material;
     }
 
+    /// <summary>
+    /// Writes the draft, of a material of its own game, over <paramref name="ported"/>, that material's copy in a package of another game (a cross-game
+    /// port's), in place of what porting gave it: its properties and expressions. Its binary is left as it is, to be recompiled. What the draft references
+    /// other than its own expressions, each an entry of its game (in the source's package, the archive a stock graph is from, or a chosen asset's file),
+    /// is written as <paramref name="place"/> gives it: its counterpart in ported's package. Properties ported's game hasn't got are dropped, as porting
+    /// drops them; an expression class it hasn't got is refused. Throws before changing anything for a draft that can't be written, but a reference
+    /// <paramref name="place"/> can't give leaves the write partly done: it's called inside an edit that's undone on failure
+    /// </summary>
+    public ExportEntry WriteGraphOver(ExportEntry ported, State state, Func<IEntry, IEntry> place)
+    {
+        if (!HasSource || IsInstance) throw new InvalidOperationException("Only an opened material's graph is written over its port.");
+        if (ported.ClassName != ClassName) throw new ArgumentException($"{ported.InstancedFullPath} is a {ported.ClassName}, not a {ClassName}.", nameof(ported));
+        ThrowIfUnwritable(state);
+        var target = ported.FileRef;
+        var missing = state.Nodes.Select(node => node.ClassName).Distinct()
+            .Where(className => GlobalUnrealObjectInfo.GetClassOrStructInfo(target.Game, className) == null).ToArray();
+        if (missing.Length != 0)
+            throw new InvalidDataException($"{originalName} uses {string.Join(", ", missing)}, which {target.Game} hasn't got.");
+
+        int Place(IEntry entry)
+        {
+            var counterpart = place(entry) ?? throw new InvalidDataException(
+                $"{MemoryPathOf(entry)}, which {originalName} uses, has no counterpart in {Path.GetFileName(target.FilePath)}.");
+            if (counterpart.FileRef != target) throw new InvalidOperationException($"{MemoryPathOf(entry)} was placed outside {Path.GetFileName(target.FilePath)}.");
+            return counterpart.UIndex;
+        }
+
+        // (trashed first, so the expressions written are named as their sources are)
+        var replaced = SourceExports(ported).Skip(1).ToArray();
+        if (replaced.Length != 0) EntryPruner.TrashEntriesAndDescendants(replaced);
+        WriteExpressions(homePackage, target, state, ported, inPlace: false, Place, (import, _) => Place(import),
+            asset => Place(asset.Find(assetPreviews) ?? throw new InvalidDataException("A chosen asset of the draft is missing.")));
+        return ported;
+    }
+
+    /// <summary>
+    /// <paramref name="props"/>, of an object of class <paramref name="className"/> written to <paramref name="target"/>, without what that game's class
+    /// hasn't got, as porting drops it (<see cref="EntryPruner.RemoveIncompatibleProperties"/>): as they are for the draft's own game. Their references
+    /// are already target's, which the pruner reads them in. (It compares a struct's immutability in the two games it's given; a graph's structs are
+    /// alike in each LE game)
+    /// </summary>
+    private PropertyCollection ForGame(PropertyCollection props, string className, IMEPackage target)
+    {
+        if (target.Game == Game) return props;
+        bool removed = false;
+        return EntryPruner.RemoveIncompatibleProperties(target, props, className, target.Game, ref removed);
+    }
+
     private void ThrowIfUnwritable(State state)
     {
         if (!GraphAvailable) throw new InvalidOperationException(GraphUnavailableMessage);
@@ -746,7 +794,8 @@ internal sealed class MaterialGraphDocument : IDisposable
     }
 
     /// <summary>
-    /// Writes the draft's expressions and properties to <paramref name="material"/>, in <paramref name="target"/>. References into
+    /// Writes the draft's expressions and properties to <paramref name="material"/>, in <paramref name="target"/>, as that package's game has them
+    /// (<see cref="ForGame"/>). References into
     /// <paramref name="home"/>, the package the draft was opened from, are written as <paramref name="place"/> gives them, and imports of the archived
     /// graph that home hasn't got as <paramref name="addImport"/> adds them
     /// </summary>
@@ -783,7 +832,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             Relink(props, node, node.SourceIndex == 0 ? null : graphSource);
             if (GlobalUnrealObjectInfo.GetPropertyInfo(target.Game, "Material", node.ClassName)?.Type == PropertyType.ObjectProperty)
                 props.AddOrReplaceProp(new ObjectProperty(material.UIndex, "Material"));
-            byNode[node.Id].WriteProperties(props);
+            byNode[node.Id].WriteProperties(ForGame(props, node.ClassName, target));
         }
 
         var authored = state.Root.Properties.DeepClone();
@@ -799,7 +848,7 @@ internal sealed class MaterialGraphDocument : IDisposable
             authored.AddOrReplaceProp(new ArrayProperty<ObjectProperty>(
                 commentNodes.Select(node => new ObjectProperty(byNode[node.Id].UIndex)), "EditorComments"));
         DeriveFlags(authored);
-        material.WriteProperties(authored);
+        material.WriteProperties(ForGame(authored, ClassName, target));
         return byNode;
 
         NameReference UniqueChildName(ExportEntry owner, NameReference desired)
