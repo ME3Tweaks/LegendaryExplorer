@@ -8,9 +8,9 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 namespace LegendaryExplorer.Tools.LevelEditor;
 
 /// <summary>
-/// Whether the game draws a material on a spline mesh, a decal or a static mesh, as UE3 decides. A cooked game can't compile the shaders a material wasn't
-/// cooked with, so where one fails it draws an engine material instead: DefaultMaterial for a spline or static mesh's section, DefaultDecalMaterial for a
-/// decal
+/// Whether the game draws a material on a spline mesh, a skeletal mesh, a decal or a static mesh, as UE3 decides. A cooked game can't compile the shaders
+/// a material wasn't cooked with, so where one fails it draws an engine material instead: DefaultMaterial for a spline, skeletal or static mesh's section,
+/// DefaultDecalMaterial for a decal
 /// </summary>
 public static class MaterialUsage
 {
@@ -19,14 +19,24 @@ public static class MaterialUsage
     /// not be a decal or fog volume material, and must be marked bUsedWithSplineMeshes or be a special engine material. LE1's and LE2's only such
     /// materials are engine and debug ones
     /// </summary>
-    public static string SplineMeshProblem(IEntry material, PackageCache cache)
+    public static string SplineMeshProblem(IEntry material, PackageCache cache) => PrimitiveProblem(material, cache, "bUsedWithSplineMeshes", "a spline mesh");
+
+    /// <summary>
+    /// Why the game won't draw a material on a skeletal mesh, or null (FSkeletalMeshSceneProxy, UMaterial::SetMaterialUsage, as UE3's source has them):
+    /// its base material must not be a decal or fog volume material, and must be marked bUsedWithSkeletalMesh or be a special engine material. (Morph
+    /// targets, while they're applied, also need bUsedWithMorphTargets, which isn't asked here: the editor doesn't apply them)
+    /// </summary>
+    public static string SkeletalMeshProblem(IEntry material, PackageCache cache) => PrimitiveProblem(material, cache, "bUsedWithSkeletalMesh", "a skeletal mesh");
+
+    //a primitive type's usage (UMaterial::SetMaterialUsage): a decal or fog volume material is drawn on nothing else; otherwise usage is marked, or it's an engine material
+    private static string PrimitiveProblem(IEntry material, PackageCache cache, string usage, string primitive)
     {
         if (BaseMaterial(material, cache, out _, out var baseMaterial) is { } problem) return problem;
         string name = material.ObjectName.Instanced;
         if (Flag(baseMaterial, "bUsedWithDecals", cache) || Flag(baseMaterial, "bUsedWithFogVolumes", cache))
-            return $"{name} is a decal or fog volume material, which the game won't draw on a spline mesh.";
-        if (Flag(baseMaterial, "bUsedWithSplineMeshes", cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return null;
-        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithSplineMeshes. The game will render it with UE3's default material instead.";
+            return $"{name} is a decal or fog volume material, which the game won't draw on {primitive}.";
+        if (Flag(baseMaterial, usage, cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return null;
+        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked {usage}. The game will render it with UE3's default material instead.";
     }
 
     /// <summary>

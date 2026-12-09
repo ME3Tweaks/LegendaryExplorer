@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
+             xmlns:local="clr-namespace:LegendaryExplorer.Tools.LevelEditor"
              xmlns:fa="http://schemas.fontawesome.com/icons/">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -16,18 +17,24 @@
             <ItemsControl.ItemTemplate><DataTemplate>
                 <StackPanel Margin="0,0,0,8">
                     <TextBlock Text="{Binding MeshLabel}" Style="{StaticResource EditorSectionLabel}"/>
-                    <StackPanel Visibility="{Binding CanChooseMesh, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <TextBlock Text="{Binding MeshName, StringFormat='StaticMesh: {0}'}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding ChosenMeshNote}" Foreground="{StaticResource EditorDirty}" FontSize="11" TextWrapping="Wrap"
-                                   Visibility="{Binding ChosenMeshNote, Converter={StaticResource NullVisibilityConverter}}"/>
-                        <WrapPanel Margin="0,4,0,0">
-                            <Button Content="Choose mesh…" Click="ChooseMesh_Click" Margin="0,0,4,0" IsEnabled="{Binding CanChangeMesh, Converter={StaticResource BoolEnabledConverter}}"
-                                    ToolTip="Change the static mesh. Material overrides are retained. Baked lighting is lost, as it was made for the old mesh."/>
-                            <Button Content="Revert" Click="RevertMesh_Click" IsEnabled="{Binding HasChosenMesh, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Draw its own mesh again: the committed one, or for a new actor, the one it was placed with."/>
-                        </WrapPanel>
-                    </StackPanel>
-                    <TextBlock Text="{Binding MeshName, StringFormat='StaticMesh: {0}'}" TextWrapping="Wrap"
-                               Visibility="{Binding CanChooseMesh, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
+                    <TextBlock TextWrapping="Wrap"><Run Text="{Binding MeshPropertyName, Mode=OneWay}"/>: <Run Text="{Binding MeshName, Mode=OneWay}"/></TextBlock>
+                    <!-- A static mesh's mesh can be chosen (StaticMeshComponentProxy.CanChooseMesh); other meshes have nothing here -->
+                    <ContentControl Content="{Binding}" Focusable="False">
+                        <ContentControl.Resources>
+                            <DataTemplate DataType="{x:Type local:MeshComponentProxy}"/>
+                            <DataTemplate DataType="{x:Type local:StaticMeshComponentProxy}">
+                                <StackPanel Visibility="{Binding CanChooseMesh, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding ChosenMeshNote}" Foreground="{StaticResource EditorDirty}" FontSize="11" TextWrapping="Wrap"
+                                               Visibility="{Binding ChosenMeshNote, Converter={StaticResource NullVisibilityConverter}}"/>
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <Button Content="Choose mesh…" Click="ChooseMesh_Click" Margin="0,0,4,0" IsEnabled="{Binding CanChangeMesh, Converter={StaticResource BoolEnabledConverter}}"
+                                                ToolTip="Change the static mesh. Material overrides are retained. Baked lighting is lost, as it was made for the old mesh."/>
+                                        <Button Content="Revert" Click="RevertMesh_Click" IsEnabled="{Binding HasChosenMesh, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Draw its own mesh again: the committed one, or for a new actor, the one it was placed with."/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ContentControl.Resources>
+                    </ContentControl>
                     <StackPanel Visibility="{Binding CanChooseMaterials, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,8,0,0">
                         <TextBlock Text="Material Overrides" Style="{StaticResource EditorSectionLabel}"/>
                         <ItemsControl ItemsSource="{Binding MaterialSlots}" Grid.IsSharedSizeScope="True">
@@ -85,7 +92,7 @@
                                                 <fa:ImageAwesome Icon="Solid_SlidersH" Width="11" Foreground="{StaticResource EditorText}"/>
                                             </Button>
                                             <Button Click="ChooseMaterial_Click" Style="{StaticResource EditorCompactButton}" Margin="0,0,3,0" AutomationProperties.Name="Choose material"
-                                                    ToolTip="Choose a material for this slot. Only materials the game draws on a static mesh are offered."
+                                                    ToolTip="Choose a material for this slot. Only materials the game draws on this mesh are offered."
                                                     Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibilityConverter}}"
                                                     IsEnabled="{Binding CanChoose, Converter={StaticResource BoolEnabledConverter}}">
                                                 <fa:ImageAwesome Icon="Solid_FolderOpen" Width="11" Foreground="{StaticResource EditorText}"/>

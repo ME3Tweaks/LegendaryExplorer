@@ -454,7 +454,7 @@ public static class ActorCloning
                 _ => new ActorCloneProxy(editor, record, properties, source, saved, isMember: memberOf is not null,
                     loadPreview: !destination.IsCapture || source.Components.OfType<MeshComponentProxy>().Any(m =>
                         m.ExistingLighting is { HasChanges: true }
-                        || m is StaticMeshComponentProxy { HasChosenMesh: true } or StaticMeshComponentProxy { HasChosenMaterials: true }))
+                        || m is StaticMeshComponentProxy { HasChosenMesh: true } || m.HasChosenMaterials))
                     { CloneSource = saved, CloneCollection = collection }
             };
         }
@@ -514,15 +514,17 @@ public static class ActorCloning
             if (lit) mesh.Lighting.Seed(counterpart.ExistingLighting);
             // Drawn with them, as a mesh is redrawn when its lighting is edited (LevelEditor.ApplyActorLightingEdits): its preview reads them into the
             // properties it's drawn with. Once, with its chosen mesh and materials (as its new package refers to them) if it has them
-            if (counterpart is StaticMeshComponentProxy pending && (pending.HasChosenMesh || pending.HasChosenMaterials))
+            var chosenMesh = (counterpart as StaticMeshComponentProxy)?.ChosenMesh;
+            if (chosenMesh is not null || counterpart is { HasChosenMaterials: true })
             {
-                var copied = mesh as StaticMeshComponentProxy;
-                if (pending.ChosenMesh is { } chosen && copied is not { CanChooseMesh: true })
-                    throw new InvalidOperationException($"{source.ActorName} can't be copied with its chosen mesh, {chosen.Name}: commit it first.");
-                if (pending.HasChosenMaterials && copied is not { CanChooseMaterials: true })
+                if (chosenMesh is not null && mesh is not StaticMeshComponentProxy { CanChooseMesh: true })
+                    throw new InvalidOperationException($"{source.ActorName} can't be copied with its chosen mesh, {chosenMesh.Name}: commit it first.");
+                if (counterpart.HasChosenMaterials && !mesh.CanChooseMaterials)
                     throw new InvalidOperationException($"{source.ActorName} can't be copied with its chosen materials: commit them first.");
                 var cache = copy.Editor.PackageCache;
-                copied.ShowChosen(pending.ChosenMesh?.In(destination.Package, cache), pending.ChosenMaterials?.Select(m => m?.In(destination.Package, cache)).ToList());
+                var materials = counterpart.ChosenMaterials?.Select(m => m?.In(destination.Package, cache)).ToList();
+                if (mesh is StaticMeshComponentProxy copied) copied.ShowChosen(chosenMesh?.In(destination.Package, cache), materials);
+                else mesh.ShowMaterials(materials);
             }
             else if (lit && !destination.IsCapture)
             {

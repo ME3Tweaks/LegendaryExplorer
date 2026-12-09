@@ -121,7 +121,7 @@ public partial class LevelEditor
     {
         var mesh = slot.Mesh;
         return new(mesh.Actor, slot.Material, $"slot {slot.Index} of {mesh.Actor.ActorName}", "Material",
-            mesh.HasStaticLighting ? ["bUsedWithStaticLighting"] : [],
+            mesh.NewMaterialUsage,
             material =>
             {
                 if (!MaterialChangeRefused(mesh)) ChangeMaterials(() => mesh.ChooseMaterial(slot.Index, material));

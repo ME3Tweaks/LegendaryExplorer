@@ -109,7 +109,7 @@ public abstract class MeshActorProxy : ActorProxy
         {
             // Chosen materials are its own Materials (an empty list too: its template's overrides are what it differs from)
             PropertyCollection values = [new ObjectProperty(CommittedMesh.EntryIn(Pcc), "StaticMesh")];
-            if (StaticMeshComponent.ChosenMaterials is { } materials) values.Add(StaticMeshChange.MaterialsProperty(materials, Pcc));
+            if (StaticMeshComponent.ChosenMaterials is { } materials) values.Add(MeshMaterialChange.MaterialsProperty(materials, Pcc));
             var component = NewComponent(componentTemplate, values,
                 LegendaryExplorerCore.Unreal.BinaryConverters.StaticMeshComponent.Create());
             StaticMeshComponent.ExistingLighting?.Write(component);

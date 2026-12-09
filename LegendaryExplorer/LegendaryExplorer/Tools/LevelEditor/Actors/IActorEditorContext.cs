@@ -40,8 +40,11 @@ public interface IActorEditorContext
     /// </summary>
     bool IsTerrainPreviewCompiling(ExportEntry terrain) => false;
 
-    /// <summary>A mesh component was given another mesh to draw, or its own again (<see cref="StaticMeshComponentProxy.ShowMesh"/>), by an edit or an undo step</summary>
-    void OnMeshChosen(StaticMeshComponentProxy mesh) { }
+    /// <summary>
+    /// A mesh component was given another mesh or other materials to draw, or its own again (<see cref="StaticMeshComponentProxy.ShowMesh"/>,
+    /// <see cref="MeshComponentProxy.ShowMaterials"/>), by an edit or an undo step
+    /// </summary>
+    void OnMeshChosen(MeshComponentProxy mesh) { }
 
     /// <summary>A loft point's uncommitted spline values changed</summary>
     void OnSplineEdited(SplineActorProxy actor, SplineLoftSettings before, SplineLoftSettings after, string property) { }

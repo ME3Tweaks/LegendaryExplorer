@@ -15,6 +15,8 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// </summary>
 public sealed class FoliageComponentProxy : MeshComponentProxy
 {
+    public override string MeshPropertyName => "InstanceStaticMesh";
+
     private PreviewMeshDependencies Dependencies;
     public int InstanceCount { get; private set; }
 

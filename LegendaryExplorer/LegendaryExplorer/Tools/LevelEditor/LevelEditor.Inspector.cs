@@ -134,10 +134,10 @@ public partial class LevelEditor
         UndoHistory.Push(new SplineSettingsAction(actor, before, after, "tangent"));
 
     /// <summary>
-    /// The selected actor's static mesh components whose materials can be chosen (<see cref="StaticMeshComponentProxy.CanChooseMaterials"/>), as can
-    /// every one's whose mesh can be (<see cref="StaticMeshComponentProxy.CanChooseMesh"/>)
+    /// The selected actor's mesh components whose materials can be chosen (<see cref="MeshComponentProxy.CanChooseMaterials"/>), as can every static
+    /// mesh's whose mesh can be (<see cref="StaticMeshComponentProxy.CanChooseMesh"/>)
     /// </summary>
-    public ObservableCollectionExtended<StaticMeshComponentProxy> SelectedMeshChoices { get; } = [];
+    public ObservableCollectionExtended<MeshComponentProxy> SelectedMeshChoices { get; } = [];
 
     private bool isMeshChoiceSelected;
     public bool IsMeshChoiceSelected
@@ -148,7 +148,7 @@ public partial class LevelEditor
 
     private void RefreshMeshChoices()
     {
-        List<StaticMeshComponentProxy> meshes = selectedActor?.Components.OfType<StaticMeshComponentProxy>().Where(m => m.CanChooseMaterials).ToList() ?? [];
+        List<MeshComponentProxy> meshes = selectedActor?.Components.OfType<MeshComponentProxy>().Where(m => m.CanChooseMaterials).ToList() ?? [];
         SelectedMeshChoices.ReplaceAll(meshes);
         IsMeshChoiceSelected = meshes.Count > 0;
     }
@@ -202,7 +202,7 @@ public partial class LevelEditor
         var mesh = slot.Mesh;
         var request = new AssetPickRequest($"Material for slot {slot.Index} of {mesh.Actor.ActorName}", mesh.Actor.Package, AssetKind.Material)
         {
-            Problem = (material, cache) => MaterialUsage.StaticMeshProblem(material, cache, mesh.HasStaticLighting)
+            Problem = mesh.MaterialProblem
         };
         // Asked again once it's picked: the picker is modal, so a preview refresh may have begun meanwhile
         UsePick(request, chosen =>
@@ -226,15 +226,15 @@ public partial class LevelEditor
     //Revert materials: the component's own overrides again
     internal void RevertMaterials_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: StaticMeshComponentProxy mesh } && !MaterialChangeRefused(mesh)) ChangeMaterials(mesh.RevertMaterials);
+        if (sender is Button { DataContext: MeshComponentProxy mesh } && !MaterialChangeRefused(mesh)) ChangeMaterials(mesh.RevertMaterials);
     }
 
-    private bool MaterialChangeRefused(StaticMeshComponentProxy mesh) => MeshEditRefused(mesh.MaterialChangeRefusal, "Materials");
+    private bool MaterialChangeRefused(MeshComponentProxy mesh) => MeshEditRefused(mesh.MaterialChangeRefusal, "Materials");
 
     private void ChangeMaterials(Func<IUndoAction> change) => ApplyMeshEdit(change, "Materials");
 
     //(by an edit or an undo step) the selected actor may draw another mesh, which other lights reach
-    void IActorEditorContext.OnMeshChosen(StaticMeshComponentProxy mesh) => LightDiagnosticsStale = true;
+    void IActorEditorContext.OnMeshChosen(MeshComponentProxy mesh) => LightDiagnosticsStale = true;
 
     internal void RefreshDecalFilter_Click(object sender, RoutedEventArgs e) => SelectedDecal?.RefreshFilterCandidates();
     internal void ClearDecalFilter_Click(object sender, RoutedEventArgs e) => SelectedDecal?.ClearFilter();

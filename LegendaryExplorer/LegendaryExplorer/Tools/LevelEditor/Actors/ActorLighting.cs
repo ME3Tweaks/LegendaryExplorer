@@ -48,15 +48,8 @@ public sealed class EditableActorLighting : NotifyPropertyChangedBase
     public string ComponentName => SavedComponent == Component ? $"{Component.ObjectName.Instanced} (#{Component.UIndex})"
         : $"copy of {SavedComponent.ObjectName.Instanced} (#{SavedComponent.UIndex})";
     public string ActorPropertyName => Mesh.ActorPropertyName ?? "Mesh component";
-    public string MeshName
-    {
-        get
-        {
-            // (with one chosen in place of its own, until a commit writes it)
-            if (Mesh is StaticMeshComponentProxy staticMesh) return staticMesh.MeshName;
-            return MeshComponentProxy.SavedMeshName(SavedComponent, Component.IsA("SkeletalMeshComponent") ? "SkeletalMesh" : "StaticMesh", Context.PackageCache);
-        }
-    }
+    /// <summary>Its mesh's, as it's shown until a commit (<see cref="MeshComponentProxy.MeshName"/>)</summary>
+    public string MeshName => Mesh.MeshName;
     internal void NotifyMeshName() => OnPropertyChanged(nameof(MeshName));
     public bool IsReadOnly => Mesh.Actor is null || Mesh.Actor.IsReadOnly;
     internal void NotifyReadOnlyChanged()

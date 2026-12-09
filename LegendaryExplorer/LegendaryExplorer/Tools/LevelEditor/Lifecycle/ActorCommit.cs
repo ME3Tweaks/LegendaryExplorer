@@ -56,7 +56,7 @@ public static class ActorCommit
                 // Chosen materials the game wouldn't draw aren't written: what decides that can change after they're chosen
                 foreach (var actor in committing)
                 {
-                    if (actor.Components.OfType<StaticMeshComponentProxy>().Select(m => m.ChosenMaterialProblem).FirstOrDefault(p => p is not null) is { } problem)
+                    if (actor.Components.OfType<MeshComponentProxy>().Select(m => m.ChosenMaterialProblem).FirstOrDefault(p => p is not null) is { } problem)
                         throw new InvalidOperationException($"{actor.ActorName}'s chosen materials: {problem}");
                 }
                 // Other files' assets are copied in before anything refers to them: those of a pasted copy's source's file from its snapshot, as the copy is
@@ -229,10 +229,10 @@ public static class ActorCommit
             foreach (var mesh in actor.LightingMeshes) mesh.ExistingLighting?.Write();
             // A chosen mesh is written to its saved component (a draft's new component is made with it, and its materials: MeshActorProxy.CommitChanges)
             // So are chosen materials, after it (the mesh's commit rewrites its properties)
-            foreach (var mesh in actor.Components.OfType<StaticMeshComponentProxy>().Where(m => !m.IsStandIn))
+            foreach (var mesh in actor.Components.OfType<MeshComponentProxy>().Where(m => !m.IsStandIn))
             {
-                if (mesh.ChosenMesh is not null) StaticMeshChange.Write(mesh.Export, mesh.ChosenMesh);
-                if (mesh.ChosenMaterials is not null) StaticMeshChange.WriteMaterials(mesh.Export, mesh.ChosenMaterials);
+                if (mesh is StaticMeshComponentProxy { ChosenMesh: { } chosen }) StaticMeshChange.Write(mesh.Export, chosen);
+                if (mesh.ChosenMaterials is not null) MeshMaterialChange.WriteMaterials(mesh.Export, mesh.ChosenMaterials);
             }
         }
         foreach (var collectionActor in collectionActorMap.Values)
