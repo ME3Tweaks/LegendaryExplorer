@@ -450,7 +450,10 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         public IMaterialShaderCompilerSession CreateTerrainSession(MaterialShaderCompileRequest request,
             Compiler.ResolvedTerrainCompilationInput terrainInput, LE3ShaderSourceSnapshot sources) =>
             new Session(request, new Compiler(terrainInput, getTextureMetadata: request.GetTextureMetadata,
-                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject), sources);
+                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject)
+            {
+                IndexNoneGame = request.IndexNoneGame
+            }, sources);
 
         private sealed class Session(MaterialShaderCompileRequest request, Compiler compiler,
             LE3ShaderSourceSnapshot sources) : IMaterialShaderCompilerSession

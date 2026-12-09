@@ -433,7 +433,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         if (!arrangePending || document == null) return;
         arrangePending = false;
-        if (document.IsStock) ArrangeGraph();
+        if (document.IsStock || document.Unarranged) ArrangeGraph();
         else if (document.HasSource) PositionAuthoredOutput();
         FrameGraph();
     }

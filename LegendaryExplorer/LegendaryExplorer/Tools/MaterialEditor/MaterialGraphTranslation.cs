@@ -79,11 +79,10 @@ internal static class MaterialGraphTranslation
             {
                 var wound = State.Nodes[i];
                 if (wound.ClassName != WoundClass) continue;
-                var constant = new Node(wound.Id, 0, "MaterialExpressionConstant4Vector", new PropertyCollection
+                State.Nodes[i] = Placed(new Node(wound.Id, 0, "MaterialExpressionConstant4Vector", new PropertyCollection
                 {
                     new FloatProperty(1, "R"), new FloatProperty(0, "G"), new FloatProperty(0, "B"), new FloatProperty(1, "A")
-                }) { Position = wound.Position };
-                State.Nodes[i] = constant;
+                }), PositionOf(wound));
                 // (an output of the wound only names the channels its input's mask takes from the vector: the constant has one output)
                 foreach (var input in Consumers(wound.Id))
                     if (input.Value?.GetProp<IntProperty>("OutputIndex") is { } outputIndex) outputIndex.Value = 0;
@@ -125,7 +124,7 @@ internal static class MaterialGraphTranslation
                     continue;
                 }
 
-                var at = sample.Position;
+                var at = PositionOf(sample);
                 var built = new Dictionary<int, int>();
                 foreach (var input in consumers)
                 {
@@ -148,7 +147,7 @@ internal static class MaterialGraphTranslation
         /// <summary>
         /// LE3 draws a material with static lighting on a lightmapped mesh only if it's used with that mesh's lightmaps, which LE1 and LE2 haven't
         /// a flag for: it falls back to the default material (UMaterial::CheckMaterialUsage). So one used with static lighting is used with both kinds.
-        /// LE1's and LE2's Material is used with static lighting by default, LE3's isn't: one that leaves it to its class is written as it is
+        /// LE1's and LE2's Material is used with static lighting by default, LE3's isn't: one that leaves it to its class is written as used with it
         /// </summary>
         public void AddLightMapUsages()
         {
@@ -185,8 +184,18 @@ internal static class MaterialGraphTranslation
         //the output of a texture sample that's its R channel (its outputs are its value, then R, G, B and A); 0, with an R mask, for one without
         private static int RChannelOutput(Node sample) => Compiler.GetOutputCount(sample.ClassName) == 5 ? 1 : 0;
 
+        //a node's saved position, which a node added for it is placed by; null if it has none, as an archived graph's haven't, so that the editor
+        //still arranges a graph whose nodes have none (MaterialGraphDocument.Unarranged)
+        private static Point? PositionOf(Node node) => node.HasPosition ? node.Position : null;
+
+        private static Node Placed(Node node, Point? at)
+        {
+            if (at is { } position) node.Position = position;
+            return node;
+        }
+
         //the sample's R, in each of width channels: the sample itself, masked, for one
-        private int Splat(Node sample, int width, Point at)
+        private int Splat(Node sample, int width, Point? at)
         {
             if (width == 1) return sample.Id;
             int two = Append(sample.Id, true, sample.Id, true, sample, at + new Vector(150, 0));
@@ -199,7 +208,7 @@ internal static class MaterialGraphTranslation
         }
 
         //the channels of LE3's value of a single-channel sample: the sample's R, then the unpacked 0 of G and B, and 1 of A
-        private int Fill(Node sample, int channels, float[] min, float[] max, Point at)
+        private int Fill(Node sample, int channels, float[] min, float[] max, Point? at)
         {
             int value = 0;
             bool valueIsSample = false;
@@ -212,8 +221,8 @@ internal static class MaterialGraphTranslation
                 if (partIsSample) part = sample.Id;
                 else
                 {
-                    part = Add(new Node(NextId++, 0, "MaterialExpressionConstant", new PropertyCollection { new FloatProperty(c == 3 ? max[3] : min[c], "R") })
-                    { Position = x });
+                    part = Add(Placed(new Node(NextId++, 0, "MaterialExpressionConstant", new PropertyCollection { new FloatProperty(c == 3 ? max[3] : min[c], "R") }),
+                        x));
                     x += new Vector(0, 60);
                 }
                 if (value == 0)
@@ -231,9 +240,9 @@ internal static class MaterialGraphTranslation
         }
 
         //an AppendVector of a and b, each of which is the sample's R where it's the sample
-        private int Append(int a, bool aIsSample, int b, bool bIsSample, Node sample, Point at)
+        private int Append(int a, bool aIsSample, int b, bool bIsSample, Node sample, Point? at)
         {
-            var node = new Node(NextId++, 0, "MaterialExpressionAppendVector", []) { Position = at };
+            var node = Placed(new Node(NextId++, 0, "MaterialExpressionAppendVector", []), at);
             Wire(node, "A", a, aIsSample, sample);
             Wire(node, "B", b, bIsSample, sample);
             return Add(node);

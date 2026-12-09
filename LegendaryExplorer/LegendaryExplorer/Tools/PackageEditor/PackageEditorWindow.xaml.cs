@@ -4024,7 +4024,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     return;
                 }
 
-                var portingOption = TreeMergeDialog.GetMergeType(sourceWindow, this, sourceItem, targetItem, Pcc.Game);
+                var portingOption = TreeMergeDialog.GetMergeType(sourceWindow, this, sourceItem, targetItem, Pcc.Game, out bool rebuildMaterials);
 
                 if (portingOption.PortingOptionChosen == EntryImporter.PortingOption.Cancel)
                 {
@@ -4093,11 +4093,16 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 //sw.Start();
 
                 int numExports = Pcc.ExportCount;
+                var portErrors = new List<string>();
                 //Import!
-                var rop = new RelinkerOptionsPackage
+                using var portCache = new PackageCache();
+                using var rop = new RelinkerOptionsPackage
                 {
+                    ErrorOccurredCallback = portErrors.Add,
+                    // (they're rebuilt below, which reports what can't be)
+                    ForceAllowMaterialPorting = rebuildMaterials,
                     IsCrossGame = sourceEntry.Game != targetItem.Game && sourceEntry.Game != MEGame.UDK,
-                    Cache = new PackageCache(),
+                    Cache = portCache,
                     TargetGameDonorDB = objectDB,
                     ImportExportDependencies = portingOption.PortingOptionChosen is EntryImporter.PortingOption.CloneAllDependencies
                         or EntryImporter.PortingOption.ReplaceSingularWithRelink,
@@ -4138,17 +4143,48 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 //sw.Stop();
                 //MessageBox.Show($"Took {sw.ElapsedMilliseconds}ms");
                 //MeasureProfiler.SaveData(); // End profiling
-                if ((relinkResults?.Count ?? 0) > 0)
+                relinkResults = [.. portErrors.Select(message => new EntryStringPair(message)), .. relinkResults ?? []];
+                string rebuilt = "";
+                // (what the port made, and what Replace data replaced)
+                var made = Pcc.Exports.Skip(numExports).ToList();
+                if (portingOption.PortingOptionChosen is EntryImporter.PortingOption.ReplaceSingular or EntryImporter.PortingOption.ReplaceSingularWithRelink &&
+                    targetLinkEntry is ExportEntry replaced)
+                    made.Add(replaced);
+                if (rebuildMaterials && CrossGameMaterialRebuild.Find(Pcc, rop, made) is { } rebuild)
+                {
+                    using (rebuild)
+                    {
+                        string stopped = "stopped";
+                        try
+                        {
+                            if (rebuild.Outcomes.Count < rebuild.Count && !ShaderBuildDialog.Run(this, "Rebuilding ported materials", rebuild.RunAsync))
+                                stopped = "was cancelled";
+                        }
+                        catch (Exception error) when (error is not OutOfMemoryException)
+                        {
+                            relinkResults.Add(new EntryStringPair($"Rebuilding ported materials stopped: {error.Message}"));
+                        }
+                        foreach (var (ported, problem) in rebuild.Outcomes.Where(o => o.Problem != null))
+                            relinkResults.Add(new EntryStringPair(ported, $"Shaders not rebuilt: {ported.InstancedFullPath}: {problem}"));
+                        var unreached = rebuild.Unreached.ToList();
+                        foreach (var ported in unreached)
+                            relinkResults.Add(new EntryStringPair(ported, $"Shaders not rebuilt: {ported.InstancedFullPath}: the rebuild {stopped} before reaching it."));
+                        int done = rebuild.Outcomes.Count(o => o.Problem == null), left = unreached.Count;
+                        rebuilt = $"\n\nRebuilt the shaders of {done} of the {rebuild.Count} materials, instances and terrains ported from {sourceEntry.Game}." +
+                                  (left == 0 ? "" : $" {left} {(left == 1 ? "wasn't" : "weren't")} reached: the rebuild {stopped}.");
+                    }
+                }
+                if (relinkResults.Count > 0)
                 {
                     var ld = new ListDialog(relinkResults, "Relink report",
-                        "The following items reported relinking issues.", this)
+                        "The following items reported relinking issues." + rebuilt, this)
                     { DoubleClickEntryHandler = entryDoubleClick };
                     ld.Show();
                 }
                 else
                 {
                     MessageBox.Show(
-                        "Items have been ported and relinked with no reported issues.\nNote that this does not mean all binary properties were relinked, only supported ones were.");
+                        "Items have been ported and relinked with no reported issues." + rebuilt);
                 }
 
                 RefreshView();

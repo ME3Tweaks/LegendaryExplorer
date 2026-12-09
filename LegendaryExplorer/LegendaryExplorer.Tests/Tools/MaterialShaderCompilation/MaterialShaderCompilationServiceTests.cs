@@ -90,6 +90,7 @@ public class MaterialShaderCompilationServiceTests
         public int CreateSessionCalls;
         public MaterialShaderCompileRequest LastRequest;
         public Compiler.ResolvedMaterialCompilationInput LastInput;
+        public Compiler.ResolvedTerrainCompilationInput LastTerrainInput;
         public LE3ShaderSourceSnapshot LastSources;
         public Func<IMaterialShaderCompilerSession> OnCreate;
 
@@ -98,6 +99,14 @@ public class MaterialShaderCompilationServiceTests
         {
             CreateSessionCalls++;
             LastRequest = request; LastInput = input; LastSources = sources;
+            return OnCreate != null ? OnCreate() : Session;
+        }
+
+        public IMaterialShaderCompilerSession CreateTerrainSession(MaterialShaderCompileRequest request,
+            Compiler.ResolvedTerrainCompilationInput terrainInput, LE3ShaderSourceSnapshot sources)
+        {
+            CreateSessionCalls++;
+            LastRequest = request; LastTerrainInput = terrainInput; LastSources = sources;
             return OnCreate != null ? OnCreate() : Session;
         }
     }
@@ -220,7 +229,7 @@ public class MaterialShaderCompilationServiceTests
     [TestMethod]
     [DataRow(MEGame.ME3)]
     [DataRow(MEGame.ME2)]
-    [DataRow(MEGame.LE1)]
+    [DataRow(MEGame.ME1)]
     public async Task UnsupportedGameMaterial_IsUnsupported(MEGame game)
     {
         var probe = new Probe();
@@ -233,11 +242,13 @@ public class MaterialShaderCompilationServiceTests
     }
 
     [TestMethod]
-    public async Task LE2Material_IsSupported()
+    [DataRow(MEGame.LE1)]
+    [DataRow(MEGame.LE2)]
+    public async Task LE1AndLE2Material_IsSupported(MEGame game)
     {
         var probe = new Probe();
         var backend = new FakeBackend();
-        var result = await Enabled(backend).CompileMaterialAsync(Request(CreateMaterial(MEGame.LE2), probe));
+        var result = await Enabled(backend).CompileMaterialAsync(Request(CreateMaterial(game), probe));
         Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome);
         Assert.AreEqual(1, backend.CreateSessionCalls);
     }
@@ -1429,6 +1440,157 @@ public class MaterialShaderCompilationServiceTests
         Assert.AreEqual(MaterialShaderCompilePhase.Compilation, result.Phase);
         Assert.IsLessThan(20, session.Started);
         Assert.IsNull(result.Exception);
+    }
+
+    [TestMethod]
+    public async Task TerrainRequest_DefaultsFriendlyNameAndResourceAndInvokesTerrainBackend()
+    {
+        var probe = new Probe();
+        var backend = new FakeBackend();
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TerrainSvc.pcc", MEGame.LE1);
+        var mat = pkg.CreateExport("LayerMat", "Material", indexed: false);
+        var layer = new Compiler.ResolvedTerrainLayer(0, "Rock_TM", Compiler.TerrainMaterialMapping.Default,
+            new Compiler.ResolvedMaterialCompilationInput(mat));
+        var terrainInput = new Compiler.ResolvedTerrainCompilationInput(MEGame.LE1,
+            new TerrainMaterialMask { NumBits = 1, BitMask = 1 }, [layer]);
+        var request = new MaterialShaderCompileRequest
+        {
+            TerrainInput = terrainInput,
+            ResourceId = Guid.NewGuid(),
+            SourceProvider = () => { probe.SourceProviderCalls++; return probe.Snapshot; },
+            GetTextureMetadata = _ => { probe.MetadataCalls++; return null; }
+        };
+
+        var result = await Enabled(backend).CompileMaterialAsync(request);
+
+        Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome);
+        Assert.AreEqual(1, backend.CreateSessionCalls);
+        Assert.AreSame(terrainInput, backend.LastTerrainInput);
+        Assert.AreEqual("TerrainMaterialResource:Rock_TM", backend.LastRequest.FriendlyName);
+        Assert.IsNotNull(backend.LastRequest.Resource);
+    }
+
+    [TestMethod]
+    public async Task TerrainRequest_WithBothMaterialAndTerrainInput_FailsInValidation()
+    {
+        var probe = new Probe();
+        var backend = new FakeBackend();
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TerrainSvcConflict.pcc", MEGame.LE1);
+        var mat = pkg.CreateExport("LayerMat", "Material", indexed: false);
+        var terrainInput = new Compiler.ResolvedTerrainCompilationInput(MEGame.LE1,
+            new TerrainMaterialMask { NumBits = 1, BitMask = 1 },
+            [new Compiler.ResolvedTerrainLayer(0, "Rock_TM", Compiler.TerrainMaterialMapping.Default, new Compiler.ResolvedMaterialCompilationInput(mat))]);
+        var request = Request(mat, probe) with { TerrainInput = terrainInput };
+
+        var result = await Enabled(backend).CompileMaterialAsync(request);
+
+        Assert.AreEqual(MaterialShaderCompileOutcome.Failed, result.Outcome);
+        Assert.AreEqual(MaterialShaderCompilePhase.Validation, result.Phase);
+        Assert.AreEqual(0, backend.CreateSessionCalls);
+    }
+
+    [TestMethod]
+    public async Task TerrainRequest_WhitespaceFriendlyName_DefaultsToTerrainName()
+    {
+        var probe = new Probe();
+        var backend = new FakeBackend();
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TerrainSvcWs.pcc", MEGame.LE1);
+        var mat = pkg.CreateExport("LayerMat", "Material", indexed: false);
+        var terrainInput = new Compiler.ResolvedTerrainCompilationInput(MEGame.LE1,
+            new TerrainMaterialMask { NumBits = 1, BitMask = 1 },
+            [new Compiler.ResolvedTerrainLayer(0, "Snow_TM", Compiler.TerrainMaterialMapping.Default, new Compiler.ResolvedMaterialCompilationInput(mat))]);
+        var request = new MaterialShaderCompileRequest
+        {
+            TerrainInput = terrainInput,
+            ResourceId = Guid.NewGuid(),
+            FriendlyName = "   ",
+            SourceProvider = () => probe.Snapshot,
+            GetTextureMetadata = _ => null
+        };
+
+        var result = await Enabled(backend).CompileMaterialAsync(request);
+
+        Assert.AreEqual(MaterialShaderCompileOutcome.SucceededFragment, result.Outcome);
+        Assert.AreEqual("TerrainMaterialResource:Snow_TM", backend.LastRequest.FriendlyName);
+    }
+
+    [TestMethod]
+    public async Task TerrainRequest_RejectsDefaultTexturesAndCustomResourceShouldCache()
+    {
+        var probe = new Probe();
+        var backend = new FakeBackend();
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TerrainSvcInvalid.pcc", MEGame.LE2);
+        var mat = pkg.CreateExport("LayerMat", "Material", indexed: false);
+        var tex = pkg.CreateExport("DefaultTex", "Texture2D", indexed: false);
+        var terrainInput = new Compiler.ResolvedTerrainCompilationInput(MEGame.LE2,
+            new TerrainMaterialMask { NumBits = 1, BitMask = 1 },
+            [new Compiler.ResolvedTerrainLayer(0, "Rock_TM", Compiler.TerrainMaterialMapping.Default, new Compiler.ResolvedMaterialCompilationInput(mat))]);
+        var baseReq = new MaterialShaderCompileRequest
+        {
+            TerrainInput = terrainInput,
+            ResourceId = Guid.NewGuid(),
+            SourceProvider = () => probe.Snapshot,
+            GetTextureMetadata = _ => null
+        };
+
+        foreach (var bad in new[]
+        {
+            baseReq with { EngineDefaultTexture = tex },
+            baseReq with { WorldDefaultTexture = tex },
+            baseReq with { MaterialResourceShouldCache = (_, _) => true },
+        })
+        {
+            var result = await Enabled(backend).CompileMaterialAsync(bad);
+            Assert.AreEqual(MaterialShaderCompileOutcome.Failed, result.Outcome);
+            Assert.AreEqual(MaterialShaderCompilePhase.Validation, result.Phase);
+        }
+        Assert.AreEqual(0, backend.CreateSessionCalls);
+    }
+
+    [TestMethod]
+    public void TerrainRequest_RealBackend_TranslatesPlansAndCompilesTerrainSession()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TerrainRealBackend.pcc", MEGame.LE1);
+        var terrain = pkg.CreateExport("Terrain_0", "Terrain", indexed: false);
+        var mat = pkg.CreateExport("LayerMat", "Material", indexed: false);
+        var terrainInput = new Compiler.ResolvedTerrainCompilationInput(MEGame.LE1,
+            new TerrainMaterialMask { NumBits = 1, BitMask = 1 },
+            [new Compiler.ResolvedTerrainLayer(0, "Grass_TM", Compiler.TerrainMaterialMapping.Default, new Compiler.ResolvedMaterialCompilationInput(mat))]);
+
+        var snapshot = new LE3ShaderSourceSnapshot(new Dictionary<string, string>
+        {
+            ["MaterialTemplate.usf"] = "%u\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n#line %u\n",
+            ["TerrainVertexFactory.usf"] = "// fixture",
+            ["BasePassVertexShader.usf"] = "float4x4 LocalToWorld; float4 Main(float4 p:POSITION):SV_Position { return mul(LocalToWorld, p); }",
+            ["BasePassPixelShader.usf"] = "float4 Main():SV_Target0 { return float4(1,1,1,1); }"
+        });
+
+        var request = new MaterialShaderCompileRequest
+        {
+            TerrainInput = terrainInput,
+            Resource = MaterialResource.Create(),
+            ResourceId = Guid.NewGuid(),
+            FriendlyName = terrainInput.FriendlyName,
+            SourceProvider = () => snapshot,
+            GetTextureMetadata = _ => new Compiler.TextureCompilationMetadata(Compiler.TextureDimension.Texture2D)
+        };
+
+        var backend = new LE3MaterialShaderCompilerBackend();
+        var session = backend.CreateTerrainSession(request, terrainInput, snapshot);
+        var translated = session.Translate();
+        Assert.IsTrue(translated.Success, string.Join("; ", translated.Errors));
+        var planned = session.Plan();
+        Assert.IsTrue(planned.Success, string.Join("; ", planned.Errors));
+        // (an LE1 terrain resource's complete shader set: TerrainMaterialBuildGameData.RebuildsShippingTerrain finds 35 in a shipping one's map)
+        Assert.HasCount(35, session.PlannedTargets);
+        Assert.IsTrue(session.PlannedTargets.All(t => t.EndsWith("/ FTerrainVertexFactory", StringComparison.Ordinal)));
+
+        int vsIndex = session.PlannedTargets.ToList().IndexOf("TBasePassVertexShaderFNoLightMapPolicyFNoDensityPolicy / FTerrainVertexFactory");
+        int psIndex = session.PlannedTargets.ToList().IndexOf("TBasePassPixelShaderFNoLightMapPolicyNoSkyLight / FTerrainVertexFactory");
+        Assert.IsGreaterThanOrEqualTo(0, vsIndex);
+        Assert.IsGreaterThanOrEqualTo(0, psIndex);
+        Assert.IsTrue(session.CompileJob(vsIndex).Success);
+        Assert.IsTrue(session.CompileJob(psIndex).Success);
     }
 
     #endregion

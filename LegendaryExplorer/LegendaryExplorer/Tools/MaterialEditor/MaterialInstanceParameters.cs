@@ -451,7 +451,7 @@ internal static class MaterialInstanceParameters
             Class = EngineClass(destination, className)
         };
         instance.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
-        destination.AddExport(instance);
+        instance = TrashRecycling.Add(instance);
         instance.WriteProperty(new ObjectProperty(parent.UIndex, "Parent"));
         edit.Complete();
         return instance;
@@ -631,7 +631,6 @@ internal static class MaterialInstanceParameters
             properties.Add(copy);
         }
         target.WriteProperties(properties);
-        if (newName != null) source.FileRef.AddExport(target);
-        return target;
+        return newName != null ? TrashRecycling.Add(target) : target;
     }
 }

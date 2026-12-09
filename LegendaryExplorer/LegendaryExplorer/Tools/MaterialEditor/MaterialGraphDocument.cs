@@ -146,6 +146,12 @@ internal sealed class MaterialGraphDocument : IDisposable
     public bool HasSource => originalIndex != 0;
     internal int SourceIndex => originalIndex;
     public bool GraphAvailable { get; }
+
+    /// <summary>
+    /// Whether the graph's nodes have no saved positions, as an archived graph's haven't, nor one written from it (a cross-game port's): the editor
+    /// arranges them when it opens it. (Where only some have none, those are placed in a grid)
+    /// </summary>
+    public bool Unarranged { get; }
     public bool IsInstance => IsInstanceClass(ClassName, Game);
     public bool IsDecal { get; }
     public bool IsMaterialEffect { get; }
@@ -244,11 +250,7 @@ internal sealed class MaterialGraphDocument : IDisposable
                     continue;
                 }
                 var node = new Node(reference.Value, reference.Value, expression.ClassName, expression.GetProperties().DeepClone());
-                if (node.HasPosition)
-                    anyNodeHasPosition = true;
-                // Preserve authored positions. The editor arranges archived graphs after measuring their nodes.
-                else if (!IsStock)
-                    node.Position = new((nodes.Count / 9) * 290, (nodes.Count % 9) * 155);
+                anyNodeHasPosition |= node.HasPosition;
                 nodes.Add(node);
             }
         }
@@ -272,13 +274,17 @@ internal sealed class MaterialGraphDocument : IDisposable
                 if (!indices.Add(reference.Value))
                     continue;
                 var node = new Node(reference.Value, reference.Value, comment.ClassName, comment.GetProperties().DeepClone());
-                if (node.HasPosition)
-                    anyNodeHasPosition = true;
-                else if (!IsStock)
-                    node.Position = new((nodes.Count / 9) * 290, (nodes.Count % 9) * 155);
+                anyNodeHasPosition |= node.HasPosition;
                 nodes.Add(node);
             }
         }
+
+        // Authored positions are kept. A graph with none, the editor arranges after measuring its nodes (Unarranged).
+        Unarranged = nodes.Count > 0 && !anyNodeHasPosition;
+        if (anyNodeHasPosition && !IsStock)
+            for (int i = 0; i < nodes.Count; i++)
+                if (!nodes[i].HasPosition)
+                    nodes[i].Position = new((i / 9) * 290, (i % 9) * 155);
 
         var rootNode = new Node(0, 0, ClassName, props);
         if (IsStock)
@@ -644,14 +650,14 @@ internal sealed class MaterialGraphDocument : IDisposable
         {
             var target = CopyTarget(destination, source, newName, out bool ownForcedExport);
             var parent = target.CreateParent(destination);
-            material = source?.Clone(newParentUIndex: parent?.UIndex ?? 0)
-                       ?? destination.CreateExport(target.ObjectName, ClassName, parent, indexed: false);
             if (source != null)
             {
-                material.ObjectName = target.ObjectName;
-                material.SetForcedExportFlag(ownForcedExport);
-                destination.AddExport(material);
+                var clone = source.Clone(newParentUIndex: parent?.UIndex ?? 0);
+                clone.ObjectName = target.ObjectName;
+                clone.SetForcedExportFlag(ownForcedExport);
+                material = TrashRecycling.Add(clone);
             }
+            else material = TrashRecycling.Create(destination, target.ObjectName, ClassName, parent);
             material.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
             if (source == null)
                 material.WriteBinary(Material.Create());
@@ -667,7 +673,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
 
         using var assetSources = new PackageCache();
-        var byNode = WriteExpressions(destination, destination, state, material, inPlace: !copy, entry => entry.UIndex,
+        var byNode = WriteExpressions(destination, destination, state, material, inPlace: !copy, recycleTrash: true, entry => entry.UIndex,
             (import, path) => destination.GetEntryOrAddImport(path, import.ClassName, import.PackageFile).UIndex,
             asset => AssetPorting.Copy(asset, destination, assetSources).UIndex);
         var kept = byNode.Values.ToHashSet();
@@ -707,7 +713,7 @@ internal sealed class MaterialGraphDocument : IDisposable
         var material = target.CreateExport(name, ClassName, parent, indexed: false);
         material.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
         material.SetForcedExportFlag(ownForcedExport);
-        var byNode = WriteExpressions(home, target, state, material, inPlace: false, entry => mirror.Bring(entry).UIndex,
+        var byNode = WriteExpressions(home, target, state, material, inPlace: false, recycleTrash: false, entry => mirror.Bring(entry).UIndex,
             (import, _) => AssetPorting.ImportOf(import, target).UIndex, asset => mirror.Bring(asset).UIndex);
         // The source's compiled resource is what the compiler starts from, as a copy in its own package would be. Its references to the source's
         // expressions are to those written from them (or none, for one the draft hasn't got); the rest are brought in.
@@ -753,10 +759,13 @@ internal sealed class MaterialGraphDocument : IDisposable
             return counterpart.UIndex;
         }
 
-        // (trashed first, so the expressions written are named as their sources are)
+        // (trashed first, so the expressions written are named as their sources are, and are made from them)
         var replaced = SourceExports(ported).Skip(1).ToArray();
-        if (replaced.Length != 0) EntryPruner.TrashEntriesAndDescendants(replaced);
-        WriteExpressions(homePackage, target, state, ported, inPlace: false, Place, (import, _) => Place(import),
+        if (replaced.Length != 0)
+        {
+            EntryPruner.TrashEntriesAndDescendants(replaced);
+        }
+        WriteExpressions(homePackage, target, state, ported, inPlace: false, recycleTrash: true, Place, (import, _) => Place(import),
             asset => Place(asset.Find(assetPreviews) ?? throw new InvalidDataException("A chosen asset of the draft is missing.")));
         return ported;
     }
@@ -806,8 +815,9 @@ internal sealed class MaterialGraphDocument : IDisposable
     /// graph that home hasn't got as <paramref name="addImport"/> adds them
     /// </summary>
     /// <param name="inPlace">Whether the material is its source, whose expressions are written in place</param>
+    /// <param name="recycleTrash">Whether the expressions made are made from target's trash, where it has some (<see cref="TrashRecycling"/>)</param>
     private Dictionary<int, ExportEntry> WriteExpressions(IMEPackage home, IMEPackage target, State state, ExportEntry material, bool inPlace,
-        Func<IEntry, int> place, Func<ImportEntry, string, int> addImport, Func<AssetReference, int> copyAsset)
+        bool recycleTrash, Func<IEntry, int> place, Func<ImportEntry, string, int> addImport, Func<AssetReference, int> copyAsset)
     {
         var byNode = new Dictionary<int, ExportEntry>();
         foreach (var node in state.Nodes)
@@ -820,14 +830,16 @@ internal sealed class MaterialGraphDocument : IDisposable
                 entry = original;
             else if (original != null && !IsStock && target == home && original.ClassName == node.ClassName)
             {
-                entry = original.Clone(newParentUIndex: material.UIndex);
-                entry.ObjectName = UniqueChildName(material, original.ObjectName);
-                target.AddExport(entry);
+                var clone = original.Clone(newParentUIndex: material.UIndex);
+                clone.ObjectName = UniqueChildName(material, original.ObjectName);
+                if (recycleTrash) entry = TrashRecycling.Add(clone);
+                else target.AddExport(entry = clone);
             }
             else
             {
                 var name = UniqueChildName(material, original != null && original.ClassName == node.ClassName ? original.ObjectName : new NameReference(node.ClassName));
-                entry = target.CreateExport(name, node.ClassName, material, indexed: false);
+                entry = recycleTrash ? TrashRecycling.Create(target, name, node.ClassName, material)
+                    : target.CreateExport(name, node.ClassName, material, indexed: false);
             }
             byNode.Add(node.Id, entry);
         }

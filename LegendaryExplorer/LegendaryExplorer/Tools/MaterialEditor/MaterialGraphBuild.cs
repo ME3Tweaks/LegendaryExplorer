@@ -71,6 +71,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     private readonly string newName;
     private readonly MaterialGraphBuildScope scope;
     private readonly MirrorPackage mirror;
+    private readonly MEGame? indexNoneGame;
+    private readonly bool withTerrains;
     private readonly List<CompiledResource> resources = [];
     //the mirror's copies of the package's instances this recompiles
     private readonly List<ExportEntry> instanceCopies = [];
@@ -92,8 +94,10 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     public int TerrainCount => terrainBuild?.Terrains.Count ?? 0;
 
     private MaterialGraphBuild(MaterialGraphDocument document, MaterialGraphDocument.State graph, string newName, MaterialGraphBuildScope scope,
-        MirrorPackage mirror)
+        MirrorPackage mirror, MEGame? indexNoneGame, bool withTerrains)
     {
+        this.indexNoneGame = indexNoneGame;
+        this.withTerrains = withTerrains;
         this.document = document;
         this.graph = graph;
         this.newName = newName;
@@ -111,9 +115,14 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     /// Where the files <paramref name="destination"/> imports from (an instance's parents') are kept open between builds, which run one at a time, or
     /// null to open them for this one (<see cref="MirrorPackage.Loaded"/>)
     /// </param>
+    /// <param name="indexNoneGame">For a graph translated from another game (<see cref="MaterialGraphTranslation"/>): that game, which it's compiled as
+    /// compiling what yields nothing (<see cref="Compiler.IndexNoneGame"/>). Null for its own game's</param>
+    /// <param name="withTerrains">Whether an edit in place rebuilds the package's terrains that use it, as it otherwise must: false for a caller that
+    /// rebuilds them itself, once it's rebuilt each material they use</param>
     public static async Task<MaterialGraphBuild> CompileAsync(IMEPackage destination, MaterialGraphDocument document,
         MaterialGraphDocument.State graph, string newName, MaterialGraphBuildScope scope,
-        IProgress<string> progress, CancellationToken token, ImportedTextureCache importedTextures = null, PackageCache loadedFiles = null)
+        IProgress<string> progress, CancellationToken token, ImportedTextureCache importedTextures = null, PackageCache loadedFiles = null,
+        MEGame? indexNoneGame = null, bool withTerrains = true)
     {
         token.ThrowIfCancellationRequested();
         var shaderDirectory = MaterialShaderBuilds.FindShaderDirectory(destination.Game);
@@ -121,7 +130,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
             throw new DirectoryNotFoundException($"Set LEX's {destination.Game} installation path to compile materials.");
 
         // What's brought in is recompiled, so it needs none of its shader maps.
-        var build = new MaterialGraphBuild(document, graph, newName, scope, new MirrorPackage(destination, shaderMaps: false, loadedFiles));
+        var build = new MaterialGraphBuild(document, graph, newName, scope, new MirrorPackage(destination, shaderMaps: false, loadedFiles),
+            indexNoneGame, withTerrains);
         try
         {
             if (document.IsInstance) build.StageInstance(destination);
@@ -144,7 +154,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
     private async Task CompileTerrainsAsync(IMEPackage destination, ImportedTextureCache importedTextures, PackageCache loadedFiles, IProgress<string> progress,
         CancellationToken token)
     {
-        if (scope != MaterialGraphBuildScope.MaterialAndInstances || newName != null || document.IsInstance || !document.HasSource) return;
+        if (!withTerrains || scope != MaterialGraphBuildScope.MaterialAndInstances || newName != null || document.IsInstance || !document.HasSource) return;
         var terrains = TerrainMaterialBuild.TerrainsOf(destination).ToList();
         if (terrains.Count == 0) return;
         token.ThrowIfCancellationRequested();
@@ -153,7 +163,8 @@ internal sealed partial class MaterialGraphBuild : IDisposable
         var staged = TerrainMaterialBuild.Stage(destination, terrains, TerrainMaterialBuildScope.Full, new()
         {
             Drafts = new Dictionary<ExportEntry, TerrainMaterialBuild.Draft> { [source] = new(document, graph, baseId) },
-            ImportedTextures = importedTextures
+            ImportedTextures = importedTextures,
+            IndexNoneGame = indexNoneGame
         }, loadedFiles);
         // (no terrain uses it: there's nothing to install)
         if (staged.IsEmpty)
@@ -265,6 +276,7 @@ internal sealed partial class MaterialGraphBuild : IDisposable
                 Resource = resource,
                 ResourceId = id,
                 ResolvedStaticParameters = parameters,
+                IndexNoneGame = indexNoneGame,
                 FriendlyName = namedExport.MemoryFullPath,
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata,

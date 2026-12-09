@@ -270,7 +270,7 @@ namespace LegendaryExplorerCore.Shaders
         /// <param name="resolveTextureImport">Resolves an imported default texture to its loaded LE3 export so unpack properties can be read.</param>
         /// <param name="getTextureMetadata">Optional authoritative metadata provider for original texture references,
         /// including imports and unloaded exports. Called once per selected texture per translation. Null results
-        /// fail translation; no loaded-export/import-resolver fallback is used when this provider is supplied.</param>
+        /// fail translation (for an import, as one that doesn't resolve); no loaded-export/import-resolver fallback is used when this provider is supplied.</param>
         /// <param name="engineDefaultTexture">Optional resolved engine default texture reference in
         /// this graph's package table. Required by FluidNormal; metadata still comes from the normal provider.</param>
         /// <param name="worldDefaultTexture">Optional resolved world-info default texture reference
@@ -5751,7 +5751,9 @@ namespace LegendaryExplorerCore.Shaders
                     metadata = getTextureMetadata(texture);
                     if (metadata == null)
                     {
-                        errors.Add($"{source} has no compilation metadata for texture {texture.InstancedFullPath}; the supplied metadata provider must resolve it.");
+                        errors.Add(texture is ImportEntry
+                            ? $"{source} references texture {texture.InstancedFullPath}, an import that doesn't resolve."
+                            : $"{source} references texture {texture.InstancedFullPath}, whose compilation metadata couldn't be read.");
                         return null;
                     }
                 }

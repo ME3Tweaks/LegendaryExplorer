@@ -75,7 +75,7 @@ public class MaterialInstanceResolverTests
     [TestMethod]
     [DataRow(MEGame.ME3)]
     [DataRow(MEGame.ME2)]
-    [DataRow(MEGame.LE1)]
+    [DataRow(MEGame.ME1)]
     public void UnsupportedGameInstance_IsUnsupported(MEGame game)
     {
         using var package = F.NewPackage("Other.pcc", game);
@@ -89,23 +89,25 @@ public class MaterialInstanceResolverTests
     }
 
     [TestMethod]
-    public void LE2Instance_ResolvesSuccessfully_AndRejectsCrossGameImportedParent()
+    [DataRow(MEGame.LE1, MEGame.LE2)]
+    [DataRow(MEGame.LE2, MEGame.LE3)]
+    public void LE1AndLE2Instance_ResolvesSuccessfully_AndRejectsCrossGameImportedParent(MEGame game, MEGame otherGame)
     {
-        using var le2Package = F.NewPackage("LE2Materials.pcc", MEGame.LE2);
+        using var package = F.NewPackage($"{game}Materials.pcc", game);
         var baseId = Guid.NewGuid();
-        var material = F.BaseMaterial(le2Package, resourceId: baseId);
-        var mic = F.Instance(le2Package, "Mic", material);
+        var material = F.BaseMaterial(package, resourceId: baseId);
+        var mic = F.Instance(package, "Mic", material);
 
         var ok = Resolver().Resolve(mic);
         Assert.IsTrue(ok.Success);
         Assert.AreSame(material, ok.BaseMaterial);
 
-        // Cross-game imported parent (LE2 instance -> LE3 base material) must fail.
-        using var le3Other = F.NewPackage("Other.pcc", MEGame.LE3);
-        var le3Base = F.BaseMaterial(le3Other, "Base");
-        var import = le2Package.GetEntryOrAddImport("Base", "Material");
-        var crossGameMic = F.Instance(le2Package, "CrossGameMic", import);
-        var failed = Resolver(_ => le3Base).Resolve(crossGameMic);
+        // Cross-game imported parent must fail.
+        using var other = F.NewPackage("Other.pcc", otherGame);
+        var otherBase = F.BaseMaterial(other, "Base");
+        var import = package.GetEntryOrAddImport("Base", "Material");
+        var crossGameMic = F.Instance(package, "CrossGameMic", import);
+        var failed = Resolver(_ => otherBase).Resolve(crossGameMic);
         Assert.IsFalse(failed.Success);
         Assert.IsFalse(failed.IsUnsupported);
     }
