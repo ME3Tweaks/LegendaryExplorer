@@ -81,6 +81,9 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         /// import</summary>
         public Func<string, string, IEntry> ResolveDefaultObject { get; init; }
         public bool ResourceForcesFloatUsage { get; init; }
+        /// <summary>For a material ported from another game: that game, whose rules for what compiles to nothing it compiles by
+        /// (<see cref="Compiler.IndexNoneGame"/>). Null for its own game's</summary>
+        public MEGame? IndexNoneGame { get; init; }
         public Compiler.ShouldCacheEnvironmentContext EnvironmentContext { get; init; }
         /// <summary>Evidence-backed resource ShouldCache hook; null results mean unresolved.</summary>
         public Func<Compiler.ResolvedMaterialCompilationInput, Compiler.ShaderCompileTarget, bool?> MaterialResourceShouldCache { get; init; }
@@ -439,7 +442,10 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         public IMaterialShaderCompilerSession CreateSession(MaterialShaderCompileRequest request,
             Compiler.ResolvedMaterialCompilationInput input, LE3ShaderSourceSnapshot sources) =>
             new Session(request, new Compiler(input, getTextureMetadata: request.GetTextureMetadata,
-                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject), sources);
+                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject)
+            {
+                IndexNoneGame = request.IndexNoneGame
+            }, sources);
 
         public IMaterialShaderCompilerSession CreateTerrainSession(MaterialShaderCompileRequest request,
             Compiler.ResolvedTerrainCompilationInput terrainInput, LE3ShaderSourceSnapshot sources) =>

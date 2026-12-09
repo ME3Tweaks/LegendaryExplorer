@@ -68,6 +68,13 @@ namespace LegendaryExplorerCore.Shaders
         private readonly Func<IEntry, IReadOnlyList<IEntry>> getFontTexturePages;
         private readonly Func<string, string, IEntry> resolveDefaultObject;
 
+        /// <summary>
+        /// Whose rules decide what compiles to nothing (INDEX_NONE, which the material input then replaces with its default) where the compiler
+        /// otherwise reports an error: an AppendVector of more than 4 components, and a DepthBiasedBlend with no Bias. Null for the game compiled for.
+        /// A material ported from another game gives that game, so it compiles as it did there
+        /// </summary>
+        public MEGame? IndexNoneGame { get; init; }
+
         private static bool IsSupportedGame(MEGame game) => game.IsLEGame();
 
         private static bool IsSameGameFamily(MEGame a, MEGame b) => a == b || (a.IsLEGame3() && b.IsLEGame3());
@@ -2439,6 +2446,7 @@ namespace LegendaryExplorerCore.Shaders
             bool isTerrain = IsTerrainCompiler;
             if (isTerrain) includeMaterialResourceInputs = true;
             MEGame targetGame = TargetGame;
+            MEGame indexNoneGame = IndexNoneGame ?? targetGame;
             var graph = AnalyzeGraphCore(includeMaterialResourceInputs);
             var errors = new List<string>(graph.Errors);
             // By index in errors: the innermost expression compiling when it was reported (CompileExpression)
@@ -2958,7 +2966,7 @@ namespace LegendaryExplorerCore.Shaders
                     // Native yields MCT_Unknown (INDEX_NONE), not a truncated vector.
                     // Shipping LE2 materials rely on silent INDEX_NONE propagation falling back to the
                     // material property default; keep LE3 strict unless observed in LE3.
-                    if (targetGame is MEGame.LE1 or MEGame.LE2) return IndexNoneValue;
+                    if (indexNoneGame is MEGame.LE1 or MEGame.LE2) return IndexNoneValue;
                     errors.Add($"{source} AppendVector produces {width} components; only 2-4 are supported.");
                     return null;
                 }
@@ -3666,7 +3674,7 @@ namespace LegendaryExplorerCore.Shaders
                         // Surface that withheld native result as an actionable managed error.
                         if (blend && bias == null && properties.GetProp<StructProperty>("Bias")?.GetProp<ObjectProperty>("Expression")?.Value is null or 0)
                         {
-                            if (targetGame == MEGame.LE1) return IndexNoneValue;
+                            if (indexNoneGame == MEGame.LE1) return IndexNoneValue;
                             errors.Add(ExpressionLabel(expression) + ".Bias is not connected.");
                         }
                         if (alpha == null || bias == null || blend && rgb == null) return null;

@@ -604,6 +604,12 @@ internal sealed class MaterialGraphDocument : IDisposable
         return entry != null && IsStock && entry.FileRef == archivedPackage ? EntryAtPath(home, MemoryPathOf(entry), entry.ClassName) ?? entry : entry;
     }
 
+    /// <summary>
+    /// What <paramref name="value"/>, one of <paramref name="node"/>'s references, is to in the draft's own game: its entry in the package it was opened
+    /// from, or for a stock graph's reference that package hasn't got, the archive's. Null if it's missing
+    /// </summary>
+    internal IEntry SourceEntry(Node node, int value) => HomeEntry(node, value, homePackage);
+
     /// <summary>The path the game has <paramref name="entry"/> at in memory</summary>
     internal static string MemoryPathOf(IEntry entry) => entry is ExportEntry export ? export.MemoryFullPath : entry.InstancedFullPath;
 
