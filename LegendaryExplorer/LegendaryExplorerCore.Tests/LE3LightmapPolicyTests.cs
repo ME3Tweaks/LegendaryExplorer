@@ -122,8 +122,8 @@ public class LE3LightmapPolicyTests
                 "FParticleSubUVDynamicParameterVertexFactory" => extra == "SIMPLE_VERTEX_LIGHTMAP" ? 5 : 6,
                 "FLensFlareVertexFactory" => extra == "SIMPLE_VERTEX_LIGHTMAP" ? 2 : 3,
                 "FFluidVertexFactory" or "FFluidTessellationVertexFactory" => 1,
-                "FTerrainVertexFactory" => 1, "FTerrainMorphVertexFactory" or "FTerrainDecalVertexFactory" => 2,
-                "FTerrainFullMorphVertexFactory" or "FTerrainMorphDecalVertexFactory" => 3,
+                "FTerrainMorphVertexFactory" => 1, "FTerrainFullMorphVertexFactory" or "FTerrainDecalVertexFactory" => 2,
+                "FTerrainMorphDecalVertexFactory" => 3,
                 "FTerrainFullMorphDecalVertexFactory" => 4, _ => 0
             };
             bool shippingVectorProfile = policy == "FCustomVectorVertexLightMapPolicy" && density != "Cone";
