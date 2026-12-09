@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:HexConverter"
         mc:Ignorable="d"
         DataContext="{Binding RelativeSource={RelativeSource Self}}"
-        Title="Hex Converter" SizeToContent="WidthAndHeight">
+        Icon="/HexConverter;component/hexconverter_icon.ico" Title="Hex Converter" SizeToContent="WidthAndHeight">
     <Grid Margin="5">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

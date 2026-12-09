@@ -520,7 +520,8 @@ public static class ToolSet
             {
                 var elhw = new ExportLoaderHostedWindow(new TLKEditorExportLoader())
                 {
-                    Title = $"TLK Editor"
+                    Title = $"TLK Editor",
+                    Icon = (ImageSource)Application.Current.FindResource("iconTLKEditor16")
                 };
                 elhw.Show();
             },

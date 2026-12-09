@@ -1,266 +1,287 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Reflection;
-using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Data;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
 using System.Windows.Shapes;
-using LegendaryExplorer.SharedUI.Bases;
-using LegendaryExplorer.Tools.PackageEditor;
-using LegendaryExplorer.UnrealExtensions;
-using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.Startup;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Helpers;
-using System.Diagnostics;
 
-namespace LegendaryExplorer.MainWindow
+namespace LegendaryExplorer.MainWindow;
+
+public partial class LEXMainWindow : Window
 {
-    /// <summary>
-    /// Interaction logic for LEXMainWindow.xaml
-    /// </summary>
-    public partial class LEXMainWindow : Window
+    public const double ContentScale = 1.1;
+
+    private const string CoreEditors = "Core Editors";
+    private const string Favorites = "Favorites";
+    private const string AllTools = "All Tools";
+    private readonly List<RadioButton> categoryButtons = [];
+    private RadioButton selectedCategory;
+
+    public LEXMainWindow()
     {
-#if NIGHTLY
-        public string LEXLogo => "/Resources/Images/Legendary_Explorer_Graphic2_Nightly.png";
-#else
-        public string LEXLogo => "/Resources/Images/Legendary_Explorer_Graphic2.png";
-#endif
+        InitializeComponent();
 
-        public LEXMainWindow()
+        // Run initial setup if it is incomplete or no game path is configured.
+        if (!Settings.MainWindow_CompletedInitialSetup ||
+            (ME1Directory.DefaultGamePath == null && ME2Directory.DefaultGamePath == null &&
+             ME3Directory.DefaultGamePath == null && LegendaryExplorerCoreLibSettings.Instance.LEDirectory == null))
         {
-            InitializeComponent();
-            DataContext = this;
+            new InitialSetup().ShowDialog();
+        }
 
-            //Check that at least one game path is set. If none are, show the initial dialog.
-            if (!Settings.MainWindow_CompletedInitialSetup ||
-                (ME1Directory.DefaultGamePath == null && ME2Directory.DefaultGamePath == null &&
-                 ME3Directory.DefaultGamePath == null && LegendaryExplorerCoreLibSettings.Instance.LEDirectory == null))
-            {
-                new InitialSetup().ShowDialog();
-            }
+        AddCategory(AllTools);
+        var core = AddCategory(CoreEditors);
+        AddCategory("Cinematic Tools");
+        AddCategory("Audio Tools");
+        AddCategory("Meshes & Textures", "Meshes + Textures");
+        AddCategory("Extract & Repack", "Extractors + Repackers");
+        AddCategory("Utilities");
+#if DEBUG
+        AddCategory("Toolset Devs");
+#endif
+        DetailMeasure.ItemsSource = ToolSet.Items;
+        MainToolPanel.ToolMouseOver += DisplayTool;
+        LauncherHeader.SearchBox.TextChanged += SearchChanged;
+        ToolSet.FavoritesChanged += FavoritesChanged;
+        ArrangeCategoryTabs();
+        core.IsChecked = true;
+        Task.Run(TLKLoader.LoadSavedTlkList);
+    }
 
-            if (ToolSet.Items.Any((t) => t.IsFavorited))
+    public void TransitionFromSplashToMainWindow()
+    {
+        Show();
+        DPIAwareSplashScreen.DestroySplashScreen();
+        DependencyCheck.CheckDependencies(this);
+    }
+
+    private RadioButton AddCategory(string label, string category = null)
+    {
+        var text = new TextBlock { Text = label, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        var tab = new RadioButton
+        {
+            Tag = category ?? label,
+            Style = (Style)FindResource("CategoryTab")
+        };
+        text.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Foreground)) { Source = tab });
+        if (label == AllTools)
+        {
+            var group = new DockPanel();
+            var glyph = new Path
             {
-                favoritesButton.IsChecked = true;
-                SetToolListFromFavorites();
-            }
-            else
-            {
-                coreEditorsButton.IsChecked = true;
-                SetToolList("Core Editors");
-            }
-            ToolSet.FavoritesChanged += ToolSet_FavoritesChanged;
-            mainToolPanel.ToolMouseOver += Tool_MouseOver;
+                Data = Geometry.Parse("M1,1 H5 V5 H1 Z M8,1 H12 V5 H8 Z M1,8 H5 V12 H1 Z M8,8 H12 V12 H8 Z"),
+                StrokeThickness = 1, Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+            glyph.SetBinding(Shape.StrokeProperty, new Binding(nameof(Foreground)) { Source = tab });
+            group.Children.Add(glyph);
+            group.Children.Add(text);
+            tab.Content = group;
+        }
+        else
+        {
+            tab.Content = text;
+        }
+        AutomationProperties.SetName(tab, label);
+        tab.Checked += Category_Checked;
+        categoryButtons.Add(tab);
+        CategoryTabs.Children.Add(tab);
+        return tab;
+    }
+
+    private void ArrangeCategoryTabs()
+    {
+        var tabWidths = new double[categoryButtons.Count];
+        for (int i = 0; i < categoryButtons.Count; i++)
+        {
+            var content = (FrameworkElement)categoryButtons[i].Content;
+            content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            tabWidths[i] = Math.Ceiling(content.DesiredSize.Width) + 10;
+        }
 
 #if DEBUG
-            MaxWidth = 915;
-            toolsetDevsButton.Visibility = Visibility.Visible;
+        // The developer tab makes two rows of four at the fixed launcher width.
+        CategoryTabs.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });
+        CategoryTabs.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });
+        for (int i = 0; i < 4; i++)
+        {
+            CategoryTabs.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(Math.Max(tabWidths[i], tabWidths[i + 4]), GridUnitType.Star)
+            });
+        }
+
+        for (int i = 0; i < categoryButtons.Count; i++)
+        {
+            Grid.SetRow(categoryButtons[i], i / 4);
+            Grid.SetColumn(categoryButtons[i], i % 4);
+        }
+#else
+        CategoryTabs.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        for (int i = 0; i < categoryButtons.Count; i++)
+        {
+            CategoryTabs.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(tabWidths[i], GridUnitType.Star)
+            });
+            Grid.SetColumn(categoryButtons[i], i);
+        }
 #endif
+    }
 
-            Task.Run(TLKLoader.LoadSavedTlkList);
-        }
+    private void Category_Checked(object sender, RoutedEventArgs e)
+    {
+        selectedCategory = (RadioButton)sender;
+        if (LauncherHeader.SearchBox.Text.Length > 0)
+            LauncherHeader.SearchBox.Clear();
+        else
+            ShowCategory();
+    }
 
-        public void TransitionFromSplashToMainWindow()
+    private void ShowCategory()
+    {
+        string category = (string)selectedCategory.Tag;
+        IEnumerable<Tool> tools = ToolSet.Items.Where(tool => tool.open != null);
+        tools = category switch
         {
+            AllTools => tools,
+            Favorites => tools.Where(tool => tool.IsFavorited),
+            _ => tools.Where(tool => tool.category == category || tool.category2 == category)
+        };
+        Tool preferred = category == CoreEditors ? ToolSet.Items.FirstOrDefault(tool => tool.name == "Package Editor") : null;
+        MainToolPanel.SetTools(tools, AutomationProperties.GetName(selectedCategory), preferred);
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        string query = LauncherHeader.SearchBox.Text.Trim();
+        if (query.Length == 0)
+        {
+            if (selectedCategory.IsChecked == true)
+                ShowCategory();
+            else
+                selectedCategory.IsChecked = true;
+            return;
+        }
+        selectedCategory.IsChecked = false;
+        string[] words = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // A tool qualifies if any query word matches a tag or part of its name.
+        var results = ToolSet.Items.Where(tool =>
+            tool.open != null && words.Any(word => tool.tags.FuzzyMatch(word) ||
+                tool.name.ToLowerInvariant().Split(' ').FuzzyMatch(word)));
+        MainToolPanel.SetTools(results, "Search results");
+    }
+
+    private void FavoritesChanged(object sender, EventArgs e)
+    {
+        if (FavoritesButton.IsChecked == true)
+        {
+            var favorites = ToolSet.Items.Where(tool => tool.open != null && tool.IsFavorited);
+            if (MainToolPanel.RefreshFavorites(favorites))
+                FavoritesButton.Focus();
+        }
+    }
+
+    private void DisplayTool(object sender, Tool tool)
+    {
+        DetailIcon.Source = tool == null ? null : LauncherToolArtwork.GetImage(tool);
+        DetailPlate.Visibility = tool == null ? Visibility.Hidden : Visibility.Visible;
+        DetailName.Text = tool?.name;
+        DetailText.Text = tool?.description;
+        DetailScroll.ScrollToTop();
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var search = LauncherHeader.SearchBox;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            search.Focus();
+            search.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && search.Text.Length > 0)
+        {
+            search.Clear();
+            search.Focus();
+            e.Handled = true;
+        }
+        else if (search.IsKeyboardFocused)
+        {
+            if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown)
+                e.Handled = MainToolPanel.MoveSelection(e.Key);
+            else if (e.Key == Key.Enter && MainToolPanel.SelectedTool?.open is Action open)
             {
-                Opacity = 1;
-                AllowsTransparency = false;
-                Show();
-                DPIAwareSplashScreen.DestroySplashScreen();
-                DependencyCheck.CheckDependencies(this);
-                return;
+                e.Handled = true;
+                open();
             }
         }
+    }
 
-        private void ToolSet_FavoritesChanged(object sender, EventArgs e)
+    private void BackgroundMouseDown(object sender, MouseButtonEventArgs e) => DragFromBackground(e);
+
+    internal void DragFromBackground(MouseButtonEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var search = LauncherHeader.SearchBox;
+        if (search.IsKeyboardFocused)
+            search.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+        DragMove();
+    }
+
+    /// <summary>Set to false by an editor that vetoes closing the toolset.</summary>
+    public static bool IsAllowedToClose;
+    private static bool closingSubWindows;
+
+    private void MainWindow_Closing(object sender, CancelEventArgs e)
+    {
+        if (!closingSubWindows)
         {
-            if (favoritesButton.IsChecked ?? false)
+            closingSubWindows = true;
+            IsAllowedToClose = true;
+            try
             {
-                SetToolListFromFavorites();
-            }
-        }
-
-        private void Tool_MouseOver(object sender, Tool t)
-        {
-            toolInfoPanel.Visibility = Visibility.Visible;
-            toolInfoIcon.Source = t.icon;
-            toolInfoText.Text = t.description;
-        }
-
-        private void About_Click(object sender, RoutedEventArgs e)
-        {
-            new About().Show();
-        }
-
-        private void Settings_Click(object sender, RoutedEventArgs e)
-        {
-            new SettingsWindow().Show();
-        }
-
-        private void Help_Click(object sender, RoutedEventArgs e)
-        {
-            new Help().Show();
-        }
-
-        private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            ApplySearch();
-        }
-
-        private void SearchBox_OnGotFocus(object sender, RoutedEventArgs e)
-        {
-            if (!string.IsNullOrWhiteSpace(SearchBox.Text))
-            {
-                ApplySearch();
-            }
-        }
-
-        private void ApplySearch()
-        {
-            var results = new List<Tool>();
-            string[] words = SearchBox.Text.ToLower().Split(' ');
-            foreach (Tool tool in ToolSet.Items)
-            {
-                if (tool.open != null)
+                foreach (var window in Application.Current.Windows.OfType<Window>().ToList())
                 {
-                    //for each word we've typed in
-                    if (words.Any(word => tool.tags.FuzzyMatch(word) || tool.name.ToLower().Contains(word) || tool.name.ToLower().Split(' ').FuzzyMatch(word)))
+                    if (window == this || !Application.Current.Windows.Cast<Window>().Contains(window))
+                        continue;
+                    window.Close();
+                    // Some editors cancel their own Closing event without setting the shared flag.
+                    if (!IsAllowedToClose || Application.Current.Windows.Cast<Window>().Contains(window))
                     {
-                        results.Add(tool);
+                        IsAllowedToClose = false;
+                        break;
                     }
                 }
             }
-
-            SetToolList(results);
-            foreach (object child in LogicalTreeHelper.GetChildren(categoriesMenu))
+            finally
             {
-                if (child is RadioButton rb)
-                {
-                    rb.IsChecked = false;
-                }
+                closingSubWindows = false;
             }
         }
-
-        private void Favorites_Clicked(object sender, RoutedEventArgs e)
-        {
-            SetToolListFromFavorites();
-        }
-
-        private void CategoryButton_Clicked(object sender, RoutedEventArgs e)
-        {
-            var button = (RadioButton)sender;
-            string category = (string)button.Tag;
-            SetToolList(category);
-        }
-
-        private void SetToolListFromFavorites()
-        {
-            var favorites = ToolSet.Items.Where(tool => tool.IsFavorited);
-            SetToolList(favorites);
-            if (!favorites.Any())
-            {
-                favoritesHint.Visibility = Visibility.Visible;
-            }
-        }
-
-        private void SetToolList(string category)
-        {
-            SetToolList(ToolSet.Items.Where((t) => t.category == category || t.category2 == category));
-        }
-
-        private void SetToolList(IEnumerable<Tool> tools)
-        {
-            mainToolPanel.setToolList(tools);
-            favoritesHint.Visibility = Visibility.Collapsed;
-            toolInfoPanel.Visibility = Visibility.Collapsed;
-        }
-
-        private void SystemCommand_CanExecute(object sender, CanExecuteRoutedEventArgs e)
-        {
-            e.CanExecute = true;
-        }
-
-        /// <summary>
-        /// If the main window is allowed to close - if a window is kept open this is set to false, which suppresses this window from also closing
-        /// </summary>
-        public static bool IsAllowedToClose;
-
-        /// <summary>
-        /// If the main window is allowed to close - if a window is kept open this is set to false, which suppresses this window from also closing
-        /// </summary>
-        private static bool IsCloseCommandExecuting;
-        private static bool IsMainWindowTryingToClose;
-
-        private void CloseCommand_Executed(object sender, ExecutedRoutedEventArgs e)
-        {
-            Close(); // Attempt to close the main window. This will trigger closing logic that can be aborted.
-        }
-
-        private void CloseSubWindows()
-        {
-            // CLOSES SUBWINDOWS
-            Debug.WriteLine("CloseCommandExecuted");
-            IsCloseCommandExecuting = true;
-            IsAllowedToClose = true; // Reset - subwindows will handle this
-            foreach (var w in Application.Current.Windows.OfType<Window>().ToList())
-            {
-                if (w == this)
-                    continue; // We don't check on ourself
-                w.Close();
-            }
-
-            IsCloseCommandExecuting = false;
-        }
-
-        private void MainWindow_Closing(object sender, CancelEventArgs e)
-        {
-            Debug.WriteLine("MainWindowClosing");
-
-            if (!IsCloseCommandExecuting)
-            {
-                Debug.WriteLine("MainWindowClosingREALS");
-                // Closed via middle click in taskbar
-                CloseSubWindows();
-            }
-            
-            e.Cancel = !IsAllowedToClose;
-            IsMainWindowTryingToClose = false;
-            Debug.WriteLine("MainWindowClosingEND " + !IsAllowedToClose);
-        }
-
-        private void MinimizeCommand_Executed(object sender, ExecutedRoutedEventArgs e)
-        {
-            SystemCommands.MinimizeWindow(this);
-        }
-
-        private void BackgroundMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.ChangedButton == MouseButton.Left)
-            {
-                if (SearchBox.IsFocused)
-                {
-                    SearchBox.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-                }
-                this.DragMove();
-            }
-        }
-
-        private void MainWindow_Closing(object sender, ExecutedRoutedEventArgs e)
-        {
-        }
+        e.Cancel = !IsAllowedToClose;
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ToolSet.FavoritesChanged -= FavoritesChanged;
+        base.OnClosed(e);
+    }
+
+    private void CloseCommand_Executed(object sender, ExecutedRoutedEventArgs e) => Close();
+    private void MinimizeCommand_Executed(object sender, ExecutedRoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
 }
