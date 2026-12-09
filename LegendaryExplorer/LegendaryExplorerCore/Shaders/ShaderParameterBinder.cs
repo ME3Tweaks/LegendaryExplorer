@@ -179,7 +179,7 @@ public sealed class ShaderParameterBinder
     public FMaterialVertexShaderParameters BindMaterialVertexParameters(TranslationResult translation)
     {
         RequireTranslation(translation);
-        bool packedScalars = translation.Material.Game is not (MEGame.LE1 or MEGame.LE2);
+        bool packedScalars = translation.Game is not (MEGame.LE1 or MEGame.LE2);
         return new FMaterialVertexShaderParameters
         {
             CameraWorldPosition = BindConstant("CameraWorldPos"),
@@ -198,7 +198,7 @@ public sealed class ShaderParameterBinder
     public FMaterialPixelShaderParameters BindMaterialPixelParameters(TranslationResult translation)
     {
         RequireTranslation(translation);
-        bool packedScalars = translation.Material.Game is not (MEGame.LE1 or MEGame.LE2);
+        bool packedScalars = translation.Game is not (MEGame.LE1 or MEGame.LE2);
         var parameters = new FMaterialPixelShaderParameters
         {
             CameraWorldPosition = BindConstant("CameraWorldPos"),
@@ -231,7 +231,7 @@ public sealed class ShaderParameterBinder
             ScreenDoorNoiseTexture = BindResource("ScreenDoorNoiseTexture"),
             WrapLightingParameters = BindConstant("WrapLightingParameters")
         };
-        parameters.RecomputeUniformParameterValidity(translation.Material.Game);
+        parameters.RecomputeUniformParameterValidity(translation.Game);
         return parameters;
     }
 

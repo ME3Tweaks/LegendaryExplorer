@@ -6,10 +6,10 @@ using LegendaryExplorer.SharedUI;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
-/// <summary>Sculpting terrains (<see cref="TerrainSculptMode"/>): one tool at a time, chosen in the Terrain tab</summary>
+/// <summary>Sculpting and painting terrains (<see cref="TerrainSculptMode"/>): one tool at a time, chosen in the Terrain editor</summary>
 public partial class LevelEditor
 {
-    /// <summary>A tool in the Terrain tab</summary>
+    /// <summary>A tool in the Terrain editor</summary>
     public sealed class SculptOption(TerrainSculptTool tool, string name, string description, EFontAwesomeIcon icon) : NotifyPropertyChangedBase
     {
         public TerrainSculptTool Tool { get; } = tool;
@@ -28,16 +28,20 @@ public partial class LevelEditor
 
     public SculptOption[] SculptOptions { get; } =
     [
-        new(TerrainSculptTool.Paint, "Raise / lower", "Raises the ground under the brush; Shift lowers it.", EFontAwesomeIcon.Solid_Mountain),
-        new(TerrainSculptTool.Smooth, "Smooth", "Evens out bumps under the brush; Shift sharpens them.", EFontAwesomeIcon.Solid_Water),
-        new(TerrainSculptTool.Flatten, "Flatten", "Levels the ground under the brush to the height where the stroke began.", EFontAwesomeIcon.Solid_GripLines),
-        new(TerrainSculptTool.Holes, "Holes", "Cuts holes in the patches under the brush; Shift fills them.", EFontAwesomeIcon.Solid_DotCircle),
+        new(TerrainSculptTool.Paint, "Raise / lower", "Shift-Click to lower.", EFontAwesomeIcon.Solid_Mountain),
+        new(TerrainSculptTool.Smooth, "Smooth", "Shift-Click to sharpen (kinda useless ngl).", EFontAwesomeIcon.Solid_Water),
+        new(TerrainSculptTool.Flatten, "Flatten", "Flattens terrain. No Shift-click.", EFontAwesomeIcon.Solid_GripLines),
+        new(TerrainSculptTool.Holes, "Holes", "Cuts holes. Shift-Click fills them.", EFontAwesomeIcon.Solid_DotCircle),
     ];
+
+    /// <summary>The Paint tab's tool</summary>
+    public SculptOption PaintOption { get; } =
+        new(TerrainSculptTool.Layer, "Paint", "Paints the selected terrain's selected layer under the brush; Shift erases it.", EFontAwesomeIcon.Solid_PaintBrush);
 
     private readonly TerrainSculptMode sculptMode = new();
     private SculptOption sculpting;
 
-    //(the Terrain tab's boxes keep these at 0 or more)
+    //(the Terrain editor's boxes keep these at 0 or more)
 
     /// <inheritdoc cref="TerrainSculptMode.Radius"/>
     public float SculptRadius
@@ -48,6 +52,7 @@ public partial class LevelEditor
             if (sculptMode.Radius == value) return;
             sculptMode.Radius = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SculptBrushRadiusScale));
         }
     }
 
@@ -60,8 +65,15 @@ public partial class LevelEditor
             if (sculptMode.Falloff == value) return;
             sculptMode.Falloff = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SculptBrushRadiusScale));
         }
     }
+
+    /// <summary>Whether the tool in use is Holes, whose brush is a square of whole patches with no falloff or strength</summary>
+    public bool IsHolesBrush => sculpting?.Tool == TerrainSculptTool.Holes;
+
+    /// <summary>The radius as a share of the brush's whole reach (radius and falloff), for the Terrain editor's drawing of it</summary>
+    public double SculptBrushRadiusScale => SculptRadius + SculptFalloff > 0 ? SculptRadius / (SculptRadius + SculptFalloff) : 1;
 
     /// <inheritdoc cref="TerrainSculptMode.Strength"/>
     public float SculptStrength
@@ -94,8 +106,12 @@ public partial class LevelEditor
     private void InitTerrainSculpting()
     {
         sculptMode.Refusal = terrain => SceneMutationRefusal is { } busy ? busy
-            : terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so it can't be sculpted."
+            : terrain.OwningFile is not { IsReadOnly: false } ? $"{terrain.DisplayText} is in a read-only file, so it can't be edited."
             : null;
+        // (a layer of the selected terrain, chosen in the Terrain editor)
+        sculptMode.PaintLayer = terrain => terrain != selectedActor ? (0, $"Select {terrain.DisplayText} to paint its layers.")
+            : terrain.Shading is { } shading ? (shading.PaintLayer, null)
+            : (0, terrain.ShadingRefusal ?? $"{terrain.DisplayText}'s layers can't be painted.");
         sculptMode.OnRefused = refusal => SculptStatus = refusal;
         sculptMode.OnStrokeComplete = action =>
         {
@@ -120,6 +136,7 @@ public partial class LevelEditor
         sculptMode.Tool = option.Tool;
         RenderContext.TerrainSculpt = sculptMode;
         SculptStatus = SculptInstructions(option);
+        OnPropertyChanged(nameof(IsHolesBrush));
     }
 
     private static string SculptInstructions(SculptOption option) =>
@@ -133,5 +150,6 @@ public partial class LevelEditor
         sculpting = null;
         RenderContext.TerrainSculpt = null;
         SculptStatus = null;
+        OnPropertyChanged(nameof(IsHolesBrush));
     }
 }

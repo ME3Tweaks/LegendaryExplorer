@@ -228,6 +228,7 @@ public partial class LevelEditor
         OpenFiles.Clear();
         //(nothing's left to draw in place of)
         RenderContext.MaterialSubstitutes = new Dictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute>();
+        DropTerrainPreviews();
         LinkedEdits.Clear();
         UnshadowedGeometry.Clear();
         HasAnyFileOpen = false;

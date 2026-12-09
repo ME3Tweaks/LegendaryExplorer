@@ -2,11 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Texture2D = LegendaryExplorerCore.Unreal.Classes.Texture2D;
 
 namespace LegendaryExplorer.Lightmaps.Game;
+
+/// <summary>
+/// An unsaved edit of a TerrainMaterial: its mapping (its mapping type and UTerrainMaterial::UpdateMappingTransform's LocalToMapping), or null if that isn't
+/// edited (it's drawn and compiled with its stored LocalToMapping), and its Material, an entry of the terrain's package or another package's export, or null
+/// for none
+/// </summary>
+public sealed record TerrainMaterialDraft(MaterialShaderCompiler.TerrainMaterialMapping Mapping, IEntry Material);
 
 /// <summary>
 /// A terrain's layer materials as UE3 combines them for rendering. ATerrain::CacheWeightMaps numbers the TerrainMaterials of its layers' setups
@@ -24,38 +32,33 @@ public sealed class TerrainLayerMaterials
     public IReadOnlyList<WeightedMaterial> Materials { get; }
     /// <summary>Terrain.WeightedTextureMaps: texture i holds the weights of materials 4i to 4i + 3. Null where an entry can't be resolved</summary>
     public IReadOnlyList<ExportEntry> WeightMaps { get; }
-    /// <summary>Why the layers or weight maps couldn't be read completely, or null</summary>
-    public string Error { get; }
+    /// <summary>Why the layers or weight maps couldn't be read completely, or null: too few weight maps for its layers too, unless they're drafted</summary>
+    public string Error => WeightMaps.Count >= NeededWeightMaps || DraftedWeightMaps?.Length >= NeededWeightMaps ? ReadError
+        : string.Join("; ", new[] { ReadError, $"{Materials.Count} layer materials need {NeededWeightMaps} weight maps, but the terrain has {WeightMaps.Count}" }.Where(e => e is not null));
+    /// <summary>Why the layers or the weight maps it has couldn't be read, or null</summary>
+    public string ReadError { get; }
+    /// <summary>How many weight maps its layer materials need: four materials to each</summary>
+    public int NeededWeightMaps => (Materials.Count + 3) / 4;
 
     private readonly byte[][] WeightMapData;
     private readonly int[] WeightMapWidths;
 
-    public TerrainLayerMaterials(TerrainHeightField heightField, Func<IEntry, ExportEntry> resolve)
+    /// <param name="materialOf">
+    /// A terrain material's unsaved edit, whose material is drawn in place of its own, or null; null to read every terrain material's own
+    /// </param>
+    /// <param name="setupMaterials">A layer setup's Materials as an unsaved edit has them, or null for its export's; null to read every setup's own</param>
+    /// <param name="setupEntry">The entry a layer's Setup reference is of (a new setup's, not in the file yet), or null for the terrain's package's</param>
+    public TerrainLayerMaterials(TerrainHeightField heightField, Func<IEntry, ExportEntry> resolve, Func<ExportEntry, TerrainMaterialDraft> materialOf = null,
+        Func<ExportEntry, IReadOnlyList<TerrainFilteredMaterialSettings>> setupMaterials = null, Func<int, IEntry> setupEntry = null)
     {
         HeightField = heightField;
-        var materials = new List<WeightedMaterial>();
         var errors = new List<string>();
-        List<StructProperty> layers = heightField.Properties.GetProp<ArrayProperty<StructProperty>>("Layers")?.ToList() ?? [];
-        for (int layerIndex = layers.Count - 1; layerIndex >= 0; layerIndex--)
-        {
-            StructProperty layer = layers[layerIndex];
-            if (layer.GetProp<BoolProperty>("Hidden")?.Value is true) continue;
-            if (layer.GetProp<ObjectProperty>("Setup") is not { Value: not 0 } setupProp) continue;
-            ExportEntry setup = Resolve(setupProp.Value, $"layer {layerIndex}'s setup");
-            if (setup is null) continue;
-            bool highlighted = layer.GetProp<BoolProperty>("Highlighted")?.Value ?? false;
-            foreach (StructProperty filtered in setup.GetProperty<ArrayProperty<StructProperty>>("Materials") ?? Enumerable.Empty<StructProperty>())
-            {
-                if (filtered.GetProp<ObjectProperty>("Material") is not { Value: not 0 } terrainMaterialProp) continue;
-                ExportEntry terrainMaterial = Resolve(terrainMaterialProp.Value, $"a material of {setup.InstancedFullPath}", setup.FileRef);
-                if (terrainMaterial is null) continue;
-                if (materials.Any(m => m.TerrainMaterial.InstancedFullPath == terrainMaterial.InstancedFullPath && m.Highlighted == highlighted)) continue;
-                ExportEntry material = terrainMaterial.GetProperty<ObjectProperty>("Material") is { Value: not 0 } materialProp
-                    ? Resolve(materialProp.Value, $"the material of {terrainMaterial.InstancedFullPath}", terrainMaterial.FileRef) : null;
-                materials.Add(new WeightedMaterial(terrainMaterial, material, highlighted));
-            }
-        }
-        Materials = materials;
+        // (the terrain's Layers as the view has them, which may be edited, and its setups' drafts)
+        var entries = MaterialShaderCompiler.EnumerateTerrainWeightedLayers(heightField.Export, resolve, out var layerErrors, heightField.Properties,
+            setupMaterials is null ? null : setup => setupMaterials(setup)?.Select(m => m.TerrainMaterial).ToList(), setupEntry);
+        errors.AddRange(layerErrors);
+        Materials = entries.Select(e => new WeightedMaterial(e.TerrainMaterial, materialOf?.Invoke(e.TerrainMaterial) is { } draft ? DraftMaterial(draft) : e.Material,
+            e.Highlighted)).ToList();
 
         Terrain binary = heightField.Binary;
         var weightMaps = new ExportEntry[binary.WeightedTextureMaps.Length];
@@ -66,9 +69,15 @@ public sealed class TerrainLayerMaterials
             weightMaps[i] = Resolve(binary.WeightedTextureMaps[i], $"weight map {i}");
         }
         WeightMaps = weightMaps;
-        if (weightMaps.Length < (materials.Count + 3) / 4)
-            errors.Add($"{materials.Count} layer materials need {(materials.Count + 3) / 4} weight maps, but the terrain has {weightMaps.Length}");
-        Error = errors.Count > 0 ? string.Join("; ", errors) : null;
+        ReadError = errors.Count > 0 ? string.Join("; ", errors) : null;
+
+        ExportEntry DraftMaterial(TerrainMaterialDraft draft)
+        {
+            if (draft.Material is null) return null;
+            var material = resolve(draft.Material);
+            if (material is null) errors.Add($"the edited material ({draft.Material.InstancedFullPath}) could not be found");
+            return material;
+        }
 
         ExportEntry Resolve(int uIndex, string what, IMEPackage package = null)
         {
@@ -81,11 +90,24 @@ public sealed class TerrainLayerMaterials
     }
 
     /// <summary>
-    /// The weight map texels (four bytes each, rows of the texture's width), or null if the texture can't be read. Read once, when first needed
+    /// The weight maps' texels as they're drawn now, if they've been made again from the terrain's alpha maps and filters (painted): one array per texture
+    /// (<see cref="TerrainWeightMaps.Pack(byte[][], int, int)"/>), rows of the height field's width. Null to read the cooked textures
     /// </summary>
-    private byte[] GetWeightMapData(int textureIndex, out int width)
+    public byte[][] DraftedWeightMaps { get; set; }
+
+    /// <summary>
+    /// The weight map texels (four bytes each, rows of the texture's width), or null if the texture can't be read: the drafted ones, or the cooked texture's,
+    /// read once, when first needed
+    /// </summary>
+    public byte[] GetWeightMapData(int textureIndex, out int width)
     {
         width = 0;
+        if (DraftedWeightMaps is { } drafted)
+        {
+            if ((uint)textureIndex >= (uint)drafted.Length) return null;
+            width = HeightField.NumVerticesX;
+            return drafted[textureIndex];
+        }
         if ((uint)textureIndex >= WeightMapData.Length || WeightMaps[textureIndex] is not { } export) return null;
         if (WeightMapData[textureIndex] is null)
         {
@@ -140,9 +162,9 @@ public sealed class TerrainLayerMaterials
 
     /// <summary>
     /// The weight maps a section drawn with <paramref name="mask"/> binds: the textures of the masked materials, each once in material order, named
-    /// TWeightMap0, TWeightMap1… by their place in that list (FTerrainBatchInfo and UpdateData_RenderThread; LE1 RVAs 0x5FE320 and 0x60EE80). The
-    /// compiled material samples TWeightMap{material / 4}, so the two agree when the mask uses every texture up to its last; otherwise the material
-    /// samples its placeholder, as the game does
+    /// TWeightMap0, TWeightMap1… by their place in that list (FTerrainBatchInfo and UpdateData_RenderThread; LE1 RVAs 0x5FE320 and 0x60EE80). LEX
+    /// compiles a resource to sample them by those names. UE3 compiles TWeightMap{material / 4}, the same unless the mask skips a texture: then a
+    /// resource it compiled samples another texture, or its placeholder, as it does in the game
     /// </summary>
     public List<(string Name, ExportEntry Texture)> WeightMapParameters(ulong mask)
     {
@@ -155,16 +177,12 @@ public sealed class TerrainLayerMaterials
         return textures.Select((texture, i) => ($"TWeightMap{i}", texture)).ToList();
     }
 
-    /// <summary>Whether <see cref="WeightMapParameters"/> names every weight map as the compiled material samples it</summary>
-    public bool WeightMapNamesMatch(ulong mask)
-    {
-        var names = WeightMapParameters(mask);
-        for (int i = 0; i < Materials.Count; i++)
-        {
-            if ((mask & (1UL << i)) != 0 && i / 4 < WeightMaps.Count && !names.Contains(($"TWeightMap{i / 4}", WeightMaps[i / 4]))) return false;
-        }
-        return true;
-    }
+    /// <summary>
+    /// The weight maps a mask's section binds, by parameter name (TWeightMap0 onwards, in the order of the textures its materials are in) and index into
+    /// Terrain.WeightedTextureMaps, whether the terrain has them or not
+    /// </summary>
+    public List<(string Name, int Index)> WeightMapSlots(ulong mask) => [.. Enumerable.Range(0, Materials.Count).Where(i => (mask & (1UL << i)) != 0)
+        .Select(i => i / 4).Distinct().Select((t, n) => ($"TWeightMap{n}", t))];
 
     /// <summary>ATerrain::GetCachedMaterial: the cached resource whose mask matches (same material count and bits). Null if there isn't one</summary>
     public TerrainMaterialResource FindCachedMaterial(ulong mask) => HeightField.Binary.CachedTerrainMaterials

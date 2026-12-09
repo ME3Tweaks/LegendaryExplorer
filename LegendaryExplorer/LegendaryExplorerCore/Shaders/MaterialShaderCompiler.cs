@@ -21,7 +21,7 @@ namespace LegendaryExplorerCore.Shaders
     /// not contain the authored graph. Compile planning, D3D bytecode compilation and reflection are
     /// supported separately; shader-map construction still requires verified serialization rules.
     /// </summary>
-    public sealed class MaterialShaderCompiler
+    public sealed partial class MaterialShaderCompiler
     {
         // FMaterial::CompileProperty order in LE3 MassEffect3.exe 11.3.2, as called by
         // FHLSLMaterialTranslator::Translate (0x7ff74ab58be0). Do not include other authored
@@ -33,6 +33,33 @@ namespace LegendaryExplorerCore.Shaders
             "CustomLighting", "CustomLightingDiffuse", "AnisotropicDirection",
             "WorldPositionOffset", "WrapLightingCoefficients"
         ];
+
+        // The inputs FTerrainMaterialResource takes from its layers, blended by weight; it gives the others itself
+        private static readonly string[] TerrainLayerInputs = ["Normal", "EmissiveColor", "DiffuseColor", "DiffusePower", "SpecularColor", "SpecularPower"];
+
+        /// <summary>
+        /// The materials a terrain compiles and the inputs it compiles of each, keyed as graph analysis keys their roots: with no layer masked, the
+        /// fallback material's every input but WorldPositionOffset; else each masked layer's material (or the fallback) for its layer inputs, without
+        /// Normal when the normal map layer gives it, and that layer's for Normal.
+        /// </summary>
+        private IEnumerable<(ResolvedMaterialCompilationInput Input, IEnumerable<string> RootInputs, string RootKeyPrefix)> TerrainMaterialPasses()
+        {
+            var terrain = TerrainCompilationInput;
+            if (terrain.ActiveLayers.Count == 0)
+            {
+                if (terrain.FallbackMaterialInput is { } fallback)
+                    yield return (fallback, MaterialInputs.Where(p => p != "WorldPositionOffset"), "");
+                yield break;
+            }
+            IEnumerable<string> layerInputs = terrain.NormalMapOverrideLayer != null ? TerrainLayerInputs.Where(p => p != "Normal") : TerrainLayerInputs;
+            foreach (var layer in terrain.ActiveLayers)
+            {
+                if ((layer.MaterialInput ?? terrain.FallbackMaterialInput) is { } input)
+                    yield return (input, layerInputs, $"[{layer.LayerIndex}]{layer.TerrainMaterialName}.");
+            }
+            if (terrain.NormalMapOverrideLayer is { } normalOverride && (normalOverride.MaterialInput ?? terrain.FallbackMaterialInput) is { } normalInput)
+                yield return (normalInput, ["Normal"], $"NormalOverride.{normalOverride.TerrainMaterialName}.");
+        }
 
         private readonly ExportEntry material;
         private readonly StaticParameterSet staticParameters;
@@ -345,7 +372,9 @@ namespace LegendaryExplorerCore.Shaders
             public bool UsesHalfTypes { get; internal init; }
             internal ExportEntry Material { get; init; }
             internal MaterialShaderCompiler Compiler { get; init; }
+            public MEGame Game { get; internal init; }
             public ResolvedMaterialCompilationInput CompilationInput { get; internal init; }
+            public ResolvedTerrainCompilationInput TerrainCompilationInput { get; internal init; }
             public GraphAnalysis Graph { get; internal init; }
             public IReadOnlyDictionary<string, string> PropertyCode { get; internal init; }
             public IReadOnlyList<string> Errors { get; internal init; }
@@ -361,6 +390,11 @@ namespace LegendaryExplorerCore.Shaders
             /// Install this list into the target <see cref="MaterialResource.UniformExpressionTextures"/>.
             /// </summary>
             public IReadOnlyList<int> UniformExpressionTextures { get; internal init; } = [];
+            /// <summary>
+            /// Texture entries in the same order as <see cref="UniformExpressionTextures"/>. Preserves cross-package
+            /// texture identities for multi-package terrain translations.
+            /// </summary>
+            public IReadOnlyList<IEntry> UniformExpressionTextureEntries { get; internal init; } = [];
             public IReadOnlyList<MaterialUniformExpression> UniformVertexVectorExpressions { get; internal init; } = [];
             public IReadOnlyList<MaterialUniformExpression> UniformVertexScalarExpressions { get; internal init; } = [];
             public uint NumUserTexCoords { get; internal init; }
@@ -1092,13 +1126,15 @@ namespace LegendaryExplorerCore.Shaders
             if (factory?.Name is "FTerrainVertexFactory" or "FTerrainMorphVertexFactory" or "FTerrainFullMorphVertexFactory" or
                 "FTerrainDecalVertexFactory" or "FTerrainMorphDecalVertexFactory" or "FTerrainFullMorphDecalVertexFactory")
             {
-                Add("WORLD_COORDS", "1", ShaderEnvironmentEvidence.ShaderClientReconstruction);
                 if (factory.Name.Contains("Morph", StringComparison.Ordinal))
                     Add("TERRAIN_MORPHING_ENABLED", "1", ShaderEnvironmentEvidence.LE3RegistrationCallback);
                 if (factory.Name.Contains("FullMorph", StringComparison.Ordinal))
                     Add("TERRAIN_MORPHING_GRADIENTS", "1", ShaderEnvironmentEvidence.LE3RegistrationCallback);
                 if (factory.Name.Contains("Decal", StringComparison.Ordinal))
+                {
                     Add("DECAL_FACTORY", "1", ShaderEnvironmentEvidence.LE3RegistrationCallback);
+                    Add("WORLD_COORDS", "1", ShaderEnvironmentEvidence.ShaderClientReconstruction);
+                }
             }
             if (factory?.Name is "FFluidVertexFactory" or "FFluidTessellationVertexFactory")
                 Add("XBOXTESSELLATION", "0", ShaderEnvironmentEvidence.LE3RegistrationCallback);
@@ -1180,6 +1216,7 @@ namespace LegendaryExplorerCore.Shaders
         {
             internal TranslationResult Translation { get; init; }
             public ResolvedMaterialCompilationInput CompilationInput { get; internal init; }
+            public ResolvedTerrainCompilationInput TerrainCompilationInput { get; internal init; }
             public ShaderCompileTarget Target { get; internal init; }
             public string MaterialHlsl { get; internal init; }
             public IReadOnlyDictionary<string, string> Macros { get; internal init; }
@@ -1205,6 +1242,7 @@ namespace LegendaryExplorerCore.Shaders
             // Retain provenance even when every candidate is excluded and no job can carry it.
             internal TranslationResult Translation { get; init; }
             public ResolvedMaterialCompilationInput CompilationInput { get; internal init; }
+            public ResolvedTerrainCompilationInput TerrainCompilationInput { get; internal init; }
             public IReadOnlyList<ShaderCompileJob> Jobs { get; internal init; }
             public IReadOnlyList<ShaderCompileTarget> ExcludedTargets { get; internal init; }
             public IReadOnlyList<string> Errors { get; internal init; }
@@ -1289,6 +1327,7 @@ namespace LegendaryExplorerCore.Shaders
             public LE3ShaderSourceSnapshot SourceSnapshot { get; internal init; }
             internal TranslationResult Translation { get; init; }
             public ResolvedMaterialCompilationInput CompilationInput { get; internal init; }
+            public ResolvedTerrainCompilationInput TerrainCompilationInput { get; internal init; }
             public ShaderCompileTarget Target { get; internal init; }
             public byte[] Bytecode { get; internal init; }
             public string Diagnostics { get; internal init; }
@@ -1324,6 +1363,7 @@ namespace LegendaryExplorerCore.Shaders
             public IReadOnlyDictionary<Guid, Shader> Shaders { get; internal init; } =
                 new ReadOnlyDictionary<Guid, Shader>(new Dictionary<Guid, Shader>());
             public IReadOnlyList<int> UniformExpressionTextures { get; internal init; } = [];
+            public IReadOnlyList<IEntry> UniformExpressionTextureEntries { get; internal init; } = [];
             public IReadOnlyList<string> Errors { get; internal init; } = [];
             public bool Success => Map != null && Errors.Count == 0;
             /// <summary>Native required-membership completeness: every job of a plan that covers the
@@ -1336,6 +1376,7 @@ namespace LegendaryExplorerCore.Shaders
         {
             public ShaderCache Cache { get; internal init; }
             public IReadOnlyList<int> UniformExpressionTextures { get; internal init; } = [];
+            public IReadOnlyList<IEntry> UniformExpressionTextureEntries { get; internal init; } = [];
             public IReadOnlyList<string> Errors { get; internal init; } = [];
             public bool Success => Cache != null && Errors.Count == 0;
             /// <summary>Native required-membership completeness, as for ShaderMapFragmentResult.</summary>
@@ -1427,6 +1468,7 @@ namespace LegendaryExplorerCore.Shaders
         /// </summary>
         private PropertyCollection effectiveMaterialPropertiesCache;
         private byte[] effectiveMaterialPropertiesSource;
+        private Dictionary<ExportEntry, (byte[] Source, PropertyCollection Properties)> effectiveLayerPropertiesCache;
 
         // Inherited-property resolution is expensive and was repeated for every planned job. Reuse one
         // read while the material's serialized data is unchanged; treat the collection as read-only.
@@ -1440,8 +1482,21 @@ namespace LegendaryExplorerCore.Shaders
             return effectiveMaterialPropertiesCache;
         }
 
+        private PropertyCollection EffectiveLayerProperties(ExportEntry targetMaterial)
+        {
+            effectiveLayerPropertiesCache ??= new Dictionary<ExportEntry, (byte[], PropertyCollection)>(ReferenceEqualityComparer.Instance);
+            if (!effectiveLayerPropertiesCache.TryGetValue(targetMaterial, out var cached) ||
+                !targetMaterial.DataReadOnly.SequenceEqual(cached.Source))
+            {
+                cached = (targetMaterial.DataReadOnly.ToArray(), targetMaterial.GetPropertiesIncludingInherited());
+                effectiveLayerPropertiesCache[targetMaterial] = cached;
+            }
+            return cached.Properties;
+        }
+
         public ShouldCacheMaterialContext BuildShouldCacheMaterialContext(PropertyCollection effectiveProperties = null)
         {
+            if (IsTerrainCompiler) return BuildTerrainShouldCacheMaterialContext();
             if (material.ClassName is not ("Material" or "DecalMaterial"))
             {
                 throw new NotSupportedException($"ShouldCache context construction for {material.ClassName} has not been verified in LE3.");
@@ -2161,8 +2216,11 @@ namespace LegendaryExplorerCore.Shaders
         }
 
         /// <summary>How errors name an expression: within the material being compiled, which whoever reads them already knows</summary>
-        private string ExpressionLabel(ExportEntry expression) =>
-            expression.idxLink == material.UIndex ? expression.ObjectName.Instanced : expression.InstancedFullPath;
+        private string ExpressionLabel(ExportEntry expression, ExportEntry ownerMaterial = null)
+        {
+            var owner = ownerMaterial ?? material;
+            return owner != null && expression.idxLink == owner.UIndex ? expression.ObjectName.Instanced : expression.InstancedFullPath;
+        }
 
         /// <summary>
         /// Resolve material inputs and expression links, following only the active branch of a static
@@ -2178,20 +2236,66 @@ namespace LegendaryExplorerCore.Shaders
 
         private GraphAnalysis AnalyzeGraphCore(bool includeMaterialResourceInputs)
         {
+            if (IsTerrainCompiler) return AnalyzeTerrainGraphCore(includeMaterialResourceInputs);
+            return AnalyzeSingleMaterialGraphCore(material, staticParameters, includeMaterialResourceInputs,
+                includeMaterialResourceInputs ? EffectiveMaterialProperties() : material.GetProperties(), MaterialInputs);
+        }
+
+        private GraphAnalysis AnalyzeTerrainGraphCore(bool includeMaterialResourceInputs)
+        {
+            var connected = new Dictionary<string, ExportEntry>(StringComparer.Ordinal);
+            var reachable = new List<ExportEntry>();
+            var unreachable = new List<ExportEntry>();
+            var errors = new List<string>();
+            var seenReachable = new HashSet<ExportEntry>(ReferenceEqualityComparer.Instance);
+            var seenUnreachable = new HashSet<ExportEntry>(ReferenceEqualityComparer.Instance);
+
+            foreach (var (input, rootInputs, prefix) in TerrainMaterialPasses())
+            {
+                var properties = includeMaterialResourceInputs ? EffectiveLayerProperties(input.BaseMaterial) : input.BaseMaterial.GetProperties();
+                Merge(AnalyzeSingleMaterialGraphCore(input.BaseMaterial, input.GetStaticParametersSnapshot(), includeMaterialResourceInputs, properties,
+                    rootInputs), prefix);
+            }
+
+            // An expression reachable in any layer or normal-override pass must not also be reported unreachable.
+            unreachable.RemoveAll(seenReachable.Contains);
+
+            return new GraphAnalysis
+            {
+                IncludesMaterialResourceInputs = includeMaterialResourceInputs,
+                ConnectedInputs = connected,
+                ReachableExpressions = reachable,
+                UnreachableExpressions = unreachable,
+                Errors = errors
+            };
+
+            void Merge(GraphAnalysis sub, string prefix)
+            {
+                foreach (var kv in sub.ConnectedInputs) connected.TryAdd(prefix + kv.Key, kv.Value);
+                foreach (var exp in sub.ReachableExpressions) if (seenReachable.Add(exp)) reachable.Add(exp);
+                foreach (var exp in sub.UnreachableExpressions) if (seenUnreachable.Add(exp)) unreachable.Add(exp);
+                errors.AddRange(sub.Errors);
+            }
+        }
+
+        private GraphAnalysis AnalyzeSingleMaterialGraphCore(ExportEntry targetMaterial, StaticParameterSet targetStaticParameters,
+            bool includeMaterialResourceInputs, PropertyCollection materialProperties, IEnumerable<string> rootInputs)
+        {
             var connected = new Dictionary<string, ExportEntry>(StringComparer.Ordinal);
             var reachable = new List<ExportEntry>();
             var visited = new HashSet<int>();
             var active = new HashSet<int>();
             var errors = new List<string>();
-            var authoredMaterialProperties = material.GetProperties();
-            var materialProperties = includeMaterialResourceInputs
-                ? EffectiveMaterialProperties() : authoredMaterialProperties;
+            var authoredMaterialProperties = targetMaterial.GetProperties();
 
-            foreach (string name in includeMaterialResourceInputs
-                         ? MaterialInputs.Append("TwoSidedLightingColor") : MaterialInputs)
+            IEnumerable<string> inputs = includeMaterialResourceInputs && rootInputs.Contains("TwoSidedLightingMask")
+                ? rootInputs.Append("TwoSidedLightingColor")
+                : rootInputs;
+
+            foreach (string name in inputs)
             {
                 // Decal CompileProperty returns INDEX_NONE for WPO without reading the input.
-                if (includeMaterialResourceInputs && name == "WorldPositionOffset" && material.ClassName == "DecalMaterial") continue;
+                if (includeMaterialResourceInputs && name == "WorldPositionOffset" && targetMaterial.ClassName == "DecalMaterial") continue;
                 string inputName = includeMaterialResourceInputs && name == "CustomLightingDiffuse" ? "CustomSkylightDiffuse" : name;
                 var input = materialProperties.GetProp<StructProperty>(inputName);
                 if (includeMaterialResourceInputs && ResourceInputUsesConstant(input, name, errors))
@@ -2244,7 +2348,7 @@ namespace LegendaryExplorerCore.Shaders
 
             ExportEntry Resolve(int index, string source)
             {
-                if (!material.FileRef.TryGetEntry(index, out var entry) || entry is not ExportEntry export)
+                if (!targetMaterial.FileRef.TryGetEntry(index, out var entry) || entry is not ExportEntry export)
                 {
                     errors.Add($"{source} references {index}, which is not a local MaterialExpression export.");
                     return null;
@@ -2262,16 +2366,16 @@ namespace LegendaryExplorerCore.Shaders
                 if (visited.Contains(expression.UIndex)) return;
                 if (!active.Add(expression.UIndex))
                 {
-                    errors.Add($"Expression cycle at {ExpressionLabel(expression)}.");
+                    errors.Add($"Expression cycle at {ExpressionLabel(expression, targetMaterial)}.");
                     return;
                 }
 
                 var properties = expression.GetProperties();
-                foreach (var input in EnumerateSelectedInputs(expression, properties))
+                foreach (var input in EnumerateSelectedInputs(expression, properties, targetStaticParameters))
                 {
                     int index = input.GetProp<ObjectProperty>("Expression")?.Value ?? 0;
                     if (index == 0) continue;
-                    var child = Resolve(index, ExpressionLabel(expression) + "." + input.Name.Instanced);
+                    var child = Resolve(index, ExpressionLabel(expression, targetMaterial) + "." + input.Name.Instanced);
                     if (child != null) Visit(child);
                 }
 
@@ -2332,14 +2436,18 @@ namespace LegendaryExplorerCore.Shaders
         private TranslationResult TranslateMaterialHlslCore(string materialTemplate, bool useHalfTypes, bool includeMaterialResourceInputs, bool resourceForcesFloatUsage = false)
         {
             ArgumentException.ThrowIfNullOrEmpty(materialTemplate);
+            bool isTerrain = IsTerrainCompiler;
+            if (isTerrain) includeMaterialResourceInputs = true;
+            MEGame targetGame = TargetGame;
             var graph = AnalyzeGraphCore(includeMaterialResourceInputs);
             var errors = new List<string>(graph.Errors);
             // By index in errors: the innermost expression compiling when it was reported (CompileExpression)
             var errorExpressions = new Dictionary<int, ExportEntry>();
             var propertyCode = new Dictionary<string, string>(StringComparer.Ordinal);
-            var effectiveMaterialProperties = EffectiveMaterialProperties();
-            bool forceFloatTexCoords = resourceForcesFloatUsage || effectiveMaterialProperties.GetProp<BoolProperty>("bForceFullPrecision")?.Value == true;
-            if (includeMaterialResourceInputs && effectiveMaterialProperties.GetProp<EnumProperty>("BlendMode")?.Value.Name == "BLEND_Modulate" &&
+            var effectiveMaterialProperties = isTerrain ? null : EffectiveMaterialProperties();
+            bool forceFloatTexCoords = resourceForcesFloatUsage ||
+                (!isTerrain && effectiveMaterialProperties.GetProp<BoolProperty>("bForceFullPrecision")?.Value == true);
+            if (!isTerrain && includeMaterialResourceInputs && effectiveMaterialProperties.GetProp<EnumProperty>("BlendMode")?.Value.Name == "BLEND_Modulate" &&
                 effectiveMaterialProperties.GetProp<EnumProperty>("LightingModel")?.Value.Name != "MLM_Unlit")
                 errors.Add("Dynamically lit translucency is not supported for BLEND_Modulate materials.");
             if (!graph.IsValid)
@@ -2351,7 +2459,9 @@ namespace LegendaryExplorerCore.Shaders
                     UsesHalfTypes = useHalfTypes,
                     Material = material,
                     Compiler = this,
+                    Game = targetGame,
                     CompilationInput = CompilationInput,
+                    TerrainCompilationInput = TerrainCompilationInput,
                     Graph = graph,
                     PropertyCode = propertyCode,
                     Errors = errors,
@@ -2362,27 +2472,35 @@ namespace LegendaryExplorerCore.Shaders
 
             string numericType = useHalfTypes ? "half" : "float";
             int localIndex = 0;
-            bool usedWithDecals = IsUsedWithDecals();
+            bool usedWithDecals = !isTerrain && IsUsedWithDecals();
             uint numUserTexCoords = usedWithDecals ? 2u : 0u;
             uint usingTransforms = 0;
-            var authoredMaterialProperties = material.GetProperties();
-            var materialProperties = includeMaterialResourceInputs ? effectiveMaterialProperties : authoredMaterialProperties;
+            var authoredMaterialProperties = isTerrain ? null : material.GetProperties();
+            var materialProperties = isTerrain ? null : (includeMaterialResourceInputs ? effectiveMaterialProperties : authoredMaterialProperties);
+            // Active layer/material context: for ordinary materials this stays fixed on `material`;
+            // for terrain it switches per active layer (with each layer's own package, static parameters, and UV mapping).
+            ExportEntry activeMaterial = material;
+            StaticParameterSet activeStaticParameters = staticParameters;
+            ResolvedMaterialCompilationInput activeMaterialInput = CompilationInput;
+            TerrainMaterialMapping activeTerrainMapping = null;
             var uniformExpressionPool = new List<MaterialUniformExpression>();
             var uniformPixelVectors = new List<MaterialUniformExpression>();
             var uniformPixelScalars = new List<MaterialUniformExpression>();
             var uniform2DTextures = new List<MaterialUniformExpressionTexture>();
             var uniformCubeTextures = new List<MaterialUniformExpressionTexture>();
             var uniformExpressionTextures = new List<int>();
+            var uniformExpressionTextureEntries = new List<IEntry>();
             // Texture uniforms created by CustomTexture before first code access have no global
             // texture index yet; native assigns it lazily, so remember the reference until then.
-            var unregisteredTextureUniforms = new Dictionary<MaterialUniformExpressionTexture, int>(ReferenceEqualityComparer.Instance);
+            var unregisteredTextureUniforms = new Dictionary<MaterialUniformExpressionTexture, IEntry>(ReferenceEqualityComparer.Instance);
+            var defaultTextureOverrides = new Dictionary<ExportEntry, IEntry>(ReferenceEqualityComparer.Instance);
             // Native numbers CustomExpressionN across every property of one translation.
             var customExpressionImplementations = new List<string>();
             // Per-translation only: repeated samples share one metadata snapshot, but a later
             // translation can observe updated inputs without a stale compiler-global cache.
-            var textureMetadata = new Dictionary<int, TextureCompilationMetadata>();
-            var fontTexturePages = new Dictionary<int, IEntry[]>();
-            var invalidFontPageReferences = new Dictionary<int, HashSet<int>>();
+            var textureMetadata = new Dictionary<IEntry, TextureCompilationMetadata>(ReferenceEqualityComparer.Instance);
+            var fontTexturePages = new Dictionary<IEntry, IEntry[]>(ReferenceEqualityComparer.Instance);
+            var invalidFontPageReferences = new Dictionary<IEntry, HashSet<int>>(ReferenceEqualityComparer.Instance);
             var uniformVertexVectors = new List<MaterialUniformExpression>();
             var uniformVertexScalars = new List<MaterialUniformExpression>();
             // The native uniform emitter reuses the first matching code chunk within each
@@ -2399,8 +2517,8 @@ namespace LegendaryExplorerCore.Shaders
 
             // Ordinary connected (or UseConstant) WPO compiles as a vertex property in MaterialInputs order.
             // Decal CompileProperty returns INDEX_NONE; GetFixedParameterCode emits zero without code access.
-            bool ignoresResourceWorldPositionOffset = includeMaterialResourceInputs && material.ClassName == "DecalMaterial";
-            var resourceWorldPositionOffset = includeMaterialResourceInputs && !ignoresResourceWorldPositionOffset
+            bool ignoresResourceWorldPositionOffset = !isTerrain && includeMaterialResourceInputs && material.ClassName == "DecalMaterial";
+            var resourceWorldPositionOffset = !isTerrain && includeMaterialResourceInputs && !ignoresResourceWorldPositionOffset
                 ? materialProperties.GetProp<StructProperty>("WorldPositionOffset") : null;
             bool resourceWorldPositionOffsetConnected = resourceWorldPositionOffset != null &&
                 (resourceWorldPositionOffset.GetProp<ObjectProperty>("Expression")?.Value is > 0 ||
@@ -2408,53 +2526,39 @@ namespace LegendaryExplorerCore.Shaders
 
             foreach (string propertyName in MaterialInputs)
             {
-                if (ignoresResourceWorldPositionOffset && propertyName == "WorldPositionOffset")
+                if (!isTerrain && ignoresResourceWorldPositionOffset && propertyName == "WorldPositionOffset")
                 {
                     propertyCode[propertyName] = "\treturn 0";
                     continue;
                 }
-                if (includeMaterialResourceInputs && propertyName == "WorldPositionOffset" && !resourceWorldPositionOffsetConnected) continue;
-                var input = materialProperties.GetProp<StructProperty>(includeMaterialResourceInputs && propertyName == "CustomLightingDiffuse" ? "CustomSkylightDiffuse" : propertyName);
-                if (!includeMaterialResourceInputs && (input?.GetProp<ObjectProperty>("Expression")?.Value is not int expressionIndex || expressionIndex == 0))
-                {
-                    continue;
-                }
+                if (!isTerrain && includeMaterialResourceInputs && propertyName == "WorldPositionOffset" && !resourceWorldPositionOffsetConnected) continue;
 
                 compilingVertexProperty = propertyName == "WorldPositionOffset";
                 propertyUniformCodeValues.Clear();
                 propertyHasAlignedScreenPosition = false;
                 var statements = new List<string>();
-                var cache = new Dictionary<(int UIndex, int OutputIndex), CodeValue>();
                 CodeValue code;
-                if (includeMaterialResourceInputs)
+                if (isTerrain)
                 {
-                    // CompileProperty creates and RGB-masks this parameter before every pixel
-                    // root, even when that root never consumes it. Mask access packs its slot.
-                    var selection = propertyName == "WorldPositionOffset" ? null
-                        : ComponentMask(VectorParameter("SelectionColor", LinearColor.Black), true, true, true, false, propertyName);
-                    if (propertyName == "DiffuseColor")
-                    {
-                        var factor = CompileArithmetic(Constant(1), selection, "Subtract", propertyName, statements);
-                        code = CompileResourceInput(input, propertyName, statements, cache);
-                        if (code != null) code = CompileArithmetic(ForceCastAccessed(code, MaterialValueType.Vector3), factor, "Multiply", propertyName, statements);
-                    }
-                    else if (propertyName == "TwoSidedLightingMask")
-                    {
-                        var color = CompileResourceInput(materialProperties.GetProp<StructProperty>("TwoSidedLightingColor"), "TwoSidedLightingColor", statements, cache);
-                        code = CompileResourceInput(input, propertyName, statements, cache);
-                        if (code != null && color != null) code = CompileArithmetic(ForceCastAccessed(code, MaterialValueType.Scalar, 0xf), color, "Multiply", propertyName, statements);
-                    }
-                    else
-                    {
-                        code = CompileResourceInput(input, propertyName, statements, cache);
-                        if (code != null && propertyName == "EmissiveColor")
-                            code = CompileArithmetic(ForceCastAccessed(code, MaterialValueType.Vector3), selection, "Add", propertyName, statements);
-                    }
+                    code = CompileTerrainProperty(propertyName, statements);
                 }
                 else
                 {
-                    try { code = CompileInput(input, propertyName, statements, cache); }
-                    catch (IndexNoneSignal) { code = null; }
+                    var input = materialProperties.GetProp<StructProperty>(includeMaterialResourceInputs && propertyName == "CustomLightingDiffuse" ? "CustomSkylightDiffuse" : propertyName);
+                    if (!includeMaterialResourceInputs && (input?.GetProp<ObjectProperty>("Expression")?.Value is not int expressionIndex || expressionIndex == 0))
+                    {
+                        continue;
+                    }
+                    var cache = new Dictionary<(int UIndex, int OutputIndex), CodeValue>();
+                    if (includeMaterialResourceInputs)
+                    {
+                        code = CompileMaterialResourceProperty(propertyName, materialProperties, statements, cache);
+                    }
+                    else
+                    {
+                        try { code = CompileInput(input, propertyName, statements, cache); }
+                        catch (IndexNoneSignal) { code = null; }
+                    }
                 }
                 if (code == null) continue;
 
@@ -2471,18 +2575,27 @@ namespace LegendaryExplorerCore.Shaders
             }
 
             string materialHlsl = null;
-            if (includeMaterialResourceInputs && material.Game != MEGame.LE1 && (usesSceneDepth || usesSceneColor))
+            if (includeMaterialResourceInputs && targetGame != MEGame.LE1 && (usesSceneDepth || usesSceneColor))
             {
-                string blendName = effectiveMaterialProperties.GetProp<EnumProperty>("BlendMode")?.Value.Name ?? "BLEND_Opaque";
-                if (!Enum.TryParse<EBlendMode>(blendName, out var blend) || !Enum.IsDefined(blend))
-                    errors.Add($"Unknown LE3 blend mode {blendName}.");
-                else if (!IsTranslucentBlend(blend) && effectiveMaterialProperties.GetProp<BoolProperty>("bUsedWithMaterialEffect")?.Value != true)
+                if (isTerrain)
                 {
+                    // FTerrainMaterialResource is always BLEND_Opaque (MATERIALBLENDING_SOLID).
                     if (usesSceneDepth) errors.Add("Only transparent materials can read from scene depth.");
                     if (usesSceneColor) errors.Add("Only transparent materials can read from scene color.");
                 }
+                else
+                {
+                    string blendName = effectiveMaterialProperties.GetProp<EnumProperty>("BlendMode")?.Value.Name ?? "BLEND_Opaque";
+                    if (!Enum.TryParse<EBlendMode>(blendName, out var blend) || !Enum.IsDefined(blend))
+                        errors.Add($"Unknown LE3 blend mode {blendName}.");
+                    else if (!IsTranslucentBlend(blend) && effectiveMaterialProperties.GetProp<BoolProperty>("bUsedWithMaterialEffect")?.Value != true)
+                    {
+                        if (usesSceneDepth) errors.Add("Only transparent materials can read from scene depth.");
+                        if (usesSceneColor) errors.Add("Only transparent materials can read from scene color.");
+                    }
+                }
             }
-            if (includeMaterialResourceInputs && usedWithDecals && usesSceneColor)
+            if (!isTerrain && includeMaterialResourceInputs && usedWithDecals && usesSceneColor)
                 errors.Add("Materials used with decals must not read from scene color.");
             // Translate initializes decal count to two, then checks the final count after all
             // properties. UV remapping to index zero does not suppress requested-count growth.
@@ -2494,11 +2607,11 @@ namespace LegendaryExplorerCore.Shaders
                 {
                     string uniformDeclarations = BuildUniformDeclarations(numericType, uniformPixelVectors.Count,
                         uniformPixelScalars.Count, uniform2DTextures.Count, uniformCubeTextures.Count,
-                        uniformVertexVectors.Count, uniformVertexScalars.Count, packedScalars: material.Game is not (MEGame.LE1 or MEGame.LE2));
+                        uniformVertexVectors.Count, uniformVertexScalars.Count, packedScalars: targetGame is not (MEGame.LE1 or MEGame.LE2));
                     // Custom implementations follow the uniform/sampler declarations in the same slot.
                     uniformDeclarations += string.Concat(customExpressionImplementations.Select(implementation => implementation + "\r\n\r\n"));
                     materialHlsl = ApplyMaterialTemplate(materialTemplate, propertyCode, numUserTexCoords, numericType,
-                        uniformDeclarations, materialProperties.GetProp<FloatProperty>("OpacityMaskClipValue")?.Value ?? 0.3333f);
+                        uniformDeclarations, isTerrain ? 0.3333f : (materialProperties.GetProp<FloatProperty>("OpacityMaskClipValue")?.Value ?? 0.3333f));
                     if (forceFloatTexCoords)
                         materialHlsl = materialHlsl.Replace("half2 TexCoords[NUM_MATERIAL_TEXCOORDS];", "float2 TexCoords[NUM_MATERIAL_TEXCOORDS];", StringComparison.Ordinal);
                 }
@@ -2515,7 +2628,9 @@ namespace LegendaryExplorerCore.Shaders
                 UsesHalfTypes = useHalfTypes,
                 Material = material,
                 Compiler = this,
+                Game = targetGame,
                 CompilationInput = CompilationInput,
+                TerrainCompilationInput = TerrainCompilationInput,
                 Graph = graph,
                 PropertyCode = propertyCode,
                 Errors = errors,
@@ -2525,6 +2640,7 @@ namespace LegendaryExplorerCore.Shaders
                 Uniform2DTextureExpressions = new ReadOnlyCollection<MaterialUniformExpressionTexture>(uniform2DTextures),
                 UniformCubeTextureExpressions = new ReadOnlyCollection<MaterialUniformExpressionTexture>(uniformCubeTextures),
                 UniformExpressionTextures = new ReadOnlyCollection<int>(uniformExpressionTextures),
+                UniformExpressionTextureEntries = new ReadOnlyCollection<IEntry>(uniformExpressionTextureEntries),
                 UniformVertexVectorExpressions = new ReadOnlyCollection<MaterialUniformExpression>(uniformVertexVectors),
                 UniformVertexScalarExpressions = new ReadOnlyCollection<MaterialUniformExpression>(uniformVertexScalars),
                 NumUserTexCoords = numUserTexCoords,
@@ -2537,6 +2653,167 @@ namespace LegendaryExplorerCore.Shaders
                 UsesSceneColor = usesSceneColor,
                 MaterialHlsl = materialHlsl
             };
+
+            // (the translator's ~200 labels name an expression with the material being compiled: a terrain layer's, while its layer is)
+            string ExpressionLabel(ExportEntry expression) => this.ExpressionLabel(expression, activeMaterial);
+
+            CodeValue CompileMaterialResourceProperty(string propertyName, PropertyCollection targetProps, List<string> statements,
+                Dictionary<(int UIndex, int OutputIndex), CodeValue> cache)
+            {
+                var input = targetProps?.GetProp<StructProperty>(propertyName == "CustomLightingDiffuse" ? "CustomSkylightDiffuse" : propertyName);
+                // CompileProperty creates and RGB-masks this parameter before every pixel
+                // root, even when that root never consumes it. Mask access packs its slot.
+                var selection = propertyName == "WorldPositionOffset" ? null
+                    : ComponentMask(VectorParameter("SelectionColor", LinearColor.Black), true, true, true, false, propertyName);
+                if (propertyName == "DiffuseColor")
+                {
+                    var factor = CompileArithmetic(Constant(1), selection, "Subtract", propertyName, statements);
+                    var code = CompileResourceInput(input, propertyName, statements, cache);
+                    return code != null ? CompileArithmetic(ForceCastAccessed(code, MaterialValueType.Vector3), factor, "Multiply", propertyName, statements) : null;
+                }
+                if (propertyName == "TwoSidedLightingMask")
+                {
+                    var color = CompileResourceInput(targetProps?.GetProp<StructProperty>("TwoSidedLightingColor"), "TwoSidedLightingColor", statements, cache);
+                    var code = CompileResourceInput(input, propertyName, statements, cache);
+                    return code != null && color != null ? CompileArithmetic(ForceCastAccessed(code, MaterialValueType.Scalar, 0xf), color, "Multiply", propertyName, statements) : null;
+                }
+                {
+                    var code = CompileResourceInput(input, propertyName, statements, cache);
+                    if (code != null && propertyName == "EmissiveColor")
+                        code = CompileArithmetic(ForceCastAccessed(code, MaterialValueType.Vector3), selection, "Add", propertyName, statements);
+                    return code;
+                }
+            }
+
+            //propertyName of a layer's material (input), or of none, compiled as the material being compiled
+            CodeValue CompileTerrainMaterialProperty(ResolvedMaterialCompilationInput input, string propertyName, List<string> statements)
+            {
+                activeMaterial = input?.BaseMaterial;
+                activeStaticParameters = input?.GetStaticParametersSnapshot();
+                activeMaterialInput = input;
+                return CompileMaterialResourceProperty(propertyName, input is null ? null : EffectiveLayerProperties(activeMaterial), statements,
+                    new Dictionary<(int UIndex, int OutputIndex), CodeValue>());
+            }
+
+            CodeValue CompileTerrainLayerProperty(ResolvedTerrainLayer layer, string propertyName, List<string> statements)
+            {
+                var matInput = layer.MaterialInput ?? TerrainCompilationInput.FallbackMaterialInput;
+                activeTerrainMapping = layer.Mapping;
+                try
+                {
+                    var layerCode = CompileTerrainMaterialProperty(matInput, propertyName, statements);
+                    if (layerCode != null && layer.Highlighted && propertyName == "EmissiveColor")
+                    {
+                        var highlight = Vector(MaterialValueType.Vector3, layer.HighlightColor.R, layer.HighlightColor.G, layer.HighlightColor.B);
+                        layerCode = CompileArithmetic(ForceCastAccessed(layerCode, MaterialValueType.Vector3), highlight, "Add",
+                            layer.TerrainMaterialName + ".HighlightColor", statements);
+                    }
+                    return layerCode;
+                }
+                finally
+                {
+                    activeTerrainMapping = null;
+                }
+            }
+
+            CodeValue CompileTerrainProperty(string propertyName, List<string> statements)
+            {
+                if (propertyName == "WorldPositionOffset") return null;
+
+                bool suppressSpecular = !TerrainCompilationInput.EnableSpecular && propertyName is "SpecularColor" or "SpecularPower";
+                MaterialValueType expectedType = ExpectedType(propertyName);
+
+                if (TerrainCompilationInput.ActiveLayers.Count == 0)
+                {
+                    activeTerrainMapping = null;
+                    var fallbackCode = CompileTerrainMaterialProperty(TerrainCompilationInput.FallbackMaterialInput, propertyName, statements);
+                    if (fallbackCode == null) return null;
+                    if (suppressSpecular)
+                    {
+                        ForceCastAccessed(fallbackCode, expectedType);
+                        return propertyName == "SpecularColor" ? Vector(MaterialValueType.Vector3, 0f, 0f, 0f) : Constant(0f);
+                    }
+                    return fallbackCode;
+                }
+
+                if (!TerrainLayerInputs.Contains(propertyName))
+                {
+                    return propertyName switch
+                    {
+                        "Opacity" or "OpacityMask" => Constant(1f),
+                        "Distortion" => Vector(MaterialValueType.Vector2, 0f, 0f),
+                        "TwoSidedLightingMask" => Constant(0f),
+                        "CustomLighting" or "CustomLightingDiffuse" or "WrapLightingCoefficients" => Vector(MaterialValueType.Vector3, 0f, 0f, 0f),
+                        "AnisotropicDirection" => Vector(MaterialValueType.Vector3, 0f, 1f, 0f),
+                        _ => throw new ArgumentOutOfRangeException(nameof(propertyName), propertyName, "Not a material input.")
+                    };
+                }
+
+                if (propertyName == "Normal" && TerrainCompilationInput.NormalMapOverrideLayer is { } normalOverride)
+                {
+                    return CompileTerrainLayerProperty(normalOverride, propertyName, statements);
+                }
+
+                if (TerrainCompilationInput.ActiveLayers.Count == 1)
+                {
+                    var single = CompileTerrainLayerProperty(TerrainCompilationInput.ActiveLayers[0], propertyName, statements);
+                    if (single == null) return null;
+                    if (suppressSpecular)
+                    {
+                        ForceCastAccessed(single, expectedType);
+                        return propertyName == "SpecularColor" ? Vector(MaterialValueType.Vector3, 0f, 0f, 0f) : Constant(0f);
+                    }
+                    return single;
+                }
+
+                if (suppressSpecular)
+                {
+                    // Compile each active layer's specular expression so uniform pool ordering matches native,
+                    // while returning zero so D3D eliminates specular shading when bEnableSpecular is false.
+                    foreach (var layer in TerrainCompilationInput.ActiveLayers)
+                    {
+                        var layerCode = CompileTerrainLayerProperty(layer, propertyName, statements);
+                        if (layerCode == null) return null;
+                        ForceCastAccessed(layerCode, expectedType);
+                    }
+                    return propertyName == "SpecularColor" ? Vector(MaterialValueType.Vector3, 0f, 0f, 0f) : Constant(0f);
+                }
+
+                CodeValue accumulated = null;
+                var weightMapSamples = new Dictionary<int, CodeValue>();
+                // Named as the game binds a section's weight maps: TWeightMap0 onwards, in order, for those its layers are in (FTerrainBatchInfo,
+                // UpdateData_RenderThread; LE1 RVAs 0x5FE320, 0x60EE80). UE3 compiles TWeightMap{LayerIndex / 4}, the same name whenever the layers are
+                // in every weight map up to their last; for a mask that skips one, the game binds another map to that name and draws the wrong weights
+                var weightMaps = TerrainCompilationInput.ActiveLayers.Select(l => l.LayerIndex / 4).Distinct().Order().ToList();
+                foreach (var layer in TerrainCompilationInput.ActiveLayers)
+                {
+                    int weightMapIndex = layer.LayerIndex / 4;
+                    string weightMapName = $"TWeightMap{weightMaps.IndexOf(weightMapIndex)}";
+                    if (!weightMapSamples.TryGetValue(weightMapIndex, out var wmSample))
+                    {
+                        var wmUniform = CompileTextureUniform(TerrainCompilationInput.WeightMapPlaceholderTexture, true, weightMapName);
+                        var wmUv = CompileRawTextureCoordinate(0u, false, false, statements, bypassTerrainMapping: true);
+                        wmSample = CompileRawTextureSample(wmUniform, false, wmUv, statements);
+                        if (wmSample == null) return null;
+                        weightMapSamples[weightMapIndex] = wmSample;
+                    }
+                    var (r, g, b, a) = TerrainWeightMapChannelMask(layer.LayerIndex);
+                    var weight = ComponentMask(wmSample, r, g, b, a, weightMapName);
+                    if (weight == null) return null;
+
+                    var layerCode = CompileTerrainLayerProperty(layer, propertyName, statements);
+                    if (layerCode == null) return null;
+                    layerCode = ForceCastAccessed(layerCode, expectedType);
+
+                    var weighted = CompileArithmetic(layerCode, weight, "Multiply", $"{layer.TerrainMaterialName}.{propertyName}", statements);
+                    if (weighted == null) return null;
+                    accumulated = accumulated == null
+                        ? weighted
+                        : CompileArithmetic(accumulated, weighted, "Add", $"{layer.TerrainMaterialName}.{propertyName}", statements);
+                    if (accumulated == null) return null;
+                }
+                return accumulated;
+            }
 
             CodeValue VectorParameter(NameReference name, LinearColor defaultValue)
             {
@@ -2597,7 +2874,7 @@ namespace LegendaryExplorerCore.Shaders
                 // resource b952a60+28 -> aa74560 passes ff808080 for diffuse/specular.
                 // Resource class, not bUsedWithDecals, selects the callback/default.
                 // UseConstant=false ignores the stored color and uses this caller fallback.
-                byte fallback = name is "DiffuseColor" or "SpecularColor" && material.IsA("DecalMaterial") ? (byte)128 :
+                byte fallback = name is "DiffuseColor" or "SpecularColor" && activeMaterial?.IsA("DecalMaterial") == true ? (byte)128 :
                     name == "TwoSidedLightingColor" ? (byte)255 : (byte)0;
                 float Channel(string component) => NativeColorByteToLinear(color?.GetProp<ByteProperty>(component)?.Value ?? (constant ? (byte)0 : fallback));
                 return Vector(MaterialValueType.Vector3, [Channel("R"), Channel("G"), Channel("B")]);
@@ -2681,7 +2958,7 @@ namespace LegendaryExplorerCore.Shaders
                     // Native yields MCT_Unknown (INDEX_NONE), not a truncated vector.
                     // Shipping LE2 materials rely on silent INDEX_NONE propagation falling back to the
                     // material property default; keep LE3 strict unless observed in LE3.
-                    if (material.Game is MEGame.LE1 or MEGame.LE2) return IndexNoneValue;
+                    if (targetGame is MEGame.LE1 or MEGame.LE2) return IndexNoneValue;
                     errors.Add($"{source} AppendVector produces {width} components; only 2-4 are supported.");
                     return null;
                 }
@@ -2745,17 +3022,63 @@ namespace LegendaryExplorerCore.Shaders
                 return ForceCastDefault(value, target, nativeTargetOverride);
             }
 
-            CodeValue CompileDefaultTextureCoordinate(List<string> statements, uint coordinateIndex = 0)
+            CodeValue CompileDefaultTextureCoordinate(List<string> statements, uint coordinateIndex = 0) =>
+                CompileRawTextureCoordinate(coordinateIndex, false, false, statements);
+
+            CodeValue CompileRawTextureCoordinate(uint coordinateIndex, bool unMirrorU, bool unMirrorV, List<string> statements,
+                bool bypassTerrainMapping = false)
             {
                 if (compilingVertexProperty)
                 {
                     errors.Add("Invalid node used in vertex shader input!");
                     return null;
                 }
-                numUserTexCoords = Math.Max(numUserTexCoords, coordinateIndex + 1u);
-                string local = $"Local{localIndex++}";
-                statements.Add($"\t{numericType}2 {local} = Parameters.TexCoords[{(usedWithDecals ? 0u : coordinateIndex)}].xy;\r\n");
-                return new CodeValue(MaterialValueType.Vector2, local, true);
+                if (!bypassTerrainMapping && activeTerrainMapping != null)
+                {
+                    uint terrainUvIndex = activeTerrainMapping.MappingType switch
+                    {
+                        ETerrainMappingType.TMT_XZ => 3u,
+                        ETerrainMappingType.TMT_YZ => 4u,
+                        _ => 2u
+                    };
+                    // (XZ and YZ take UnMirrorV for both, as UE3 and LE1 RVA 0x60EBD0 do)
+                    var baseUv = terrainUvIndex == 2u ? EmitRawTexCoord(terrainUvIndex, unMirrorU, unMirrorV) : EmitRawTexCoord(terrainUvIndex, unMirrorV, unMirrorV);
+                    var m = activeTerrainMapping.UvTransform;
+                    // Native MSVC x64 evaluates AppendVector(U, V) arguments right-to-left (V before U).
+                    var v = CompileDot(baseUv, Vector(MaterialValueType.Vector2, m.M12, m.M22), "TerrainMaterial", statements);
+                    if (v != null && m.M42 != 0f) v = CompileArithmetic(v, Constant(m.M42), "Add", "TerrainMaterial", statements);
+                    if (v == null) return null;
+                    var u = CompileDot(baseUv, Vector(MaterialValueType.Vector2, m.M11, m.M21), "TerrainMaterial", statements);
+                    if (u != null && m.M41 != 0f) u = CompileArithmetic(u, Constant(m.M41), "Add", "TerrainMaterial", statements);
+                    if (u == null) return null;
+                    return CompileAppend(u, v, "TerrainMaterial");
+                }
+                return EmitRawTexCoord(coordinateIndex, unMirrorU, unMirrorV);
+
+                CodeValue EmitRawTexCoord(uint rawIndex, bool mirrorU, bool mirrorV)
+                {
+                    uint actualIndex = usedWithDecals ? 0u : rawIndex;
+                    numUserTexCoords = Math.Max(numUserTexCoords, unchecked(rawIndex + 1u));
+                    string coordinate = $"Parameters.TexCoords[{actualIndex}].xy";
+                    if (numUserTexCoords == 0)
+                    {
+                        coordinate = "float2(0,0)";
+                    }
+                    else if (mirrorU || mirrorV)
+                    {
+                        coordinate = (mirrorU, mirrorV) switch
+                        {
+                            (true, true) => $"UnMirrorUV({coordinate}, Parameters)",
+                            (true, false) => $"UnMirrorU({coordinate}, Parameters)",
+                            (false, true) => $"UnMirrorV({coordinate}, Parameters)",
+                            _ => coordinate
+                        };
+                        usingTransforms |= 1; // Native UsedCoord_World.
+                    }
+                    string local = $"Local{localIndex++}";
+                    statements.Add($"\t{DescribeType(MaterialValueType.Vector2)} {local} = {coordinate};\r\n");
+                    return new CodeValue(MaterialValueType.Vector2, local, true);
+                }
             }
 
             CodeValue CompilePixelDestination(string kind, List<string> statements)
@@ -2881,7 +3204,7 @@ namespace LegendaryExplorerCore.Shaders
             {
                 if (sample == null) return null;
                 string unpackedLocal = sample.Code;
-                if (material.Game is MEGame.LE1 or MEGame.LE2 && pixelFormat == "PF_G8")
+                if (targetGame is MEGame.LE1 or MEGame.LE2 && pixelFormat == "PF_G8")
                     unpackedLocal = $"{unpackedLocal}.rrrr";
                 bool canonicalNormal = normalHelper != null &&
                     unpackMin[0] == -1f && unpackMin[1] == -1f && unpackMin[2] == -1f && unpackMin[3] == 0f &&
@@ -2942,7 +3265,7 @@ namespace LegendaryExplorerCore.Shaders
                     errors.Add($"{source} is not connected.");
                     return null;
                 }
-                if (!material.FileRef.TryGetEntry(index, out var entry) || entry is not ExportEntry expression ||
+                if (!activeMaterial.FileRef.TryGetEntry(index, out var entry) || entry is not ExportEntry expression ||
                     !expression.IsA("MaterialExpression"))
                 {
                     errors.Add($"{source} references {index}, which is not a local MaterialExpression export.");
@@ -3016,13 +3339,16 @@ namespace LegendaryExplorerCore.Shaders
                 // (the game loads an expression with its class's defaults, a texture included)
                 if (properties.GetProp<ObjectProperty>("Texture") == null && GetClassDefaultTexture(expression.ClassName) is { } byDefault)
                 {
-                    var texture = resolveDefaultObject?.Invoke(byDefault.Path, byDefault.ClassName) ?? material.FileRef.FindEntry(byDefault.Path, byDefault.ClassName);
-                    if (texture == null || !ReferenceEquals(texture.FileRef, material.FileRef))
+                    var texture = resolveDefaultObject?.Invoke(byDefault.Path, byDefault.ClassName) ?? activeMaterial.FileRef.FindEntry(byDefault.Path, byDefault.ClassName);
+                    if (texture == null || (!isTerrain && !ReferenceEquals(texture.FileRef, activeMaterial.FileRef)))
                     {
                         errors.Add($"{ExpressionLabel(expression)} doesn't set its Texture, and its class defaults it to {byDefault.Path}, which the material's package has no entry for.");
                         return null;
                     }
-                    properties.Add(new ObjectProperty(texture.UIndex, "Texture"));
+                    if (ReferenceEquals(texture.FileRef, activeMaterial.FileRef))
+                        properties.Add(new ObjectProperty(texture.UIndex, "Texture"));
+                    else
+                        defaultTextureOverrides[expression] = texture;
                 }
                 CodeValue value;
 
@@ -3140,7 +3466,7 @@ namespace LegendaryExplorerCore.Shaders
                             return null;
                         }
                         // Native ab53f90 queries the ordinary material getter+190, not graph usage.
-                        if (materialProperties.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true)
+                        if (materialProperties?.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true)
                             usingTransforms |= 0x9;
                         value = new CodeValue(MaterialValueType.Vector3, "Parameters.TangentReflectionVector", true);
                         break;
@@ -3340,7 +3666,7 @@ namespace LegendaryExplorerCore.Shaders
                         // Surface that withheld native result as an actionable managed error.
                         if (blend && bias == null && properties.GetProp<StructProperty>("Bias")?.GetProp<ObjectProperty>("Expression")?.Value is null or 0)
                         {
-                            if (material.Game == MEGame.LE1) return IndexNoneValue;
+                            if (targetGame == MEGame.LE1) return IndexNoneValue;
                             errors.Add(ExpressionLabel(expression) + ".Bias is not connected.");
                         }
                         if (alpha == null || bias == null || blend && rgb == null) return null;
@@ -3474,14 +3800,14 @@ namespace LegendaryExplorerCore.Shaders
                         { errors.Add("Missing dirt input"); return null; }
                         int textureUIndex = properties.GetProp<ObjectProperty>("GrimeTex")?.Value ?? 0;
                         if (textureUIndex == 0) { errors.Add("Missing default textures"); return null; }
-                        if (!material.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null || !texture.IsA("Texture2D"))
+                        if (!activeMaterial.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null || !texture.IsA("Texture2D"))
                         { errors.Add($"{ExpressionLabel(expression)}.GrimeTex requires a Texture2D reference."); return null; }
                         if (ReadCompilationMetadata(texture, ExpressionLabel(expression)) == null) return null;
                         NameReference textureName = properties.GetProp<NameProperty>("GrimeTexParamName")?.Value ?? "Tex__Grime";
                         // Registration precedes the input visit; sampler packing remains lazy.
                         MaterialUniformExpressionTexture uniform = null;
                         if (compilingVertexProperty) errors.Add("Invalid node used in vertex shader input!");
-                        else uniform = CompileTextureUniform(textureUIndex, true, textureName);
+                        else uniform = CompileTextureUniform(texture, true, textureName);
                         var compiled = CompileInput(input, ExpressionLabel(expression) + ".Input", statements, cache);
                         NameReference scaleName = properties.GetProp<NameProperty>("GrimeScaleParamName")?.Value ?? "Scalar__Grime";
                         var scale = ScalarParameter(scaleName, 0f);
@@ -3505,10 +3831,10 @@ namespace LegendaryExplorerCore.Shaders
                         { errors.Add("Missing KeyedFlipbook input Time"); return null; }
                         int textureUIndex = properties.GetProp<ObjectProperty>("FlipTex")?.Value ?? 0;
                         if (textureUIndex == 0) { errors.Add("Missing KeyedFlipbook Texture"); return null; }
-                        if (!material.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null || !texture.IsA("Texture2D"))
+                        if (!activeMaterial.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null || !texture.IsA("Texture2D"))
                         { errors.Add($"{ExpressionLabel(expression)}.FlipTex requires a Texture2D reference."); return null; }
                         if (ReadCompilationMetadata(texture, ExpressionLabel(expression)) == null) return null;
-                        var uniform = CompileTextureUniform(textureUIndex, false, NameReference.None);
+                        var uniform = CompileTextureUniform(texture, false, NameReference.None);
                         int rows = properties.GetProp<IntProperty>("FlipTexRows")?.Value ?? 1;
                         int columns = properties.GetProp<IntProperty>("FlipTexCols")?.Value ?? 1;
                         var columnCount = Constant(columns);
@@ -3693,7 +4019,7 @@ namespace LegendaryExplorerCore.Shaders
                     case "MaterialExpressionAntialiasedTextureMask":
                     {
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
-                        if (textureUIndex == 0 || !material.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null)
+                        if (!TryResolveExpressionTexture(expression, textureUIndex, out var texture) || texture == null)
                         {
                             errors.Add("UMaterialExpressionAntialiasedTextureMask> Missing input texture");
                             return null;
@@ -3728,7 +4054,7 @@ namespace LegendaryExplorerCore.Shaders
                             return null;
                         }
                         bool isParameter = !string.Equals(parameterName.Name, "None", StringComparison.OrdinalIgnoreCase);
-                        var uniform = CompileTextureUniform(textureUIndex, isParameter, parameterName);
+                        var uniform = CompileTextureUniform(texture, isParameter, parameterName);
                         var threshold = Constant(properties.GetProp<FloatProperty>("Threshold")?.Value ?? .5f);
                         var channelConstant = Constant(channel);
                         // +290 coerces the texture to its own type, not UV; there is no
@@ -3738,7 +4064,7 @@ namespace LegendaryExplorerCore.Shaders
                         string textureName = $"Texture2D_{textureIndex}";
                         string channelCode = channelConstant.Code, thresholdCode = threshold.Code, coordinateCode = coordinates.Code;
                         string local = $"Local{localIndex++}";
-                        statements.Add(material.Game is MEGame.LE1 or MEGame.LE2
+                        statements.Add(targetGame is MEGame.LE1 or MEGame.LE2
                             ? $"\t{numericType} {local} = AntialiasedTextureMask({textureName},{coordinateCode},{thresholdCode},{channelCode});\r\n"
                             : $"\t{numericType} {local} = AntialiasedTextureMask({textureName},{textureName}Sampler,{coordinateCode},{thresholdCode},{channelCode});\r\n");
                         value = new CodeValue(MaterialValueType.Scalar, local, true);
@@ -3752,7 +4078,7 @@ namespace LegendaryExplorerCore.Shaders
                     case "MaterialExpressionFlipBookSample":
                     {
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
-                        material.FileRef.TryGetEntry(textureUIndex, out var texture);
+                        activeMaterial.FileRef.TryGetEntry(textureUIndex, out var texture);
                         if (texture == null)
                         { errors.Add("FlipBookSample> Missing input texture"); return null; }
                         if (!texture.IsA("TextureFlipBook"))
@@ -3768,7 +4094,7 @@ namespace LegendaryExplorerCore.Shaders
                         { errors.Add($"{ExpressionLabel(expression)} uses unsupported CompressionSettings={metadata.CompressionSettings}."); return null; }
                         MaterialUniformExpressionTexture uniform = null;
                         if (compilingVertexProperty) errors.Add("Invalid node used in vertex shader input!");
-                        else uniform = CompileTextureUniform(textureUIndex, false, NameReference.None);
+                        else uniform = CompileTextureUniform(texture, false, NameReference.None);
                         var scale = Vector(MaterialValueType.Vector2, flipBookScale.X, flipBookScale.Y);
                         var authoredCoordinates = properties.GetProp<Property>("Coordinates");
                         var input = authoredCoordinates as StructProperty;
@@ -3779,7 +4105,7 @@ namespace LegendaryExplorerCore.Shaders
                             ? CompileInput(input, ExpressionLabel(expression) + ".Coordinates", statements, cache)
                             : CompileDefaultTextureCoordinate(statements);
                         var scaled = coordinates == null ? null : CompileArithmetic(scale, coordinates, "Multiply", ExpressionLabel(expression), statements);
-                        var offset = CompileFlipBookOffset(textureUIndex);
+                        var offset = CompileFlipBookOffset(texture);
                         var masked = offset == null ? null : ComponentMask(offset, true, true, false, false, ExpressionLabel(expression));
                         var uv = scaled == null || masked == null ? null : CompileArithmetic(scaled, masked, "Add", ExpressionLabel(expression), statements);
                         var sample = CompileRawTextureSample(uniform, false, uv, statements);
@@ -3793,7 +4119,7 @@ namespace LegendaryExplorerCore.Shaders
                     case "MaterialExpressionFontSampleParameter":
                     {
                         int fontUIndex = (properties.GetProp<Property>("Font") as ObjectProperty)?.Value ?? 0;
-                        material.FileRef.TryGetEntry(fontUIndex, out var font);
+                        activeMaterial.FileRef.TryGetEntry(fontUIndex, out var font);
                         if (font == null)
                         { errors.Add($"{ExpressionLabel(expression)}: Missing input Font"); return null; }
                         if (!font.IsA("Font"))
@@ -3806,15 +4132,19 @@ namespace LegendaryExplorerCore.Shaders
                         int page = (pageProperty as IntProperty)?.Value ?? 0;
                         if (page < 0 || page >= pages.Length)
                         { errors.Add($"{ExpressionLabel(expression)}: Invalid font page {page}. Max allowed is {pages.Length}"); return null; }
-                        if (invalidFontPageReferences.TryGetValue(fontUIndex, out var invalidPages) && invalidPages.Contains(page))
+                        if (invalidFontPageReferences.TryGetValue(font, out var invalidPages) && invalidPages.Contains(page))
                         { errors.Add($"{ExpressionLabel(expression)} font {font.InstancedFullPath}.Textures[{page}] has an invalid reference."); return null; }
-                        var texture = pages[page] ?? CompilationInput.WorldDefaultTexture;
+                        var texture = pages[page] ?? activeMaterialInput.WorldDefaultTexture;
                         if (texture == null)
                         { errors.Add($"{ExpressionLabel(expression)} requires a caller-resolved WorldDefaultTexture for its null font page."); return null; }
-                        if (!ReferenceEquals(texture.FileRef, material.FileRef) ||
-                            !material.FileRef.TryGetEntry(texture.UIndex, out var registeredPage) || !ReferenceEquals(texture, registeredPage) ||
-                            (!texture.IsA("Texture2D") && !texture.IsA("TextureRenderTarget2D")))
-                        { errors.Add($"{ExpressionLabel(expression)} requires a registered 2D font-page texture in the base material package."); return null; }
+                        bool validFontPage = isTerrain
+                            ? texture.FileRef != null && texture.FileRef.TryGetEntry(texture.UIndex, out var registeredTerrainPage) && ReferenceEquals(texture, registeredTerrainPage) &&
+                              (texture.IsA("Texture2D") || texture.IsA("TextureRenderTarget2D"))
+                            : ReferenceEquals(texture.FileRef, activeMaterial.FileRef) &&
+                              activeMaterial.FileRef.TryGetEntry(texture.UIndex, out var registeredPage) && ReferenceEquals(texture, registeredPage) &&
+                              (texture.IsA("Texture2D") || texture.IsA("TextureRenderTarget2D"));
+                        if (!validFontPage)
+                        { errors.Add($"{ExpressionLabel(expression)} requires a registered 2D font-page texture{(isTerrain ? "" : " in the base material package")}."); return null; }
                         TextureCompilationMetadata metadata = null;
                         if (!compilingVertexProperty)
                         {
@@ -3826,7 +4156,7 @@ namespace LegendaryExplorerCore.Shaders
                             !string.Equals(parameterName.Name, "None", StringComparison.OrdinalIgnoreCase);
                         MaterialUniformExpressionTexture uniform = null;
                         if (compilingVertexProperty) errors.Add("Invalid node used in vertex shader input!");
-                        else uniform = CompileTextureUniform(texture.UIndex, parameterized, parameterName);
+                        else uniform = CompileTextureUniform(texture, parameterized, parameterName);
                         var coordinates = CompileDefaultTextureCoordinate(statements);
                         var sample = CompileRawTextureSample(uniform, false, coordinates, statements);
                         if (sample == null) return null;
@@ -3848,13 +4178,13 @@ namespace LegendaryExplorerCore.Shaders
                         var scale = ForceCastAccessed(VectorParameter("DetailCoordScale", LinearColor.Black), MaterialValueType.Vector2);
                         var shifted = coordinates == null ? null : CompileArithmetic(coordinates, offset, "Subtract", ExpressionLabel(expression), statements);
                         var uv = shifted == null ? null : CompileArithmetic(shifted, scale, "Multiply", ExpressionLabel(expression), statements);
-                        var texture = CompilationInput.EngineDefaultTexture;
+                        var texture = activeMaterialInput.EngineDefaultTexture;
                         if (texture == null)
                         { errors.Add($"{ExpressionLabel(expression)} requires a caller-resolved EngineDefaultTexture reference."); return null; }
                         if (!compilingVertexProperty && ReadCompilationMetadata(texture, ExpressionLabel(expression)) == null) return null;
                         MaterialUniformExpressionTexture uniform = null;
                         if (compilingVertexProperty) errors.Add("Invalid node used in vertex shader input!");
-                        else uniform = CompileTextureUniform(texture.UIndex, true, "FluidDetailNormal");
+                        else uniform = CompileTextureUniform(texture, true, "FluidDetailNormal");
                         // The detail normal composition samples raw XY; no texture unpack callback.
                         var sample = CompileRawTextureSample(uniform, false, uv, statements);
                         if (sample == null) return null;
@@ -3877,7 +4207,7 @@ namespace LegendaryExplorerCore.Shaders
                         bool parameterized = expression.ClassName.StartsWith("MaterialExpressionTextureSampleParameter", StringComparison.Ordinal);
                         bool blend = expression.ClassName.EndsWith("Blend", StringComparison.Ordinal);
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
-                        material.FileRef.TryGetEntry(textureUIndex, out var texture);
+                        TryResolveExpressionTexture(expression, textureUIndex, out var texture);
                         if (texture == null || (parameterized
                                 ? texture.ClassName != "Texture2D" && !texture.IsA("TextureRenderTarget2D")
                                 : !texture.IsA("Texture2D") && !texture.IsA("TextureRenderTarget2D")))
@@ -3894,7 +4224,7 @@ namespace LegendaryExplorerCore.Shaders
                         NameReference parameterName = properties.GetProp<NameProperty>("ParameterName")?.Value ?? NameReference.None;
                         MaterialUniformExpressionTexture uniform = null;
                         if (compilingVertexProperty) errors.Add("Invalid node used in vertex shader input!");
-                        else uniform = CompileTextureUniform(textureUIndex, parameterized, parameterName);
+                        else uniform = CompileTextureUniform(texture, parameterized, parameterName);
                         float[] unpackMin = [metadata.UnpackMin.X, metadata.UnpackMin.Y, metadata.UnpackMin.Z, metadata.UnpackMin.W];
                         float[] unpackMax = [metadata.UnpackMax.X, metadata.UnpackMax.Y, metadata.UnpackMax.Z, metadata.UnpackMax.W];
                         CodeValue unpackScale = null, unpackOffset = null;
@@ -3956,7 +4286,7 @@ namespace LegendaryExplorerCore.Shaders
                     {
                         bool parameterized = expression.ClassName == "MaterialExpressionTextureSampleParameterSubUV";
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
-                        material.FileRef.TryGetEntry(textureUIndex, out var texture);
+                        TryResolveExpressionTexture(expression, textureUIndex, out var texture);
                         if (texture == null || (parameterized
                                 ? texture.ClassName != "Texture2D" && !texture.IsA("TextureRenderTarget2D")
                                 : !texture.IsA("Texture2D") && !texture.IsA("TextureRenderTarget2D")))
@@ -3979,8 +4309,8 @@ namespace LegendaryExplorerCore.Shaders
                         }
                         else
                         {
-                            uniform = CompileTextureUniform(textureUIndex, parameterized, parameterName);
-                            if (!parameterized) CompileTextureUniform(textureUIndex, false, NameReference.None);
+                            uniform = CompileTextureUniform(texture, parameterized, parameterName);
+                            if (!parameterized) CompileTextureUniform(texture, false, NameReference.None);
                         }
                         var sampleA = CompileRawTextureSample(uniform, false, CompileDefaultTextureCoordinate(statements), statements);
                         // LE3 parameterized SubUV deliberately calls TextureCoordinate(0) twice.
@@ -4000,7 +4330,7 @@ namespace LegendaryExplorerCore.Shaders
                     case "MaterialExpressionTextureSampleParameterMovie":
                     {
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
-                        material.FileRef.TryGetEntry(textureUIndex, out var texture);
+                        activeMaterial.FileRef.TryGetEntry(textureUIndex, out var texture);
                         if (texture?.ClassName != "TextureMovie")
                         { errors.Add($"{ExpressionLabel(expression)}> Requires TextureMovie"); return null; }
                         TextureCompilationMetadata metadata = null;
@@ -4015,7 +4345,7 @@ namespace LegendaryExplorerCore.Shaders
                         NameReference parameterName = properties.GetProp<NameProperty>("ParameterName")?.Value ?? NameReference.None;
                         MaterialUniformExpressionTexture uniform = null;
                         if (compilingVertexProperty) errors.Add("Invalid node used in vertex shader input!");
-                        else uniform = CompileTextureUniform(textureUIndex,
+                        else uniform = CompileTextureUniform(texture,
                             !string.Equals(parameterName.Name, "None", StringComparison.OrdinalIgnoreCase), parameterName);
                         var input = properties.GetProp<StructProperty>("Coordinates");
                         var coordinates = input?.GetProp<ObjectProperty>("Expression")?.Value is not (null or 0)
@@ -4044,7 +4374,7 @@ namespace LegendaryExplorerCore.Shaders
 
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
                         // (any texture: render targets and movies sample as 2D textures)
-                        if (textureUIndex == 0 || !material.FileRef.TryGetEntry(textureUIndex, out var texture) ||
+                        if (!TryResolveExpressionTexture(expression, textureUIndex, out var texture) ||
                             texture == null || GetMaterialTextureDimension(texture) is not { } dimension)
                         {
                             errors.Add("TextureSample> Missing input texture");
@@ -4068,7 +4398,7 @@ namespace LegendaryExplorerCore.Shaders
                             // LE3 binds the first FName match, irrespective of bOverride/GUID.
                             // Compile consumes its compression byte directly; NAME_None instead
                             // takes the ordinary TextureSample path and texture metadata.
-                            var normalOverride = staticParameters?.NormalParameters?
+                            var normalOverride = activeStaticParameters?.NormalParameters?
                                 .FirstOrDefault(candidate => candidate.ParameterName == parameterName);
                             if (normalOverride != null)
                             {
@@ -4089,7 +4419,7 @@ namespace LegendaryExplorerCore.Shaders
                             return null;
                         }
 
-                        var uniform = CompileTextureUniform(textureUIndex, isParameter, parameterName);
+                        var uniform = CompileTextureUniform(texture, isParameter, parameterName);
 
                         var coordinatesInput = properties.GetProp<StructProperty>("Coordinates");
                         CodeValue coordinates;
@@ -4827,26 +5157,9 @@ namespace LegendaryExplorerCore.Shaders
 
                         bool unMirrorU = properties.GetProp<BoolProperty>("UnMirrorU")?.Value ?? false;
                         bool unMirrorV = properties.GetProp<BoolProperty>("UnMirrorV")?.Value ?? false;
-                        uint actualIndex = usedWithDecals ? 0u : unchecked((uint)coordinateIndex);
-                        numUserTexCoords = Math.Max(numUserTexCoords, unchecked((uint)coordinateIndex + 1u));
-                        string coordinate = $"Parameters.TexCoords[{actualIndex}].xy";
-                        if (numUserTexCoords == 0)
-                        {
-                            coordinate = "float2(0,0)";
-                        }
-                        else
-                        {
-                            coordinate = (unMirrorU, unMirrorV) switch
-                            {
-                                (true, true) => $"UnMirrorUV({coordinate}, Parameters)",
-                                (true, false) => $"UnMirrorU({coordinate}, Parameters)",
-                                (false, true) => $"UnMirrorV({coordinate}, Parameters)",
-                                _ => coordinate
-                            };
-                            if (unMirrorU || unMirrorV) usingTransforms |= 1; // Native UsedCoord_World.
-                        }
-                        string local = $"Local{localIndex++}";
-                        statements.Add($"\t{DescribeType(MaterialValueType.Vector2)} {local} = {coordinate};\r\n");
+                        var coordValue = CompileRawTextureCoordinate(unchecked((uint)coordinateIndex), unMirrorU, unMirrorV, statements);
+                        if (coordValue == null) return null;
+                        string local = coordValue.Code;
                         string tiledLocal = $"Local{localIndex++}";
                         // This is the nonuniform Mul branch: scalar tiling swaps ahead of UV,
                         // whereas a float2 tiling preserves UV * tiling order.
@@ -4871,7 +5184,7 @@ namespace LegendaryExplorerCore.Shaders
                         // This set is already resolved; instance inheritance is the caller's job.
                         NameReference parameterName = properties.GetProp<NameProperty>("ParameterName")?.Value ?? NameReference.None;
                         var parameter = isStaticMask
-                            ? staticParameters?.StaticComponentMaskParameters?.FirstOrDefault(p => p.ParameterName == parameterName)
+                            ? activeStaticParameters?.StaticComponentMaskParameters?.FirstOrDefault(p => p.ParameterName == parameterName)
                             : null;
                         var inputValue = CompileInput(input, ExpressionLabel(expression) + ".Input", statements, cache);
                         if (inputValue == null) return null;
@@ -4886,7 +5199,7 @@ namespace LegendaryExplorerCore.Shaders
                     }
                     case "MaterialExpressionStaticSwitchParameter":
                     {
-                        bool selected = ResolveStaticSwitch(properties);
+                        bool selected = ResolveStaticSwitch(properties, activeStaticParameters);
                         var selectedInput = properties.GetProp<StructProperty>(selected ? "A" : "B");
                         // Compile ab185b0 tail-jumps into ExpressionInput_Compile ab49d00, which returns
                         // -1 for a null Expression without Errorf. Shipping instances rely on this.
@@ -4903,7 +5216,7 @@ namespace LegendaryExplorerCore.Shaders
                     case "MaterialExpressionCustomTexture":
                     {
                         int textureUIndex = properties.GetProp<ObjectProperty>("Texture")?.Value ?? 0;
-                        if (textureUIndex == 0 || !material.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null)
+                        if (textureUIndex == 0 || !activeMaterial.FileRef.TryGetEntry(textureUIndex, out var texture) || texture == null)
                         {
                             errors.Add("CustomTexture> Missing input texture");
                             return null;
@@ -4922,7 +5235,7 @@ namespace LegendaryExplorerCore.Shaders
                             errors.Add($"{ExpressionLabel(expression)} references {texture.ClassName}, which is not a supported CustomTexture class.");
                             return null;
                         }
-                        value = CompileTextureObject(textureUIndex, isCube);
+                        value = CompileTextureObject(texture, isCube);
                         break;
                     }
                     case "MaterialExpressionCustom":
@@ -5165,7 +5478,7 @@ namespace LegendaryExplorerCore.Shaders
                 {
                     int index = FindOrAddReference(stageExpressions, uniform);
                     return type == MaterialValueType.Scalar
-                        ? material.Game is MEGame.LE1 or MEGame.LE2
+                        ? targetGame is MEGame.LE1 or MEGame.LE2
                             ? $"Uniform{stage}Scalar_{index}"
                             : $"Uniform{stage}Scalars_{index / 4}.{"xyzw"[index % 4]}"
                         : $"Uniform{stage}Vector_{index}" + (type == MaterialValueType.Vector4 ? "" : type == MaterialValueType.Vector3 ? ".rgb" : ".rg");
@@ -5200,53 +5513,76 @@ namespace LegendaryExplorerCore.Shaders
                 return expressions.Count - 1;
             }
 
+            bool TryResolveExpressionTexture(ExportEntry expression, int textureUIndex, out IEntry texture)
+            {
+                if (textureUIndex != 0 && activeMaterial.FileRef.TryGetEntry(textureUIndex, out texture) && texture != null)
+                    return true;
+                return defaultTextureOverrides.TryGetValue(expression, out texture) && texture != null;
+            }
+
+            bool SameTextureIdentity(IEntry a, IEntry b)
+            {
+                if (ReferenceEquals(a, b)) return true;
+                if (a == null || b == null) return false;
+                if (!isTerrain) return a.UIndex == b.UIndex && ReferenceEquals(a.FileRef, b.FileRef);
+                return string.Equals(a.InstancedFullPath, b.InstancedFullPath, StringComparison.OrdinalIgnoreCase) &&
+                       string.Equals(a.ClassName, b.ClassName, StringComparison.OrdinalIgnoreCase);
+            }
+
             // Native Texture/TextureParameter create the uniform with no texture index; the global
             // texture identity is assigned when a sampler first accesses it (RegisterTextureUniform).
-            MaterialUniformExpressionTexture CompileTextureUniform(int textureUIndex, bool isParameter, NameReference parameterName)
+            MaterialUniformExpressionTexture CompileTextureUniform(IEntry texture, bool isParameter, NameReference parameterName)
             {
                 MaterialUniformExpressionTexture uniform = isParameter
                     ? uniformExpressionPool.OfType<MaterialUniformExpressionTextureParameter>()
-                        .FirstOrDefault(candidate => candidate.ParameterName == parameterName && TextureUIndexOf(candidate) == textureUIndex)
-                    : FindOrdinaryTextureUniform(textureUIndex);
+                        .FirstOrDefault(candidate => candidate.ParameterName == parameterName && SameTextureIdentity(TextureEntryOf(candidate), texture))
+                    : FindOrdinaryTextureUniform(texture);
                 if (uniform != null) return uniform;
                 uniform = isParameter
                     ? new MaterialUniformExpressionTextureParameter { ExpressionType = "FMaterialUniformExpressionTextureParameter", ParameterName = parameterName, TextureIndex = -1 }
                     : new MaterialUniformExpressionTexture { ExpressionType = "FMaterialUniformExpressionTexture", TextureIndex = -1 };
-                unregisteredTextureUniforms.Add(uniform, textureUIndex);
+                unregisteredTextureUniforms.Add(uniform, texture);
                 uniformExpressionPool.Add(uniform);
                 return uniform;
             }
 
-            int TextureUIndexOf(MaterialUniformExpressionTexture uniform) => uniform.TextureIndex >= 0
-                ? uniformExpressionTextures[uniform.TextureIndex]
-                : unregisteredTextureUniforms.TryGetValue(uniform, out int pending) ? pending : 0;
+            IEntry TextureEntryOf(MaterialUniformExpressionTexture uniform) => uniform.TextureIndex >= 0
+                ? uniformExpressionTextureEntries[uniform.TextureIndex]
+                : unregisteredTextureUniforms.TryGetValue(uniform, out var pending) ? pending : null;
 
-            MaterialUniformExpressionTexture FindOrdinaryTextureUniform(int textureUIndex) =>
+            MaterialUniformExpressionTexture FindOrdinaryTextureUniform(IEntry texture) =>
                 uniformExpressionPool.OfType<MaterialUniformExpressionTexture>()
                     .FirstOrDefault(candidate => candidate.GetType() == typeof(MaterialUniformExpressionTexture) &&
-                        TextureUIndexOf(candidate) == textureUIndex);
+                        SameTextureIdentity(TextureEntryOf(candidate), texture));
+
+            int RegisterGlobalTexture(IEntry texture)
+            {
+                for (int i = 0; i < uniformExpressionTextureEntries.Count; i++)
+                {
+                    if (SameTextureIdentity(uniformExpressionTextureEntries[i], texture)) return i;
+                }
+                int textureIndex = uniformExpressionTextureEntries.Count;
+                uniformExpressionTextureEntries.Add(texture);
+                // (a terrain's layers' textures are of their materials' packages: the caller resolves their entries in its own)
+                uniformExpressionTextures.Add(isTerrain ? 0 : texture.UIndex);
+                return textureIndex;
+            }
 
             void RegisterTextureUniform(MaterialUniformExpressionTexture uniform)
             {
-                if (uniform == null || !unregisteredTextureUniforms.Remove(uniform, out int textureUIndex)) return;
-                int textureIndex = uniformExpressionTextures.IndexOf(textureUIndex);
-                if (textureIndex < 0)
-                {
-                    textureIndex = uniformExpressionTextures.Count;
-                    uniformExpressionTextures.Add(textureUIndex);
-                }
-                uniform.TextureIndex = textureIndex;
+                if (uniform == null || !unregisteredTextureUniforms.Remove(uniform, out var texture)) return;
+                uniform.TextureIndex = RegisterGlobalTexture(texture);
             }
 
             // Native ordinary Texture compile interns the uniform with no texture index. Code
             // access assigns the global texture identity first, then the first-use sampler slot.
-            CodeValue CompileTextureObject(int textureUIndex, bool isCube)
+            CodeValue CompileTextureObject(IEntry texture, bool isCube)
             {
-                var uniform = FindOrdinaryTextureUniform(textureUIndex);
+                var uniform = FindOrdinaryTextureUniform(texture);
                 if (uniform == null)
                 {
                     uniform = new MaterialUniformExpressionTexture { ExpressionType = "FMaterialUniformExpressionTexture", TextureIndex = -1 };
-                    unregisteredTextureUniforms.Add(uniform, textureUIndex);
+                    unregisteredTextureUniforms.Add(uniform, texture);
                     uniformExpressionPool.Add(uniform);
                 }
                 var samplers = isCube ? uniformCubeTextures : uniform2DTextures;
@@ -5341,13 +5677,11 @@ namespace LegendaryExplorerCore.Shaders
                 return new CodeValue(resultType, local, true, ExplicitNativeNumericType: nativeType);
             }
 
-            CodeValue CompileFlipBookOffset(int textureUIndex)
+            CodeValue CompileFlipBookOffset(IEntry texture)
             {
                 if (compilingVertexProperty)
                 { errors.Add("Invalid node used in vertex shader input!"); return null; }
-                int textureIndex = uniformExpressionTextures.IndexOf(textureUIndex);
-                if (textureIndex < 0)
-                { textureIndex = uniformExpressionTextures.Count; uniformExpressionTextures.Add(textureUIndex); }
+                int textureIndex = RegisterGlobalTexture(texture);
                 var uniform = uniformExpressionPool.OfType<MaterialUniformExpressionFlipBookTextureParameter>()
                     .FirstOrDefault(candidate => candidate.TextureIndex == textureIndex);
                 if (uniform == null)
@@ -5362,8 +5696,8 @@ namespace LegendaryExplorerCore.Shaders
 
             IEntry[] ReadFontTexturePages(IEntry font, string source)
             {
-                if (fontTexturePages.TryGetValue(font.UIndex, out var cached)) return cached;
-                fontTexturePages.Add(font.UIndex, null);
+                if (fontTexturePages.TryGetValue(font, out var cached)) return cached;
+                fontTexturePages.Add(font, null);
                 IEntry[] pages;
                 if (getFontTexturePages != null)
                 {
@@ -5385,23 +5719,23 @@ namespace LegendaryExplorerCore.Shaders
                     {
                         int uIndex = references[i].Value;
                         if (uIndex == 0) continue;
-                        if (!material.FileRef.TryGetEntry(uIndex, out pages[i]))
+                        if (!activeMaterial.FileRef.TryGetEntry(uIndex, out pages[i]))
                         {
-                            if (!invalidFontPageReferences.TryGetValue(font.UIndex, out var invalidPages))
-                                invalidFontPageReferences.Add(font.UIndex, invalidPages = new HashSet<int>());
+                            if (!invalidFontPageReferences.TryGetValue(font, out var invalidPages))
+                                invalidFontPageReferences.Add(font, invalidPages = new HashSet<int>());
                             invalidPages.Add(i);
                         }
                     }
                 }
-                fontTexturePages[font.UIndex] = pages;
+                fontTexturePages[font] = pages;
                 return pages;
             }
 
             TextureCompilationMetadata ReadCompilationMetadata(IEntry texture, string source)
             {
-                if (textureMetadata.TryGetValue(texture.UIndex, out var cached)) return cached;
+                if (textureMetadata.TryGetValue(texture, out var cached)) return cached;
                 // Cache failures as well, so repeated nodes do not retry I/O through the provider.
-                textureMetadata.Add(texture.UIndex, null);
+                textureMetadata.Add(texture, null);
                 TextureDimension expected = GetMaterialTextureDimension(texture) ?? TextureDimension.Texture2D;
                 TextureCompilationMetadata metadata;
                 if (getTextureMetadata != null)
@@ -5427,7 +5761,7 @@ namespace LegendaryExplorerCore.Shaders
                         if (export == null || !IsSupportedGame(export.Game) ||
                             !export.IsA(expected == TextureDimension.TextureCube ? "TextureCube" : "Texture2D"))
                         {
-                            errors.Add($"{source} references imported texture {texture.InstancedFullPath}; supply a resolved {material.Game} texture export or compilation metadata to read its unpack properties.");
+                            errors.Add($"{source} references imported texture {texture.InstancedFullPath}; supply a resolved {targetGame} texture export or compilation metadata to read its unpack properties.");
                             return null;
                         }
                     }
@@ -5443,7 +5777,7 @@ namespace LegendaryExplorerCore.Shaders
                     errors.Add($"{source} texture {texture.InstancedFullPath} requires {expected} metadata, but received {metadata.Dimension}.");
                     return null;
                 }
-                textureMetadata[texture.UIndex] = metadata;
+                textureMetadata[texture] = metadata;
                 return metadata;
             }
 
@@ -5540,7 +5874,11 @@ namespace LegendaryExplorerCore.Shaders
             ArgumentNullException.ThrowIfNull(resource);
             ArgumentNullException.ThrowIfNull(candidates);
             ValidateTranslation(translation);
-            if (material.ClassName is not ("Material" or "DecalMaterial"))
+            if (IsTerrainCompiler && materialResourceShouldCache != null)
+            {
+                throw new ArgumentException("Custom materialResourceShouldCache callbacks are not supported for terrain material compilation.", nameof(materialResourceShouldCache));
+            }
+            if (!IsTerrainCompiler && material.ClassName is not ("Material" or "DecalMaterial"))
             {
                 throw new NotSupportedException($"Compile planning for {material.ClassName} has not been verified in LE3.");
             }
@@ -5627,7 +5965,9 @@ namespace LegendaryExplorerCore.Shaders
                     gate = ShaderCompileGate.MaterialResourceShouldCache;
                     bool? resourceCaches = materialResourceShouldCache != null
                         ? materialResourceShouldCache(CompilationInput, target)
-                        : material.Parent?.IsA("RvrEffectsMaterialUser") == true ? EffectsOwnerShouldCache(target) : true;
+                        : IsTerrainCompiler
+                            ? TerrainResourceShouldCache(target)
+                            : material.Parent?.IsA("RvrEffectsMaterialUser") == true ? EffectsOwnerShouldCache(target) : true;
                     if (resourceCaches == null)
                     {
                         string reason = $"{identity}: material-resource ShouldCache is unresolved.";
@@ -5685,6 +6025,7 @@ namespace LegendaryExplorerCore.Shaders
             {
                 Translation = translation,
                 CompilationInput = CompilationInput,
+                TerrainCompilationInput = TerrainCompilationInput,
                 Jobs = errors.Count == 0 ? jobs.AsReadOnly() : Array.Empty<ShaderCompileJob>(),
                 ExcludedTargets = excluded.AsReadOnly(),
                 Errors = errors.AsReadOnly(),
@@ -5700,7 +6041,7 @@ namespace LegendaryExplorerCore.Shaders
         public ShaderCompilePlan BuildKnownSubsetCompilePlan(TranslationResult translation, MaterialResource resource,
             ShouldCacheEnvironmentContext environmentContext = null,
             Func<ResolvedMaterialCompilationInput, ShaderCompileTarget, bool?> materialResourceShouldCache = null)
-            => BuildRegisteredSubsetCompilePlan(translation, resource, GetKnownVertexFactoryRegistrations(material.Game),
+            => BuildRegisteredSubsetCompilePlan(translation, resource, GetKnownVertexFactoryRegistrations(TargetGame),
                 environmentContext, materialResourceShouldCache);
 
         /// <summary>
@@ -5713,7 +6054,7 @@ namespace LegendaryExplorerCore.Shaders
             ShouldCacheEnvironmentContext environmentContext = null,
             Func<ResolvedMaterialCompilationInput, ShaderCompileTarget, bool?> materialResourceShouldCache = null)
             => BuildRegisteredSubsetCompilePlan(translation, resource,
-                material.Game == MEGame.LE1
+                TargetGame == MEGame.LE1
                     ? Array.AsReadOnly(GetObservedVertexFactoryRegistrations().Where(f => f.Name != "FLensFlareVertexFactory").ToArray())
                     : GetObservedVertexFactoryRegistrations(),
                 environmentContext, materialResourceShouldCache);
@@ -5731,7 +6072,8 @@ namespace LegendaryExplorerCore.Shaders
             var jobs = plan.Jobs.Where(job => keep(job.Target)).ToArray();
             return new ShaderCompilePlan
             {
-                Translation = plan.Translation, CompilationInput = plan.CompilationInput, Jobs = Array.AsReadOnly(jobs),
+                Translation = plan.Translation, CompilationInput = plan.CompilationInput,
+                TerrainCompilationInput = plan.TerrainCompilationInput, Jobs = Array.AsReadOnly(jobs),
                 ExcludedTargets = Array.AsReadOnly(plan.ExcludedTargets.Concat(plan.Jobs.Except(jobs).Select(job => job.Target)).ToArray()),
                 Errors = plan.Errors, Decisions = plan.Decisions
             };
@@ -5747,12 +6089,13 @@ namespace LegendaryExplorerCore.Shaders
             // SM5 platform5 always passes false; h4tex* intrinsics are absent from its USF headers.
             if (translation.UsesHalfTypes) return new ShaderCompilePlan
             {
-                Translation = translation, CompilationInput = CompilationInput, Jobs = Array.Empty<ShaderCompileJob>(),
+                Translation = translation, CompilationInput = CompilationInput, TerrainCompilationInput = TerrainCompilationInput,
+                Jobs = Array.Empty<ShaderCompileJob>(),
                 ExcludedTargets = Array.Empty<ShaderCompileTarget>(), Decisions = Array.Empty<ShaderCompileDecision>(),
                 Errors = Array.AsReadOnly(new[] { "Known LE3 SM5 planning requires float HLSL; half types are the native PS3-only branch." })
             };
             var candidates = new List<ShaderCompileCandidate>();
-            foreach (var shader in GetKnownShaderTypeRegistrations(material.Game))
+            foreach (var shader in GetKnownShaderTypeRegistrations(TargetGame))
             {
                 if (shader.IsMeshMaterial)
                 {
@@ -5782,7 +6125,8 @@ namespace LegendaryExplorerCore.Shaders
                 translation.IncludesMaterialResourceInputs;
             return new ShaderCompilePlan
             {
-                Translation = plan.Translation, CompilationInput = plan.CompilationInput, Jobs = plan.Jobs,
+                Translation = plan.Translation, CompilationInput = plan.CompilationInput,
+                TerrainCompilationInput = plan.TerrainCompilationInput, Jobs = plan.Jobs,
                 ExcludedTargets = plan.ExcludedTargets, Errors = plan.Errors, Decisions = plan.Decisions,
                 CoversNativeRequiredSet = plan.Success && nativeContext
             };
@@ -6025,6 +6369,7 @@ namespace LegendaryExplorerCore.Shaders
             {
                 Translation = translation,
                 CompilationInput = CompilationInput,
+                TerrainCompilationInput = TerrainCompilationInput,
                 Target = target,
                 MaterialHlsl = translation.MaterialHlsl,
                 Macros = new ReadOnlyDictionary<string, string>(macros)
@@ -6133,6 +6478,7 @@ namespace LegendaryExplorerCore.Shaders
                     SourceSnapshot = sources,
                     Translation = job.Translation,
                     CompilationInput = job.CompilationInput,
+                    TerrainCompilationInput = job.TerrainCompilationInput,
                     Target = job.Target,
                     Bytecode = bytecode,
                     Diagnostics = result.Message,
@@ -6147,6 +6493,7 @@ namespace LegendaryExplorerCore.Shaders
                     SourceSnapshot = sources,
                     Translation = job.Translation,
                     CompilationInput = job.CompilationInput,
+                    TerrainCompilationInput = job.TerrainCompilationInput,
                     Target = job.Target,
                     Bytecode = null,
                     Diagnostics = exception.Message
@@ -6165,7 +6512,8 @@ namespace LegendaryExplorerCore.Shaders
             ValidateTranslation(translation);
             ArgumentNullException.ThrowIfNull(compiledShader);
             if (!ReferenceEquals(compiledShader.Translation, translation) ||
-                !ReferenceEquals(compiledShader.CompilationInput, CompilationInput))
+                !ReferenceEquals(compiledShader.CompilationInput, CompilationInput) ||
+                !ReferenceEquals(compiledShader.TerrainCompilationInput, TerrainCompilationInput))
                 throw new ArgumentException("The compiled shader does not belong to this exact material translation.", nameof(compiledShader));
             if (!compiledShader.Success) return Failure("Cannot construct an LE3 shader from a failed bytecode compilation.");
             var target = compiledShader.Target;
@@ -6803,7 +7151,8 @@ namespace LegendaryExplorerCore.Shaders
             ArgumentNullException.ThrowIfNull(compiledShaders);
             ArgumentException.ThrowIfNullOrWhiteSpace(friendlyName);
             if (materialResourceId == Guid.Empty) throw new ArgumentException("A nonempty material-resource ID is required.", nameof(materialResourceId));
-            if (!ReferenceEquals(plan.CompilationInput, CompilationInput))
+            if (!ReferenceEquals(plan.CompilationInput, CompilationInput) ||
+                !ReferenceEquals(plan.TerrainCompilationInput, TerrainCompilationInput))
                 throw new ArgumentException("The plan was produced for a different compilation input.", nameof(plan));
             if (!ReferenceEquals(plan.Translation, translation))
                 throw new ArgumentException("The plan does not belong to this exact material translation.", nameof(plan));
@@ -6862,7 +7211,7 @@ namespace LegendaryExplorerCore.Shaders
             foreach (var key in expected.Keys.Where(k => !seen.Contains(k))) errors.Add($"Missing compiled shader job: {key}.");
             if (errors.Count != 0) return new ShaderMapFragmentResult { Errors = errors.AsReadOnly() };
 
-            var parameters = CompilationInput.GetStaticParametersSnapshot() ?? (StaticParameterSet)materialResourceId;
+            var parameters = CompilationInput?.GetStaticParametersSnapshot() ?? (StaticParameterSet)materialResourceId;
             // InitShaderMap ab51290 fills only a zero BaseMaterialId from the material's ID.
             if (parameters.BaseMaterialId == Guid.Empty) parameters.BaseMaterialId = materialResourceId;
             var map = new MaterialShaderMap
@@ -6880,6 +7229,7 @@ namespace LegendaryExplorerCore.Shaders
             {
                 Map = map, Shaders = new ReadOnlyDictionary<Guid, Shader>(shaders),
                 UniformExpressionTextures = Array.AsReadOnly(translation.UniformExpressionTextures.ToArray()),
+                UniformExpressionTextureEntries = Array.AsReadOnly(translation.UniformExpressionTextureEntries.ToArray()),
                 IsCompleteShaderSet = plan.CoversNativeRequiredSet
             };
 
@@ -6919,6 +7269,7 @@ namespace LegendaryExplorerCore.Shaders
             return new ShaderCacheFragmentResult
             {
                 Cache = cache, UniformExpressionTextures = fragment.UniformExpressionTextures,
+                UniformExpressionTextureEntries = fragment.UniformExpressionTextureEntries,
                 IsCompleteShaderSet = fragment.IsCompleteShaderSet
             };
         }
@@ -7369,6 +7720,10 @@ namespace LegendaryExplorerCore.Shaders
             {
                 throw new InvalidOperationException("Cannot build a material environment from an invalid expression graph.");
             }
+            if (IsTerrainCompiler)
+            {
+                return BuildTerrainMaterialMacros(resource, usesVertexColor, usingTransforms, usesLightmapUVs);
+            }
 
             var properties = EffectiveMaterialProperties();
             var macros = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -7469,7 +7824,7 @@ namespace LegendaryExplorerCore.Shaders
         // infers unmirror usage from selected nodes; the translation overload has exact emitted state.
         private uint InferGraphTransformUsage(GraphAnalysis graph)
         {
-            bool hasCoordinateData = IsUsedWithDecals() || graph.ReachableExpressions.Any(expression =>
+            bool hasCoordinateData = (!IsTerrainCompiler && IsUsedWithDecals()) || graph.ReachableExpressions.Any(expression =>
                 (expression.ClassName == "MaterialExpressionTextureCoordinate" &&
                  unchecked((uint)(expression.GetProperty<IntProperty>("CoordinateIndex")?.Value ?? 0) + 1u) != 0) ||
                 expression.ClassName.StartsWith("MaterialExpressionTextureSample", StringComparison.Ordinal));
@@ -7479,28 +7834,48 @@ namespace LegendaryExplorerCore.Shaders
                  expression.GetProperty<BoolProperty>("UnMirrorV")?.Value == true)) ? 1u : 0u;
             // WorldPosition, ReflectionVector and Transform usage is pixel-only. Traverse selected roots
             // separately so vertex-only/shared static branches cannot fabricate usage flags.
-            var visited = new HashSet<int>();
-            var properties = EffectiveMaterialProperties();
-            bool perPixelCameraVector = properties.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true;
-            foreach (string property in graph.IncludesMaterialResourceInputs ? MaterialInputs.Append("TwoSidedLightingColor") : MaterialInputs)
+            if (IsTerrainCompiler)
             {
-                if (property == "WorldPositionOffset") continue;
-                if (graph.IncludesMaterialResourceInputs && !graph.ConnectedInputs.ContainsKey(property)) continue;
-                string name = graph.IncludesMaterialResourceInputs && property == "CustomLightingDiffuse" ? "CustomSkylightDiffuse" : property;
-                flags |= PixelUsage(properties.GetProp<StructProperty>(name));
+                foreach (var (input, rootInputs, prefix) in TerrainMaterialPasses())
+                {
+                    var properties = graph.IncludesMaterialResourceInputs ? EffectiveLayerProperties(input.BaseMaterial) : input.BaseMaterial.GetProperties();
+                    flags |= InferMaterialPixelUsage(input.BaseMaterial, input.GetStaticParametersSnapshot(), properties, rootInputs, prefix);
+                }
+                return flags;
             }
-            return flags;
+            return flags | InferMaterialPixelUsage(material, staticParameters, EffectiveMaterialProperties(), MaterialInputs, rootKeyPrefix: "");
 
-            uint PixelUsage(StructProperty input)
+            uint InferMaterialPixelUsage(ExportEntry targetMaterial, StaticParameterSet targetStaticParams,
+                PropertyCollection targetProperties, IEnumerable<string> rootInputs, string rootKeyPrefix)
             {
-                int index = input?.GetProp<ObjectProperty>("Expression")?.Value ?? 0;
-                if (index == 0 || !visited.Add(index) || !material.FileRef.TryGetEntry(index, out var entry) || entry is not ExportEntry expression)
-                    return 0;
-                if (expression.ClassName == "MaterialExpressionWorldPosition") return 8;
-                if (expression.ClassName == "MaterialExpressionReflectionVector") return perPixelCameraVector ? 9u : 0u;
-                uint usage = expression.ClassName == "MaterialExpressionTransform" ? 1u : 0u;
-                foreach (var selectedInput in EnumerateSelectedInputs(expression, expression.GetProperties())) usage |= PixelUsage(selectedInput);
-                return usage;
+                uint materialFlags = 0;
+                var visited = new HashSet<int>();
+                // (the material resource's: FTerrainMaterialResource keeps FMaterial's UsesPerPixelCameraVector, FALSE, whatever its layers set, as
+                // the translator's ReflectionVector has it)
+                bool perPixelCameraVector = !IsTerrainCompiler && targetProperties.GetProp<BoolProperty>("bPerPixelCameraVector")?.Value == true;
+                // (as AnalyzeSingleMaterialGraphCore roots them)
+                if (graph.IncludesMaterialResourceInputs && rootInputs.Contains("TwoSidedLightingMask")) rootInputs = rootInputs.Append("TwoSidedLightingColor");
+                foreach (string property in rootInputs)
+                {
+                    if (property == "WorldPositionOffset") continue;
+                    if (graph.IncludesMaterialResourceInputs && !graph.ConnectedInputs.ContainsKey(rootKeyPrefix + property)) continue;
+                    string name = graph.IncludesMaterialResourceInputs && property == "CustomLightingDiffuse" ? "CustomSkylightDiffuse" : property;
+                    materialFlags |= PixelUsage(targetProperties.GetProp<StructProperty>(name));
+                }
+                return materialFlags;
+
+                uint PixelUsage(StructProperty input)
+                {
+                    int index = input?.GetProp<ObjectProperty>("Expression")?.Value ?? 0;
+                    if (index == 0 || !visited.Add(index) || !targetMaterial.FileRef.TryGetEntry(index, out var entry) || entry is not ExportEntry expression)
+                        return 0;
+                    if (expression.ClassName == "MaterialExpressionWorldPosition") return 8;
+                    if (expression.ClassName == "MaterialExpressionReflectionVector") return perPixelCameraVector ? 9u : 0u;
+                    uint usage = expression.ClassName == "MaterialExpressionTransform" ? 1u : 0u;
+                    foreach (var selectedInput in EnumerateSelectedInputs(expression, expression.GetProperties(), targetStaticParams))
+                        usage |= PixelUsage(selectedInput);
+                    return usage;
+                }
             }
         }
 
@@ -7511,6 +7886,7 @@ namespace LegendaryExplorerCore.Shaders
         /// </summary>
         internal int ComputeMaxTextureDependencyLength(GraphAnalysis graph)
         {
+            if (IsTerrainCompiler) return 0;
             var lengths = new Dictionary<int, int>();
             int max = 0;
             foreach (var root in graph.ConnectedInputs.Values) max = Math.Max(max, Length(root, 0));
@@ -7587,7 +7963,8 @@ namespace LegendaryExplorerCore.Shaders
             }
         }
 
-        private IEnumerable<StructProperty> EnumerateSelectedInputs(ExportEntry expression, PropertyCollection properties)
+        private IEnumerable<StructProperty> EnumerateSelectedInputs(ExportEntry expression, PropertyCollection properties,
+            StaticParameterSet overrideStaticParameters = null)
         {
             if (expression.ClassName is "MaterialExpressionParticleSubUV" or "MaterialExpressionTextureSampleParameterSubUV" or "MaterialExpressionFluidNormal" or
                 "MaterialExpressionComment" or "MaterialExpressionCompound" or "MaterialExpressionParameter" or
@@ -7618,7 +7995,7 @@ namespace LegendaryExplorerCore.Shaders
             }
             if (expression.ClassName == "MaterialExpressionStaticSwitchParameter")
             {
-                bool selected = ResolveStaticSwitch(properties);
+                bool selected = ResolveStaticSwitch(properties, overrideStaticParameters);
                 var input = properties.GetProp<StructProperty>(selected ? "A" : "B");
                 if (input != null) yield return input;
                 yield break;
@@ -7662,13 +8039,14 @@ namespace LegendaryExplorerCore.Shaders
             "TC_NormalmapBC7" => "BiasNormalizeNormalMap_BC7", _ => null
         };
 
-        private bool ResolveStaticSwitch(PropertyCollection properties)
+        private bool ResolveStaticSwitch(PropertyCollection properties, StaticParameterSet overrideStaticParameters = null)
         {
             bool authoredDefault = properties.GetProp<BoolProperty>("DefaultValue")?.Value ?? false;
             NameReference parameterName = properties.GetProp<NameProperty>("ParameterName")?.Value ?? NameReference.None;
             // UMaterial::UpdateStaticExpressionParameters binds first name match (+number),
             // not first bOverride/GUID match. Compile at 0x7ff74ab185b0 reads Value directly.
-            var parameter = staticParameters?.StaticSwitchParameters?.FirstOrDefault(p => p.ParameterName == parameterName);
+            var set = overrideStaticParameters ?? staticParameters;
+            var parameter = set?.StaticSwitchParameters?.FirstOrDefault(p => p.ParameterName == parameterName);
             return parameter?.Value ?? authoredDefault;
         }
     }

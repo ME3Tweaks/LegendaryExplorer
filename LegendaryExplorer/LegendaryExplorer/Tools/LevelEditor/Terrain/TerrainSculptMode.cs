@@ -22,8 +22,10 @@ public sealed class TerrainSculptMode
 
     /// <summary>Why a terrain can't be sculpted now, apart from its own <see cref="TerrainProxy.SculptRefusal"/> (its file is read-only, say), or null</summary>
     public Func<TerrainProxy, string> Refusal { get; set; }
+    /// <summary>For <see cref="TerrainSculptTool.Layer"/>: the index into a terrain's Layers its strokes paint, or why it can't be painted now</summary>
+    public Func<TerrainProxy, (int Layer, string Refusal)> PaintLayer { get; set; }
     /// <summary>A stroke that changed something ended</summary>
-    public Action<TerrainSculptAction> OnStrokeComplete { get; set; }
+    public Action<IUndoAction> OnStrokeComplete { get; set; }
     /// <summary>A stroke couldn't start, and why</summary>
     public Action<string> OnRefused { get; set; }
 
@@ -37,9 +39,10 @@ public sealed class TerrainSculptMode
     private (TerrainProxy Terrain, Vector3 Local)? hover;
     private TerrainProxy terrain;
     private TerrainStroke stroke;
+    private TerrainPaintStroke paintStroke;
     private bool inverted;
 
-    public bool IsStroking => stroke is not null;
+    public bool IsStroking => stroke is not null || paintStroke is not null;
 
     /// <summary>Where the cursor is in the viewport; null once it has left it (<see cref="LevelEditorRenderContext.MouseLeft"/>)</summary>
     public void MoveCursor((int X, int Y)? pixel)
@@ -55,16 +58,21 @@ public sealed class TerrainSculptMode
     public bool BeginStroke(LevelEditorRenderContext context, int x, int y, ModifierKeys modifiers)
     {
         cursor = (x, y);
-        if (stroke is not null || TerrainUnder(context, x, y) is not var (target, local)) return false;
+        if (IsStroking || TerrainUnder(context, x, y) is not var (target, local)) return false;
         //(the terrain's sections and their archetypes are read to check it)
         try
         {
-            if ((Refusal?.Invoke(target) ?? target.SculptRefusal) is { } refusal)
+            int layer = 0;
+            string refusal = Refusal?.Invoke(target);
+            if (refusal is null && Tool is TerrainSculptTool.Layer) (layer, refusal) = PaintLayer?.Invoke(target) ?? (0, "There's no layer to paint.");
+            refusal ??= Tool is TerrainSculptTool.Layer ? target.PaintRefusal(layer) : target.SculptRefusal;
+            if (refusal is not null)
             {
                 OnRefused?.Invoke(refusal);
                 return true;
             }
-            stroke = target.BeginStroke(Tool, local);
+            if (Tool is TerrainSculptTool.Layer) paintStroke = target.BeginPaint(layer);
+            else stroke = target.BeginStroke(Tool, local);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -80,22 +88,25 @@ public sealed class TerrainSculptMode
     public void Update(LevelEditorRenderContext context, float deltaTime)
     {
         hover = cursor is var (x, y) ? TerrainUnder(context, x, y, terrain) : null;
-        if (stroke is null || hover is not var (_, local)) return;
-        terrain.Sculpt(stroke, local, Radius, Falloff, Strength, MathF.Min(deltaTime, MaxTick), inverted);
+        if (!IsStroking || hover is not var (_, local)) return;
+        if (paintStroke is not null) terrain.Paint(paintStroke, local, Radius, Falloff, Strength, MathF.Min(deltaTime, MaxTick), inverted);
+        else terrain.Sculpt(stroke, local, Radius, Falloff, Strength, MathF.Min(deltaTime, MaxTick), inverted);
     }
 
     /// <summary>Ends the stroke: a completed one is recorded (<see cref="OnStrokeComplete"/>), a cancelled one puts back what it changed</summary>
     public void EndStroke(DragEndReason reason)
     {
-        if (stroke is null) return;
-        var (target, ending) = (terrain, stroke);
-        (terrain, stroke) = (null, null);
+        if (!IsStroking) return;
+        var (target, ending, painting) = (terrain, stroke, paintStroke);
+        (terrain, stroke, paintStroke) = (null, null, null);
         if (reason is DragEndReason.Cancelled)
         {
-            target.CancelStroke(ending);
+            if (painting is not null) target.CancelPaint(painting);
+            else target.CancelStroke(ending);
             return;
         }
-        if (target.FinishStroke(ending) is { } action) OnStrokeComplete?.Invoke(action);
+        IUndoAction action = painting is not null ? target.FinishPaint(painting) : target.FinishStroke(ending);
+        if (action is not null) OnStrokeComplete?.Invoke(action);
     }
 
     /// <summary>The terrain a pixel's ray meets first, holes and all, of those drawn (only <paramref name="only"/>, if given), and where in its own space</summary>
@@ -121,7 +132,7 @@ public sealed class TerrainSculptMode
 
     /// <summary>
     /// Outlines the brush on the terrain under the cursor (the stroke's, during one), as this frame's <see cref="Update"/> found it: its full-strength radius and how far it fades, or for the Holes
-    /// tool, the patches it sets (within the grid: past its edge, the tool sets the edge's quads)
+    /// tool, the patches within its radius it sets (within the grid: past its edge, the tool sets the edge's quads)
     /// </summary>
     public void Draw(LevelEditorRenderContext context)
     {
@@ -130,7 +141,7 @@ public sealed class TerrainSculptMode
         if (Tool is TerrainSculptTool.Holes)
         {
             if (target.HeightField is not { } field) return;
-            var (startX, startY, endX, endY) = TerrainStroke.HoleQuads(field, TerrainStroke.BrushVertices(field, local, outer));
+            var (startX, startY, endX, endY) = TerrainStroke.HoleQuads(field, TerrainStroke.BrushVertices(field, local, inner));
             (endX, endY) = (Math.Min(endX, field.NumVerticesX - 1), Math.Min(endY, field.NumVerticesY - 1));
             Outline(context, target, [new(startX, startY), new(endX, startY), new(endX, endY), new(startX, endY), new(startX, startY)], InnerColor);
             return;

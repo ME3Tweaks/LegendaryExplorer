@@ -34,6 +34,7 @@ using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Shaders;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Sound.ISACT;
 using LegendaryExplorerCore.TLK.ME1;
 using LegendaryExplorerCore.Unreal;
@@ -240,6 +241,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         public ICommand FindReferencesCommand { get; set; }
         public ICommand OpenExportInCommand { get; set; }
         public ICommand CompactShaderCacheCommand { get; set; }
+        public ICommand RebuildTerrainShadersCommand { get; set; }
         public ICommand GoToArchetypeCommand { get; set; }
         public ICommand ReplaceNamesCommand { get; set; }
         public ICommand NavigateToEntryCommand { get; set; }
@@ -301,6 +303,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             FindEntryViaTagCommand = new GenericCommand(FindEntryViaTag, PackageIsLoaded);
             PopoutCurrentViewCommand = new GenericCommand(PopoutCurrentView, ExportIsSelected);
             CompactShaderCacheCommand = new GenericCommand(CompactShaderCache, HasShaderCache);
+            RebuildTerrainShadersCommand = new GenericCommand(RebuildTerrainShaders, TerrainOrTerrainMaterialIsSelected);
             GoToArchetypeCommand = new GenericCommand(GoToArchetype, CanGoToArchetype);
             ReplaceNamesCommand = new GenericCommand(SearchReplaceNames, PackageIsLoaded);
             ReindexDuplicateIndexesCommand = new GenericCommand(ReindexDuplicateIndexes, PackageIsLoaded);
@@ -4633,6 +4636,49 @@ namespace LegendaryExplorer.Tools.PackageEditor
         }
 
         private bool HasShaderCache() => PackageIsLoaded() && Pcc.Exports.Any(exp => exp.ClassName == "ShaderCache");
+
+        //a Legendary Edition terrain, or a terrain material (whose terrains in the package are rebuilt)
+        private bool TerrainOrTerrainMaterialIsSelected() => TryGetSelectedExport(out var export) && export.Game.IsLEGame() &&
+            !export.IsDefaultObject && export.ClassName is "Terrain" or "TerrainMaterial";
+
+        /// <summary>
+        /// Compiles every cached material (FTerrainMaterialResource) of the selected terrain, or of the package's terrains whose layers use the selected
+        /// terrain material, from their layers' base materials, and writes them and their shaders to the package
+        /// </summary>
+        private void RebuildTerrainShaders()
+        {
+            if (!TryGetSelectedExport(out var selected)) return;
+            const string title = "Rebuild Terrain Shaders";
+            TerrainMaterialBuild build = null;
+            try
+            {
+                List<ExportEntry> terrains = selected.ClassName == "Terrain" ? [selected] : TerrainMaterialBuild.TerrainsOf(Pcc).Where(terrain =>
+                    MaterialShaderCompiler.EnumerateTerrainWeightedLayers(terrain, e => e as ExportEntry, out _).Any(l => l.TerrainMaterial == selected)).ToList();
+                if (terrains.Count == 0)
+                {
+                    MessageBox.Show(this, $"No terrain in this package uses {selected.ObjectName.Instanced}.", title);
+                    return;
+                }
+                build = TerrainMaterialBuild.Stage(Pcc, terrains, TerrainMaterialBuildScope.Full, new() { AllMasks = true });
+                if (build.IsEmpty)
+                {
+                    MessageBox.Show(this, $"{string.Join(", ", terrains.Select(t => t.ObjectName.Instanced))} {(terrains.Count == 1 ? "has" : "have")} no cached materials to rebuild.", title);
+                    return;
+                }
+                var compiling = build;
+                if (!ShaderBuildDialog.Run(this, title, (progress, token) => Task.Run(() => compiling.CompileAsync(progress, token), token))) return;
+                build.Apply(Pcc);
+                MessageBox.Show(this, $"Rebuilt {build.ResourceCount} cached material{(build.ResourceCount == 1 ? "" : "s")} of {string.Join(", ", build.Terrains.Select(t => t.ObjectName.Instanced))}.", title);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                MessageBox.Show(this, $"Nothing was changed: {error.Message}", title);
+            }
+            finally
+            {
+                build?.Dispose();
+            }
+        }
 
         private void CompactShaderCache()
         {

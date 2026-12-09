@@ -28,6 +28,8 @@ public static class MaterialResourceBuilder
     {
         ArgumentNullException.ThrowIfNull(translation);
         if (!translation.Success) throw new ArgumentException("A successful translation is required.", nameof(translation));
+        if (translation.TerrainCompilationInput != null)
+            throw new ArgumentException("Use BuildTerrain for terrain material translations.", nameof(translation));
         var textures = uniformExpressionTextures ?? translation.UniformExpressionTextures;
         if (textures.Count != translation.UniformExpressionTextures.Count)
             throw new ArgumentException("The destination texture list must map the translation's list one to one.", nameof(uniformExpressionTextures));
@@ -39,14 +41,8 @@ public static class MaterialResourceBuilder
         resource.ID = id;
         resource.NumUserTexCoords = translation.NumUserTexCoords;
         resource.UniformExpressionTextures = allTextures.ToArray();
-        // Disk slots 2..5 are Time, DynamicParameter, LightmapUVs and WPO-connected; the field names are shifted.
-        resource.bUsesSceneColor = translation.UsesSceneColor;
-        resource.bUsesSceneDepth = translation.UsesSceneDepth;
-        resource.bUsesDynamicParameter = translation.UsesTime;
-        resource.bUsesLightmapUVs = translation.UsesDynamicParameter;
-        resource.bUsesMaterialVertexPositionOffset = translation.UsesLightmapUVs;
-        resource.bUsesVertexColor = translation.Material.GetProperty<StructProperty>("WorldPositionOffset")?
-            .GetProp<ObjectProperty>("Expression")?.Value is > 0;
+        SetUsageFlags(resource, translation, translation.Material.GetProperty<StructProperty>("WorldPositionOffset")?
+            .GetProp<ObjectProperty>("Expression")?.Value is > 0);
         resource.UsingTransforms = translation.UsingTransforms;
         resource.MaxTextureDependencyLength = translation.Compiler.ComputeMaxTextureDependencyLength(translation.Graph);
         resource.TextureLookups = BuildTextureLookups(translation);
@@ -64,10 +60,69 @@ public static class MaterialResourceBuilder
             .OfType<MaterialUniformExpressionTextureParameter>().Select(u => u.ParameterName.Instanced).ToArray();
     }
 
+    /// <summary>
+    /// Builds a <see cref="TerrainMaterialResource"/> for one cached terrain layer-mask permutation, matching shipping
+    /// LE1/LE2/LE3 <c>FTerrainMaterialResource</c> layout (<c>TextureLookups</c> empty, <c>MaxTextureDependencyLength = 0</c>), with a new lighting GUID,
+    /// as UE3 gives each new cached terrain material (<c>ATerrain::GetCachedMaterial</c>).
+    /// </summary>
+    /// <param name="uniformExpressionTextures">The translation's textures as UIndexes in the destination package, in translation order: a terrain
+    /// translation's are its layers' materials' packages', which it leaves unresolved (0): resolve its <c>UniformExpressionTextureEntries</c>
+    /// there.</param>
+    public static TerrainMaterialResource BuildTerrain(TranslationResult translation, Guid id, int terrainUIndex, IReadOnlyList<int> uniformExpressionTextures)
+    {
+        ArgumentNullException.ThrowIfNull(translation);
+        ArgumentNullException.ThrowIfNull(uniformExpressionTextures);
+        if (!translation.Success) throw new ArgumentException("A successful translation is required.", nameof(translation));
+        var terrainInput = translation.TerrainCompilationInput
+            ?? throw new ArgumentException("A terrain material translation is required.", nameof(translation));
+        if (uniformExpressionTextures.Count != translation.UniformExpressionTextures.Count)
+            throw new ArgumentException("The destination texture list must map the translation's list one to one.", nameof(uniformExpressionTextures));
+
+        // FTerrainMaterialResource::PreSave: each masked layer with a material, in layer order, gives its base material's resource ID (zero if it has
+        // none). Not the normal-map layer, and not deduplicated: PostLoad reads them back one per masked layer
+        Guid[] materialIds = [.. terrainInput.ActiveLayers.Where(l => l.BaseMaterialId.HasValue).Select(l => l.BaseMaterialId.Value)];
+
+        var resource = new TerrainMaterialResource
+        {
+            CompileErrors = [],
+            TextureDependencyLengthMap = [],
+            MaxTextureDependencyLength = 0,
+            ID = id,
+            NumUserTexCoords = translation.NumUserTexCoords,
+            UniformExpressionTextures = [.. uniformExpressionTextures],
+            UsingTransforms = translation.UsingTransforms,
+            TextureLookups = [],
+            Terrain = terrainUIndex,
+            Mask = new TerrainMaterialMask { NumBits = terrainInput.Mask.NumBits, BitMask = terrainInput.Mask.BitMask },
+            MaterialIds = materialIds,
+            LightingGuid = Guid.NewGuid(),
+            bEnableSpecular = terrainInput.EnableSpecular
+        };
+        // (terrain's world position offset is always zero, FTerrainMaterialResource::CompileProperty)
+        SetUsageFlags(resource, translation, wpoConnected: false);
+        return resource;
+    }
+
+    //the resource's usage flags, from its translation and whether its WorldPositionOffset input is connected
+    private static void SetUsageFlags(MaterialResource resource, TranslationResult translation, bool wpoConnected)
+    {
+        // Disk slots 2..5 are Time, DynamicParameter, LightmapUVs and WPO-connected; the field names are shifted.
+        resource.bUsesSceneColor = translation.UsesSceneColor;
+        resource.bUsesSceneDepth = translation.UsesSceneDepth;
+        resource.bUsesDynamicParameter = translation.UsesTime;
+        resource.bUsesLightmapUVs = translation.UsesDynamicParameter;
+        resource.bUsesMaterialVertexPositionOffset = translation.UsesLightmapUVs;
+        resource.bUsesVertexColor = wpoConnected;
+    }
+
     /// <summary>The translation's textures as instanced full paths, for resolving into another package.</summary>
     public static IReadOnlyList<string> GetUniformExpressionTexturePaths(TranslationResult translation)
     {
         ArgumentNullException.ThrowIfNull(translation);
+        if (translation.UniformExpressionTextureEntries is { Count: > 0 } entries)
+            return entries.Select(e => e?.InstancedFullPath
+                ?? throw new InvalidOperationException("Translation contains a null texture entry.")).ToArray();
+        if (translation.UniformExpressionTextures.Count == 0) return [];
         var package = translation.Material.FileRef;
         return translation.UniformExpressionTextures.Select(uIndex => package.GetEntry(uIndex)?.InstancedFullPath
             ?? throw new InvalidOperationException($"Texture {uIndex} is not in {package.FilePath}.")).ToArray();

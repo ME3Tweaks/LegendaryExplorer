@@ -1235,6 +1235,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
         CloseAllFiles();
         ReleaseAll();
+        terrainWindow?.CloseForGood();
         //a search of the game's files for missing assets
         scanCancellation?.Cancel();
         scanCancellation?.Dispose();
@@ -1254,6 +1255,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         UndoHistory.Clear();
 
         SceneViewer.Dispose();
+        // (what terrains were drawn from)
+        ReleaseTerrainBuilds();
 
         Settings.LevelEditor_CameraSpeed = (int)MathF.Round(CameraSpeed);
     }

@@ -20,8 +20,15 @@ public sealed class TerrainComponentProxy : PrimitiveComponentProxy
     public ulong? Mask { get; }
     /// <summary>Why the section can't be drawn with game shaders, or null</summary>
     public string GameShadingError { get; }
-    /// <summary>The section's light-map type, as the preview uses it (LMT_None if it has none or it can't be used)</summary>
-    public ELightMapType LightMapType => Shading?.Lighting.LightMapType ?? ELightMapType.LMT_None;
+    /// <summary>Whether the section is drawn with game shaders once its terrain has a resource for its mask (if it doesn't yet)</summary>
+    public bool CanHaveGameShading { get; }
+    /// <summary>
+    /// The section's light-map type, as the preview uses it (LMT_None if it has none or it can't be used). For one not drawn with game shaders yet (or
+    /// without a resource for its mask), its light-map's, as it's drawn once it is (unless that's missing its textures)
+    /// </summary>
+    public ELightMapType LightMapType => Shading?.Lighting.LightMapType
+        ?? (storedLightMapType ??= Mesh.Section.Component.GetBinaryData<TerrainComponent>().LightMap?.LightMapType ?? ELightMapType.LMT_None);
+    private ELightMapType? storedLightMapType;
     /// <summary>The material the section is drawn with when game shaders are on, or null</summary>
     public MaterialRenderProxy GameMaterial => Shading?.Material;
     public bool RendersWithGameShaders => Shading?.Material.CanRenderWithGameShaders ?? false;
@@ -34,9 +41,10 @@ public sealed class TerrainComponentProxy : PrimitiveComponentProxy
         UpdateLocalToWorld();
         TerrainLayerMaterials layers = terrain.Layers;
         Mask = layers.SectionMask(mesh.Section);
+        CanHaveGameShading = terrain.GameShadingError is null && Mask is not null && mesh.FitsGameVertices;
         GameShadingError = terrain.GameShadingError
                            ?? (Mask is not { } mask ? $"its weight maps couldn't be read{(layers.Error is null ? "" : $": {layers.Error}")}"
-                               : layers.FindCachedMaterial(mask) is null ? $"the terrain has no cached material for its layers (mask {mask:X})"
+                               : !terrain.HasMaterialFor(context, mask) ? $"the terrain has no cached material for its layers (mask {mask:X})"
                                : !mesh.FitsGameVertices ? "the section is larger than the game's vertex format allows"
                                : null);
     }

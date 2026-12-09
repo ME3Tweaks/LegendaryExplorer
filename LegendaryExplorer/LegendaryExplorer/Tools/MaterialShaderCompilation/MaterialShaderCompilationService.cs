@@ -55,8 +55,12 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
     {
         /// <summary>The requested export: an LE1, LE2, LE3 or LMP base Material (including DecalMaterial), or a MaterialInstance
         /// when an instance resolver is configured. For instances, default textures, metadata and font pages
-        /// must refer to the resolved base Material's package.</summary>
+        /// must refer to the resolved base Material's package. Mutually exclusive with <see cref="TerrainInput"/>.</summary>
         public ExportEntry Material { get; init; }
+        /// <summary>Optional resolved terrain layer-mask compilation input, mutually exclusive with <see cref="Material"/>.
+        /// When set, <see cref="FriendlyName"/> defaults to <see cref="Compiler.ResolvedTerrainCompilationInput.FriendlyName"/>
+        /// and <see cref="Resource"/> defaults to a fresh <see cref="MaterialResource"/> if omitted.</summary>
+        public Compiler.ResolvedTerrainCompilationInput TerrainInput { get; init; }
         /// <summary>Effective, already-merged static parameters for a base Material; null means authored defaults.
         /// Must be null for an instance request, whose static parameters come from resolution.</summary>
         public StaticParameterSet ResolvedStaticParameters { get; init; }
@@ -167,6 +171,9 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
     {
         IMaterialShaderCompilerSession CreateSession(MaterialShaderCompileRequest request,
             Compiler.ResolvedMaterialCompilationInput input, LE3ShaderSourceSnapshot sources);
+        IMaterialShaderCompilerSession CreateTerrainSession(MaterialShaderCompileRequest request,
+            Compiler.ResolvedTerrainCompilationInput terrainInput, LE3ShaderSourceSnapshot sources) =>
+            throw new NotSupportedException("Terrain shader compilation is not supported by this backend.");
     }
 
     public sealed class MaterialShaderCompilationService : IMaterialShaderCompilationService
@@ -232,45 +239,58 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                 if (unsupported != null) return Result(MaterialShaderCompileOutcome.Unsupported, [unsupported]);
                 if (invalid != null) return Result(MaterialShaderCompileOutcome.Failed, [invalid]);
 
-                var baseMaterial = request.Material;
-                var staticParameters = request.ResolvedStaticParameters;
-                ExportEntry requestedInstance = null;
-                if (request.Material.IsA("MaterialInstance"))
+                Compiler.ResolvedMaterialCompilationInput input = null;
+                Compiler.ResolvedTerrainCompilationInput terrainInput = request.TerrainInput;
+                if (terrainInput != null)
                 {
-                    phase = MaterialShaderCompilePhase.InstanceResolution;
-                    resolution = options.InstanceResolver.Resolve(request.Material);
-                    if (resolution == null) return Result(MaterialShaderCompileOutcome.Failed, ["The instance resolver returned no result."]);
-                    if (!resolution.Success)
-                        return Result(resolution.IsUnsupported ? MaterialShaderCompileOutcome.Unsupported : MaterialShaderCompileOutcome.Failed,
-                            resolution.Errors);
-                    baseMaterial = resolution.BaseMaterial;
-                    staticParameters = resolution.EffectiveStaticParameters;
-                    requestedInstance = request.Material;
                     if (request.Resource == null)
+                        request = request with { Resource = MaterialResource.Create() };
+                    if (string.IsNullOrWhiteSpace(request.FriendlyName))
+                        request = request with { FriendlyName = terrainInput.FriendlyName };
+                }
+                else
+                {
+                    var baseMaterial = request.Material;
+                    var staticParameters = request.ResolvedStaticParameters;
+                    ExportEntry requestedInstance = null;
+                    if (request.Material.IsA("MaterialInstance"))
                     {
-                        if (resolution.PermutationResource == null)
-                            return Result(MaterialShaderCompileOutcome.Failed, ["No material resource context was supplied or resolved."]);
-                        request = request with { Resource = resolution.PermutationResource };
+                        phase = MaterialShaderCompilePhase.InstanceResolution;
+                        resolution = options.InstanceResolver.Resolve(request.Material);
+                        if (resolution == null) return Result(MaterialShaderCompileOutcome.Failed, ["The instance resolver returned no result."]);
+                        if (!resolution.Success)
+                            return Result(resolution.IsUnsupported ? MaterialShaderCompileOutcome.Unsupported : MaterialShaderCompileOutcome.Failed,
+                                resolution.Errors);
+                        baseMaterial = resolution.BaseMaterial;
+                        staticParameters = resolution.EffectiveStaticParameters;
+                        requestedInstance = request.Material;
+                        if (request.Resource == null)
+                        {
+                            if (resolution.PermutationResource == null)
+                                return Result(MaterialShaderCompileOutcome.Failed, ["No material resource context was supplied or resolved."]);
+                            request = request with { Resource = resolution.PermutationResource };
+                        }
                     }
-                }
 
-                Compiler.ResolvedMaterialCompilationInput input;
-                try
-                {
-                    input = new Compiler.ResolvedMaterialCompilationInput(baseMaterial, staticParameters,
-                        requestedMaterialInstance: requestedInstance,
-                        engineDefaultTexture: request.EngineDefaultTexture, worldDefaultTexture: request.WorldDefaultTexture);
-                }
-                catch (ArgumentException e)
-                {
-                    return Result(MaterialShaderCompileOutcome.Failed, [e.Message], e);
+                    try
+                    {
+                        input = new Compiler.ResolvedMaterialCompilationInput(baseMaterial, staticParameters,
+                            requestedMaterialInstance: requestedInstance,
+                            engineDefaultTexture: request.EngineDefaultTexture, worldDefaultTexture: request.WorldDefaultTexture);
+                    }
+                    catch (ArgumentException e)
+                    {
+                        return Result(MaterialShaderCompileOutcome.Failed, [e.Message], e);
+                    }
                 }
 
                 phase = MaterialShaderCompilePhase.SourceCapture;
                 if (cancellationToken.IsCancellationRequested) return Result(MaterialShaderCompileOutcome.Cancelled);
                 var sources = request.SourceProvider();
                 if (sources == null) return Result(MaterialShaderCompileOutcome.Failed, ["The source provider returned no shader source snapshot."]);
-                session = backend.CreateSession(request, input, sources);
+                session = terrainInput != null
+                    ? backend.CreateTerrainSession(request, terrainInput, sources)
+                    : backend.CreateSession(request, input, sources);
 
                 phase = MaterialShaderCompilePhase.Translation;
                 if (cancellationToken.IsCancellationRequested) return Result(MaterialShaderCompileOutcome.Cancelled);
@@ -374,7 +394,21 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
         private static string ValidateRequest(MaterialShaderCompileRequest request, bool canResolveInstances, out string invalid)
         {
             invalid = null;
-            if (request?.Material == null) { invalid = "A material export is required."; return null; }
+            if (request == null) { invalid = "A material compile request is required."; return null; }
+            if (request.TerrainInput != null)
+            {
+                if (request.Material != null) { invalid = "Supply either Material or TerrainInput, not both."; return null; }
+                if (request.ResolvedStaticParameters != null) { invalid = "Static parameters belong on each layer of TerrainInput."; return null; }
+                if (request.EngineDefaultTexture != null || request.WorldDefaultTexture != null)
+                { invalid = "Default texture overrides belong on each layer of TerrainInput."; return null; }
+                if (request.MaterialResourceShouldCache != null)
+                { invalid = "Custom MaterialResourceShouldCache callbacks are not supported for terrain compilation."; return null; }
+                if (request.ResourceId == Guid.Empty) { invalid = "A nonempty material resource id is required."; return null; }
+                if (request.SourceProvider == null) { invalid = "A shader source provider is required."; return null; }
+                if (request.GetTextureMetadata == null) { invalid = "A texture metadata provider is required."; return null; }
+                return null;
+            }
+            if (request.Material == null) { invalid = "A material export is required."; return null; }
             if (!request.Material.Game.IsLEGame())
                 return $"Only LE1, LE2, LE3 and LMP materials are supported, not {request.Material.Game}.";
             bool isInstance = request.Material.IsA("MaterialInstance");
@@ -385,7 +419,7 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
                 invalid = "Static parameters for an instance request come from instance resolution; do not supply them.";
             else if (!isInstance && request.Resource == null) invalid = "A material resource context is required.";
             else if (request.ResourceId == Guid.Empty) invalid = "A nonempty material resource id is required.";
-            else if (string.IsNullOrEmpty(request.FriendlyName)) invalid = "A nonempty friendly name is required.";
+            else if (string.IsNullOrWhiteSpace(request.FriendlyName)) invalid = "A nonempty friendly name is required.";
             else if (request.SourceProvider == null) invalid = "A shader source provider is required.";
             else if (request.GetTextureMetadata == null) invalid = "A texture metadata provider is required.";
             return null;
@@ -404,13 +438,17 @@ namespace LegendaryExplorer.Tools.MaterialShaderCompilation
     {
         public IMaterialShaderCompilerSession CreateSession(MaterialShaderCompileRequest request,
             Compiler.ResolvedMaterialCompilationInput input, LE3ShaderSourceSnapshot sources) =>
-            new Session(request, input, sources);
+            new Session(request, new Compiler(input, getTextureMetadata: request.GetTextureMetadata,
+                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject), sources);
 
-        private sealed class Session(MaterialShaderCompileRequest request, Compiler.ResolvedMaterialCompilationInput input,
+        public IMaterialShaderCompilerSession CreateTerrainSession(MaterialShaderCompileRequest request,
+            Compiler.ResolvedTerrainCompilationInput terrainInput, LE3ShaderSourceSnapshot sources) =>
+            new Session(request, new Compiler(terrainInput, getTextureMetadata: request.GetTextureMetadata,
+                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject), sources);
+
+        private sealed class Session(MaterialShaderCompileRequest request, Compiler compiler,
             LE3ShaderSourceSnapshot sources) : IMaterialShaderCompilerSession
         {
-            private readonly Compiler compiler = new(input, getTextureMetadata: request.GetTextureMetadata,
-                getFontTexturePages: request.GetFontTexturePages, resolveDefaultObject: request.ResolveDefaultObject);
             // by job index, so that jobs compiled at the same time are kept in plan order
             private Compiler.ShaderCompilationResult[] compiled = [];
 

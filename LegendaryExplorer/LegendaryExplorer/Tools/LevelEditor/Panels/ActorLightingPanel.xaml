@@ -56,7 +56,7 @@
             <TextBlock Text="No level light reaches this Actor." Foreground="{StaticResource EditorMuted}" Margin="0,8,0,0" Visibility="{Binding SelectedMeshLights.Any, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
             <ItemsControl ItemsSource="{Binding SelectedMeshLights}" Margin="0,6,0,0">
                 <ItemsControl.ItemTemplate><DataTemplate>
-                    <Button Command="{Binding Data.SelectLightCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding LightActor}" HorizontalContentAlignment="Stretch" Padding="4,3" Margin="0,1" ToolTip="Select this light">
+                    <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.SelectLightCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding LightActor}" HorizontalContentAlignment="Stretch" Padding="4,3" Margin="0,1" ToolTip="Select this light">
                         <DockPanel>
                             <fa:ImageAwesome DockPanel.Dock="Left" Icon="Solid_Lightbulb" Width="10" Margin="0,2,7,0" VerticalAlignment="Top">
                                 <fa:ImageAwesome.Style><Style TargetType="fa:ImageAwesome"><Setter Property="Foreground" Value="{StaticResource EditorMuted}"/><Style.Triggers><DataTrigger Binding="{Binding IsAffecting}" Value="True"><Setter Property="Foreground" Value="#F09E1F"/></DataTrigger></Style.Triggers></Style></fa:ImageAwesome.Style>
