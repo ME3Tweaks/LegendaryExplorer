@@ -56,7 +56,10 @@ public partial class LEXMainWindow : Window
         LauncherHeader.SearchBox.TextChanged += SearchChanged;
         ToolSet.FavoritesChanged += FavoritesChanged;
         ArrangeCategoryTabs();
-        core.IsChecked = true;
+        var startupCategory = ToolSet.Items.Any(tool => tool.open != null && tool.IsFavorited)
+            ? FavoritesButton
+            : core;
+        startupCategory.IsChecked = true;
         Task.Run(TLKLoader.LoadSavedTlkList);
     }
 
@@ -245,35 +248,55 @@ public partial class LEXMainWindow : Window
 
     /// <summary>Set to false by an editor that vetoes closing the toolset.</summary>
     public static bool IsAllowedToClose;
-    private static bool closingSubWindows;
+    private bool closingSubWindows;
 
     private void MainWindow_Closing(object sender, CancelEventArgs e)
     {
-        if (!closingSubWindows)
+        if (closingSubWindows)
         {
-            closingSubWindows = true;
-            IsAllowedToClose = true;
-            try
-            {
-                foreach (var window in Application.Current.Windows.OfType<Window>().ToList())
-                {
-                    if (window == this || !Application.Current.Windows.Cast<Window>().Contains(window))
-                        continue;
-                    window.Close();
-                    // Some editors cancel their own Closing event without setting the shared flag.
-                    if (!IsAllowedToClose || Application.Current.Windows.Cast<Window>().Contains(window))
-                    {
-                        IsAllowedToClose = false;
-                        break;
-                    }
-                }
-            }
-            finally
-            {
-                closingSubWindows = false;
-            }
+            e.Cancel = true;
+            return;
         }
-        e.Cancel = !IsAllowedToClose;
+
+        closingSubWindows = true;
+        IsAllowedToClose = true;
+        try
+        {
+            // WPF closes owned windows with their owner without raising their Closing events.
+            var windows = Application.Current.Windows.OfType<Window>()
+                .Where(window => window != this)
+                .OrderByDescending(OwnerDepth)
+                .ToArray();
+            foreach (var window in windows)
+            {
+                if (!Application.Current.Windows.OfType<Window>().Contains(window))
+                    continue;
+
+                // A close handler can open a new owned window after the snapshot was taken.
+                if (window.OwnedWindows.Count == 0)
+                    window.Close();
+
+                // Some editors cancel locally without setting the shared flag.
+                if (!IsAllowedToClose || Application.Current.Windows.OfType<Window>().Contains(window))
+                    break;
+            }
+
+            // Keep the launcher open if a window vetoed closure or appeared during teardown.
+            IsAllowedToClose = IsAllowedToClose && !Application.Current.Windows.OfType<Window>().Any(window => window != this);
+            e.Cancel = !IsAllowedToClose;
+        }
+        finally
+        {
+            closingSubWindows = false;
+        }
+    }
+
+    private static int OwnerDepth(Window window)
+    {
+        int depth = 0;
+        for (var owner = window.Owner; owner != null; owner = owner.Owner)
+            depth++;
+        return depth;
     }
 
     protected override void OnClosed(EventArgs e)
@@ -282,6 +305,10 @@ public partial class LEXMainWindow : Window
         base.OnClosed(e);
     }
 
-    private void CloseCommand_Executed(object sender, ExecutedRoutedEventArgs e) => Close();
+    private void CloseCommand_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (!closingSubWindows)
+            Close();
+    }
     private void MinimizeCommand_Executed(object sender, ExecutedRoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
 }
