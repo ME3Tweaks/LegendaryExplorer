@@ -97,6 +97,8 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             }
 
             IMEPackage sourcePcc = sourceEntry.FileRef;
+            // (what the port makes is added after these)
+            int firstNewExport = destPcc.ExportCount;
 
             rop.IsCrossGame = sourcePcc.Game != destPcc.Game;
 
@@ -192,8 +194,9 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 // This is purposely scoped to prevent variables from leaking into scope
 
                 // 09/08/2026 - Allow porting LE3 <-> LMP as they are both based on LE3
+                bool ShadersPortable(IEntry e) => e.Game == destPcc.Game || (e.Game.IsLEGame3() && destPcc.Game.IsLEGame3());
                 var compatibleSources = rop.CrossPackageMap.Keys.OfType<ExportEntry>()
-                    .Where(e => e.Game == destPcc.Game || (e.Game.IsLEGame3() && destPcc.Game.IsLEGame3()))
+                    .Where(ShadersPortable)
                     .GroupBy(e => e.FileRef).ToList();
                 if (rop.PortShaderMaps)
                 {
@@ -206,10 +209,20 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                         }
                     }
                 }
-                bool allowedToPortShaders = destPcc.Game == sourcePcc.Game || (destPcc.Game.IsLEGame3() && sourcePcc.Game.IsLEGame3());
-                if (!allowedToPortShaders && compatibleSources.Count == 0 && !rop.ForceAllowMaterialPorting)
+                // A material from another game brings no shaders (they're compiled for that game's), so the game draws it with the default material
+                // until it's recompiled. Only what the port made or replaced is reported: a source mapped to what the destination already had (or to
+                // a donor, the destination game's own) brought nothing
+                if (!rop.ForceAllowMaterialPorting && rop.ErrorOccurredCallback != null)
                 {
-                    rop.ErrorOccurredCallback?.Invoke($"You cannot port Materials from {sourcePcc.Game} into {destPcc.Game}");
+                    var unshaded = rop.CrossPackageMap
+                        .Where(pair => pair.Key is ExportEntry source && !ShadersPortable(source) && HasShaderMap(source) && pair.Value is ExportEntry copy &&
+                                       (copy.UIndex > firstNewExport || portingOption == PortingOption.ReplaceSingular && copy == targetLinkEntry))
+                        .Select(pair => pair.Value.InstancedFullPath).ToList();
+                    if (unshaded.Count > 0)
+                    {
+                        rop.ErrorOccurredCallback($"Materials ported from {sourcePcc.Game} have no shaders in {destPcc.Game} until they're recompiled: " +
+                                                  string.Join(", ", unshaded));
+                    }
                 }
             }
 
@@ -334,6 +347,9 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 }
             }
         }
+
+        private static bool HasShaderMap(ExportEntry export) => export.IsA("Material") ||
+            export.IsA("MaterialInstance") && export.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true;
 
         /// <summary>
         /// Imports an export from another package file. Does not perform a relink, if you want to relink, use ImportAndRelinkEntries(). This returns IEntry, as it may return an ImportEntry if the export is found in a higher tier file and ROP options for imports are set.

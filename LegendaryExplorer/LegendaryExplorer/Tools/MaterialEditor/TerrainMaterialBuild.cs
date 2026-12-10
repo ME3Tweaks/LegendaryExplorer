@@ -98,6 +98,11 @@ internal sealed class TerrainMaterialBuild : IDisposable
         /// made again (ATerrain::UpdateRenderData)
         /// </summary>
         public Func<ExportEntry, IReadOnlySet<ulong>> SectionMasks { get; init; }
+        /// <summary>
+        /// The game whose layer materials' graphs these are (<see cref="MaterialGraphTranslation"/>): compiled as it compiles what yields nothing
+        /// (<see cref="Compiler.IndexNoneGame"/>). Null for the level's own
+        /// </summary>
+        public MEGame? IndexNoneGame { get; init; }
     }
 
     private const string StagingPackage = "LEXTerrainMaterialBuild";
@@ -495,6 +500,7 @@ internal sealed class TerrainMaterialBuild : IDisposable
                 {
                     TerrainInput = input,
                     ResourceId = mask.Id,
+                    IndexNoneGame = inputs.IndexNoneGame,
                     SourceProvider = () => snapshot,
                     GetTextureMetadata = assets.GetTextureMetadata,
                     GetFontTexturePages = assets.GetFontPages,

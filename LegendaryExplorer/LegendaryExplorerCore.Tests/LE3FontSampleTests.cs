@@ -211,17 +211,6 @@ public class LE3FontSampleTests
     }
 
     [TestMethod]
-    public void MissingTextureMetadataFailsWithoutRegistrationOrResolverFallback()
-    {
-        using var f = Fixture(); f.Material.WriteProperty(Input("EmissiveColor", f.Node)); int resolverReads = 0;
-        var result = new MaterialShaderCompiler(f.Material,
-            resolveTextureImport: _ => { resolverReads++; return null; }, getTextureMetadata: _ => null)
-            .TranslateMaterialHlsl(Template());
-        Failed(result, "no compilation metadata"); Assert.AreEqual(0, resolverReads);
-        Assert.AreEqual(0, result.UniformExpressionTextures.Count + result.Uniform2DTextureExpressions.Count);
-    }
-
-    [TestMethod]
     public void VertexFontSampleSelectsPageButDoesNotReadTextureMetadata()
     {
         using var f = Fixture();

@@ -185,6 +185,49 @@ public class LE2MaterialShaderCompilerTests
     }
 
     [TestMethod]
+    public void IndexNoneGameCompilesAsTheGameItNames()
+    {
+        GlobalTest.Init();
+        foreach (var (game, indexNoneGame, compilesToNothing) in new (MEGame, MEGame?, bool)[]
+                 {
+                     (MEGame.LE3, null, false), (MEGame.LE3, MEGame.LE2, true), (MEGame.LE3, MEGame.LE1, true), (MEGame.LE2, MEGame.LE3, false)
+                 })
+        {
+            // An AppendVector of 5 components
+            using var package = MEPackageHandler.CreateMemoryEmptyPackage("IndexNoneGameAppend.pcc", game);
+            var material = package.CreateExport("Mat", "Material", indexed: false);
+            var c3 = package.CreateExport("C3", "MaterialExpressionConstant3Vector", material, indexed: false);
+            var c2 = package.CreateExport("C2", "MaterialExpressionConstant2Vector", material, indexed: false);
+            var append = package.CreateExport("App", "MaterialExpressionAppendVector", material, indexed: false);
+            append.WriteProperty(Input("A", c3));
+            append.WriteProperty(Input("B", c2));
+            material.WriteProperty(Input("EmissiveColor", append));
+            material.WriteProperty(new ArrayProperty<ObjectProperty>([new(c3.UIndex), new(c2.UIndex), new(append.UIndex)], "Expressions"));
+
+            var result = new MaterialShaderCompiler(material) { IndexNoneGame = indexNoneGame }.TranslateMaterialHlsl(MinimalTemplate);
+            Assert.AreEqual(compilesToNothing, result.Success, $"{game} by {indexNoneGame}: {string.Join("; ", result.Errors)}");
+            if (compilesToNothing) Assert.IsFalse(result.PropertyCode.ContainsKey("EmissiveColor"));
+        }
+
+        foreach (var (indexNoneGame, compilesToNothing) in new (MEGame?, bool)[] { (null, false), (MEGame.LE1, true), (MEGame.LE2, false) })
+        {
+            // A DepthBiasedBlend with no Bias
+            using var package = MEPackageHandler.CreateMemoryEmptyPackage("IndexNoneGameBlend.pcc", MEGame.LE3);
+            var material = package.CreateExport("Mat", "Material", indexed: false);
+            material.WriteProperty(new EnumProperty("BLEND_Translucent", "EBlendMode", MEGame.LE3, "BlendMode"));
+            var constant = package.CreateExport("C3", "MaterialExpressionConstant3Vector", material, indexed: false);
+            var blend = package.CreateExport("Blend", "MaterialExpressionDepthBiasedBlend", material, indexed: false);
+            blend.WriteProperty(Input("RGB", constant));
+            material.WriteProperty(Input("EmissiveColor", blend));
+            material.WriteProperty(new ArrayProperty<ObjectProperty>([new(constant.UIndex), new(blend.UIndex)], "Expressions"));
+
+            var result = new MaterialShaderCompiler(material) { IndexNoneGame = indexNoneGame }.TranslateMaterialHlsl(MinimalTemplate);
+            Assert.AreEqual(compilesToNothing, result.Success, $"by {indexNoneGame}: {string.Join("; ", result.Errors)}");
+            if (compilesToNothing) Assert.IsFalse(result.PropertyCode.ContainsKey("EmissiveColor"));
+        }
+    }
+
+    [TestMethod]
     public void KnownShaderTypeSubsetMatchesLE2117Types()
     {
         var le2Names = GetKnownShaderTypeRegistrations(MEGame.LE2).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);

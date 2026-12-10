@@ -169,7 +169,8 @@ internal sealed class CompilationAssets(IMEPackage stage, string destinationFile
         return PropertyCollection.ReadProps(entry, data, entry.ClassName, entry: entry);
     }
 
-    private static Compiler.TextureCompilationMetadata WithFlipBook(Compiler.TextureCompilationMetadata metadata,
+    /// <summary>A texture's metadata, with the scale of a flipbook's images</summary>
+    internal static Compiler.TextureCompilationMetadata WithFlipBook(Compiler.TextureCompilationMetadata metadata,
         PropertyCollection properties, ExportEntry texture)
     {
         if (!texture.IsA("TextureFlipBook")) return metadata;
@@ -181,7 +182,7 @@ internal sealed class CompilationAssets(IMEPackage stage, string destinationFile
             _ => 1
         };
         return new(metadata.Dimension, metadata.CompressionSettings, metadata.UnpackMin, metadata.UnpackMax,
-            new Vector2(1 / Count("HorizontalImages"), 1 / Count("VerticalImages")));
+            new Vector2(1 / Count("HorizontalImages"), 1 / Count("VerticalImages")), metadata.Format);
     }
 
     public void Dispose()

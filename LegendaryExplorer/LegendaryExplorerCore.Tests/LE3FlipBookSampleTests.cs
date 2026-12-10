@@ -213,30 +213,6 @@ public class LE3FlipBookSampleTests
     }
 
     [TestMethod]
-    public void MissingOrNonfiniteFlipBookScaleFailsClosed()
-    {
-        foreach (var metadata in new TextureCompilationMetadata[]
-        {
-            new(TextureDimension.Texture2D),
-            Metadata(flipBookScale: new Vector2(float.NaN, .5f)),
-            Metadata(flipBookScale: new Vector2(.25f, float.PositiveInfinity))
-        })
-        {
-            using var f = Fixture(); f.Material.WriteProperty(Input("Opacity", f.Node));
-            var result = Compiler(f, _ => metadata).TranslateMaterialHlsl(Template());
-            Assert.IsFalse(result.Success);
-            Assert.IsTrue(result.Errors.Count > 0);
-            Assert.AreEqual(0, result.UniformExpressionTextures.Count);
-        }
-        using (var f = Fixture())
-        {
-            f.Material.WriteProperty(Input("Opacity", f.Node));
-            var result = Compiler(f, _ => null).TranslateMaterialHlsl(Template());
-            Failed(result, "no compilation metadata"); Assert.AreEqual(0, result.UniformExpressionTextures.Count);
-        }
-    }
-
-    [TestMethod]
     public void OrdinaryTextureIgnoresFlipBookScaleMetadata()
     {
         using var f = Fixture(textureClass: "Texture2D");

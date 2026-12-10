@@ -172,7 +172,18 @@ public class LE3AntialiasedTextureMaskTests
         GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Node(package, material); Texture(package, node); material.WriteProperty(Input("Opacity", node));
         var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => null).TranslateMaterialHlsl(Template());
         Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.AreEqual(0, result.Uniform2DTextureExpressions.Count); Assert.AreEqual(0, result.UniformExpressionTextures.Count);
-        StringAssert.Contains(string.Join("; ", result.Errors), "has no compilation metadata for texture");
+        StringAssert.Contains(string.Join("; ", result.Errors), "references texture Texture, whose compilation metadata couldn't be read.");
+    }
+
+    [TestMethod]
+    public void UnresolvedTextureImportFailsSayingSo()
+    {
+        GlobalTest.Init(); using var package = Package(); var material = Material(package); var node = Node(package, material);
+        var texture = package.GetEntryOrAddImport("Missing.Maps.Gone", "Texture2D", "Engine"); node.WriteProperty(new ObjectProperty(texture.UIndex, "Texture"));
+        material.WriteProperty(Input("Opacity", node));
+        var result = new MaterialShaderCompiler(material, getTextureMetadata: _ => null).TranslateMaterialHlsl(Template());
+        Assert.IsFalse(result.Success); Assert.IsNull(result.MaterialHlsl); Assert.AreEqual(0, result.Uniform2DTextureExpressions.Count);
+        StringAssert.Contains(string.Join("; ", result.Errors), "references texture Missing.Maps.Gone, an import that doesn't resolve.");
     }
 
     [TestMethod]

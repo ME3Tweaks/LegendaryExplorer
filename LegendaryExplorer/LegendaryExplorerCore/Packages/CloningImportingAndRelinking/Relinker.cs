@@ -184,7 +184,8 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         public CustomImportDependencyDelegate CustomImportDependency { get; set; }
 
         /// <summary>
-        /// Set to true to ignore the game check when porting materials between games. Only use if you know what you're doing.
+        /// Set to true to not report (<see cref="ErrorOccurredCallback"/>) the materials a port brings from another game, which have no shaders in the
+        /// destination until they're recompiled. Only use if you know what you're doing
         /// </summary>
         public bool ForceAllowMaterialPorting { get; set; }
 

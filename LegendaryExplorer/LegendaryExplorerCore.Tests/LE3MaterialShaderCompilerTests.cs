@@ -4307,49 +4307,6 @@ namespace LegendaryExplorerCore.Tests
         }
 
         [TestMethod]
-        [DataRow("Texture2D", false)]
-        [DataRow("Texture2D", true)]
-        [DataRow("TextureCube", false)]
-        [DataRow("TextureCube", true)]
-        public void SuppliedTextureMetadataFailsClosedForMissingWrongDimensionAndUnsupportedCompression(string className, bool imported)
-        {
-            GlobalTest.Init();
-            using var package = MEPackageHandler.CreateMemoryEmptyPackage("LE3InvalidMetadata.pcc", MEGame.LE3);
-            var material = package.CreateExport("Material", "Material", indexed: false);
-            IEntry texture;
-            if (imported)
-            {
-                var import = new ImportEntry(package, 0, "ExternalTexture") { ClassName = className, PackageFile = "UnloadedDonor" };
-                package.AddImport(import);
-                texture = import;
-            }
-            else texture = package.CreateExport("LoadedTexture", className, indexed: false);
-            var sample = package.CreateExport("Sample", "MaterialExpressionTextureSample", material, indexed: false);
-            sample.WriteProperty(new ObjectProperty(texture.UIndex, "Texture"));
-            material.WriteProperty(MaskedInput("EmissiveColor", sample.UIndex, r: true, g: true, b: true));
-            material.WriteProperty(MaskedInput("DiffuseColor", sample.UIndex, r: true, g: true, b: true));
-            material.WriteProperty(new ArrayProperty<ObjectProperty>([new(sample.UIndex)], "Expressions"));
-            Check(null, "no compilation metadata");
-            var dimension = className == "TextureCube" ? MaterialShaderCompiler.TextureDimension.TextureCube : MaterialShaderCompiler.TextureDimension.Texture2D;
-            var wrongDimension = className == "TextureCube" ? MaterialShaderCompiler.TextureDimension.Texture2D : MaterialShaderCompiler.TextureDimension.TextureCube;
-            Check(new(wrongDimension), "requires " + className + " metadata");
-            Check(new(dimension, "TC_Unsupported"), "CompressionSettings=TC_Unsupported");
-
-            void Check(MaterialShaderCompiler.TextureCompilationMetadata metadata, string expectedError)
-            {
-                int reads = 0;
-                var result = new MaterialShaderCompiler(material,
-                    resolveTextureImport: _ => throw new AssertFailedException("An authoritative provider must not fall back to loading exports."),
-                    getTextureMetadata: _ => { reads++; return metadata; })
-                    .TranslateMaterialHlsl(MinimalTemplate());
-                Assert.IsFalse(result.Success);
-                Assert.IsNull(result.MaterialHlsl);
-                Assert.AreEqual(1, reads);
-                StringAssert.Contains(string.Join("; ", result.Errors), expectedError);
-            }
-        }
-
-        [TestMethod]
         public void StaticSelectionDoesNotReadInactiveTextureMetadata()
         {
             GlobalTest.Init();

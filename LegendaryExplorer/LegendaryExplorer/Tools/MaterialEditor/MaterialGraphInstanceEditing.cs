@@ -11,6 +11,7 @@ using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialEditor.Expressions;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
@@ -233,6 +234,59 @@ public partial class MaterialGraphEditor
         RecordEdit(before, affectsShaders: document.Draft.InstanceStaticsChanged);
     }
 
+    // For an instance below an effects user: what the user is previewed as (EffectsVariants' choice), the instance whose Parent is the user (the opened one
+    // or one it inherits from, in its package), and the instance they were read for. effectsVariantsStale: read them again, as opening an export does.
+    // effectsReadFrom: the package's exports they were read from, whose changes read them again (PackageChanged), by UIndex
+    private EffectsMaterialUser.Variant effectsVariant;
+    private ExportEntry effectsLink;
+    private HashSet<int> effectsReadFrom = [];
+    private ExportEntry effectsVariantsOf;
+    private bool effectsVariantsStale;
+    private bool updatingEffectsVariants;
+
+    // Lists what the opened instance's effects user can be previewed as, read once for each instance opened (reread: again, as when the package changes).
+    // The choice is kept while the same instance is open, otherwise it's the base material. One kept by reopening it is previewed again, as opening shows
+    // it as it's saved; one kept by reading them again is previewed again if what it copied changed (RefreshStaleInstancePreview). Hidden for anything
+    // else, and for an instance whose link to the user is in another file, as its preview's copy can't link it to another material
+    private void RefreshEffectsVariants(bool reread = false)
+    {
+        var instance = document is { IsInstance: true } ? material : null;
+        if (instance == effectsVariantsOf && !effectsVariantsStale && !reread) return;
+        var kept = instance == effectsVariantsOf ? effectsVariant : null;
+        effectsVariantsOf = instance;
+        effectsVariantsStale = false;
+        var found = instance == null ? null : EffectsMaterialUser.Find(instance, instanceParents);
+        effectsLink = found is { Link: var link } && link.FileRef == instance.FileRef ? link : null;
+        IReadOnlyList<EffectsMaterialUser.Variant> variants = effectsLink == null ? [] : EffectsMaterialUser.Variants(found.Value.User, instanceParents);
+        effectsReadFrom = effectsLink == null ? [] : found.Value.Chain.Append(found.Value.User)
+            .Append(EffectsMaterialUser.Multiplexor(found.Value.User, instanceParents)).Concat(variants.Select(v => v.Material))
+            .Where(export => export?.FileRef == destination).Select(export => export.UIndex).ToHashSet();
+        // (the same material: what's read again of another file is another object)
+        effectsVariant = variants.FirstOrDefault(v => kept != null && v.IsEffect == kept.IsEffect &&
+                             v.Material.InstancedFullPath.Equals(kept.Material.InstancedFullPath, StringComparison.OrdinalIgnoreCase) &&
+                             v.Material.FileRef.FilePath.Equals(kept.Material.FileRef.FilePath, StringComparison.OrdinalIgnoreCase))
+                         ?? variants.FirstOrDefault(v => !v.IsEffect) ?? variants.FirstOrDefault();
+        updatingEffectsVariants = true;
+        try
+        {
+            EffectsVariants.ItemsSource = variants;
+            EffectsVariants.SelectedItem = effectsVariant;
+        }
+        finally { updatingEffectsVariants = false; }
+        EffectsVariantPanel.Visibility = effectsLink != null ? Visibility.Visible : Visibility.Collapsed;
+        if (effectsVariant is { IsEffect: true } && !reread) QueueInstancePreview();
+    }
+
+    // Previews the instance with its user drawn as the chosen material. Only the preview changes (and a level drawing it): the instance and its parameters
+    // are the same whichever material the multiplexor swaps in
+    private void EffectsVariant_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (updatingEffectsVariants || EffectsVariants.SelectedItem is not EffectsMaterialUser.Variant chosen || chosen == effectsVariant) return;
+        effectsVariant = chosen;
+        if (disposed || opening || document is not { IsInstance: true }) return;
+        QueueInstancePreview();
+    }
+
     /// <summary>
     /// Shows the instance with its draft's values. What it uses is brought into a mirror of the package (<see cref="MirrorPackage"/>), kept until what it
     /// copied changes (<see cref="PackageChanged"/>); each update previews a copy of that mirror, made here, and given the draft's values on another
@@ -257,11 +311,15 @@ public partial class MaterialGraphEditor
         RefreshPreviewState();
         try
         {
-            // (drawing it uses its shader maps, and its parent's)
-            instancePreviewMirror ??= new MirrorPackage(destination, shaderMaps: true, tracksChanges: true);
+            // (drawing it uses its shader maps, and its parent's. Other files are read as its parents and effects were: what was read of them is brought in)
+            instancePreviewMirror ??= new MirrorPackage(destination, shaderMaps: true, instanceParents, tracksChanges: true);
             var copy = (ExportEntry)instancePreviewMirror.Bring(material);
             // The draft's textures are brought in here, where the packages they're from are read.
             var properties = MaterialGraphBuild.InMirror(instancePreviewMirror, edited.Draft.Root.Properties, edited.Draft.Assets);
+            // An effect chosen for its effects user: the instance linking to the user links to the material its multiplexor draws it as while that's on
+            // instead. (With none it's drawn as its base material, as the game draws it)
+            var (link, variant) = effectsVariant is { IsEffect: true } chosen
+                ? (instancePreviewMirror.Bring(effectsLink).UIndex, instancePreviewMirror.Bring(chosen.Material).UIndex) : (0, 0);
             int index = copy.UIndex;
             string filePath = instancePreviewMirror.Package.FilePath;
             using var stream = instancePreviewMirror.Package.SaveToStream(false);
@@ -272,6 +330,7 @@ public partial class MaterialGraphEditor
                 try
                 {
                     updated = MaterialInstanceParameters.Apply(package.GetUExport(index), properties);
+                    if (variant != 0) (link == index ? updated : package.GetUExport(link)).WriteProperty(new ObjectProperty(variant, "Parent"));
                     return package;
                 }
                 catch

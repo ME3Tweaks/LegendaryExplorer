@@ -120,7 +120,7 @@ public class LE3BioDirtTests
         var result = Compile(material, _ => { calls++; return null; });
         Assert.IsFalse(result.Success); Assert.AreEqual(1, calls); Assert.IsFalse(result.UsesTime);
         Assert.AreEqual(0, result.Uniform2DTextureExpressions.Count);
-        StringAssert.Contains(string.Join("; ", result.Errors), "has no compilation metadata for texture");
+        StringAssert.Contains(string.Join("; ", result.Errors), "whose compilation metadata couldn't be read.");
     }
 
     [TestMethod]
