@@ -60,7 +60,7 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
 
     /// <summary>Whether ports from <paramref name="source"/> into <paramref name="target"/> need it: LE games of different families</summary>
     public static bool Applies(MEGame source, MEGame target) =>
-        source.IsLEGame() && target.IsLEGame() && source != target && !(source.IsLEGame3() && target.IsLEGame3());
+        source.IsLEGame() && target.IsLEGame() && MaterialGraphTranslation.Applies(source, target);
 
     /// <summary>
     /// What <paramref name="port"/>, a port into <paramref name="destination"/> just made, brought from another LE game that needs rebuilding: of
@@ -258,14 +258,21 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
         if (InPackage(entry) is { } placed) return placed;
         string path = MaterialGraphDocument.MemoryPathOf(entry);
         if (sourceFiles.Find(entry) is not { } export) return null;
-        var options = new RelinkerOptionsPackage(port.Cache)
-        {
-            IsCrossGame = true, TargetGameDonorDB = port.TargetGameDonorDB, PortImportsMemorySafe = true, PortShaderMaps = false
-        };
+        using var options = PortOptions(port.Cache, port.TargetGameDonorDB);
         var issues = EntryExporter.ExportExportToPackage(export, destination, out var copy, port.Cache, options);
         if (issues.Count > 0) throw new InvalidDataException($"{path} couldn't be ported: {string.Join("; ", issues.Take(3).Select(i => i.Message))}");
         return copy;
     }
+
+    /// <summary>
+    /// How what a graph from another LE game uses is ported into a package that hasn't got it: with <paramref name="donors"/>, the package's game's
+    /// objects to use in place of the other's (null for none), with imports ported memory-safe, since another game's often don't resolve in the
+    /// package, and without shader maps, which another game's are no use for
+    /// </summary>
+    internal static RelinkerOptionsPackage PortOptions(PackageCache cache, ObjectInstanceDB donors) => new(cache)
+    {
+        IsCrossGame = true, TargetGameDonorDB = donors, PortImportsMemorySafe = true, PortShaderMaps = false
+    };
 
     //what Place gives entry from what the package has: what the port made of it (or a donor), or what's at its path. Null if neither
     private IEntry InPackage(IEntry entry) =>
@@ -279,15 +286,7 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
     private Compiler.TextureCompilationMetadata Metadata(IEntry entry)
     {
         var placed = InPackage(entry);
-        if (placed == null) return sourceFiles.Metadata(entry);
-        try
-        {
-            return (placed as ExportEntry ?? EntryImporter.ResolveImport((ImportEntry)placed, port.Cache)) is { } texture ? SourceFiles.MetadataOf(texture) : null;
-        }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            return null;
-        }
+        return placed == null ? sourceFiles.Metadata(entry) : MaterialGraphTranslation.ReadMetadata(placed, port.Cache);
     }
 
     public void Dispose()
@@ -304,14 +303,11 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
         private ObjectInstanceDB database;
         private bool databaseRead;
 
-        public static Compiler.TextureCompilationMetadata MetadataOf(ExportEntry texture) =>
-            CompilationAssets.WithFlipBook(Compiler.TextureCompilationMetadata.FromExport(texture), texture.GetProperties(), texture);
-
         public Compiler.TextureCompilationMetadata Metadata(IEntry entry)
         {
             try
             {
-                return Find(entry) is { } texture ? MetadataOf(texture) : null;
+                return Find(entry) is { } texture ? MaterialGraphTranslation.MetadataOf(texture) : null;
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Windows;
 using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
@@ -14,7 +16,13 @@ namespace LegendaryExplorer.Tools.MaterialEditor;
 /// what else they refer to (textures, fonts), copied as the Level Editor copies an actor (<see cref="ActorCapture"/>) into a package of their own, one of
 /// <see cref="TemporaryPackages"/>, made from their material's, whose imports are found as its are. What they were copied from can then be edited,
 /// deleted or closed: a paste comes from the copy, or from what's still there to use at the path it's copied from: the package's own entry, another
-/// file's that the package can import (as their material did), or a chosen asset's copy its editor still keeps (<see cref="CopiedReference"/>)
+/// file's that the package can import (as their material did), or a chosen asset's copy its editor still keeps (<see cref="CopiedReference"/>).
+/// <para>
+/// They can be pasted into a material of another LE game, as a material is ported to one (<see cref="CrossGameMaterialRebuild"/>): they're rewritten
+/// for its game (<see cref="MaterialGraphTranslation"/>), or refused for what can't be, and what they refer to is ported into that game, without its
+/// donors. What only a game's rules for compiling to nothing differ in (<see cref="LegendaryExplorerCore.Shaders.MaterialShaderCompiler.IndexNoneGame"/>)
+/// is compiled by the material's, whose build reports it
+/// </para>
 /// </summary>
 internal static class MaterialGraphClipboard
 {
@@ -34,9 +42,77 @@ internal static class MaterialGraphClipboard
     internal sealed record Snippet(IReadOnlyList<MaterialGraphDocument.Node> Nodes, IReadOnlyDictionary<int, CopiedReference> References, Point Origin,
         IMEPackage Package, MEGame Game)
     {
+        // What's been ported (Port), by the file it was for, and the package each is in: kept with the expressions, as their own package is
+        private readonly Dictionary<(string File, MEGame Game, CopiedReference Copied), (AssetReference Asset, IMEPackage Package)> ported = [];
+
+        /// <summary>
+        /// What <paramref name="copied"/> is for <paramref name="destination"/>, a package of another game's family, as the relinker has it: for what
+        /// their material imported, that game's own, if the package finds one at its path. Otherwise its copy, ported to that game, or null if it has
+        /// none. Throws if it can't be ported, or if it has no copy and looking for that game's own failed
+        /// </summary>
+        internal AssetReference ForAnotherGame(CopiedReference copied, IMEPackage destination, PackageCache cache)
+        {
+            var key = (destination.FilePath, destination.Game, copied);
+            if (ported.TryGetValue(key, out var made)) return made.Asset;
+            ExceptionDispatchInfo failure = null;
+            try
+            {
+                // (not kept: the file it's in can change before the next paste)
+                if (copied.Imported != null && FindOwn(copied, destination, cache) is { } own) return own;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // (a file it might be in couldn't be read: the copy is still there to port)
+                failure = ExceptionDispatchInfo.Capture(error);
+            }
+            if (copied.Copy == null)
+            {
+                failure?.Throw();
+                return null;
+            }
+            ported[key] = made = Port(copied, destination, cache);
+            return made.Asset;
+        }
+
+        //the object at copied's path that an import of it in destination would be to; null if there's none of its class
+        private static AssetReference FindOwn(CopiedReference copied, IMEPackage destination, PackageCache cache)
+        {
+            // (destination is left as it is: the import is made in a package at its path, as a level's imports are also found by its name, in the
+            // files the game loads it with)
+            using var scratch = MEPackageHandler.CreateMemoryEmptyPackage(destination.FilePath, destination.Game);
+            TemporaryPackages.ImportAs(scratch, destination);
+            return scratch.GetEntryOrAddImport(copied.Path, copied.ClassName) is ImportEntry import &&
+                EntryImporter.ResolveImport(import, cache) is { } own && own.ClassName == copied.ClassName
+                ? AssetReference.InFile(own.FileRef.FilePath, own.InstancedFullPath) : null;
+        }
+
+        //copied's copy ported to destination's game, in a package of its own: one whose port failed, which may be left partly made, is let go of
+        private static (AssetReference Asset, IMEPackage Package) Port(CopiedReference copied, IMEPackage destination, PackageCache cache)
+        {
+            if (copied.Copy.Find(cache) is not ExportEntry source) throw new InvalidOperationException("The clipboard's copy of it is missing.");
+            var package = TemporaryPackages.Create(destination, $"the copied expressions for {TemporaryPackages.FileName(destination.FilePath)}");
+            try
+            {
+                using var options = CrossGameMaterialRebuild.PortOptions(cache, donors: null);
+                var issues = EntryExporter.ExportExportToPackage(source, package, out var copy, cache, options);
+                if (issues.Count > 0)
+                    throw new InvalidOperationException($"It couldn't be ported to {destination.Game}: {string.Join("; ", issues.Take(3).Select(i => i.Message))}");
+                if (copy is not ExportEntry export || !string.Equals(export.MemoryFullPath, copied.Path, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"It was ported to {(copy == null ? "nothing" : MaterialGraphDocument.MemoryPathOf(copy))}, not the path the game has it at.");
+                return (AssetReference.InFile(package.FilePath, export.InstancedFullPath), package);
+            }
+            catch
+            {
+                TemporaryPackages.Release(package);
+                throw;
+            }
+        }
+
         internal void Release()
         {
             if (Package != null) TemporaryPackages.Release(Package);
+            foreach (var (_, package) in ported.Values) TemporaryPackages.Release(package);
+            ported.Clear();
         }
     }
 
@@ -47,11 +123,6 @@ internal static class MaterialGraphClipboard
 
     internal static Snippet Current { get; private set; }
     internal static bool HasContent => Current is { Nodes.Count: > 0 };
-    internal static bool CanPasteInto(MEGame game) => HasContent && SameGameFamily(Current.Game, game);
-    internal static string CrossGamePasteMessage(MEGame source, MEGame destination) =>
-        $"Expressions copied from {source} can't be pasted into a {destination} material.";
-
-    private static bool SameGameFamily(MEGame a, MEGame b) => a == b || (a.IsLEGame3() && b.IsLEGame3());
 
     internal static void Clear()
     {
@@ -225,7 +296,9 @@ internal static class MaterialGraphClipboard
     /// <summary>
     /// Pastes the clipboard's expressions into <paramref name="document"/>, with the wires between them, their top left at <paramref name="origin"/>,
     /// referring to what they referred to as <paramref name="destination"/> can (<see cref="CopiedReference"/>). <paramref name="issues"/> says what
-    /// they can't refer to, which is left unset
+    /// they can't refer to, which is left unset, and what to mind when wiring them. Expressions of another LE game's family are rewritten for
+    /// <paramref name="destination"/>'s; if they can't be, the error says why. An error may leave chosen assets registered with the document, which its
+    /// editor restores
     /// </summary>
     internal static IReadOnlyList<MaterialGraphDocument.Node> Paste(MaterialGraphDocument document, IMEPackage destination,
         AssetPackages assetPackages, Point origin, out IReadOnlyList<string> issues)
@@ -236,12 +309,14 @@ internal static class MaterialGraphClipboard
         issues = problems;
         var snippet = Current;
         if (snippet is not { Nodes.Count: > 0 }) return [];
-        if (!SameGameFamily(snippet.Game, destination.Game))
-            throw new InvalidOperationException(CrossGamePasteMessage(snippet.Game, destination.Game));
+        // (what else can refuse them is told once what they refer to is in place, whose textures the rewrite reads)
+        bool crossGame = MaterialGraphTranslation.Applies(snippet.Game, destination.Game);
+        if (crossGame) ThrowIfRefused(MaterialGraphTranslation.MissingClasses(snippet.Nodes, snippet.Game, destination.Game, "One"), snippet.Game, destination.Game);
 
         // (what they refer to is resolved on copies of them, which are then added: the document gets them only once they refer to what it has)
         var nodes = snippet.Nodes.Select(n => new MaterialGraphDocument.Node(n.Id, 0, n.ClassName, n.Properties.DeepClone())).ToList();
         var resolved = new Dictionary<CopiedReference, int>(ReferenceEqualityComparer.Instance);
+        using var cache = new PackageCache();
         foreach (var (node, reference) in nodes.SelectMany(node => OtherReferences(node).Select(reference => (node, reference))))
         {
             if (snippet.References.GetValueOrDefault(reference.Value) is not { } copied)
@@ -252,10 +327,40 @@ internal static class MaterialGraphClipboard
                 continue;
             }
             if (!resolved.TryGetValue(copied, out int value))
-                resolved[copied] = value = Resolve(copied, document, destination, assetPackages, problems);
+                resolved[copied] = value = Resolve(copied, document, destination, assetPackages, snippet, cache, problems);
             reference.Value = value;
         }
+        if (crossGame) nodes = Translate(nodes, snippet.Game, document, destination, cache, problems);
         return document.AddCopies(nodes, origin - snippet.Origin);
+    }
+
+    //nodes, of a source material, with references resolved for destination, a package of another game's family, rewritten for its game
+    //(MaterialGraphTranslation), and without what its game's classes haven't got
+    private static List<MaterialGraphDocument.Node> Translate(List<MaterialGraphDocument.Node> nodes, MEGame source, MaterialGraphDocument document,
+        IMEPackage destination, PackageCache cache, List<string> issues)
+    {
+        var translation = MaterialGraphTranslation.TranslateExpressions(nodes, source, destination.Game,
+            (node, value) => document.GetReference(node, value, destination), texture => MaterialGraphTranslation.ReadMetadata(texture, cache));
+        ThrowIfRefused(translation.Refusals, source, destination.Game);
+        issues.AddRange(translation.Notes);
+        // Without the properties destination's game hasn't got, as porting drops them, and writing a graph over another game's port
+        // (MaterialGraphDocument.WriteGraphOver). The pruner keeps only references to the package's entries, which a draft's values aren't: they're
+        // kept as they are
+        return translation.Nodes.Select(node =>
+        {
+            var references = MaterialGraphDocument.ObjectReferences(node.Properties).Select(reference => (Reference: reference, reference.Value)).ToList();
+            foreach (var (reference, _) in references) reference.Value = 0;
+            bool removed = false;
+            var kept = EntryPruner.RemoveIncompatibleProperties(destination, node.Properties, node.ClassName, destination.Game, ref removed);
+            foreach (var (reference, value) in references) reference.Value = value;
+            return node with { Properties = kept };
+        }).ToList();
+    }
+
+    private static void ThrowIfRefused(IEnumerable<MaterialGraphTranslation.Refusal> refusals, MEGame source, MEGame target)
+    {
+        string why = string.Join(" ", refusals.Select(refusal => refusal.Message));
+        if (why.Length != 0) throw new InvalidOperationException($"Expressions copied from {source} can't be drawn in {target} as they were. {why}");
     }
 
     //node's references to anything but another expression (its wires), which are set
@@ -267,8 +372,10 @@ internal static class MaterialGraphClipboard
         return MaterialGraphDocument.ObjectReferences(node.Properties).Where(reference => reference.Value != 0 && !wires.Contains(reference)).ToList();
     }
 
-    //a copied reference as destination refers to it: its own entry at the path, an import of another file's, or the clipboard's copy, kept as a chosen asset is
-    private static int Resolve(CopiedReference copied, MaterialGraphDocument document, IMEPackage destination, AssetPackages assetPackages, List<string> issues)
+    //a copied reference as destination refers to it: its own entry at the path, an import of another file's, or the clipboard's copy, kept as a chosen asset is.
+    //For a destination of another game's family, its own entry at the path, or what the snippet gives for it (Snippet.ForAnotherGame), kept as a chosen asset is
+    private static int Resolve(CopiedReference copied, MaterialGraphDocument document, IMEPackage destination, AssetPackages assetPackages,
+        Snippet snippet, PackageCache cache, List<string> issues)
     {
         string file = TemporaryPackages.FileName(destination.FilePath);
         // (one whose class isn't known wasn't found to be copied: Capture.Missing)
@@ -285,16 +392,18 @@ internal static class MaterialGraphClipboard
             return 0;
         }
         // (an editor that keeps a chosen asset's copy refers to it as it is)
-        if (copied.Picked is { } picked && assetPackages.IsKept(picked))
+        bool crossGame = MaterialGraphTranslation.Applies(snippet.Game, destination.Game);
+        if (!crossGame && copied.Picked is { } picked && assetPackages.IsKept(picked))
             return document.RegisterAsset(picked, destination);
-        var asset = copied.Imported is { } imported && !AssetPackage.IsNeeded(imported, destination) ? imported : copied.Copy;
-        if (asset == null)
-        {
-            issues.Add($"{copied.Path} wasn't copied, so it isn't pasted.");
-            return 0;
-        }
         try
         {
+            var asset = crossGame ? snippet.ForAnotherGame(copied, destination, cache)
+                : copied.Imported is { } imported && !AssetPackage.IsNeeded(imported, destination) ? imported : copied.Copy;
+            if (asset == null)
+            {
+                issues.Add($"{copied.Path} wasn't copied, so it isn't pasted.");
+                return 0;
+            }
             return document.RegisterAsset(assetPackages.Keep(asset, destination), destination);
         }
         catch (Exception error) when (error is not OutOfMemoryException)

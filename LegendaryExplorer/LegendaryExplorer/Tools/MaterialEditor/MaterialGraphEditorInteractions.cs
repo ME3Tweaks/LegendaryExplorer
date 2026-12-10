@@ -304,7 +304,7 @@ public partial class MaterialGraphEditor
             _ => "Add Expression"
         };
 
-        bool showPaste = session.Mode == QuickAddMode.EmptyCanvas && MaterialGraphClipboard.CanPasteInto(document.Game);
+        bool showPaste = session.Mode == QuickAddMode.EmptyCanvas && MaterialGraphClipboard.HasContent;
         QuickAddPasteButton.Visibility = showPaste ? Visibility.Visible : Visibility.Collapsed;
         if (showPaste)
         {
@@ -909,11 +909,6 @@ public partial class MaterialGraphEditor
     internal void PasteNodes(Point? graphOrigin = null)
     {
         if (!CanEditGraph || !MaterialGraphClipboard.HasContent) return;
-        if (!MaterialGraphClipboard.CanPasteInto(document.Game))
-        {
-            Status.Text = $"The copied expressions couldn't be pasted. {MaterialGraphClipboard.CrossGamePasteMessage(MaterialGraphClipboard.Current.Game, document.Game)}";
-            return;
-        }
         Point origin;
         if (graphOrigin is { } given)
         {
@@ -931,6 +926,8 @@ public partial class MaterialGraphEditor
         var before = document.Snapshot();
         IReadOnlyList<MaterialGraphDocument.Node> pasted;
         IReadOnlyList<string> issues;
+        // (finding and porting what they refer to for another game may take a while)
+        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
             pasted = MaterialGraphClipboard.Paste(document, destination, assetPackages, origin, out issues);
@@ -943,10 +940,14 @@ public partial class MaterialGraphEditor
             Status.Text = $"The copied expressions couldn't be pasted. {error.Message}";
             return;
         }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
         if (pasted.Count == 0) return;
         RecordEdit(before, pasted.Select(n => n.Id), affectsShaders: pasted.Any(n => !n.IsComment));
         string what = Describe(pasted);
-        Status.Text = issues.Count == 0 ? $"Pasted {what}." : $"Pasted {what}, without what they refer to that couldn't be pasted:\n{string.Join("\n", issues)}";
+        Status.Text = issues.Count == 0 ? $"Pasted {what}." : $"Pasted {what}, but:\n{string.Join("\n", issues)}";
     }
 
     /// <summary>"2 expressions and 1 comment": what a status says was copied or pasted</summary>
