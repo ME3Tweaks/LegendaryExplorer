@@ -1,5 +1,9 @@
 var NAVTREEINDEX85 =
 {
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_literal.html#ad8be1ffafb45d747bae79b96ffc06300":[2,0,0,26,4,0,79,3],
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_ref_literal.html":[1,0,1,26,4,1,80],
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_ref_literal.html":[2,0,0,26,4,0,80],
+"class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_ref_literal.html#a2c72a78408a6283f79cbdec3a8acbbf6":[1,0,1,26,4,1,80,2],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_ref_literal.html#a2c72a78408a6283f79cbdec3a8acbbf6":[2,0,0,26,4,0,80,2],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_ref_literal.html#a4f0e37c4f1c2c6701d60ea1dfba090db":[1,0,1,26,4,1,80,1],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_string_ref_literal.html#a4f0e37c4f1c2c6701d60ea1dfba090db":[2,0,0,26,4,0,80,1],
@@ -245,9 +249,5 @@ var NAVTREEINDEX85 =
 "class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_lexer.html#a8d0af61872656a875a015ef0fc10e091":[2,0,0,26,5,0,0],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html":[1,0,1,26,5,1],
 "class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html":[2,0,0,26,5,1],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html#a039d7126804e365df1b15cf8db6c47f0":[1,0,1,26,5,1,2],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html#a039d7126804e365df1b15cf8db6c47f0":[2,0,0,26,5,1,2],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html#a34beed3982e9f2666a6b4faf4b728d53":[1,0,1,26,5,1,1],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html#a34beed3982e9f2666a6b4faf4b728d53":[2,0,0,26,5,1,1],
-"class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html#a3865cb25a56c628447e7806c7aeff31c":[1,0,1,26,5,1,8]
+"class_legendary_explorer_core_1_1_unreal_script_1_1_lexing_1_1_script_token.html#a039d7126804e365df1b15cf8db6c47f0":[1,0,1,26,5,1,2]
 };

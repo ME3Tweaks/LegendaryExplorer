@@ -193,7 +193,7 @@ Properties</h2></td></tr>
 <tr class="memitem:a5b58d4f67a9cd2a9518938ad3b7d3f4b" id="r_a5b58d4f67a9cd2a9518938ad3b7d3f4b"><td class="memItemLeft"><a class="el" href="#a27fe942e4e1c257ddfcaa3d519b8bd65">CustomImportDependencyDelegate</a>&#160;</td><td class="memItemRight"><a class="el" href="#a5b58d4f67a9cd2a9518938ad3b7d3f4b">CustomImportDependency</a><code> [get, set]</code></td></tr>
 <tr class="memdesc:a5b58d4f67a9cd2a9518938ad3b7d3f4b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Method for overriding dependencies being imported by EntryExporter.ExportExportToPackage.  <br /></td></tr>
 <tr class="memitem:a09dfdd7f0802b87ac704373988d22c1f" id="r_a09dfdd7f0802b87ac704373988d22c1f"><td class="memItemLeft">bool&#160;</td><td class="memItemRight"><a class="el" href="#a09dfdd7f0802b87ac704373988d22c1f">ForceAllowMaterialPorting</a><code> [get, set]</code></td></tr>
-<tr class="memdesc:a09dfdd7f0802b87ac704373988d22c1f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set to true to ignore the game check when porting materials between games. Only use if you know what you're doing.  <br /></td></tr>
+<tr class="memdesc:a09dfdd7f0802b87ac704373988d22c1f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set to true to not report (ErrorOccurredCallback) the materials a port brings from another game, which have no shaders in the destination until they're recompiled. Only use if you know what you're doing.  <br /></td></tr>
 <tr class="memitem:a8f8d470e925e28e47abf76a7975cd1ce" id="r_a8f8d470e925e28e47abf76a7975cd1ce"><td class="memItemLeft">bool&#160;</td><td class="memItemRight"><a class="el" href="#a8f8d470e925e28e47abf76a7975cd1ce">PortShaderMaps</a> = true<code> [get, set]</code></td></tr>
 <tr class="memdesc:a8f8d470e925e28e47abf76a7975cd1ce"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whether ported materials bring their shader maps from the source's local shader cache. Reading that cache parses all of it, so a port whose materials will be recompiled anyway can set this to false.  <br /></td></tr>
 <tr class="memitem:a88898d280e32f8c14df95cbd534b1923" id="r_a88898d280e32f8c14df95cbd534b1923"><td class="memItemLeft"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_tiered_package_cache.html">TieredPackageCache</a>&#160;</td><td class="memItemRight"><a class="el" href="#a88898d280e32f8c14df95cbd534b1923">CrossGameFunctionSourceCache</a><code> [get]</code></td></tr>
@@ -962,7 +962,7 @@ Properties</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Set to true to ignore the game check when porting materials between games. Only use if you know what you're doing. </p>
+<p>Set to true to not report (ErrorOccurredCallback) the materials a port brings from another game, which have no shaders in the destination until they're recompiled. Only use if you know what you're doing. </p>
 
 </div>
 </div>

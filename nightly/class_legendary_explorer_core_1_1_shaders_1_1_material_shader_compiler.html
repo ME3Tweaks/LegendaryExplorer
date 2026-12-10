@@ -307,6 +307,8 @@ Static Public Attributes</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-properties" class="groupheader"><a id="properties" name="properties"></a>
 Properties</h2></td></tr>
+<tr class="memitem:aa7250934b59938186cbc55dc641f748b" id="r_aa7250934b59938186cbc55dc641f748b"><td class="memItemLeft"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a>?&#160;</td><td class="memItemRight"><a class="el" href="#aa7250934b59938186cbc55dc641f748b">IndexNoneGame</a><code> [get]</code></td></tr>
+<tr class="memdesc:aa7250934b59938186cbc55dc641f748b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whose rules decide what compiles to nothing (INDEX_NONE, which the material input then replaces with its default) where the compiler otherwise reports an error: an AppendVector of more than 4 components, and a DepthBiasedBlend with no Bias. Null for the game compiled for. A material ported from another game gives that game, so it compiles as it did there.  <br /></td></tr>
 <tr class="memitem:a72766dbffb0467e93447bbf0ba7b4a08" id="r_a72766dbffb0467e93447bbf0ba7b4a08"><td class="memItemLeft"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_material_compilation_input.html">ResolvedMaterialCompilationInput</a>&#160;</td><td class="memItemRight"><a class="el" href="#a72766dbffb0467e93447bbf0ba7b4a08">CompilationInput</a><code> [get]</code></td></tr>
 <tr class="memitem:aeee7f7338231d91bcfc118504b7c288b" id="r_aeee7f7338231d91bcfc118504b7c288b"><td class="memItemLeft"><a class="el" href="class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_compilation_input.html">ResolvedTerrainCompilationInput</a>&#160;</td><td class="memItemRight"><a class="el" href="#aeee7f7338231d91bcfc118504b7c288b">TerrainCompilationInput</a><code> [get]</code></td></tr>
 <tr class="memitem:ad49c7c0fc33cce43bc809e8c0b4a1fc8" id="r_ad49c7c0fc33cce43bc809e8c0b4a1fc8"><td class="memItemLeft">bool&#160;</td><td class="memItemRight"><a class="el" href="#ad49c7c0fc33cce43bc809e8c0b4a1fc8">IsTerrainCompiler</a><code> [get]</code></td></tr>
@@ -510,7 +512,7 @@ Properties</h2></td></tr>
     <tr><td class="paramname">material</td><td>An LE3 <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_material.html">Material</a> or DecalMaterial with its expression graph loaded.</td></tr>
     <tr><td class="paramname">staticParameters</td><td>Effective resolved static parameters, including inherited values, for an instance permutation, or null for authored defaults. Switch/mask/normal entries bind by first full name match; bOverride and expression GUID do not filter this compilation stage.</td></tr>
     <tr><td class="paramname">resolveTextureImport</td><td>Resolves an imported default texture to its loaded LE3 export so unpack properties can be read.</td></tr>
-    <tr><td class="paramname">getTextureMetadata</td><td>Optional authoritative metadata provider for original texture references, including imports and unloaded exports. Called once per selected texture per translation. Null results fail translation; no loaded-export/import-resolver fallback is used when this provider is supplied.</td></tr>
+    <tr><td class="paramname">getTextureMetadata</td><td>Optional authoritative metadata provider for original texture references, including imports and unloaded exports. Called once per selected texture per translation. Null results fail translation (for an import, as one that doesn't resolve); no loaded-export/import-resolver fallback is used when this provider is supplied.</td></tr>
     <tr><td class="paramname">engineDefaultTexture</td><td>Optional resolved engine default texture reference in this graph's package table. Required by FluidNormal; metadata still comes from the normal provider.</td></tr>
     <tr><td class="paramname">worldDefaultTexture</td><td>Optional resolved world-info default texture reference in the base graph's table, used only for null font atlas pages.</td></tr>
     <tr><td class="paramname">getFontTexturePages</td><td>Optional authoritative font-page metadata provider. Returns atlas texture references in this graph's table; null pages use worldDefaultTexture. Null results fail with no automatic font loading or provider fallback.</td></tr>
@@ -2817,6 +2819,30 @@ Properties</h2></td></tr>
 </div>
 </div>
 <a name="doc-property-members" id="doc-property-members"></a><h2 id="header-doc-property-members" class="groupheader">Property Documentation</h2>
+<a id="aa7250934b59938186cbc55dc641f748b" name="aa7250934b59938186cbc55dc641f748b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa7250934b59938186cbc55dc641f748b">&#9670;&#160;</a></span>IndexNoneGame</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a>? LegendaryExplorerCore.Shaders.MaterialShaderCompiler.IndexNoneGame</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel get">get</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Whose rules decide what compiles to nothing (INDEX_NONE, which the material input then replaces with its default) where the compiler otherwise reports an error: an AppendVector of more than 4 components, and a DepthBiasedBlend with no Bias. Null for the game compiled for. A material ported from another game gives that game, so it compiles as it did there. </p>
+
+</div>
+</div>
 <a id="a72766dbffb0467e93447bbf0ba7b4a08" name="a72766dbffb0467e93447bbf0ba7b4a08"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a72766dbffb0467e93447bbf0ba7b4a08">&#9670;&#160;</a></span>CompilationInput</h2>
 

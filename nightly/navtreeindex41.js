@@ -1,5 +1,7 @@
 var NAVTREEINDEX41 =
 {
+"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html#ac114522bdba1cab0cadac56ed3f189a3":[2,0,0,19,9,13,3],
+"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_texture_compilation_metadata.html":[1,0,1,19,9,0],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_texture_compilation_metadata.html":[2,0,0,19,9,0],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_texture_compilation_metadata.html#a1a8a7fd7b1b0d314b5a07d72778770f9":[1,0,1,19,9,0,2],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_texture_compilation_metadata.html#a1a8a7fd7b1b0d314b5a07d72778770f9":[2,0,0,19,9,0,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX41 =
 "class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#ab7e301f3e37b2acdf8b37798fa874a3b":[2,0,0,19,14,11],
 "class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#ab8ff988bae29da0bdd131c685493ac98":[1,0,1,19,14,1],
 "class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#ab8ff988bae29da0bdd131c685493ac98":[2,0,0,19,14,1],
-"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#acde582eddae66a4d577e7cbcb4e3d49c":[1,0,1,19,14,28],
-"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#acde582eddae66a4d577e7cbcb4e3d49c":[2,0,0,19,14,28],
-"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#ace409079b78967e21debb40369f10ff3":[1,0,1,19,14,31]
+"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#acde582eddae66a4d577e7cbcb4e3d49c":[1,0,1,19,14,28]
 };

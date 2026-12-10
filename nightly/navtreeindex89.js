@@ -1,5 +1,9 @@
 var NAVTREEINDEX89 =
 {
+"interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_buffer_manager.html#a9dcbe9a347d3c4843fd29c2638dac60c":[1,0,1,7,6,17,0],
+"interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_buffer_manager.html#a9dcbe9a347d3c4843fd29c2638dac60c":[2,0,0,7,6,17,0],
+"interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_data_stream.html":[1,0,1,7,6,18],
+"interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_data_stream.html":[2,0,0,7,6,18],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_data_stream.html#a014c392e046a8d01becc00832fabda48":[1,0,1,7,6,18,13],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_data_stream.html#a014c392e046a8d01becc00832fabda48":[2,0,0,7,6,18,13],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_i_data_stream.html#a057996ab7c0891104805c08433a255ad":[1,0,1,7,6,18,14],
@@ -245,9 +249,5 @@ var NAVTREEINDEX89 =
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a1ae48f6c10060e4ce5c1154e0ef2cd7e":[1,0,1,7,7,13,3],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a1ae48f6c10060e4ce5c1154e0ef2cd7e":[2,0,0,7,7,13,3],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a5ec25319786600bf3ecf74bbbb82d177":[1,0,1,7,7,13,6],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a5ec25319786600bf3ecf74bbbb82d177":[2,0,0,7,7,13,6],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a649305817c807b314245c22f1d8a97da":[1,0,1,7,7,13,1],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a649305817c807b314245c22f1d8a97da":[2,0,0,7,7,13,1],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a6bb8ed5d32db7c70124d2ce601d3c918":[1,0,1,7,7,13,4],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a6bb8ed5d32db7c70124d2ce601d3c918":[2,0,0,7,7,13,4]
+"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a5ec25319786600bf3ecf74bbbb82d177":[2,0,0,7,7,13,6]
 };

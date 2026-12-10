@@ -1,5 +1,7 @@
 var NAVTREEINDEX48 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data.html#abe8c6e58f90447eb2e0230d29e2f3a90":[2,0,0,25,1,13,5],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data.html#acc2c425797ea41699ed02998809f5243":[1,0,1,25,1,13,8],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data.html#acc2c425797ea41699ed02998809f5243":[2,0,0,25,1,13,8],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_gest_char_override.html":[1,0,1,25,1,13,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_gest_char_override.html":[2,0,0,25,1,13,3],
@@ -247,7 +249,5 @@ var NAVTREEINDEX48 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html":[2,0,0,25,1,22,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html#a22c54a3d9e218e4146859b45a6f95380":[1,0,1,25,1,22,2,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html#a22c54a3d9e218e4146859b45a6f95380":[2,0,0,25,1,22,2,1],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html#a4596f15344c7615ae933b6b8e8e68abe":[1,0,1,25,1,22,2,0],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html#a4596f15344c7615ae933b6b8e8e68abe":[2,0,0,25,1,22,2,0],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html#aa8cc559ed4e6e4fe4a0e628436b1bf65":[1,0,1,25,1,22,2,2]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_bool.html#a4596f15344c7615ae933b6b8e8e68abe":[1,0,1,25,1,22,2,0]
 };

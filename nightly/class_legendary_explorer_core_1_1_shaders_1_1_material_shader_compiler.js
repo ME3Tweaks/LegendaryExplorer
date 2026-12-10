@@ -113,6 +113,7 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler =
     [ "Path", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ad52b3f4c338bb6a590dadc09dd58ee47", null ],
     [ "CapturedDefaultCompileFlags", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a1bdf785ead5587e1f1aaa4fc3ba57ad5", null ],
     [ "PreferFlowControlCompileFlag", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a1a6923b020374213e9f4dacbb4433099", null ],
+    [ "IndexNoneGame", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#aa7250934b59938186cbc55dc641f748b", null ],
     [ "CompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a72766dbffb0467e93447bbf0ba7b4a08", null ],
     [ "TerrainCompilationInput", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#aeee7f7338231d91bcfc118504b7c288b", null ],
     [ "IsTerrainCompiler", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ad49c7c0fc33cce43bc809e8c0b4a1fc8", null ]

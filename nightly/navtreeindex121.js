@@ -1,5 +1,9 @@
 var NAVTREEINDEX121 =
 {
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li0bada320552e66677098873eab69e759.html#a149d981f579929403abacdb42e4ef08e":[2,0,0,25,1,0,16,1,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li0bada320552e66677098873eab69e759.html#adfecb5bcb3215b4c62af98f819b498c6":[1,0,1,25,1,0,16,1,2],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li0bada320552e66677098873eab69e759.html#adfecb5bcb3215b4c62af98f819b498c6":[2,0,0,25,1,0,16,1,2],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li0bada320552e66677098873eab69e759.html#afe9adb12f9eccb858190e225f8ea9bd0":[1,0,1,25,1,0,16,1,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li0bada320552e66677098873eab69e759.html#afe9adb12f9eccb858190e225f8ea9bd0":[2,0,0,25,1,0,16,1,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li8ed250680f63462bb401827eeba2ca59.html":[1,0,1,25,1,0,17,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_li8ed250680f63462bb401827eeba2ca59.html":[2,0,0,25,1,0,17,0],
@@ -245,9 +249,5 @@ var NAVTREEINDEX121 =
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_poc4c85d53f8c8eeaaa8b3c13564e61a7d.html#aefcb5642f40eb785905bda55e7d56f24":[2,0,0,25,1,0,81,1,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html":[1,0,1,25,1,0,81,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html":[2,0,0,25,1,0,81,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a3b9d87554435813cf0a7eedba69f69ec":[1,0,1,25,1,0,81,0,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a3b9d87554435813cf0a7eedba69f69ec":[2,0,0,25,1,0,81,0,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a650e73e1534c9737c92b892070b2833d":[1,0,1,25,1,0,81,0,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a650e73e1534c9737c92b892070b2833d":[2,0,0,25,1,0,81,0,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_vertex_parameters_type.html":[1,0,1,25,1,0,81,2]
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a3b9d87554435813cf0a7eedba69f69ec":[1,0,1,25,1,0,81,0,0]
 };

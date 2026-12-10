@@ -1,5 +1,7 @@
 var NAVTREEINDEX62 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ad8c6f37473b3df9be96b3d82f3fca89f":[2,0,0,25,1,0,148,6],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ae41deeaff583eda19bd159443bde200c":[1,0,1,25,1,0,148,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ae41deeaff583eda19bd159443bde200c":[2,0,0,25,1,0,148,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#afc47863d53107bc8576c1072473c3303":[1,0,1,25,1,0,148,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#afc47863d53107bc8576c1072473c3303":[2,0,0,25,1,0,148,3],
@@ -247,7 +249,5 @@ var NAVTREEINDEX62 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html#afb44782eb023cf46727caa297d235983":[2,0,0,25,1,153,13],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html#afd43255c84557ef58e5ff55bd79cafd2":[1,0,1,25,1,153,11],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html#afd43255c84557ef58e5ff55bd79cafd2":[2,0,0,25,1,153,11],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh_vertex_buffer.html":[1,0,1,25,1,154],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh_vertex_buffer.html":[2,0,0,25,1,154],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh_vertex_buffer.html#a0603452f52ffa8031193ab63d32249a4":[1,0,1,25,1,154,5]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh_vertex_buffer.html":[1,0,1,25,1,154]
 };

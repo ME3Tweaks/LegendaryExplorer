@@ -1,5 +1,9 @@
 var NAVTREEINDEX90 =
 {
+"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a649305817c807b314245c22f1d8a97da":[1,0,1,7,7,13,1],
+"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a649305817c807b314245c22f1d8a97da":[2,0,0,7,7,13,1],
+"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a6bb8ed5d32db7c70124d2ce601d3c918":[1,0,1,7,7,13,4],
+"interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a6bb8ed5d32db7c70124d2ce601d3c918":[2,0,0,7,7,13,4],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a6cd339dba6228675ba66be01e42951f2":[1,0,1,7,7,13,2],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#a6cd339dba6228675ba66be01e42951f2":[2,0,0,7,7,13,2],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_directory_path.html#ab987f9ee3df0918bd8990ae7ac865775":[1,0,1,7,7,13,0],
@@ -245,9 +249,5 @@ var NAVTREEINDEX90 =
 "interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#aceebcc8b7e5ae03c83abd665193a8404":[1,0,1,15,11,51],
 "interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#aceebcc8b7e5ae03c83abd665193a8404":[2,0,0,15,11,51],
 "interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad07ccd450ae8cfc3188a689073e99960":[1,0,1,15,11,13],
-"interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad07ccd450ae8cfc3188a689073e99960":[2,0,0,15,11,13],
-"interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad0dfc44a03c8519bfe7f13c8a8688671":[1,0,1,15,11,67],
-"interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad0dfc44a03c8519bfe7f13c8a8688671":[2,0,0,15,11,67],
-"interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad154af4f4f9b2a07876ebafe8281d7a7":[1,0,1,15,11,50],
-"interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad154af4f4f9b2a07876ebafe8281d7a7":[2,0,0,15,11,50]
+"interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html#ad07ccd450ae8cfc3188a689073e99960":[2,0,0,15,11,13]
 };

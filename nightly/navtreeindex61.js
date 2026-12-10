@@ -1,5 +1,7 @@
 var NAVTREEINDEX61 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_velocity_vertex_shader.html#a9884cb09db85374492ab673e2df7a36f":[2,0,0,25,1,0,118,1],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_velocity_vertex_shader.html#abf799f3246da2777ce38ff661081c9bb":[1,0,1,25,1,0,118,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_velocity_vertex_shader.html#abf799f3246da2777ce38ff661081c9bb":[2,0,0,25,1,0,118,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_vertex_factory_shader_parameters.html":[1,0,1,25,1,0,120],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_vertex_factory_shader_parameters.html":[2,0,0,25,1,0,120],
@@ -247,7 +249,5 @@ var NAVTREEINDEX61 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#a889b5debfc2d16801d9eac6c5ed7008c":[2,0,0,25,1,0,148,5],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#a9a3adfe92855f003dedcdccde15099ee":[1,0,1,25,1,0,148,7],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#a9a3adfe92855f003dedcdccde15099ee":[2,0,0,25,1,0,148,7],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ad8c6f37473b3df9be96b3d82f3fca89f":[1,0,1,25,1,0,148,6],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ad8c6f37473b3df9be96b3d82f3fca89f":[2,0,0,25,1,0,148,6],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ae41deeaff583eda19bd159443bde200c":[1,0,1,25,1,0,148,2]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_fog_integral_pixel_shader.html#ad8c6f37473b3df9be96b3d82f3fca89f":[1,0,1,25,1,0,148,6]
 };

@@ -1,5 +1,9 @@
 var NAVTREEINDEX122 =
 {
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a3b9d87554435813cf0a7eedba69f69ec":[2,0,0,25,1,0,81,0,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a650e73e1534c9737c92b892070b2833d":[1,0,1,25,1,0,81,0,1],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_pixel_parameters_type.html#a650e73e1534c9737c92b892070b2833d":[2,0,0,25,1,0,81,0,1],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_vertex_parameters_type.html":[1,0,1,25,1,0,81,2],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_vertex_parameters_type.html":[2,0,0,25,1,0,81,2],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_vertex_parameters_type.html#a3f2932843186ae471aeef109646fed65":[1,0,1,25,1,0,81,2,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_point_light_policy_1_1_vertex_parameters_type.html#a3f2932843186ae471aeef109646fed65":[2,0,0,25,1,0,81,2,1],
@@ -245,9 +249,5 @@ var NAVTREEINDEX122 =
 "struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#a528e02983e63468fbd92739c4cdab902":[2,0,0,25,3,3,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#a83ebe43c377b310b238d553640a4495b":[1,0,1,25,3,3,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#a83ebe43c377b310b238d553640a4495b":[2,0,0,25,3,3,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#adc5fd8610622682dcdb7847ef1b36dc7":[1,0,1,25,3,3,2],
-"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#adc5fd8610622682dcdb7847ef1b36dc7":[2,0,0,25,3,3,2],
-"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_set-3-g_1_1_set_element_id.html":[1,0,1,25,3,9,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_set-3-g_1_1_set_element_id.html":[2,0,0,25,3,9,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_sparse_array-1-g.html":[1,0,1,25,3,10]
+"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#adc5fd8610622682dcdb7847ef1b36dc7":[1,0,1,25,3,3,2]
 };

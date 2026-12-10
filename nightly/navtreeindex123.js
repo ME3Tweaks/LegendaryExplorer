@@ -1,5 +1,9 @@
 var NAVTREEINDEX123 =
 {
+"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_multi_map_key_funcs-2-g.html#adc5fd8610622682dcdb7847ef1b36dc7":[2,0,0,25,3,3,2],
+"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_set-3-g_1_1_set_element_id.html":[1,0,1,25,3,9,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_set-3-g_1_1_set_element_id.html":[2,0,0,25,3,9,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_sparse_array-1-g.html":[1,0,1,25,3,10],
 "struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_sparse_array-1-g.html":[2,0,0,25,3,10],
 "struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_sparse_array-1-g.html#a02b21aa9bfe7b7aa9abf7473510c0adf":[1,0,1,25,3,10,15],
 "struct_legendary_explorer_core_1_1_unreal_1_1_collections_1_1_u_sparse_array-1-g.html#a02b21aa9bfe7b7aa9abf7473510c0adf":[2,0,0,25,3,10,15],
@@ -245,9 +249,5 @@ var NAVTREEINDEX123 =
 "struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#adc05c0147aebcdd42cd31d23a83daf79":[2,0,0,25,52,8],
 "struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#ae6f9e18ac16795428447736cba5f4c02":[1,0,1,25,52,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#ae6f9e18ac16795428447736cba5f4c02":[2,0,0,25,52,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#af25b3abe29c8183b6b69ea87575fd462":[1,0,1,25,52,15],
-"struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#af25b3abe29c8183b6b69ea87575fd462":[2,0,0,25,52,15],
-"struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#af3eee09f1f51642beed84cecd770b52f":[1,0,1,25,52,3],
-"struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#af3eee09f1f51642beed84cecd770b52f":[2,0,0,25,52,3],
-"struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#af4dd1d942e5fee207047414b92c18324":[1,0,1,25,52,4]
+"struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#af25b3abe29c8183b6b69ea87575fd462":[1,0,1,25,52,15]
 };

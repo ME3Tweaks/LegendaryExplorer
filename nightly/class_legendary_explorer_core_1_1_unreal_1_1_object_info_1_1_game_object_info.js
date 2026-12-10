@@ -4,6 +4,7 @@ var class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_inf
     [ "LoadData", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#ae8b37c8ab661caa112e946b4548311cf", null ],
     [ "AddCustomAndNativeClasses", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#a83f5a5520f148f0fabafcbf5787247eb", null ],
     [ "Reset", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#aafdedb5d4de4c8e17426ae1f4fcf48a4", null ],
+    [ "AddMaterialEditorSupport", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#ab77f8b8bda51f68e06cb32357dca9ace", null ],
     [ "_classes", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#ae52e76f53d12228f0051564dc2f59689", null ],
     [ "_structs", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#a457a150baf364282a1c1a0c73560293f", null ],
     [ "_enums", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_game_object_info.html#a0c60339595f9cd395f39d3804d4a2898", null ],
