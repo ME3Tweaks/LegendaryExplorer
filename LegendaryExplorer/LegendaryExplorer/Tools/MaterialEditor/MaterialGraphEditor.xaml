@@ -549,6 +549,14 @@
                                     IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="6,0"
                                     Thumb.DragStarted="CurveTimelineScrubber_DragStarted" Thumb.DragCompleted="CurveTimelineScrubber_DragCompleted"/>
                         </DockPanel>
+                        <!-- An instance below an effects user (RvrEffectsMaterialUser): which of the materials its multiplexor switches between it's
+                             previewed as. Only the preview: the instance is the same whichever is swapped in -->
+                        <DockPanel x:Name="EffectsVariantPanel" DockPanel.Dock="Bottom" Margin="5,5,5,0" Visibility="Collapsed">
+                            <TextBlock DockPanel.Dock="Left" Text="Preview effect" VerticalAlignment="Center" Margin="4,0,7,0" Foreground="{StaticResource EditorText}" />
+                            <ComboBox x:Name="EffectsVariants" DisplayMemberPath="Label" SelectionChanged="EffectsVariant_Changed"
+                                      AutomationProperties.Name="Effect to preview"
+                                      ToolTip="The parent is an effects material user, whose multiplexor draws it as its base material or, while an effect is on, as that effect's combined material. The preview (and a Level Editor drawing this material) shows the instance with the material chosen here. Only the preview changes: the instance, its parameters and the file are the same whichever is chosen." />
+                        </DockPanel>
                         <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1">
                             <Grid x:Name="PreviewHost" SizeChanged="PreviewHost_SizeChanged">
                                 <scene:SceneRenderControl x:Name="PreviewViewer" />

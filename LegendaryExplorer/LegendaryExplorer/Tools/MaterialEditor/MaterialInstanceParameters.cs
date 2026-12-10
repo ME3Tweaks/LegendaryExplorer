@@ -24,14 +24,16 @@ internal static class MaterialInstanceParameters
     internal static bool IsMaterialEffectMaterial(ExportEntry source, PackageCache cache) =>
         BaseMaterial(source, cache)?.GetProperty<BoolProperty>("bUsedWithMaterialEffect")?.Value == true;
 
-    //the material an instance's chain of parents ends in (source itself if it's not an instance), or null if the chain is broken or loops
+    //the material an instance's chain of parents ends in (source itself if it's not an instance), through an effects user's base material, or null if
+    //the chain is broken or loops
     private static ExportEntry BaseMaterial(ExportEntry source, PackageCache cache)
     {
         var visited = new HashSet<ExportEntry>();
         for (var current = source; current != null && visited.Add(current);)
         {
-            if (!current.IsA("MaterialInstance")) return current;
-            current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
+            if (EffectsMaterialUser.Is(current)) current = EffectsMaterialUser.Base(current, cache);
+            else if (!current.IsA("MaterialInstance")) return current;
+            else current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
         }
         return null;
     }
@@ -102,15 +104,27 @@ internal static class MaterialInstanceParameters
         public string Value => Format(Template.GetProp<Property>("ParameterValue"), Package);
     }
 
+    /// <summary>
+    /// The parameters <paramref name="source"/> overrides (with <paramref name="draft"/>'s values) and inherits. An instance below an effects user
+    /// (<see cref="EffectsMaterialUser"/>) inherits its base material's: it's the same instance whichever material the user's multiplexor swaps in, so
+    /// parameters only the effects' combined materials have aren't listed (an override it already has is). No static permutation fits every material
+    /// swapped in, so no static parameters are listed for it, nor for the instances between it and the user
+    /// </summary>
     internal static IReadOnlyList<Parameter> Read(ExportEntry source, PropertyCollection draft, PackageCache cache,
         PropertyCollection staticOverrides = null)
     {
         var result = new Dictionary<(ParameterKind, NameReference), Parameter>();
         var visited = new HashSet<ExportEntry>();
         bool baseGraphAvailable = false;
+        bool hasStatics = EffectsMaterialUser.Find(source, cache) == null;
         var fallbackSets = new List<(StaticParameterSet Key, IMEPackage Package)>();
         for (var current = source; current != null && visited.Add(current);)
         {
+            if (EffectsMaterialUser.Is(current))
+            {
+                current = EffectsMaterialUser.Base(current, cache);
+                continue;
+            }
             bool local = current == source;
             var props = local ? draft : current.GetProperties();
             foreach (var kind in new[] { ParameterKind.Scalar, ParameterKind.Vector, ParameterKind.Texture })
@@ -124,9 +138,9 @@ internal static class MaterialInstanceParameters
             {
                 // Cooked materials can omit static expressions entirely. The archived graph supplies
                 // their names, GUIDs and defaults just as it does when opening the base material.
-                using var baseDocument = new MaterialGraphDocument(current);
-                baseGraphAvailable = baseDocument.GraphAvailable;
-                foreach (var node in baseDocument.Draft.Nodes)
+                using var baseDocument = hasStatics ? new MaterialGraphDocument(current) : null;
+                baseGraphAvailable = baseDocument?.GraphAvailable == true;
+                foreach (var node in baseDocument?.Draft.Nodes ?? [])
                 {
                     var values = node.Properties;
                     if (values.GetProp<NameProperty>("ParameterName") is not { } name) continue;
@@ -181,8 +195,8 @@ internal static class MaterialInstanceParameters
                 }
                 break;
             }
-            var permutationKey = TryStaticPermutation(current)?.SM3StaticParameterSet;
-            var statics = local && staticOverrides != null ? staticOverrides : ReadStaticOverrides(permutationKey, current.FileRef);
+            var permutationKey = hasStatics ? TryStaticPermutation(current)?.SM3StaticParameterSet : null;
+            PropertyCollection statics = !hasStatics ? [] : local && staticOverrides != null ? staticOverrides : ReadStaticOverrides(permutationKey, current.FileRef);
             foreach (var kind in new[] { ParameterKind.StaticSwitch, ParameterKind.StaticMask })
                 foreach (var p in statics.GetProp<ArrayProperty<StructProperty>>(ArrayName(kind))?.ToArray() ?? [])
                 {
