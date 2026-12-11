@@ -19,6 +19,9 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
 
     private ActorProxy _actor;
     private bool _controlIsLoaded;
+    private bool _loadingShaders;
+    private bool _pendingEmptyCaches;
+    private bool _disposed;
 
     private bool _showWireframe;
     public bool ShowWireframe
@@ -38,49 +41,48 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
         set => SetProperty(ref _showCollision, value);
     }
 
-    private bool _useGameShaders;
-    public bool UseGameShaders
+    // Load game shaders on a background thread so the UI doesn't stall on first load.
+    // OT/UDK materials don't queue shader loads and automatically fall back to LEX's shader.
+    private async void LoadGameShaders()
     {
-        get => _useGameShaders;
-        set
+        if (_disposed || _loadingShaders || !RenderContext.HasPendingGameShaderLoads)
         {
-            if (SetProperty(ref _useGameShaders, value))
+            return;
+        }
+        _loadingShaders = true;
+        IsBusy = true;
+        BusyText = "Loading game shaders...";
+        try
+        {
+            await Task.Run(() => RenderContext.LoadPendingGameShaders()).ConfigureAwait(true);
+        }
+        catch (Exception e)
+        {
+            //materials that failed to load will be retried, and fall back to LEX's shader, when rendered
+            Debug.WriteLine($"Failed to load game shaders: {e}");
+        }
+        finally
+        {
+            _loadingShaders = false;
+            IsBusy = false;
+        }
+        if (_disposed)
+        {
+            return;
+        }
+        if (_pendingEmptyCaches)
+        {
+            _pendingEmptyCaches = false;
+            if (_actor is null)
             {
-                if (value)
-                {
-                    EnableGameShaders();
-                }
-                else
-                {
-                    RenderContext.UseGameShaders = false;
-                }
+                RenderContext.EmptyCaches();
+                return;
             }
         }
-    }
-
-    //The renderer only switches to game shaders once they're loaded, since the first load can take a second or two
-    private async void EnableGameShaders()
-    {
         if (RenderContext.HasPendingGameShaderLoads)
         {
-            IsBusy = true;
-            BusyText = "Loading game shaders...";
-            try
-            {
-                await Task.Run(() => RenderContext.LoadPendingGameShaders()).ConfigureAwait(true);
-            }
-            catch (Exception e)
-            {
-                //materials that failed to load will be retried, and fall back to LEX's shader, when rendered
-                Debug.WriteLine($"Failed to load game shaders: {e}");
-            }
-            finally
-            {
-                IsBusy = false;
-            }
+            LoadGameShaders();
         }
-        //it may have been turned back off while loading
-        RenderContext.UseGameShaders = _useGameShaders;
     }
 
     private readonly Action<RenderPass> renderActor;
@@ -91,6 +93,7 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
         DataContext = this;
         InitializeComponent();
         SceneViewer.Context = RenderContext;
+        RenderContext.UseGameShaders = true;
         RenderContext.Camera.FirstPerson = false;
         //this previews a single actor, so show it even if it's hidden in game
         RenderContext.ShowHidden = true;
@@ -132,6 +135,10 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
 
     private void OnRenderScene(object sender, EventArgs e)
     {
+        if (_loadingShaders)
+        {
+            return;
+        }
         Span<RenderPass> passes = ShowCollision
             ? [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent, RenderPass.Collision]
             : [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent];
@@ -180,12 +187,7 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
         }
         IsBusy = false;
 
-        if (UseGameShaders && RenderContext.HasPendingGameShaderLoads)
-        {
-            //load the new actor's shaders in the background
-            RenderContext.UseGameShaders = false;
-            EnableGameShaders();
-        }
+        LoadGameShaders();
     }
 
     public override void UnloadExport()
@@ -196,7 +198,14 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
             _actor.Dispose();
             _actor = null;
         }
-        RenderContext.EmptyCaches();
+        if (_loadingShaders)
+        {
+            _pendingEmptyCaches = true;
+        }
+        else
+        {
+            RenderContext.EmptyCaches();
+        }
         CurrentLoadedExport = null;
     }
 
@@ -205,6 +214,7 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
 
     public override void Dispose()
     {
+        _disposed = true;
         RenderContext.RenderScene -= OnRenderScene;
         _actor?.Dispose();
         _actor = null;

@@ -748,6 +748,17 @@ public partial class MeshRenderContext : RenderContext
         Wireframe = wireframeBackup;
     }
 
+    public void RenderMeshAsWireframe(Mesh<LEVertex> mesh)
+    {
+        bool wireframeBackup = Wireframe;
+        Wireframe = true;
+        DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.InputAssembler.InputLayout = LEVertexDefaultInputLayout;
+        ImmediateContext.VertexShader.Set(LEVertexDefaultVertexShader);
+        DefaultEffect.RenderObject(ImmediateContext, mesh, 0, mesh.Triangles.Count * 3, null);
+        Wireframe = wireframeBackup;
+    }
+
     public void RenderMeshAsWireframe(Mesh<WorldVertex> mesh, ModelPreviewSection section)
     {
         bool wireframeBackup = Wireframe;

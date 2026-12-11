@@ -749,14 +749,13 @@ public class ModelPreview<TVertex> : IDisposable where TVertex : IVertexBase
         // STEP 2: LODS
         //each LOD's sections' shadow casting (SkeletalMeshLODInfo.bEnableShadowCasting, by section). USkeletalMesh::PostLoad replaces LODInfo with all-true
         //flags if it doesn't have an entry per LOD. Otherwise UE3 expects one flag per section; a section a short list doesn't reach casts here
-        var lodInfos = m.Export.GetProperty<ArrayProperty<StructProperty>>("LODInfo");
-        if (lodInfos?.Count != m.LODModels.Length)
-        {
-            lodInfos = null;
-        }
+        var allLodInfos = m.Export.GetProperty<ArrayProperty<StructProperty>>("LODInfo");
+        var shadowLodInfos = allLodInfos?.Count == m.LODModels.Length ? allLodInfos : null;
         foreach (var lodmodel in m.LODModels)
         {
-            var enableShadowCasting = LODs.Count < lodInfos?.Count ? lodInfos[LODs.Count].GetProp<ArrayProperty<BoolProperty>>("bEnableShadowCasting") : null;
+            var lodInfo = LODs.Count < allLodInfos?.Count ? allLodInfos[LODs.Count] : null;
+            var lodMaterialMap = lodInfo?.GetProp<ArrayProperty<IntProperty>>("LODMaterialMap");
+            var enableShadowCasting = LODs.Count < shadowLodInfos?.Count ? shadowLodInfos[LODs.Count].GetProp<ArrayProperty<BoolProperty>>("bEnableShadowCasting") : null;
             // Vertices
             var vertices = new List<TVertex>(m.Export.Game == MEGame.ME1 ? lodmodel.ME1VertexBufferGPUSkin.Length : lodmodel.VertexBufferGPUSkin.VertexData.Length);
             Fixed4<Vector4> uvs = default;
@@ -788,8 +787,13 @@ public class ModelPreview<TVertex> : IDisposable where TVertex : IVertexBase
             for (int sectionIndex = 0; sectionIndex < lodmodel.Sections.Length; sectionIndex++)
             {
                 var section = lodmodel.Sections[sectionIndex];
+                int matIndex = section.MaterialIndex;
+                if (lodMaterialMap is not null && matIndex < lodMaterialMap.Count)
+                {
+                    matIndex = lodMaterialMap[matIndex].Value;
+                }
                 // Like static meshes' sections, one without a material is kept, so that wireframe views still draw it
-                string material = section.MaterialIndex < mats.Length ? mats[section.MaterialIndex] : null;
+                string material = matIndex >= 0 && matIndex < mats.Length ? mats[matIndex] : null;
                 bool castsShadow = enableShadowCasting is null || sectionIndex >= enableShadowCasting.Count || enableShadowCasting[sectionIndex].Value;
                 sections.Add(new ModelPreviewSection(material, section.BaseIndex, (uint)section.NumTriangles, castsShadow));
             }

@@ -1,40 +1,31 @@
-﻿using LegendaryExplorer.Dialogs;
+using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
+using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.UnrealExtensions.Classes;
-using LegendaryExplorer.UserControls.SharedToolControls.LegacyScene3D;
-using LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer;
-using LegendaryExplorer.UserControls.Interfaces;
 using LegendaryExplorerCore.Gammtek;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
-using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.SharpDX;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
-using LegendaryExplorerCore.Unreal.Classes;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
-using Microsoft.WindowsAPICodePack.Dialogs;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-//using static System.Windows.Forms.VisualStyles.VisualStyleElement;
-using Color = LegendaryExplorerCore.SharpDX.Color;
 using SkeletalMesh = LegendaryExplorerCore.Unreal.BinaryConverters.SkeletalMesh;
 
 namespace LegendaryExplorer.UserControls.ExportLoaderControls
@@ -42,9 +33,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
     /// <summary>
     /// Interaction logic for MeshRenderer.xaml
     /// </summary>
-    public partial class MeshRenderer : ExportLoaderControl, ISceneRenderContextConfigurable
+    public partial class MeshRenderer : ExportLoaderControl
     {
         private static readonly string[] parsableClasses = ["SkeletalMesh", "StaticMesh", "FracturedStaticMesh", "BioSocketSupermodel", "ModelComponent", "Model"];
+        private static readonly RenderPass[] RenderPasses = [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent];
 
         #region 3D
 
@@ -53,7 +45,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         private bool _rotating = Settings.Meshplorer_ViewRotating;
         private bool _renderWireframe;
         private bool _renderSolid = true;
-        private bool _renderGameShader;
         private bool _firstperson;
 
         public bool Rotating
@@ -75,40 +66,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             set => SetProperty(ref _renderWireframe, value);
         }
 
-        private bool _canUseGameShaders;
-        public bool CanUseGameShaders
-        {
-            get => _canUseGameShaders;
-            set => SetProperty(ref _canUseGameShaders, value);
-        }
-
-        public bool RenderGameShader
-        {
-            get => _renderGameShader;
-            set
-            {
-                if (SetProperty(ref _renderGameShader, value) && _renderGameShader)
-                {
-                    //require reload so that the game shader feature is (relatively) costless when not used
-                    if (GameShaderPreview is null)
-                    {
-                        LoadExport(CurrentLoadedExport);
-                    }
-                    RenderSolid = false;
-                }
-            }
-        }
-
         public bool RenderSolid
         {
             get => _renderSolid;
-            set
-            {
-                if (SetProperty(ref _renderSolid, value) && _renderSolid)
-                {
-                    RenderGameShader = false;
-                }
-            }
+            set => SetProperty(ref _renderSolid, value);
         }
 
         public bool FirstPerson
@@ -127,162 +88,139 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public int CurrentLOD
         {
             get => _currentLOD;
-            set
-            {
-                if (SetProperty(ref _currentLOD, value))
-                {
-                    //SceneViewer.Context.RenderScene();
-                }
-            }
+            set => SetProperty(ref _currentLOD, value);
         }
         public ObservableCollectionExtended<string> LODPicker { get; } = new();
 
         #region DISPLAY OPTIONS
-        private bool _setAlphaToBlack = true;
-        public bool SetAlphaToBlack
-        {
-            get => _setAlphaToBlack;
-            set
-            {
-                SetProperty(ref _setAlphaToBlack, value);
-                if (value)
-                {
-                    this.MeshContext.CurrentTextureViewFlags |= TextureRenderContext.TextureViewFlags.AlphaAsBlack;
-                }
-                else
-                {
-                    this.MeshContext.CurrentTextureViewFlags &= ~TextureRenderContext.TextureViewFlags.AlphaAsBlack;
-                }
-            }
-        }
-
-        private bool _showRedChannel = true;
-        public bool ShowRedChannel
-        {
-            get => _showRedChannel;
-            set
-            {
-                SetProperty(ref _showRedChannel, value);
-                if (value)
-                {
-                    this.MeshContext.CurrentTextureViewFlags |= TextureRenderContext.TextureViewFlags.EnableRedChannel;
-                }
-                else
-                {
-                    this.MeshContext.CurrentTextureViewFlags &= ~TextureRenderContext.TextureViewFlags.EnableRedChannel;
-                }
-            }
-        }
-
-        private bool _showGreenChannel = true;
-        public bool ShowGreenChannel
-        {
-            get => _showGreenChannel;
-            set
-            {
-                SetProperty(ref _showGreenChannel, value);
-                if (value)
-                {
-                    this.MeshContext.CurrentTextureViewFlags |= TextureRenderContext.TextureViewFlags.EnableGreenChannel;
-                }
-                else
-                {
-                    this.MeshContext.CurrentTextureViewFlags &= ~TextureRenderContext.TextureViewFlags.EnableGreenChannel;
-                }
-            }
-        }
-
-        private bool _showBlueChannel = true;
-        public bool ShowBlueChannel
-        {
-            get => _showBlueChannel;
-            set
-            {
-                SetProperty(ref _showBlueChannel, value);
-                if (value)
-                {
-                    this.MeshContext.CurrentTextureViewFlags |= TextureRenderContext.TextureViewFlags.EnableBlueChannel;
-                }
-                else
-                {
-                    this.MeshContext.CurrentTextureViewFlags &= ~TextureRenderContext.TextureViewFlags.EnableBlueChannel;
-                }
-            }
-        }
-
-        private bool _showAlphaChannel = true;
-        public bool ShowAlphaChannel
-        {
-            get => _showAlphaChannel;
-            set
-            {
-                SetProperty(ref _showAlphaChannel, value);
-                if (value)
-                {
-                    this.MeshContext.CurrentTextureViewFlags |= TextureRenderContext.TextureViewFlags.EnableAlphaChannel;
-                }
-                else
-                {
-                    this.MeshContext.CurrentTextureViewFlags &= ~TextureRenderContext.TextureViewFlags.EnableAlphaChannel;
-                }
-            }
-        }
-
         private System.Windows.Media.Color _backgroundColor = Colors.White;
         public System.Windows.Media.Color BackgroundColor
         {
             get => _backgroundColor;
             set
             {
-                SetProperty(ref _backgroundColor, value);
-                MeshContext.BackgroundColor = value;
+                if (SetProperty(ref _backgroundColor, value))
+                {
+                    if (MeshContext != null)
+                    {
+                        MeshContext.BackgroundColor = value;
+                    }
+                    if (!startingUp)
+                    {
+                        Settings.Meshplorer_BackgroundColor = value.ToString();
+                        Settings.Save();
+                    }
+                }
             }
         }
         #endregion
 
-        private ModelPreview<WorldVertex> LEXPreview;
-        private ModelPreview<LEVertex> GameShaderPreview;
+        private ModelPreview<LEVertex> Preview;
+        private ModelPreview<WorldVertex> WorldPreview;
 
         /// <summary>
         /// Value is true after _Loaded is called. False after _Unloaded (which if in tab control, is called when different tab is selected)
         /// </summary>
         private bool ControlIsLoaded;
-        private WorldMesh STMCollisionMesh;
+        private Mesh<WorldVertex> STMCollisionMesh;
         private SharpDX.Direct3D11.Buffer SkeletonVertexBuffer;
         private int SkeletonVertexCount;
-        private Vector3[] SkeletonBonePositions; // Renderer-space positions for all bones (for label projection)
-        private Action ViewportLoadAction = null;
+        private Vector3[] SkeletonBonePositions; // Unreal-space positions for all bones (for label projection)
+        private Action ViewportLoadAction;
+        private int _loadGeneration;
+        private bool _loadingShaders;
+        private bool _pendingEmptyCaches;
+        private bool _disposed;
+
+        // Load game shaders on a background thread so the UI doesn't stall on first load.
+        // OT/UDK materials don't queue shader loads and automatically fall back to LEX's shader.
+        private async void LoadGameShaders()
+        {
+            if (_disposed || _loadingShaders || !MeshContext.HasPendingGameShaderLoads)
+            {
+                return;
+            }
+            _loadingShaders = true;
+            BusyText = "Loading game shaders...";
+            BusyProgressIndeterminate = true;
+            IsBusy = true;
+            try
+            {
+                await Task.Run(() => MeshContext.LoadPendingGameShaders()).ConfigureAwait(true);
+            }
+            catch (Exception e)
+            {
+                // Materials that failed to load fall back to LEX's shader when rendered
+                Debug.WriteLine($"Failed to load game shaders: {e}");
+            }
+            finally
+            {
+                _loadingShaders = false;
+                IsBusy = false;
+            }
+            if (_disposed)
+            {
+                return;
+            }
+            if (_pendingEmptyCaches)
+            {
+                _pendingEmptyCaches = false;
+                if (CurrentLoadedExport == null)
+                {
+                    MeshContext.EmptyCaches();
+                    return;
+                }
+            }
+            if (MeshContext.HasPendingGameShaderLoads)
+            {
+                LoadGameShaders();
+            }
+        }
 
         private void SceneContext_RenderScene(object sender, EventArgs e)
         {
             if (CurrentLOD < 0) { CurrentLOD = 0; }
-            foreach (RenderPass renderPass in Enum.GetValues<RenderPass>())
+
+            if (RenderSolid && !_loadingShaders)
             {
-                if (RenderSolid && LEXPreview is not null && CurrentLOD < LEXPreview.LODs.Count)
+                if (Preview is not null && CurrentLOD < Preview.LODs.Count)
                 {
                     MeshContext.Wireframe = false;
-                    LEXPreview.Render(renderPass, MeshContext, CurrentLOD, Matrix4x4.Identity);
+                    MeshContext.RenderPasses(RenderPasses, pass => Preview.Render(pass, MeshContext, CurrentLOD));
                 }
-                if (RenderGameShader && GameShaderPreview != null && CurrentLOD < GameShaderPreview.LODs.Count)
+                else if (WorldPreview is not null && CurrentLOD < WorldPreview.LODs.Count)
                 {
                     MeshContext.Wireframe = false;
-                    GameShaderPreview.Render(renderPass, MeshContext, CurrentLOD, Matrix4x4.Identity);
+                    var lod = WorldPreview.LODs[CurrentLOD];
+                    if (lod.Sections.Count > 0)
+                    {
+                        MeshContext.RenderPasses(RenderPasses, pass => WorldPreview.Render(pass, MeshContext, CurrentLOD));
+                    }
+                    else
+                    {
+                        MeshContext.DefaultEffect.PrepDraw(MeshContext.ImmediateContext, MeshContext.AlphaBlendState, MeshContext.GetWorldConstants(lod.Mesh.LocalToWorld));
+                        MeshContext.DefaultEffect.RenderObject(MeshContext.ImmediateContext, lod.Mesh, MeshContext.DefaultTextureView);
+                    }
                 }
             }
-            if (RenderWireframe && LEXPreview is not null && CurrentLOD < LEXPreview.LODs.Count)
+
+            if (RenderWireframe)
             {
-                MeshContext.Wireframe = true;
-                var viewConstants = new MeshRenderContext.WorldConstants(Matrix4x4.Transpose(MeshContext.Camera.ProjectionMatrix), Matrix4x4.Transpose(MeshContext.Camera.ViewMatrix), Matrix4x4.Identity, MeshContext.CurrentTextureViewFlags);
-                MeshContext.DefaultEffect.PrepDraw(SceneViewer.Context.ImmediateContext, MeshContext.AlphaBlendState);
-                MeshContext.DefaultEffect.RenderObject(SceneViewer.Context.ImmediateContext, viewConstants, LEXPreview.LODs[CurrentLOD].Mesh, [null]);
+                if (Preview is not null && CurrentLOD < Preview.LODs.Count)
+                {
+                    MeshContext.RenderMeshAsWireframe(Preview.LODs[CurrentLOD].Mesh);
+                }
+                else if (WorldPreview is not null && CurrentLOD < WorldPreview.LODs.Count)
+                {
+                    MeshContext.RenderMeshAsWireframe(WorldPreview.LODs[CurrentLOD].Mesh);
+                }
             }
+
             if (IsStaticMesh && ShowCollisionMesh && STMCollisionMesh != null)
             {
-                MeshContext.Wireframe = true;
-                var viewConstants = new MeshRenderContext.WorldConstants(Matrix4x4.Transpose(MeshContext.Camera.ProjectionMatrix), Matrix4x4.Transpose(MeshContext.Camera.ViewMatrix), Matrix4x4.Identity, MeshContext.CurrentTextureViewFlags);
-                MeshContext.DefaultEffect.PrepDraw(SceneViewer.Context.ImmediateContext, MeshContext.AlphaBlendState);
-                MeshContext.DefaultEffect.RenderObject(SceneViewer.Context.ImmediateContext, viewConstants, STMCollisionMesh, [null]);
+                MeshContext.RenderMeshAsWireframe(STMCollisionMesh);
             }
+
             if (IsSkeletalMesh && ShowSkeleton && SkeletonVertexBuffer != null && SkeletonVertexCount > 0)
             {
                 RenderSkeleton();
@@ -291,15 +229,13 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void RenderSkeleton()
         {
-            var ctx = SceneViewer.Context.ImmediateContext;
+            var ctx = MeshContext.ImmediateContext;
 
             // Clear depth buffer so skeleton renders on top of the mesh
-            ctx.ClearDepthStencilView(MeshContext.DepthBufferView, SharpDX.Direct3D11.DepthStencilClearFlags.Depth, 1.0f, 0);
+            MeshContext.ClearDepthBuffer();
 
             MeshContext.Wireframe = false;
-            var viewConstants = new MeshRenderContext.WorldConstants(Matrix4x4.Transpose(MeshContext.Camera.ProjectionMatrix), Matrix4x4.Transpose(MeshContext.Camera.ViewMatrix), Matrix4x4.Identity, MeshContext.CurrentTextureViewFlags);
-            MeshContext.DefaultEffect.PrepDraw(ctx, MeshContext.AlphaBlendState);
-            ctx.UpdateSubresource(ref viewConstants, MeshContext.DefaultEffect.ConstantBuffer);
+            MeshContext.DefaultEffect.PrepDraw(ctx, MeshContext.AlphaBlendState, MeshContext.GetWorldConstants(Matrix4x4.Identity));
 
             // Bind skeleton vertex buffer and switch to line topology
             ctx.InputAssembler.SetVertexBuffers(0, new SharpDX.Direct3D11.VertexBufferBinding(SkeletonVertexBuffer, WorldVertex.Stride, 0));
@@ -315,23 +251,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             // Project bone positions to screen space for index labels
             if (SkeletonBonePositions != null)
             {
-                var viewProj = MeshContext.Camera.ViewMatrix * MeshContext.Camera.ProjectionMatrix;
-                float halfW = MeshContext.Width * 0.5f;
-                float halfH = MeshContext.Height * 0.5f;
-
                 for (int i = 0; i < SkeletonBonePositions.Length; i++)
                 {
-                    var clip = Vector4.Transform(new Vector4(SkeletonBonePositions[i], 1.0f), viewProj);
-                    if (clip.W <= 0) continue; // Behind camera
-
-                    float ndcX = clip.X / clip.W;
-                    float ndcY = clip.Y / clip.W;
-
-                    // NDC to screen: X maps [-1,1] -> [0,Width], Y maps [1,-1] -> [0,Height]
-                    float screenX = (ndcX + 1.0f) * halfW;
-                    float screenY = (1.0f - ndcY) * halfH;
-
-                    MeshContext.ScreenLabels.Add(new ScreenLabel(screenX, screenY, i.ToString()));
+                    if (MeshContext.WorldToPixel(SkeletonBonePositions[i], out Vector2 pixel))
+                    {
+                        MeshContext.ScreenLabels.Add(new ScreenLabel(pixel.X, pixel.Y, i.ToString()));
+                    }
                 }
             }
         }
@@ -340,20 +265,19 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             if (CurrentLOD >= 0)
             {
-                if (GameShaderPreview != null && GameShaderPreview.LODs.Count > 0)
+                BoxSphereBounds? bounds = null;
+                if (Preview != null && CurrentLOD < Preview.LODs.Count)
                 {
-                    var m = GameShaderPreview.LODs[CurrentLOD].Mesh;
-                    MeshContext.Camera.Position = m.AABBCenter;
-                    MeshContext.Camera.Pitch = -MathF.PI / 7.0f;
-                    if (MeshContext.Camera.FirstPerson)
-                    {
-                        MeshContext.Camera.Position -= MeshContext.Camera.CameraForward * MeshContext.Camera.FocusDepth;
-                    }
+                    bounds = Preview.LODs[CurrentLOD].Mesh.TransformedBounds;
                 }
-                else if (LEXPreview != null && LEXPreview.LODs.Count > 0)
+                else if (WorldPreview != null && CurrentLOD < WorldPreview.LODs.Count)
                 {
-                    var m = LEXPreview.LODs[CurrentLOD].Mesh;
-                    MeshContext.Camera.Position = m.AABBCenter;
+                    bounds = WorldPreview.LODs[CurrentLOD].Mesh.TransformedBounds;
+                }
+
+                if (bounds is { } b)
+                {
+                    MeshContext.Camera.Position = b.Origin;
                     MeshContext.Camera.Pitch = -MathF.PI / 7.0f;
                     if (MeshContext.Camera.FirstPerson)
                     {
@@ -473,7 +397,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             set => SetProperty(ref _showSkeleton, value);
         }
 
-        private float _cameraPitch, _cameraYaw, _cameraX, _cameraY, _cameraZ, _cameraFOV, _cameraZNear, _cameraZFar;
+        private float _cameraPitch, _cameraYaw, _cameraX, _cameraY, _cameraZ, _cameraFOV, _cameraZNear;
         public float CameraPitch
         {
             get => _cameraPitch;
@@ -511,7 +435,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             {
                 if (SetProperty(ref _cameraFOV, value))
                 {
-                    MeshContext.Camera.FOV = LegendaryExplorerCore.SharpDX.MathUtil.DegreesToRadians(value);
+                    MeshContext.Camera.FOV = MathUtil.DegreesToRadians(value);
                 }
             }
         }
@@ -524,18 +448,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 if (SetProperty(ref _cameraZNear, value))
                 {
                     MeshContext.Camera.ZNear = value;
-                }
-            }
-        }
-
-        public float CameraZFar
-        {
-            get => _cameraZFar;
-            set
-            {
-                if (SetProperty(ref _cameraZFar, value))
-                {
-                    MeshContext.Camera.ZFar = value;
                 }
             }
         }
@@ -569,20 +481,19 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             DataContext = this;
             LoadCommands();
             InitializeComponent();
-            MeshContext = new MeshRenderContext();
+            MeshContext = new MeshRenderContext { UseGameShaders = true };
             if (ColorConverter.ConvertFromString(Settings.Meshplorer_BackgroundColor) is System.Windows.Media.Color color)
             {
                 BackgroundColor = color;
             }
             SceneViewer.Context = MeshContext;
-            //MeshContext.BackgroundColor = color is not null ? new Color(color.Value.R, color.Value.G, color.Value.B) : Color.FromRgba(0x999999);
-            SceneViewer.Loaded += (sender, args) =>
+            SceneViewer.Loaded += (_, _) =>
             {
                 if (MeshContext.IsReady)
                 {
-                    this.ViewportLoadAction?.Invoke();
+                    ViewportLoadAction?.Invoke();
                 }
-                this.ViewportLoadAction = null;
+                ViewportLoadAction = null;
             };
 
             startingUp = false;
@@ -614,374 +525,205 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             return CanParseStatic(exportEntry);
         }
 
-        private readonly List<string> alreadyLoadedImportMaterials = new();
-
-        /// <summary>
-        /// Used for debugging by listing the used instances
-        /// </summary>
-        //public ObservableCollectionExtended<PreviewTextureCache.PreviewTextureEntry> SceneViewerProperty => SceneViewer?.Context?.TextureCache?.AssetCache;
-
         public override void LoadExport(ExportEntry exportEntry)
         {
             UnloadExport();
+            int loadGeneration = ++_loadGeneration;
             if (exportEntry == null)
-                return; // Can reload due to static mesh component looking for static mesh
-
-
-            //SceneViewer.Context.BackgroundColor = new SharpDX.Color(128, 128, 128);
-            alreadyLoadedImportMaterials.Clear();
-            CurrentLoadedExport = exportEntry;
-            CurrentLOD = 0;
-            CanUseGameShaders = exportEntry.Game.IsLEGame();
-
-            Func<PreloadedModelData> loadMesh;
-            var assetCache = new PackageCache();
+                return;
 
             if (exportEntry.ClassName is "StaticMeshComponent")
             {
-                var cache = new PackageCache();
-                var mesh = CurrentLoadedExport.GetProperty<ObjectProperty>("StaticMesh")?.ResolveToExport(exportEntry.FileRef, cache);
-                if (mesh != null)
+                var mesh = exportEntry.GetProperty<ObjectProperty>("StaticMesh")?.ResolveToExport(exportEntry.FileRef, MeshContext.PackageCache);
+                if (mesh == null)
                 {
-                    var mats = CurrentLoadedExport.GetProperty<ArrayProperty<ObjectProperty>>("Materials");
-                    if (mats != null)
-                    {
-                        OverlayMaterials = mats.Select(x => x.Value != 0 ? x.ResolveToExport(CurrentLoadedExport.FileRef, cache) : null).Cast<IEntry>().ToList();
-                    }
+                    return;
                 }
-
-                // Reload on the mesh.
-                LoadExport(mesh);
-                return;
+                var mats = exportEntry.GetProperty<ArrayProperty<ObjectProperty>>("Materials");
+                if (mats != null)
+                {
+                    OverlayMaterials = mats.Select(x => x.Value != 0 ? x.ResolveToExport(exportEntry.FileRef, MeshContext.PackageCache) : null).Cast<IEntry>().ToList();
+                }
+                exportEntry = mesh;
             }
 
-            if (CurrentLoadedExport.ClassName is "StaticMesh" or "FracturedStaticMesh")
+            CurrentLoadedExport = exportEntry;
+            CurrentLOD = 0;
+
+            List<IEntry> overlayMaterials = OverlayMaterials;
+            OverlayMaterials = null;
+
+            ExportEntry targetExport = CurrentLoadedExport;
+            Func<object> loadMesh;
+
+            if (targetExport.ClassName is "StaticMesh" or "FracturedStaticMesh")
             {
                 IsStaticMesh = true;
-                loadMesh = () =>
-                {
-                    BusyText = "Fetching assets";
-                    BusyProgressIndeterminate = true;
-                    IsBusy = true;
-
-                    var meshObject = ObjectBinary.From<StaticMesh>(CurrentLoadedExport);
-                    if (OverlayMaterials != null)
-                    {
-                        meshObject.SetMaterials(OverlayMaterials, true);
-                        OverlayMaterials = null;
-                    }
-                    var pmd = new PreloadedModelData
-                    {
-                        meshObject = meshObject,
-                        sections = new List<ModelPreviewSection>(),
-                        texturePreviewMaterials = new List<PreloadedTextureData>()
-                    };
-                    IMEPackage meshFile = meshObject.Export.FileRef;
-                    if (meshFile.Game != MEGame.UDK)
-                    {
-                        foreach (StaticMeshElement section in meshObject.LODModels[CurrentLOD].Elements)
-                        {
-                            int matIndex = section.Material;
-                            if (meshFile.IsUExport(matIndex))
-                            {
-                                ExportEntry entry = meshFile.GetUExport(matIndex);
-                                AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, entry, assetCache);
-                            }
-                            else if (meshFile.IsImport(matIndex))
-                            {
-                                var extMaterialExport = EntryImporter.ResolveImport(meshFile.GetImport(matIndex), assetCache);
-                                if (extMaterialExport != null)
-                                {
-                                    AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, extMaterialExport, assetCache);
-                                }
-                                else
-                                {
-                                    Debug.WriteLine("Could not find import material from section.");
-                                    Debug.WriteLine("Import material: " + meshFile.GetEntryString(matIndex));
-                                }
-                            }
-
-                            pmd.sections.Add(new ModelPreviewSection(meshFile.getObjectName(matIndex), section.FirstIndex, section.NumTriangles));
-                        }
-                    }
-                    return pmd;
-                };
+                BusyText = "Fetching assets";
+                BusyProgressIndeterminate = true;
+                IsBusy = true;
+                loadMesh = () => ObjectBinary.From<StaticMesh>(targetExport);
             }
-            else if (CurrentLoadedExport.IsA("SkeletalMesh"))
+            else if (targetExport.IsA("SkeletalMesh"))
             {
                 IsSkeletalMesh = true;
-                //var sm = new Unreal.Classes.SkeletalMesh(CurrentLoadedExport);
-                loadMesh = () =>
-                {
-                    BusyText = "Fetching assets";
-                    IsBusy = true;
-
-                    var lodMatMaps = new List<int[]>();
-                    if (CurrentLoadedExport.GetProperty<ArrayProperty<StructProperty>>("LODInfo", assetCache) is { } lodInfo)
-                    {
-                        foreach (var lod in lodInfo)
-                        {
-                            var matMapProp = lod.GetProp<ArrayProperty<IntProperty>>("LODMaterialMap");
-                            if (matMapProp?.Count > 0)
-                            {
-                                lodMatMaps.Add([.. matMapProp.Select(x => x.Value)]);
-                            }
-                            else
-                            {
-                                lodMatMaps.Add([]);
-                            }
-                        }
-                    }
-
-                    var meshObject = ObjectBinary.From<SkeletalMesh>(CurrentLoadedExport);
-                    var pmd = new PreloadedModelData
-                    {
-                        meshObject = meshObject,
-                        sections = new List<ModelPreviewSection>(),
-                        texturePreviewMaterials = new List<PreloadedTextureData>(),
-                        lodMaterialMaps = lodMatMaps
-                    };
-                    IMEPackage package = meshObject.Export.FileRef;
-                    if (package.Game != MEGame.UDK)
-                    {
-                        foreach (int material in meshObject.Materials)
-                        {
-                            if (package.TryGetUExport(material, out ExportEntry matExp))
-                            {
-                                AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, matExp, assetCache);
-                            }
-                            else if (package.TryGetImport(material, out ImportEntry matImp) && alreadyLoadedImportMaterials.All(x => x != matImp.InstancedFullPath))
-                            {
-                                var extMaterialExport = EntryImporter.ResolveImport(matImp, assetCache);
-                                //var extMaterialExport = ModelPreview.FindExternalAsset(matImp, pmd.texturePreviewMaterials.Select(x => x.Mip.Export).ToList(), cachedPackages);
-                                if (extMaterialExport != null)
-                                {
-                                    AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, extMaterialExport, assetCache);
-                                    alreadyLoadedImportMaterials.Add(extMaterialExport.InstancedFullPath);
-                                }
-                                else
-                                {
-                                    Debug.WriteLine("Could not find import material from materials list.");
-                                    Debug.WriteLine("Import material: " + package.GetEntryString(material));
-                                }
-                            }
-                        }
-                    }
-                    return pmd;
-                };
+                BusyText = "Fetching assets";
+                BusyProgressIndeterminate = true;
+                IsBusy = true;
+                loadMesh = () => ObjectBinary.From<SkeletalMesh>(targetExport);
             }
-            else if (CurrentLoadedExport.ClassName == "BrushComponent")
+            else if (targetExport.ClassName == "BrushComponent")
             {
                 IsBrush = true;
-                loadMesh = () =>
-                {
-                    var pmd = new PreloadedModelData
-                    {
-                        meshObject = CurrentLoadedExport.GetProperty<StructProperty>("BrushAggGeom"),
-                        sections = new List<ModelPreviewSection>(),
-                        texturePreviewMaterials = new List<PreloadedTextureData>(),
-                    };
-                    return pmd;
-                };
+                loadMesh = () => targetExport.GetProperty<StructProperty>("BrushAggGeom");
             }
-            else if (CurrentLoadedExport.ClassName == "ModelComponent")
+            else if (targetExport.ClassName == "ModelComponent")
             {
                 IsModel = true;
                 BusyText = "Fetching assets";
                 BusyProgressIndeterminate = true;
                 IsBusy = true;
-
-                loadMesh = () =>
-                {
-                    var modelComp = ObjectBinary.From<ModelComponent>(CurrentLoadedExport);
-                    var pmd = new PreloadedModelData
-                    {
-                        meshObject = modelComp,
-                        sections = new List<ModelPreviewSection>(),
-                        texturePreviewMaterials = new List<PreloadedTextureData>(),
-                    };
-
-                    foreach (var element in modelComp.Elements)
-                    {
-                        if (CurrentLoadedExport != null)
-                        {
-                            if (CurrentLoadedExport.FileRef.TryGetUExport(element.Material, out var matExp))
-                            {
-                                AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, matExp, assetCache);
-                                pmd.sections.Add(new ModelPreviewSection(matExp.ObjectName, 0, 3)); //???
-                            }
-                            else if (CurrentLoadedExport.FileRef.TryGetImport(element.Material, out var matImp))
-                            {
-                                var extMaterialExport = EntryImporter.ResolveImport(matImp, assetCache);
-                                //var extMaterialExport = ModelPreview.FindExternalAsset(matImp, pmd.texturePreviewMaterials.Select(x => x.Mip.Export).ToList(), cachedPackages);
-                                if (extMaterialExport != null)
-                                {
-                                    AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, extMaterialExport, assetCache);
-                                }
-                                else
-                                {
-                                    Debug.WriteLine("Could not find import material from section.");
-                                    Debug.WriteLine("Import material: " + CurrentLoadedExport.FileRef.GetEntryString(element.Material));
-                                }
-                            }
-                        }
-                    }
-
-                    return pmd;
-                };
+                loadMesh = () => ObjectBinary.From<ModelComponent>(targetExport);
             }
-            else if (CurrentLoadedExport.ClassName == "Model")
+            else if (targetExport.ClassName == "Model")
             {
                 IsModel = true;
-                loadMesh = () =>
-                {
-                    BusyText = "Fetching assets";
-                    BusyProgressIndeterminate = true;
-                    IsBusy = true;
-                    var modelComp = ObjectBinary.From<Model>(CurrentLoadedExport);
-                    var pmd = new PreloadedModelData
-                    {
-                        meshObject = modelComp,
-                        sections = new List<ModelPreviewSection>(),
-                        texturePreviewMaterials = new List<PreloadedTextureData>(),
-                    };
-                    foreach (var mcExp in modelComp.Export.FileRef.Exports.Where(x =>
-                        x.ClassName == "ModelComponent" && !x.IsDefaultObject))
-                    {
-                        var mc = ObjectBinary.From<ModelComponent>(mcExp);
-                        if (mc.Model == modelComp.Self)
-                        {
-                            foreach (var element in mc.Elements)
-                            {
-                                if (CurrentLoadedExport == null) return pmd;
-                                if (CurrentLoadedExport.FileRef.IsUExport(element.Material))
-                                {
-                                    ExportEntry entry = CurrentLoadedExport.FileRef.GetUExport(element.Material);
-                                    AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials, entry, assetCache);
-                                }
-                                else if (CurrentLoadedExport.FileRef.TryGetImport(element.Material, out var matImp) &&
-                                         alreadyLoadedImportMaterials.All(x => x != matImp.InstancedFullPath))
-                                {
-                                    var extMaterialExport = EntryImporter.ResolveImport(matImp, assetCache);
-                                    if (extMaterialExport != null)
-                                    {
-                                        AddMaterialBackgroundThreadTextures(pmd.texturePreviewMaterials,
-                                            extMaterialExport, assetCache);
-                                        alreadyLoadedImportMaterials.Add(extMaterialExport.InstancedFullPath);
-                                    }
-                                    else
-                                    {
-                                        Debug.WriteLine("Could not find import material from FModelElement.");
-                                        Debug.WriteLine("Import material: " +
-                                                        CurrentLoadedExport.FileRef.GetEntryString(element.Material));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return pmd;
-                };
+                BusyText = "Fetching assets";
+                BusyProgressIndeterminate = true;
+                IsBusy = true;
+                loadMesh = () => ObjectBinary.From<Model>(targetExport);
             }
             else
             {
                 return;
             }
 
-            
-
-            Task.Run(loadMesh).ContinueWith(prevTask =>
-            {
-                if (CanUseGameShaders && RenderGameShader)
-                {
-                    BusyText = "Reading Shader Cache (~15s)";
-                    RefShaderCacheReader.PopulateOffsets(Pcc.Game);
-                }
-                return prevTask.Result;
-            }).ContinueWithOnUIThread(prevTask =>
+            Task.Run(loadMesh).ContinueWithOnUIThread(prevTask =>
             {
                 IsBusy = false;
-                if (CurrentLoadedExport == null)
+                if (_disposed || loadGeneration != _loadGeneration || CurrentLoadedExport != targetExport)
                 {
-                    //in the time since the previous task was started, the export has been unloaded
+                    // In the time since the previous task was started, the export has been unloaded or changed
                     return;
                 }
-                if (prevTask.Result is PreloadedModelData pmd)
+                if (prevTask.IsFaulted)
                 {
-                    Action loadPreviewAction = () =>
+                    MeshContext.ErrorText = (prevTask.Exception?.InnerException ?? prevTask.Exception)?.FlattenException();
+                    return;
+                }
+                if (prevTask.Result is { } meshObject)
+                {
+                    void LoadPreviewAction()
                     {
-                        LEXPreview?.Dispose();
-                        GameShaderPreview?.Dispose();
-                        LEXPreview = null;
-                        GameShaderPreview = null;
-                        STMCollisionMesh?.Dispose();
-                        STMCollisionMesh = null;
-                        SkeletonVertexBuffer?.Dispose();
-                        SkeletonVertexBuffer = null;
-                        SkeletonVertexCount = 0;
-                        SkeletonBonePositions = null;
-                        switch (pmd.meshObject)
+                        if (_disposed || loadGeneration != _loadGeneration || CurrentLoadedExport != targetExport)
                         {
-                            case StaticMesh statM:
-                                STMCollisionMesh = GetMeshFromAggGeom(statM.GetCollisionMeshProperty(Pcc));
-                                if (CanUseGameShaders && RenderGameShader) GameShaderPreview = new ModelPreview<LEVertex>(MeshContext.Device, statM, CurrentLOD, MeshContext.TextureCache, assetCache, pmd);
-                                LEXPreview = new ModelPreview<WorldVertex>(MeshContext.Device, statM, CurrentLOD, MeshContext.TextureCache, assetCache, pmd);
-                                MeshContext.Camera.FocusDepth = statM.Bounds.SphereRadius * 1.2f;
-                                break;
-                            case SkeletalMesh skm:
-                                if (CanUseGameShaders && RenderGameShader) GameShaderPreview = new ModelPreview<LEVertex>(MeshContext.Device, skm, MeshContext.TextureCache, assetCache, pmd);
-                                LEXPreview = new ModelPreview<WorldVertex>(MeshContext.Device, skm, MeshContext.TextureCache, assetCache, pmd);
-                                MeshContext.Camera.FocusDepth = skm.Bounds.SphereRadius * 1.2f;
-                                BuildSkeletonLineBuffer(skm);
-                                break;
-                            case StructProperty structProp: //BrushComponent
-                                LEXPreview = new ModelPreview<WorldVertex>(MeshContext.Device, GetMeshFromAggGeom(structProp), MeshContext.TextureCache, assetCache, pmd);
-                                MeshContext.Camera.FocusDepth = LEXPreview.LODs[0].Mesh.AABBHalfSize.Length() * 1.2f;
-                                break;
-                            case ModelComponent mc:
-                                LEXPreview = new ModelPreview<WorldVertex>(MeshContext.Device, GetMeshFromModelComponent(mc), MeshContext.TextureCache, assetCache, pmd);
-                                //SceneViewer.Context.Camera.FocusDepth = Preview.LODs[0].Mesh.AABBHalfSize.Length() * 1.2f;
-                                break;
-                            case Model m:
-                                var sections = new List<ModelPreviewSection>();
-                                Mesh<WorldVertex> mesh = GetMeshFromModelSubcomponents(m, sections);
-                                pmd.sections = sections;
-                                if (mesh.Vertices.Any())
-                                {
-                                    MeshContext.Camera.Position = mesh.Vertices[0].Position;
-                                }
-
-                                LEXPreview = new ModelPreview<WorldVertex>(MeshContext.Device, mesh, MeshContext.TextureCache, assetCache, pmd);
-                                //SceneViewer.Context.Camera.FocusDepth = Preview.LODs[0].Mesh.AABBHalfSize.Length() * 1.2f;
-                                break;
+                            return;
                         }
-                        assetCache.Dispose();
-                        LODPicker.ClearEx();
-                        if (LEXPreview is not null)
+                        MeshContext.ErrorText = null;
+                        DisposePreviewResources();
+
+                        try
                         {
-                            for (int i = 0; i < LEXPreview.LODs.Count; i++)
+                            switch (meshObject)
                             {
-                                LODPicker.Add($"LOD{i}");
+                                case StaticMesh statM:
+                                    STMCollisionMesh = MeshContext.GetMeshFromAggGeom(statM.GetCollisionMeshProperty(targetExport.FileRef));
+                                    if (statM.LODModels.Length > 0)
+                                    {
+                                        Preview = new ModelPreview<LEVertex>(MeshContext, statM, 0, materialOverrides: overlayMaterials);
+                                        float radius = statM.Bounds.SphereRadius > 0
+                                            ? statM.Bounds.SphereRadius
+                                            : Preview.LODs[0].Mesh.TransformedBounds.SphereRadius;
+                                        MeshContext.Camera.FocusDepth = MathF.Max(radius * 1.2f, 10f);
+                                    }
+                                    break;
+                                case SkeletalMesh skm:
+                                    Preview = new ModelPreview<LEVertex>(MeshContext, skm);
+                                    float skmRadius = skm.Bounds.SphereRadius > 0
+                                        ? skm.Bounds.SphereRadius
+                                        : (Preview.LODs.Count > 0 ? Preview.LODs[0].Mesh.TransformedBounds.SphereRadius : 100f);
+                                    MeshContext.Camera.FocusDepth = MathF.Max(skmRadius * 1.2f, 10f);
+                                    BuildSkeletonLineBuffer(skm);
+                                    break;
+                                case StructProperty structProp: // BrushComponent
+                                    var brushMesh = MeshContext.GetMeshFromAggGeom(structProp);
+                                    if (brushMesh != null)
+                                    {
+                                        WorldPreview = new ModelPreview<WorldVertex>(MeshContext, brushMesh);
+                                        MeshContext.Camera.FocusDepth = MathF.Max(brushMesh.TransformedBounds.SphereRadius * 1.2f, 10f);
+                                    }
+                                    break;
+                                case ModelComponent mc:
+                                    var mcPmd = new PreloadedModelData
+                                    {
+                                        meshObject = mc,
+                                        sections = [],
+                                        Materials = [],
+                                    };
+                                    var mcMesh = GetMeshFromModelComponent(mc, mcPmd);
+                                    WorldPreview = new ModelPreview<WorldVertex>(MeshContext, mcMesh, mcPmd);
+                                    MeshContext.Camera.FocusDepth = MathF.Max(mcMesh.TransformedBounds.SphereRadius * 1.2f, 10f);
+                                    break;
+                                case Model m:
+                                    var modelPmd = new PreloadedModelData
+                                    {
+                                        meshObject = m,
+                                        sections = [],
+                                        Materials = [],
+                                    };
+                                    var modelMesh = GetMeshFromModelSubcomponents(m, modelPmd);
+                                    WorldPreview = new ModelPreview<WorldVertex>(MeshContext, modelMesh, modelPmd);
+                                    MeshContext.Camera.FocusDepth = MathF.Max(modelMesh.TransformedBounds.SphereRadius * 1.2f, 10f);
+                                    break;
                             }
                         }
+                        catch (Exception ex)
+                        {
+                            MeshContext.ErrorText = ex.FlattenException();
+                        }
+
+                        LODPicker.ClearEx();
+                        int lodCount = Preview?.LODs.Count ?? WorldPreview?.LODs.Count ?? 0;
+                        for (int i = 0; i < lodCount; i++)
+                        {
+                            LODPicker.Add($"LOD{i}");
+                        }
+                        CurrentLOD = 0;
                         CenterView();
-                    };
+
+                        LoadGameShaders();
+                    }
 
                     LODPicker.ClearEx();
-                    //clearing the LODPicker will set CurrentLOD to -1
-                    //if it is -1, meshes will not render.
+                    // clearing the LODPicker will set CurrentLOD to -1
+                    // if it is -1, meshes will not render.
                     CurrentLOD = 0;
 
                     // We can't call graphics methods until the render control has been loaded by WPF - only then will it have initialized D3D.
-                    if (this.MeshContext.IsReady)
+                    if (MeshContext.IsReady)
                     {
-                        loadPreviewAction.Invoke();
+                        LoadPreviewAction();
                     }
                     else
                     {
-                        this.ViewportLoadAction = loadPreviewAction;
+                        ViewportLoadAction = LoadPreviewAction;
                     }
                 }
             });
+        }
+
+        private void DisposePreviewResources()
+        {
+            Preview?.Dispose();
+            Preview = null;
+            WorldPreview?.Dispose();
+            WorldPreview = null;
+            STMCollisionMesh?.Dispose();
+            STMCollisionMesh = null;
+            SkeletonVertexBuffer?.Dispose();
+            SkeletonVertexBuffer = null;
+            SkeletonVertexCount = 0;
+            SkeletonBonePositions = null;
         }
 
         /// <summary>
@@ -1002,7 +744,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     materialSetting = GLTF.MaterialExportLevel.Basic;
                 }
             }
-            GltfHelper.ExportMeshToGltf(Window.GetWindow(this) as WPFBase, this, this.Pcc, CurrentLoadedExport, materialSetting);
+            GltfHelper.ExportMeshToGltf(Window.GetWindow(this) as WPFBase, this, Pcc, CurrentLoadedExport, materialSetting);
         }
 
         /// <summary>
@@ -1066,52 +808,51 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 );
         }
 
-        private WorldMesh GetMeshFromAggGeom(StructProperty aggGeom)
+        private string ResolveAndRecordMaterial(IMEPackage package, int materialUIndex, List<IEntry> materials, HashSet<string> seenMaterials)
         {
-            if (aggGeom?.GetProp<ArrayProperty<StructProperty>>("ConvexElems") is ArrayProperty<StructProperty> convexElems)
+            if (materialUIndex == 0)
             {
-                var vertices = new List<WorldVertex>();
-                var triangles = new List<Triangle>();
-                int vertTotal = 0;
-                foreach (StructProperty convexElem in convexElems)
-                {
-                    var faceTriData = convexElem.GetProp<ArrayProperty<IntProperty>>("FaceTriData");
-                    for (int i = 0; i < faceTriData.Count; i += 3)
-                    {
-                        triangles.Add(new Triangle((uint)(faceTriData[i].Value + vertTotal), (uint)(faceTriData[i + 1].Value + vertTotal), (uint)(faceTriData[i + 2].Value + vertTotal)));
-                    }
-
-                    var vertexData = convexElem.GetProp<ArrayProperty<StructProperty>>("VertexData");
-                    foreach (StructProperty vertex in vertexData)
-                    {
-                        float x = vertex.GetProp<FloatProperty>("X").Value;
-                        float y = vertex.GetProp<FloatProperty>("Y").Value;
-                        float z = vertex.GetProp<FloatProperty>("Z").Value;
-                        vertices.Add(new WorldVertex(new Vector3(-x, z, y), Vector3.Zero, Vector2.Zero));
-                        ++vertTotal;
-                    }
-                }
-
-                return new WorldMesh(SceneViewer.Context.Device, triangles, vertices);
+                return null;
             }
-
-            return null;
+            ExportEntry matExport = null;
+            if (package.TryGetUExport(materialUIndex, out var localExp))
+            {
+                matExport = localExp;
+            }
+            else if (package.TryGetImport(materialUIndex, out var matImp))
+            {
+                matExport = EntryImporter.ResolveImport(matImp, MeshContext.PackageCache);
+                if (matExport == null)
+                {
+                    Debug.WriteLine("Could not find import material: " + package.GetEntryString(materialUIndex));
+                }
+            }
+            if (matExport == null)
+            {
+                return null;
+            }
+            if (seenMaterials.Add(matExport.InstancedFullPath))
+            {
+                materials.Add(matExport);
+            }
+            return matExport.InstancedFullPath;
         }
 
-        private WorldMesh GetMeshFromModelSubcomponents(Model model, List<ModelPreviewSection> sections)
+        private Mesh<WorldVertex> GetMeshFromModelSubcomponents(Model model, PreloadedModelData pmd)
         {
-            // LOL this will run terribly i'm sure
-            var vertexList = new List<WorldVertex>();
+            var vertexList = new List<WorldVertex>(model.VertexBuffer.Length);
             var triangles = new List<Triangle>();
+            var seenMaterials = new HashSet<string>();
+            IMEPackage package = model.Export.FileRef;
 
             foreach (var vertex in model.VertexBuffer)
             {
                 // We don't know the normal vectors yet
-                vertexList.Add(new WorldVertex(new Vector3(-vertex.Position.X, vertex.Position.Z, vertex.Position.Y), Vector3.Zero, new Vector2(vertex.TexCoord.X, vertex.TexCoord.Y)));
+                vertexList.Add(new WorldVertex(new Vector3(vertex.Position.X, vertex.Position.Y, vertex.Position.Z), Vector4.Zero, new Vector2(vertex.TexCoord.X, vertex.TexCoord.Y)));
             }
             Span<WorldVertex> vertsSpan = CollectionsMarshal.AsSpan(vertexList);
 
-            foreach (var mcExp in model.Export.FileRef.Exports.Where(x => x.ClassName == "ModelComponent" && !x.IsDefaultObject))
+            foreach (var mcExp in package.Exports.Where(x => x.ClassName == "ModelComponent" && !x.IsDefaultObject))
             {
                 var mc = ObjectBinary.From<ModelComponent>(mcExp);
                 if (mc.Model == model.Self)
@@ -1121,46 +862,51 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         foreach (var node in modelElement.Nodes)
                         {
                             var matchingNode = model.Nodes[node];
+                            if (matchingNode.NumVertices < 3) continue;
                             var surface = model.Surfs[matchingNode.iSurf];
-                            sections.Add(new ModelPreviewSection(model.Export.FileRef.getObjectName(surface.Material), (uint)triangles.Count * 3, ((uint)matchingNode.NumVertices - 2) * 3));
+                            string materialName = ResolveAndRecordMaterial(package, surface.Material, pmd.Materials, seenMaterials);
+                            uint triCount = (uint)(matchingNode.NumVertices - 2);
+                            pmd.sections.Add(new ModelPreviewSection(materialName, (uint)triangles.Count * 3, triCount));
 
                             for (uint i = 2; i < matchingNode.NumVertices; i++)
                             {
                                 triangles.Add(new Triangle((uint)matchingNode.iVertexIndex, (uint)matchingNode.iVertexIndex + i - 1, (uint)matchingNode.iVertexIndex + i));
                             }
                             // Overwrite the normal vectors of the included vertices now that we know them
-                            Vector3 normal = model.Vectors[model.Surfs[matchingNode.iSurf].vNormal];
+                            Vector3 normal = model.Vectors[surface.vNormal];
                             for (int i = 0; i < matchingNode.NumVertices; i++)
                             {
-                                vertsSpan[matchingNode.iVertexIndex + i].Normal = new Vector3(-normal.X, normal.Z, normal.Y);
+                                vertsSpan[matchingNode.iVertexIndex + i].Normal = new Vector4(normal, 1);
                             }
                         }
                     }
                 }
             }
 
-            return new WorldMesh(SceneViewer.Context.Device, triangles, vertexList);
+            return new Mesh<WorldVertex>(MeshContext.Device, triangles, vertexList);
         }
 
-        private WorldMesh GetMeshFromModelComponent(ModelComponent mc)
+        private Mesh<WorldVertex> GetMeshFromModelComponent(ModelComponent mc, PreloadedModelData pmd)
         {
-            var parentModel = ObjectBinary.From<Model>(mc.Export.FileRef.GetUExport(mc.Model));
-            var vertices = new List<WorldVertex>();
+            IMEPackage package = mc.Export.FileRef;
+            var parentModel = ObjectBinary.From<Model>(package.GetUExport(mc.Model));
+            var vertices = new List<WorldVertex>(parentModel.Points.Length);
+            var seenMaterials = new HashSet<string>();
 
             foreach (var point in parentModel.Points)
             {
-                vertices.Add(new WorldVertex(new Vector3(-point.X, point.Z, point.Y), Vector3.Zero, Vector2.Zero));
+                vertices.Add(new WorldVertex(new Vector3(point.X, point.Y, point.Z), Vector4.Zero, Vector2.Zero));
             }
 
             var triangles = new List<Triangle>();
 
             foreach (var modelElement in mc.Elements)
             {
+                uint startIndex = (uint)triangles.Count * 3;
                 foreach (var node in modelElement.Nodes)
                 {
                     var matchingNode = parentModel.Nodes[node];
-                    //var surface = parentModel.Surfs[matchingNode.iSurf];
-                    //var nodeVertices = new List<LegendaryExplorerCore.SharpDX.Vector3>(matchingNode.NumVertices);
+                    if (matchingNode.NumVertices < 3) continue;
 
                     var vert0 = parentModel.Verts[matchingNode.iVertPool];
 
@@ -1170,9 +916,15 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         triangles.Add(tri); // 0 is the base point. The rest of the triangles share this point
                     }
                 }
+                uint triCount = (uint)triangles.Count - startIndex / 3;
+                if (triCount > 0)
+                {
+                    string materialName = ResolveAndRecordMaterial(package, modelElement.Material, pmd.Materials, seenMaterials);
+                    pmd.sections.Add(new ModelPreviewSection(materialName, startIndex, triCount));
+                }
             }
 
-            return new WorldMesh(SceneViewer.Context.Device, triangles, vertices);
+            return new Mesh<WorldVertex>(MeshContext.Device, triangles, vertices);
         }
 
         private void BuildSkeletonLineBuffer(SkeletalMesh skm)
@@ -1205,15 +957,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     bindPose[i] = localTransform;
                 }
 
-                // Extract world position and convert Unreal (X,Y,Z) -> Renderer (-X, Z, Y)
-                worldPositions[i] = new Vector3(-bindPose[i].M41, bindPose[i].M43, bindPose[i].M42);
+                worldPositions[i] = bindPose[i].Translation;
             }
 
             SkeletonBonePositions = worldPositions;
 
             // Build line vertex pairs: each bone draws a line to its parent
             var lineVertices = new List<WorldVertex>();
-            var boneNormal = new Vector3(1, 1, 1); // Max brightness in shader lambert calculation
+            var boneNormal = new Vector4(1, 1, 1, 1); // Max brightness in shader lambert calculation
 
             for (int i = 1; i < bones.Length; i++)
             {
@@ -1244,42 +995,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 vertexData);
         }
 
-        private static void AddMaterialBackgroundThreadTextures(List<PreloadedTextureData> texturePreviewMaterials, ExportEntry entry, PackageCache assetCache)
-        {
-            if (texturePreviewMaterials.Any(x => x.MaterialExport.InstancedFullPath == entry.InstancedFullPath))
-                return; //already cached
-            Debug.WriteLine("Loading material assets for " + entry.InstancedFullPath);
-            foreach (var tex in MaterialInstanceConstant.GetTextures(entry, assetCache))
-            {
-                Debug.WriteLine("Preloading " + tex.InstancedFullPath);
-                if (tex.ClassName.StartsWith("TextureRender"))
-                {
-                    //can't deal with renderers yet
-                    continue;
-                }
-                if (tex is ImportEntry import)
-                {
-                    var extAsset = EntryImporter.ResolveImport(import, assetCache);
-                    if (extAsset != null) //Apparently some assets are cubemaps, we don't want these.
-                    {
-                        texturePreviewMaterials.Add(new PreloadedTextureData
-                        {
-                            TextureExport = extAsset,
-                            MaterialExport = entry
-                        });
-                    }
-                }
-                else
-                {
-                    texturePreviewMaterials.Add(new PreloadedTextureData
-                    {
-                        TextureExport = (ExportEntry)tex,
-                        MaterialExport = entry
-                    });
-                }
-            }
-        }
-
         private void MeshRenderer_Unloaded(object sender, RoutedEventArgs e)
         {
             Debug.WriteLine("MESHRENDERER UNLOADED");
@@ -1304,6 +1019,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 ControlIsLoaded = true;
                 MeshContext.UpdateScene += SceneContext_UpdateScene;
                 MeshContext.RenderScene += SceneContext_RenderScene;
+                if (Parent is not TabItem ti || ti.IsSelected)
+                {
+                    SceneViewer?.SetShouldRender(true);
+                }
             }
         }
 
@@ -1312,12 +1031,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             if (ControlIsLoaded && Rotating)
             {
                 MeshContext.Camera.Yaw += 0.3f * timeStep;
-                if (MeshContext.Camera.Yaw > 6.28) //It's in radians 
-                    MeshContext.Camera.Yaw -= 6.28f; // Subtract so we don't overflow if this is open too long
             }
 
-            Matrix4x4.Invert(MeshContext.Camera.ViewMatrix, out Matrix4x4 viewMatrix);
-            Vector3 eyePosition = viewMatrix.Translation;
+            Vector3 eyePosition = MeshContext.Camera.EyePosition;
 
             if (UseDegrees)
             {
@@ -1336,43 +1052,31 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
 
             CameraX = eyePosition.X;
-            CameraY = eyePosition.Z; // Z and Y are switched to put the UI coordinates into Unreal Z-up coords
-            CameraZ = eyePosition.Y;
+            CameraY = eyePosition.Y;
+            CameraZ = eyePosition.Z;
 
             CameraFOV = MathUtil.RadiansToDegrees(MeshContext.Camera.FOV);
             CameraZNear = MeshContext.Camera.ZNear;
-            CameraZFar = MeshContext.Camera.ZFar;
-        }
-
-        private void BackgroundColorPicker_Changed(object sender, RoutedPropertyChangedEventArgs<System.Windows.Media.Color?> e)
-        {
-            if (!startingUp && e.NewValue.HasValue)
-            {
-                var s = e.NewValue.Value.ToString();
-                Settings.Meshplorer_BackgroundColor = s;
-                Settings.Save();
-                MeshContext.BackgroundColor = System.Windows.Media.Color.FromRgb(e.NewValue.Value.R, e.NewValue.Value.G, e.NewValue.Value.B);
-            }
         }
 
         public override void UnloadExport()
         {
+            _loadGeneration++;
+            ViewportLoadAction = null;
             IsBrush = false;
             IsSkeletalMesh = false;
             IsStaticMesh = false;
             IsModel = false;
             CurrentLoadedExport = null;
-            STMCollisionMesh?.Dispose();
-            STMCollisionMesh = null;
-            SkeletonVertexBuffer?.Dispose();
-            SkeletonVertexBuffer = null;
-            SkeletonVertexCount = 0;
-            SkeletonBonePositions = null;
-            LEXPreview?.Dispose();
-            LEXPreview = null;
-            GameShaderPreview?.Dispose();
-            GameShaderPreview = null;
-            SceneViewer?.Context?.EmptyCaches();
+            DisposePreviewResources();
+            if (_loadingShaders)
+            {
+                _pendingEmptyCaches = true;
+            }
+            else
+            {
+                SceneViewer?.Context?.EmptyCaches();
+            }
         }
 
         public override void PopOut()
@@ -1387,27 +1091,28 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
         }
 
+        public override void PoppedOut(ExportLoaderHostedWindow window)
+        {
+            SceneViewer?.SetShouldRender(true);
+        }
+
         public override void Dispose()
         {
+            _disposed = true;
+            _loadGeneration++;
+            ViewportLoadAction = null;
             if (Parent is TabItem { Parent: TabControl tc })
             {
                 tc.SelectionChanged -= MeshRendererWPF_HostingTabSelectionChanged;
             }
-            STMCollisionMesh?.Dispose();
-            STMCollisionMesh = null;
-            SkeletonVertexBuffer?.Dispose();
-            SkeletonVertexBuffer = null;
-            SkeletonBonePositions = null;
-            LEXPreview?.Dispose();
-            LEXPreview = null;
-            GameShaderPreview?.Dispose();
-            GameShaderPreview = null;
+            DisposePreviewResources();
             if (SceneViewer is { Context: not null })
             {
                 MeshContext.RenderScene -= SceneContext_RenderScene;
                 MeshContext.UpdateScene -= SceneContext_UpdateScene;
             }
             CurrentLoadedExport = null;
+            SceneViewer?.Dispose();
             SceneViewer = null;
         }
 

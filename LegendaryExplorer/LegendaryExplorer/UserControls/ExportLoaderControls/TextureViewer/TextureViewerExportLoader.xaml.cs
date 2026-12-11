@@ -20,7 +20,7 @@ using LegendaryExplorer.UnrealExtensions.Classes;
 using LegendaryExplorer.Tools.TFCCompactor;
 using LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer;
 using LegendaryExplorer.UserControls.Interfaces;
-using LegendaryExplorer.UserControls.SharedToolControls.LegacyScene3D;
+using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
@@ -247,14 +247,24 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             this.TextureContext.BackgroundColor = new Vector4(0.5f, 0.5f, 0.5f, 1.0f);
             this.PreviewRenderer.Loaded += RendererLoaded;
             this.PreviewRenderer.Unloaded += RendererUnloaded;
+            this.PreviewRenderer.SizeChanged += RendererSizeChanged;
 
             // Once an image has been rendered we turn it back off until we need a new one rendered, or we just waste GPU resources.
             PreviewRenderer.OnImageRendered = SignalRendered;
         }
 
+        private void RendererSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (IsVisible)
+            {
+                RequestRender();
+            }
+        }
+
         private void RendererLoaded(object sender, RoutedEventArgs e)
         {
             MipList_SelectedItemChanged(sender, null);
+            RequestRender();
             if (Parent is TabItem { Parent: TabControl tc })
             {
                 tc.SelectionChanged += TextureViewer_HostingTabSelectionChanged;
@@ -710,6 +720,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             PreviewRenderer.OnImageRendered = null; // Remove reference to this
             PreviewRenderer.Loaded -= RendererLoaded;
             PreviewRenderer.Unloaded -= RendererUnloaded;
+            PreviewRenderer.SizeChanged -= RendererSizeChanged;
             PreviewRenderer.SetShouldRender(false);
         }
 

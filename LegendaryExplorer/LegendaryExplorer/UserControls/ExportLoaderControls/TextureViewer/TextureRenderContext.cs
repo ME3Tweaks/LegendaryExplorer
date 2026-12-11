@@ -4,12 +4,12 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using System.Threading.Tasks;
-using LegendaryExplorer.UserControls.SharedToolControls.LegacyScene3D;
+using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using SharpDX.Direct3D11;
 
 namespace LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer
 {
-    public class TextureRenderContext : LegacyRenderContext
+    public class TextureRenderContext : RenderContext
     {
         [Flags]
         public enum TextureViewFlags : int
@@ -54,13 +54,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer
             get => this._texture;
             set
             {
+                if (ReferenceEquals(this._texture, value))
+                    return;
                 if (this.TextureRTV != null)
                 {
                     this.TextureRTV.Dispose();
                     this.TextureRTV = null;
                 }
+                this._texture?.Dispose();
                 this._texture = value;
-                if (this.Texture != null)
+                if (this.Texture != null && this.Device != null)
                 {
                     this.TextureRTV = new ShaderResourceView(this.Device, this.Texture);
                     this.Constants.TextureWidth = value.Description.Width;
@@ -113,43 +116,51 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer
 
         public override void Render()
         {
-            float textureRatio = (float)this.Constants.TextureWidth / this.Constants.TextureHeight;
-            float viewportRatio = (float)this.Width / this.Height;
-            if (textureRatio > viewportRatio) // When the texture's aspect ratio is greater than the viewport, that means that the texture width is the limiting factor and so the image should be scaled to fit horizontally
+            if (this.BackbufferRTV == null)
             {
-                this.Constants.Projection = Matrix4x4.CreateOrthographic(1.0f, 1.0f / viewportRatio, -1.0f, 1.0f);
-            }
-            else
-            {
-                this.Constants.Projection = Matrix4x4.CreateOrthographic(viewportRatio, 1.0f, -1.0f, 1.0f);
+                return;
             }
 
             this.ImmediateContext.OutputMerger.SetRenderTargets(this.BackbufferRTV);
             this.ImmediateContext.ClearRenderTargetView(this.BackbufferRTV, new SharpDX.Mathematics.Interop.RawColor4(this.BackgroundColor.X, this.BackgroundColor.Y, this.BackgroundColor.Z, this.BackgroundColor.W));
 
-            float scale = 1.0f;
-            if (this.ScaleFactor > 0.0f)
+            if (this.Texture != null && this.TextureRTV != null && this.Constants.TextureHeight > 0 && this.Height > 0)
             {
-                float smallSize = this.Width <= this.Height ? this.Width : this.Height;
-                scale = this.Texture.Description.Height / smallSize * this.ScaleFactor;
-            }
-            else
-            {
-                if (textureRatio > viewportRatio)
+                float textureRatio = (float)this.Constants.TextureWidth / this.Constants.TextureHeight;
+                float viewportRatio = (float)this.Width / this.Height;
+                if (textureRatio > viewportRatio) // When the texture's aspect ratio is greater than the viewport, that means that the texture width is the limiting factor and so the image should be scaled to fit horizontally
                 {
-                    scale = 1.0f / textureRatio;
+                    this.Constants.Projection = Matrix4x4.CreateOrthographic(1.0f, 1.0f / viewportRatio, -1.0f, 1.0f);
                 }
-                // else leave scale at 1.0
-            }
+                else
+                {
+                    this.Constants.Projection = Matrix4x4.CreateOrthographic(viewportRatio, 1.0f, -1.0f, 1.0f);
+                }
 
-            this.Constants.View = Matrix4x4.CreateTranslation(-this.CameraCenter.X, -this.CameraCenter.Y, 0.0f) * Matrix4x4.CreateScale(scale);
-            SharpDX.DataBox constantBox = this.ImmediateContext.MapSubresource(this.ConstantBuffer, 0, MapMode.WriteDiscard, MapFlags.None);
-            System.Runtime.InteropServices.Marshal.StructureToPtr(this.Constants, constantBox.DataPointer, false);
-            this.ImmediateContext.UnmapSubresource(this.ConstantBuffer, 0);
-            this.ImmediateContext.PixelShader.SetShaderResource(0, this.TextureRTV);
-            this.ImmediateContext.VertexShader.SetConstantBuffer(0, this.ConstantBuffer);
-            this.ImmediateContext.PixelShader.SetConstantBuffer(0, this.ConstantBuffer);
-            this.ImmediateContext.Draw(4, 0);
+                float scale = 1.0f;
+                if (this.ScaleFactor > 0.0f)
+                {
+                    float smallSize = this.Width <= this.Height ? this.Width : this.Height;
+                    scale = this.Texture.Description.Height / smallSize * this.ScaleFactor;
+                }
+                else
+                {
+                    if (textureRatio > viewportRatio)
+                    {
+                        scale = 1.0f / textureRatio;
+                    }
+                    // else leave scale at 1.0
+                }
+
+                this.Constants.View = Matrix4x4.CreateTranslation(-this.CameraCenter.X, -this.CameraCenter.Y, 0.0f) * Matrix4x4.CreateScale(scale);
+                SharpDX.DataBox constantBox = this.ImmediateContext.MapSubresource(this.ConstantBuffer, 0, MapMode.WriteDiscard, MapFlags.None);
+                System.Runtime.InteropServices.Marshal.StructureToPtr(this.Constants, constantBox.DataPointer, false);
+                this.ImmediateContext.UnmapSubresource(this.ConstantBuffer, 0);
+                this.ImmediateContext.PixelShader.SetShaderResource(0, this.TextureRTV);
+                this.ImmediateContext.VertexShader.SetConstantBuffer(0, this.ConstantBuffer);
+                this.ImmediateContext.PixelShader.SetConstantBuffer(0, this.ConstantBuffer);
+                this.ImmediateContext.Draw(4, 0);
+            }
 
             base.Render();
         }
@@ -161,14 +172,22 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer
 
         public override void DisposeSizeDependentResources()
         {
-            this.BackbufferRTV.Dispose();
+            this.BackbufferRTV?.Dispose();
+            this.BackbufferRTV = null;
             base.DisposeSizeDependentResources();
         }
 
         public override void DisposeResources()
         {
-            this.ConstantBuffer.Dispose();
-            this.TextureSampler.Dispose();
+            this.Texture = null;
+            this.TextureVertexShader?.Dispose();
+            this.TextureVertexShader = null;
+            this.TexturePixelShader?.Dispose();
+            this.TexturePixelShader = null;
+            this.ConstantBuffer?.Dispose();
+            this.ConstantBuffer = null;
+            this.TextureSampler?.Dispose();
+            this.TextureSampler = null;
             base.DisposeResources();
         }
     }

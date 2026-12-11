@@ -1,6 +1,8 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Numerics;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -22,12 +24,16 @@ namespace LegendaryExplorer.UserControls.SharedToolControls;
 /// </summary>
 public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
 {
+    private static readonly RenderPass[] RenderPasses = [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent];
+
     private MeshRenderContext _meshContext;
-    private ModelPreview<WorldVertex> _meshPreview;
+    private ModelPreview<LEVertex> _meshPreview;
     private SkinnedMeshRenderer _skinnedRenderer;
     private AnimPlayer _animPlayer;
     private SkeletalMesh _skm;
     private bool _previewInitialized;
+    private bool _loadingShaders;
+    private bool _disposed;
     private ExportEntry _lastAnimExport;
     private FaceFXAsset _lastFxActor;
     private FaceFXAnimSet _lastFxAnimSet;
@@ -147,7 +153,8 @@ public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
 
         _meshContext = new MeshRenderContext
         {
-            BackgroundColor = Colors.Gray
+            BackgroundColor = Colors.Gray,
+            UseGameShaders = true
         };
         SceneViewer.Context = _meshContext;
         SceneViewer.Loaded += SceneViewer_Loaded;
@@ -187,18 +194,20 @@ public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
             {
                 throw new Exception("Mesh has no LODs!");
             }
-            _meshPreview = new ModelPreview<WorldVertex>(_meshContext, skm);
+            _meshPreview = new ModelPreview<LEVertex>(_meshContext, skm);
 
             _skinnedRenderer = new SkinnedMeshRenderer();
             _skinnedRenderer.BuildFromSkeletalMesh(skeletalMeshExport.FileRef.Game, skm.LODModels[0]);
 
             _skm = skm;
 
-            Mesh<WorldVertex> mesh = _meshPreview.LODs[0].Mesh;
+            Mesh<LEVertex> mesh = _meshPreview.LODs[0].Mesh;
             // Center camera on mesh
             _meshContext.Camera.FocusDepth = mesh.TransformedBounds.SphereRadius * 1.75f;
             _meshContext.Camera.Position = mesh.TransformedBounds.Origin;
             _meshContext.Camera.Pitch = -MathF.PI / 7.0f;
+
+            LoadGameShaders();
 
             // Reload last animation if any
             if (_lastAnimExport != null)
@@ -375,6 +384,7 @@ public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
 
     public void Dispose()
     {
+        _disposed = true;
         if (_previewInitialized)
         {
             _meshContext.UpdateScene -= OnUpdateScene;
@@ -432,9 +442,32 @@ public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
         }
     }
 
+    private async void LoadGameShaders()
+    {
+        if (_disposed || _loadingShaders || !_meshContext.HasPendingGameShaderLoads) return;
+        _loadingShaders = true;
+        try
+        {
+            await Task.Run(() => _meshContext.LoadPendingGameShaders()).ConfigureAwait(true);
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine($"Failed to load game shaders: {e}");
+        }
+        finally
+        {
+            _loadingShaders = false;
+        }
+        if (_disposed) return;
+        if (_meshContext.HasPendingGameShaderLoads)
+        {
+            LoadGameShaders();
+        }
+    }
+
     private void OnRenderScene(object sender, EventArgs e)
     {
-        if (_meshPreview is not { LODs.Count: > 0 })
+        if (_loadingShaders || _meshPreview is not { LODs.Count: > 0 })
         {
             return;
         }
@@ -442,10 +475,7 @@ public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
         {
             _meshContext.Camera.Position = _meshPreview.LODs[0].Mesh.TransformedBounds.Origin;
         }
-        foreach (RenderPass renderPass in Enum.GetValues<RenderPass>())
-        {
-            _meshPreview.Render(renderPass, _meshContext, 0);
-        }
+        _meshContext.RenderPasses(RenderPasses, pass => _meshPreview.Render(pass, _meshContext, 0));
     }
 
     #endregion

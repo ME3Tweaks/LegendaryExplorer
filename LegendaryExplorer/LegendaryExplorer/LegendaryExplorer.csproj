@@ -73,13 +73,11 @@
 		<Page Remove="Tools\PlotEditor\SFXGame\biodefine\**" />
 		<Page Remove="UserControls\SharedToolControls\DirectX\**" />
 		<None Remove="Resources\Images\LEX_Splash_Nightly.png" />
-		<None Remove="Resources\StandardShader.hlsl" />
 		<None Remove="Tools\PackageEditor\ExportIcons\icon_texturecube.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_bool.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_cnd.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_float.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_int.png" />
-		<None Remove="Tools\LevelEditor\Scene3D\StandardShader.hlsl" />
 		<Page Update="Tools\AssetViewer\AssetViewerWindow.xaml">
 			<XamlRuntime>$(DefaultXamlRuntime)</XamlRuntime>
 		</Page>
@@ -107,7 +105,6 @@
 		<Resource Include="Tools\PlotDatabase\PlotTypeIcons\icon_bool.png" />
 		<!-- Kismet font being an EmbeddedResource instead of a Resource like the other fonts is intentional, do not change it!-->
 		<EmbeddedResource Include="Resources\Fonts\KismetFont.ttf" />
-		<EmbeddedResource Include="Resources\StandardShader.hlsl" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\SharedProjects\Be.Windows.Forms.HexBox\Be.Windows.Forms.HexBox.csproj" />
