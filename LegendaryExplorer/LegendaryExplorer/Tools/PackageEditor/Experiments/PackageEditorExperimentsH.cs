@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Dialogs;
@@ -188,16 +187,10 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
             });
         }
 
-        [LibraryImport(@"C:\Program Files (x86)\Audiokinetic\Wwise 2019.1.6.7110\SDK\x64_vc140\Release\bin\AkSoundEngineDLL.dll", StringMarshalling = StringMarshalling.Utf8)]
-        private static partial uint GetIDFromString(string str);
-
         public static void GenerateWwiseId(PackageEditorWindow pew)
         {
-            if (pew.TryGetSelectedExport(out var exp) && File.Exists(Misc.AppSettings.Settings.Wwise_7110Path))
-            {
-                string name = exp.ObjectName.Name;
-                MessageBox.Show(GetIDFromString(name).ToString());
-            }
+            if (pew.TryGetSelectedExport(out var exp))
+                MessageBox.Show(WwiseHelper.GetId(exp.ObjectName.Name).ToString());
         }
 
         public static void CreateTestTLKWithStringIDs(PackageEditorWindow pew)
@@ -336,40 +329,26 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
 
             string[] filesToConvert = Directory.GetFiles(dlg.FileName, "*.wem");
 
-            var destinationAfcFile = streams.First()?.GetProperty<NameProperty>("Filename").Value;
-
+            var destinationAfcFile = streams.FirstOrDefault()?.GetProperty<NameProperty>("Filename")?.Value.Name;
             pew.IsBusy = true;
-            pew.BusyText = "Converting all WwiseStreams";
-            foreach (var stream in streams)
+            pew.BusyText = "Replacing WwiseStreams";
+            try
             {
-                var wemFile = filesToConvert.Where(f => f.Contains(stream.ObjectNameString)).FirstOrDefault();
-                if (wemFile is null) break;
-
-                ReplaceAudioFromWwiseEncodedFile(wemFile, stream, false, destinationAfcFile);
-            }
-            pew.IsBusy = false;
-        }
-
-        /// <summary>
-        /// Replaces the audio in the current loaded export, or the forced export. Will prompt user for a Wwise Encoded Audio file. (.ogg for ME3, .wem otherwise)
-        /// </summary>
-        /// <param name="forcedExport">Export to update. If null, the currently loaded one is used instead.</param>
-        /// <param name="updateReferencedEvents">If true will find all WwiseEvents referencing this export and update their Duration property</param>
-        public static void ReplaceAudioFromWwiseEncodedFile(string filePath = null, ExportEntry forcedExport = null, bool updateReferencedEvents = false, string destAFCBasename = null)
-        {
-            ExportEntry exportToWorkOn = forcedExport;
-            if (exportToWorkOn != null && exportToWorkOn.ClassName == "WwiseStream")
-            {
-                WwiseStream w = exportToWorkOn.GetBinaryData<WwiseStream>();
-
-                w.ImportFromFile(filePath, w.GetPathToAFC(destAFCBasename), destAFCBasename);
-                exportToWorkOn.WriteBinary(w);
-
-                if (updateReferencedEvents)
+                foreach (var stream in streams)
                 {
-                    var ms = (float)w.GetAudioInfo().GetLength().TotalMilliseconds;
-                    WwiseHelper.UpdateReferencedWwiseEventLengths(exportToWorkOn, ms);
+                    var wemFile = filesToConvert.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f)
+                        .Equals(stream.ObjectNameString, StringComparison.OrdinalIgnoreCase));
+                    if (wemFile != null)
+                        WwiseAudio.ReplaceStream(stream, File.ReadAllBytes(wemFile), destinationAfcFile);
                 }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Wwise replacement failed");
+            }
+            finally
+            {
+                pew.IsBusy = false;
             }
         }
     }

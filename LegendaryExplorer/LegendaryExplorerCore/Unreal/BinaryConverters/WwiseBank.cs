@@ -20,7 +20,9 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
         public uint Unk2; //Game2
         public byte[] BnkFile; // Raw Bank file
 
-        protected override void Serialize(SerializingContainer sc)
+        protected override void Serialize(SerializingContainer sc) => SerializeBank(sc, ref BnkFile);
+
+        protected void SerializeBank(SerializingContainer sc, ref byte[] bytes)
         {
             if (!sc.Game.IsGame2() && !sc.Game.IsGame3())
             {
@@ -37,7 +39,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 }
             }
 
-            sc.SerializeBulkData(ref BnkFile);
+            sc.SerializeBulkData(ref bytes);
         }
 
         public static WwiseBank Create()
@@ -134,9 +136,17 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
 
         protected override void Serialize(SerializingContainer sc)
         {
-            base.Serialize(sc);
-
-            sc.ms.Position -= BnkFile.Length; // Reset back to BnkFile offset for parsing.
+            // A replacement may shrink the bank. Do not leave the old bulk data after the new chunks.
+            if (sc.IsSaving)
+            {
+                byte[] placeholder = [];
+                SerializeBank(sc, ref placeholder);
+            }
+            else
+            {
+                base.Serialize(sc);
+                sc.ms.Position -= BnkFile.Length;
+            }
             long dataSizePos = sc.ms.Position - 12; // Position of the first bulk data size field.
 
             if (sc.IsLoading)

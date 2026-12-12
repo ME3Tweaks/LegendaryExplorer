@@ -94,7 +94,12 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>TexConverter.dll</TargetPath>
     </ContentWithTargetPath>
-    <!-- Embedded LE1 XMA samples and the desktop Wwise tools share this decoder. -->
+    <ContentWithTargetPath Include="Libraries\Windows\Wwise\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>exec\Wwise\%(Filename)%(Extension)</TargetPath>
+    </ContentWithTargetPath>
+    <!-- LE1 XMA and Wwise media share this decoder. -->
     <ContentWithTargetPath Include="Libraries\Windows\vgmstream\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

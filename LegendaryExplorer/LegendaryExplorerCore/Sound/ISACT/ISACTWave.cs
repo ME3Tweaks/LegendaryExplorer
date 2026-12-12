@@ -1,6 +1,5 @@
 using System;
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -55,56 +54,23 @@ public static class ISACTWave
         }
     }
 
+    /// <summary>Decodes a standalone ISB sample using vgmstream for legacy console formats.</summary>
+    public static MemoryStream DecodeBankSample(byte[] bank) => AudioTools.Decode(".isb", bank);
+
     // Some LE1 packages still contain Xbox Media Audio. vgmstream expects a top-level
     // sample, so isolate it from any enclosing sound folders and sibling recordings.
     private static void WriteXma(ISACTListBankChunk sample, Stream destination)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("XMA decoding requires Windows.");
-        string library = Path.GetDirectoryName(typeof(ISACTWave).Assembly.Location);
-        string decoder = Path.Combine(string.IsNullOrEmpty(library) ? AppContext.BaseDirectory : library,
-            "exec", "vgmstream", "vgmstream.exe");
-        if (!File.Exists(decoder)) throw new FileNotFoundException("Missing bundled XMA decoder.", decoder);
-        var directory = Directory.CreateTempSubdirectory("LEX_XMA_");
-        string bankPath = Path.Combine(directory.FullName, "sample.isb");
-        string wavePath = Path.Combine(directory.FullName, "sample.wav");
-        try
+        var bank = new ISACTBank(ISACTBankType.ISB) { BankChunks = { sample } };
+        AudioTools.Decode(".isb", file => bank.Write(file), wavePath =>
         {
-            var bank = new ISACTBank(ISACTBankType.ISB) { BankChunks = { sample } };
-            using (var file = new FileStream(bankPath, FileMode.CreateNew, FileAccess.Write))
-                bank.Write(file);
-            using var process = Process.Start(new ProcessStartInfo(decoder)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = directory.FullName,
-                ArgumentList = { "-i", "-o", "sample.wav", "sample.isb" }
-            }) ?? throw new IOException("Could not start the XMA decoder.");
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            if (!process.WaitForExit(60000))
-            {
-                process.Kill();
-                process.WaitForExit();
-                throw new TimeoutException("XMA decoding timed out.");
-            }
-            if (process.ExitCode != 0 || !File.Exists(wavePath))
-                throw new InvalidDataException($"Could not decode XMA sample '{sample.TitleInfo.Value}'.");
-
             // XMA has encoder padding. Use the actual decoded length for the WAV header.
             var decoded = ReadSource(wavePath, false);
             if (decoded.Channels != sample.ChannelCount || decoded.Rate != sample.SampleInfo.SamplesPerSecond)
                 throw new InvalidDataException("Decoded XMA format differs from the ISACT metadata.");
             WriteHeader(destination, decoded.Rate, decoded.Channels, decoded.Length);
             decoded.CopyPcm(destination, default);
-        }
-        finally
-        {
-            File.Delete(bankPath);
-            File.Delete(wavePath);
-            directory.Delete();
-        }
+        });
     }
 
     /// <summary>Publishes a WAV only after decoding completes.</summary>

@@ -2,82 +2,83 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
 
-namespace LegendaryExplorerCore.Sound.Wwise
+namespace LegendaryExplorerCore.Sound.Wwise;
+
+public class WwiseHelper
 {
-    /// <summary>
-    /// Contains useful utility methods for Wwise.
-    /// </summary>
-    public class WwiseHelper
+    /// <summary>Computes the Wwise short ID (FNV-1 over the lowercase ASCII name).</summary>
+    public static uint GetId(string name)
     {
-        /// <summary>
-        /// Update the DurationMilliseconds property on all WwiseEvents that reference the given WwiseStream
-        /// </summary>
-        /// <param name="wwiseStreamExport"></param>
-        /// <param name="streamLengthInMs">Value to update DurationMilliseconds to</param>
-        public static void UpdateReferencedWwiseEventLengths(ExportEntry wwiseStreamExport, float streamLengthInMs)
+        uint hash = 2166136261;
+        foreach (byte b in Encoding.ASCII.GetBytes(name.ToLowerInvariant()))
+            hash = unchecked(hash * 16777619) ^ b;
+        return hash;
+    }
+
+    /// <summary>Updates ME3 event durations in milliseconds and matching LE3 voice events in seconds.</summary>
+    public static void UpdateReferencedWwiseEventLengths(ExportEntry wwiseStreamExport, float streamLengthInMs)
+    {
+        if (!wwiseStreamExport.Game.IsGame3()) return;
+        var events = wwiseStreamExport.GetEntriesThatReferenceThisOne().Keys.OfType<ExportEntry>()
+            .Where(e => e.ClassName == "WwiseEvent" && (e.Game == MEGame.ME3 || MatchesVoice(e, wwiseStreamExport)));
+        var originals = new Dictionary<ExportEntry, byte[]>();
+        try
         {
-            // LE2 has the DurationSeconds property but does not appear to be on any events, so we do nothing. I think.
-            // We cannot modify ME2 Wwisestreams so we don't include them here
-
-            if (wwiseStreamExport.Game is MEGame.ME3)
+            foreach (var entry in events)
             {
-                var durationProperty = new FloatProperty(streamLengthInMs, "DurationMilliseconds");
-
-                // Find referenced WwiseEvent exports and update the property
-                var referencedExports = wwiseStreamExport.GetEntriesThatReferenceThisOne();
-                foreach (var re in referencedExports.Select(e => e.Key)
-                                                            .Where(e => e.ClassName == "WwiseEvent")
-                                                            .OfType<ExportEntry>())
-                {
-                    re.WriteProperty(durationProperty);
-                }
-            }
-            // Finding all WwiseEvent references in LE games will return several WwiseExports, some incorrect
-            // so we have to look up the WwiseEvent by TLK ID
-            else if (wwiseStreamExport.Game.IsLEGame3())
-            {
-                var durationProperty = new FloatProperty(streamLengthInMs / 1000, "DurationSeconds");
-
-                var splits = wwiseStreamExport.ObjectName.Name.Split('_', ',');
-                int tlkId = 0;
-                bool specifyByGender = false;
-                bool isFemaleStream = false;
-                for (int i = splits.Length - 1; i > 0; i--)
-                {
-                    //backwards is faster
-                    if (int.TryParse(splits[i], out var parsed))
-                    {
-                        tlkId = parsed;
-                        specifyByGender = wwiseStreamExport.ObjectName.Name.Contains("player_", StringComparison.OrdinalIgnoreCase);
-                        isFemaleStream = splits[i + 1] == "f";
-                        break; // assume first int we find is the tlk id
-                    }
-                }
-                if (tlkId == 0) return;
-
-                var referencedExports = wwiseStreamExport.GetEntriesThatReferenceThisOne()
-                    .Select(e => e.Key)
-                    .Where(e => e.ClassName == "WwiseEvent")
-                    .Where(e =>
-                    {
-                        if (!e.ObjectName.Name.StartsWith("VO", StringComparison.OrdinalIgnoreCase)) return false;
-
-                        var splits = e.ObjectName.Name.Split("_");
-                        if (specifyByGender)
-                        {
-                            return splits[1] == tlkId.ToString() && (isFemaleStream == (splits[2] == "f"));
-                        }
-                        else return splits[1] == tlkId.ToString();
-                    });
-                foreach (var re in referencedExports.OfType<ExportEntry>())
-                {
-                    re.WriteProperty(durationProperty);
-                }
+                originals.Add(entry, entry.Data);
+                entry.WriteProperty(entry.Game == MEGame.ME3
+                    ? new FloatProperty(streamLengthInMs, "DurationMilliseconds")
+                    : new FloatProperty(streamLengthInMs / 1000, "DurationSeconds"));
             }
         }
+        catch
+        {
+            foreach (var (entry, data) in originals) entry.Data = data;
+            throw;
+        }
+    }
+
+    /// <summary>Refreshes existing duration properties from the linked streams in a Game 3 package.</summary>
+    public static void RefreshEventDurations(IMEPackage package)
+    {
+        if (!package.Game.IsGame3()) return;
+        bool milliseconds = package.Game == MEGame.ME3;
+        foreach (var entry in package.Exports.Where(e => e.ClassName == "WwiseEvent" && !e.IsDefaultObject))
+        {
+            var property = entry.GetProperty<FloatProperty>(milliseconds ? "DurationMilliseconds" : "DurationSeconds");
+            if (property == null) continue;
+            var streams = entry.GetBinaryData<WwiseEvent>().Links[0].WwiseStreams
+                .Select(index => package.GetEntry(index)).OfType<ExportEntry>()
+                .Where(e => e.ClassName == "WwiseStream").ToList();
+            if (streams.Count == 0) continue;
+            var selected = streams.Count == 1 ? streams[0] : streams.FirstOrDefault(s => MatchesVoice(entry, s)) ?? streams[0];
+            if (selected.GetBinaryData<WwiseStream>().GetAudioInfo()?.GetLength() is not TimeSpan duration || duration <= TimeSpan.Zero)
+                continue;
+            property.Value = (float)(milliseconds ? duration.TotalMilliseconds : duration.TotalSeconds);
+            entry.WriteProperty(property);
+        }
+    }
+
+    // A bank can link several voice lines to each event. Match the TLK ID and the player's gender.
+    private static bool MatchesVoice(ExportEntry entry, ExportEntry stream)
+    {
+        var voice = entry.ObjectNameString.Split('_');
+        if (voice.Length < 2 || !voice[0].Equals("VO", StringComparison.OrdinalIgnoreCase)
+            || !int.TryParse(voice[1], out int id) || id == 0) return false;
+        var parts = stream.ObjectNameString.Split('_', ',');
+        for (int i = parts.Length - 1; i > 0; i--)
+        {
+            if (!int.TryParse(parts[i], out int streamId)) continue;
+            if (id != streamId) return false;
+            if (!stream.ObjectNameString.Contains("player_", StringComparison.OrdinalIgnoreCase)) return true;
+            return voice.Length > 2 && i + 1 < parts.Length &&
+                   voice[2].Equals(parts[i + 1], StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
     }
 }
