@@ -312,6 +312,18 @@ namespace LegendaryExplorer.UnrealExtensions
                         if (!forceReturnWaveData)
                             return new OggWaveStream(sampleData);
 
+                        // Respect the last Ogg granule. NVorbis can expose padded or truncated
+                        // PCM for LE1 recordings, changing the length on export and reimport.
+                        if (bankEntry.SampleData != null && bankEntry.SampleInfo is { BitsPerSample: 16 } info &&
+                            bankEntry.ChannelCount is 1 or 2)
+                        {
+                            waveStream = new MemoryStream();
+                            var format = new WaveFormat(info.SamplesPerSecond, 16, bankEntry.ChannelCount);
+                            using (var writer = new WaveFileWriter(new NAudio.Utils.IgnoreDisposeStream(waveStream), format))
+                                ISACTVorbis.Decode(bankEntry, writer);
+                            waveStream.Position = 0;
+                            return waveStream;
+                        }
                         using var vorbis = new VorbisWaveReader(new MemoryStream(sampleData));
                         waveStream = new MemoryStream();
                         WaveFileWriter.WriteWavFileToStream(waveStream, vorbis.ToSampleProvider().ToWaveProvider16());

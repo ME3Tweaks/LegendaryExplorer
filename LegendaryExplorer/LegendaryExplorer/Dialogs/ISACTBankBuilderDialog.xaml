@@ -10,7 +10,7 @@
                 <ColumnDefinition Width="165"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -67,42 +67,38 @@
             <TextBox x:Name="OutputFolderBox" Grid.Row="4" Grid.Column="1" Margin="3" ToolTip="Output location for the compiled ICB and ISB."/>
             <Button Grid.Row="4" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseOutputFolder_Click" ToolTip="Select the output folder."/>
 
-            <Label Grid.Row="5" Content="BankBuilder.exe:" ToolTip="Official ISACT command-line bank compiler."/>
-            <TextBox x:Name="BankBuilderBox" Grid.Row="5" Grid.Column="1" Margin="3" ToolTip="Path to the official BankBuilder.exe."/>
-            <Button Grid.Row="5" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseBankBuilder_Click" ToolTip="Locate BankBuilder.exe."/>
-
-            <Label Grid.Row="6" Content="Stream packet (ms):" ToolTip="Streaming packet duration stored in the sample bank."/>
-            <TextBox x:Name="PacketSizeBox" Grid.Row="6" Grid.Column="1" Width="100" HorizontalAlignment="Left" Margin="3" Text="2500"
+            <Label Grid.Row="5" Content="Stream packet (ms):" ToolTip="Streaming packet duration stored in the sample bank."/>
+            <TextBox x:Name="PacketSizeBox" Grid.Row="5" Grid.Column="1" Width="100" HorizontalAlignment="Left" Margin="3" Text="2500"
                      ToolTip="LE1 dialogue banks commonly use 2500 ms."/>
-            <Label Grid.Row="7" Content="Vorbis quality:" ToolTip="Ogg Vorbis compression quality passed to BankBuilder."/>
-            <TextBox x:Name="QualityBox" Grid.Row="7" Grid.Column="1" Width="100" HorizontalAlignment="Left" Margin="3" Text="0.8"
+            <Label Grid.Row="6" Content="Vorbis quality:" ToolTip="Ogg Vorbis compression quality."/>
+            <TextBox x:Name="QualityBox" Grid.Row="6" Grid.Column="1" Width="100" HorizontalAlignment="Left" Margin="3" Text="0.8"
                      ToolTip="Compression quality from 0 to 1. LE1 commonly uses 0.8."/>
 
-            <CheckBox x:Name="NormalizeCheckBox" Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2" Margin="3,8" IsChecked="True"
+            <CheckBox x:Name="NormalizeCheckBox" Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Margin="3,8" IsChecked="True"
                       Content="Convert incompatible WAVs to signed 16-bit PCM automatically"
                       ToolTip="Converts unsupported WAV formats while preserving sample rate and channel count."/>
 
-            <Separator Grid.Row="9" Grid.ColumnSpan="3" Margin="0,8"/>
-            <CheckBox x:Name="CopyIsbCheckBox" Grid.Row="10" Grid.ColumnSpan="3" Margin="3"
+            <Separator Grid.Row="8" Grid.ColumnSpan="3" Margin="0,8"/>
+            <CheckBox x:Name="CopyIsbCheckBox" Grid.Row="9" Grid.ColumnSpan="3" Margin="3"
                       Content="Copy the finished ISB into a DLC Content folder"
                       ToolTip="Copies the external sample bank into the selected mod Content folder."/>
-            <Label Grid.Row="11" Content="DLC Content folder:" ToolTip="Usually DLC_MOD_Name/Content."/>
-            <TextBox x:Name="DlcContentBox" Grid.Row="11" Grid.Column="1" Margin="3" ToolTip="Destination folder for the external ISB."/>
-            <Button Grid.Row="11" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseDlcContent_Click" ToolTip="Select the DLC Content folder."/>
+            <Label Grid.Row="10" Content="DLC Content folder:" ToolTip="Usually DLC_MOD_Name/Content."/>
+            <TextBox x:Name="DlcContentBox" Grid.Row="10" Grid.Column="1" Margin="3" ToolTip="Destination folder for the external ISB."/>
+            <Button Grid.Row="10" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseDlcContent_Click" ToolTip="Select the DLC Content folder."/>
 
-            <Separator Grid.Row="12" Grid.ColumnSpan="3" Margin="0,8"/>
-            <CheckBox x:Name="PackageIntegrationCheckBox" Grid.Row="13" Grid.ColumnSpan="3" Margin="3" IsChecked="True"
+            <Separator Grid.Row="11" Grid.ColumnSpan="3" Margin="0,8"/>
+            <CheckBox x:Name="PackageIntegrationCheckBox" Grid.Row="12" Grid.ColumnSpan="3" Margin="3" IsChecked="True"
                       Content="Create or update BioSoundNodeWaveStreamingData in a package"
                       ToolTip="Writes the compiled ICB and stripped ISB metadata into the selected package export."/>
-            <Label Grid.Row="14" Content="Package file:" ToolTip="LE1 package containing the target streaming-data export."/>
-            <TextBox x:Name="DestinationPccBox" Grid.Row="14" Grid.Column="1" Margin="3" ToolTip="Package that will receive the new or rebuilt bank metadata."/>
-            <Button Grid.Row="14" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseDestinationPcc_Click" ToolTip="Select an LE1 PCC or UPK."/>
-            <Label Grid.Row="15" Content="BioStreamingData export:" ToolTip="Streaming-data export to update."/>
-            <ComboBox x:Name="StreamingDataComboBox" Grid.Row="15" Grid.Column="1" Grid.ColumnSpan="2" Margin="3"
+            <Label Grid.Row="13" Content="Package file:" ToolTip="LE1 package containing the target streaming-data export."/>
+            <TextBox x:Name="DestinationPccBox" Grid.Row="13" Grid.Column="1" Margin="3" ToolTip="Package that will receive the new or rebuilt bank metadata."/>
+            <Button Grid.Row="13" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseDestinationPcc_Click" ToolTip="Select an LE1 PCC or UPK."/>
+            <Label Grid.Row="14" Content="BioStreamingData export:" ToolTip="Streaming-data export to update."/>
+            <ComboBox x:Name="StreamingDataComboBox" Grid.Row="14" Grid.Column="1" Grid.ColumnSpan="2" Margin="3"
                       DisplayMemberPath="DisplayName" SelectedValuePath="UIndex"
                       ToolTip="Choose existing BioStreamingData. New builds can instead create one."/>
 
-            <StackPanel x:Name="ExistingIcbPanel" Grid.Row="16" Grid.ColumnSpan="3">
+            <StackPanel x:Name="ExistingIcbPanel" Grid.Row="15" Grid.ColumnSpan="3">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="165"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
                     <Label Content="Existing ICB (optional):" ToolTip="Optional override for the ICB embedded in the selected BioStreamingData."/>
@@ -112,10 +108,10 @@
                 </Grid>
             </StackPanel>
 
-            <Separator Grid.Row="17" Grid.ColumnSpan="3" Margin="0,8"/>
-            <TextBlock x:Name="StatusText" Grid.Row="18" Grid.ColumnSpan="3" Margin="3" TextWrapping="Wrap"/>
-            <ProgressBar x:Name="Progress" Grid.Row="19" Grid.ColumnSpan="3" Height="16" Margin="3" IsIndeterminate="True" Visibility="Collapsed"/>
-            <StackPanel x:Name="Actions" Grid.Row="20" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Separator Grid.Row="16" Grid.ColumnSpan="3" Margin="0,8"/>
+            <TextBlock x:Name="StatusText" Grid.Row="17" Grid.ColumnSpan="3" Margin="3" TextWrapping="Wrap"/>
+            <ProgressBar x:Name="Progress" Grid.Row="18" Grid.ColumnSpan="3" Height="16" Margin="3" IsIndeterminate="True" Visibility="Collapsed"/>
+            <StackPanel x:Name="Actions" Grid.Row="19" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
                 <Button x:Name="CancelButton" Width="90" Margin="3" Content="Cancel" Click="Cancel_Click" ToolTip="Cancel the current operation or close the dialog."/>
                 <Button x:Name="RunButton" Width="110" Margin="3" Content="Build" IsDefault="True" Click="Run_Click" ToolTip="Run the configured ISACT bank operation."/>
             </StackPanel>

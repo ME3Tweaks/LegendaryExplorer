@@ -1380,7 +1380,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             if (CurrentLoadedISACTEntry != null)
             {
-                // External ISB samples require BankBuilder rather than the embedded-audio replacement paths.
+                // External ISBs need refreshed package offsets after replacement.
                 await ReplaceExternalISBSample();
                 return;
             }
@@ -1448,27 +1448,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             string inputWave = audioDialog.FileName;
             try
             {
-                string bankBuilderPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-                    "ISACT", "ISACT SDK", "Win", "Bin", "BankBuilder.exe");
-                if (!File.Exists(bankBuilderPath))
-                {
-                    var builderDialog = new OpenFileDialog
-                    {
-                        Title = "Select BankBuilder.exe",
-                        Filter = "BankBuilder.exe|BankBuilder.exe|Executable (*.exe)|*.exe"
-                    };
-                    if (builderDialog.ShowDialog(Window.GetWindow(this)) != true)
-                        return;
-                    bankBuilderPath = builderDialog.FileName;
-                }
-
                 // Release the loaded ISB before replacing it on disk.
                 FreeAudioResources();
                 HostingControl.IsBusy = true;
                 HostingControl.BusyText = "Compiling and replacing ISACT sample";
                 var result = await Task.Run(() => ReplaceAndRefresh(bankPath, sampleIndex, sampleName,
-                    inputWave, bankBuilderPath, packages));
+                    inputWave, packages));
                 SoundplorerWPF.ReloadPublishedBanks(bankPath);
                 MessageBox.Show($"Replaced sample {result.SampleIndex}: {result.SampleName}\n\n" +
                     $"Refreshed {packages.Length} package(s). For any other packages using this ISB, use ISACT > Refresh streaming metadata.",
@@ -1486,7 +1471,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         }
 
         private static async Task<ISACTBankBuilder.SampleReplacementResult> ReplaceAndRefresh(
-            string bankPath, int sampleIndex, string sampleName, string inputWave, string bankBuilderPath, string[] packages)
+            string bankPath, int sampleIndex, string sampleName, string inputWave, string[] packages)
         {
             using var output = new ISACTBankOutput();
             output.TrackInput(bankPath);
@@ -1505,7 +1490,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 string stagedBank = Path.Combine(staging, Path.GetFileName(bankPath));
                 var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(
-                    bankPath, sampleIndex, normalizedWave, stagedBank, bankBuilderPath, expectedSampleName: sampleName);
+                    bankPath, sampleIndex, normalizedWave, stagedBank, expectedSampleName: sampleName);
                 output.AddFile(stagedBank, bankPath);
                 if (packages.Length > 0)
                     output.AddStreamingPackages(stagedBank, packages);
@@ -1522,10 +1507,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void ReplaceEmbeddedSoundNodeWave()
         {
-            //#if !DEBUG
-            //            MessageBox.Show("This feature is disabled due to stability issues, please check back later.");
-            //            return;
-            //#endif
             var replacementTarget = ExportInfoListBox.SelectedItem as ISACTListBankChunk;
             if (replacementTarget == null)
                 return;
@@ -1541,76 +1522,23 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             {
                 return;
             }
-            /*
-            if (conversionSettings == null)
+            try
             {
-                SoundReplaceOptionsDialog srod = new SoundReplaceOptionsDialog(Window.GetWindow(this), false, Pcc.Game);
-                if (srod.ShowDialog().Value)
-                {
-                    conversionSettings = srod.ChosenSettings;
-                }
-                else
-                {
-                    return; //user didn't choose any settings
-                }
-            }*/
+                var bin = ObjectBinary.From<SoundNodeWave>(CurrentLoadedExport);
+                var pair = ISACTHelper.GetPairedBanks(bin.RawData);
+                var sample = pair.ISBBank.GetAllBankChunks().OfType<ISACTListBankChunk>()
+                    .SingleOrDefault(x => x.ChunkDataStartOffset == replacementTarget.ChunkDataStartOffset);
+                if (sample == null)
+                    throw new InvalidDataException("Reload the bank and select the recording again.");
 
-            var quality = 0.8f; // Changable with UI?
-            var wavData = File.ReadAllBytes(d.FileName);
-
-            if (wavData.Length < 0x2E)
-            {
-                MessageBox.Show("The specified file is not a valid .wav file.");
-                return;
+                ISACTBankBuilder.ReplaceSampleFromWave(sample, d.FileName);
+                bin.RawData = ISACTHelper.SerializePairedBanks(pair);
+                CurrentLoadedExport.WriteBinary(bin);
             }
-
-            var oggData = ISACTHelperExtended.ConvertWaveToOgg(wavData, quality);
-            if (oggData == null)
+            catch (Exception exception)
             {
-                MessageBox.Show("An error occurred converting the file to .ogg.", "Error converting", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                MessageBox.Show(exception.Message, "ISACT replacement failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-#if DEBUG
-            // File.WriteAllBytes(@"C:\users\mgame\desktop\ogg.ogg", oggData);
-#endif
-
-            var bin = ObjectBinary.From<SoundNodeWave>(CurrentLoadedExport);
-            var isactBankPair = ISACTHelper.GetPairedBanks(bin.RawData);
-            using (var wfr = new WaveFileReader(new MemoryStream(wavData)))
-            {
-                var allChunks = isactBankPair.ISBBank.GetAllBankChunks();
-                // Find same bank chunk
-                var listChunk = allChunks.OfType<ISACTListBankChunk>().FirstOrDefault(x => x.ChunkDataStartOffset == replacementTarget.ChunkDataStartOffset);
-                if (listChunk == null)
-                {
-                    MessageBox.Show("Could not find original audio to replace! This is a bug.");
-                    return;
-                }
-
-                listChunk.GetChunk(DataBankChunk.FixedChunkTitle).RawData = oggData; // Update ogg data.
-
-                var c2Chunk = listChunk.GetChunk(CompressionInfoBankChunk.FixedChunkTitle) as CompressionInfoBankChunk;
-                c2Chunk.TotalSize = oggData.Length;
-                c2Chunk.CurrentFormat = CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS;
-                c2Chunk.TargetFormat = CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS;
-                c2Chunk.CompressionQuality = quality;
-
-                var sinfChunk = listChunk.GetChunk(SampleInfoBankChunk.FixedChunkTitle) as SampleInfoBankChunk;
-                sinfChunk.TimeLength = (int)wfr.TotalTime.TotalMilliseconds;
-                sinfChunk.ByteLength = (int)wfr.Length; // Appears to be the size of the original WAV data segment, maybe this is the size of the buffer
-                // it will need to allocate for decompressed sample data
-                sinfChunk.BufferOffset = 0; // Pretty sure this is always zero
-                sinfChunk.BitsPerSample = (ushort)wfr.WaveFormat.BitsPerSample;
-                sinfChunk.SamplesPerSecond = wfr.WaveFormat.SampleRate;
-
-                var channelChunk = listChunk.GetChunk(ChannelBankChunk.FixedChunkTitle) as ChannelBankChunk;
-                channelChunk.ChannelCount = wfr.WaveFormat.Channels;
-                // Not sure if other data needs to be updated here.
-
-            }
-
-            bin.RawData = ISACTHelper.SerializePairedBanks(isactBankPair);
-            CurrentLoadedExport.WriteBinary(bin);
         }
 
         private async void ReplaceEmbeddedWEMFromWave(string sourceFile = null, WwiseConversionSettingsPackage conversionSettings = null)

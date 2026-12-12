@@ -438,15 +438,162 @@ public class ISACTBankBuilderTests
     }
 
     [TestMethod]
-    [DataRow("1 Error and 0 Warnings")]
-    [DataRow("0 Errors and 1 Warning")]
-    [DataRow("2 Errors and 3 Warnings")]
-    [DataRow("Errors: 0 Warnings: 10")]
-    [DataRow("Error: missing sample\r\n0 Errors and 0 Warnings")]
-    public void ValidateBuilderLog_RejectsMixedCounts(string log)
+    public void SoundTracks_RoundTripAllThirtyTwoSends()
     {
-        Assert.ThrowsExactly<InvalidOperationException>(() => ISACTBankBuilder.ValidateBuilderLog(log));
-        ISACTBankBuilder.ValidateBuilderLog("0 Errors and 0 Warnings\r\nNo warnings");
+        var track = new ISACTSoundTrack
+        {
+            Orientation = new ISACTOrientation(),
+            SendEnable = Enumerable.Range(0, 32).ToArray(),
+            MinSend = Enumerable.Repeat(0.1f, 32).ToArray(),
+            MaxSend = Enumerable.Repeat(0.2f, 32).ToArray(),
+            MinSendHF = Enumerable.Repeat(0.5f, 32).ToArray(),
+            MaxSendHF = Enumerable.Repeat(1f, 32).ToArray()
+        };
+        var tracks = new SoundEventSoundTracks { ChunkName = "sndt", SoundTracks = [track] };
+        using var bytes = new MemoryStream();
+        tracks.Write(bytes);
+        Assert.AreEqual(8L + 728, bytes.Length);
+        bytes.Position = 8;
+        var read = new SoundEventSoundTracks(728, bytes, null);
+        using var rebuilt = new MemoryStream();
+        read.Write(rebuilt);
+        CollectionAssert.AreEqual(bytes.ToArray(), rebuilt.ToArray());
+    }
+
+    [TestMethod]
+    public void EmbeddedReplacement_EncodesPcmAndRejectsDamagedAudio()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            using var input = TestData.GetTestDataStream("isb", "le1_batarian_24.isb");
+            var bank = new ISACTBank(input);
+            var sample = Samples(bank).First();
+            string name = sample.TitleInfo.Value;
+            string wav = Path.Combine(directory, "replacement.wav");
+            WritePcmWave(wav, 12000);
+            ISACTBankBuilder.ReplaceSampleFromWave(sample, wav);
+            Assert.AreEqual(name, sample.TitleInfo.Value);
+            using var exported = AudioStreamHelper.GetWaveStreamFromISBEntry(sample, forceReturnWaveData: true);
+            using var reader = new NAudio.Wave.WaveFileReader(exported);
+            Assert.AreEqual(12000L, reader.SampleCount);
+            sample.SampleData[^1] ^= 1;
+            Assert.ThrowsExactly<InvalidDataException>(() => ISACTVorbis.Decode(sample, Stream.Null));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [TestMethod]
+    [DataRow(1, 48000, 48)]
+    [DataRow(2, 44100, 8192)]
+    [DataRow(1, 44100, 44101)]
+    public async Task BuildFinal_RoundTripsVorbisAndStreamingOffsets(int channels, int rate, int frames)
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            string wave = Path.Combine(directory, "VO_100.wav");
+            WritePcmWave(wave, frames, (ushort)channels, (uint)rate);
+            var files = await ISACTBankBuilder.BuildFinalBanksFromWavFolder(directory, directory, "test",
+                streamPacketMilliseconds: 1234, compressionQuality: 0.65f, sampleBankName: "test_FR");
+            var pair = ReadFinal(files);
+            var sample = Samples(pair.ISBBank).Single();
+            Assert.AreEqual(2, files.EventMappings.Count);
+            Assert.AreEqual(1234, pair.ISBBank.BankChunks.OfType<IntBankChunk>().Single(x => x.ChunkName == "stri").Value);
+            Assert.AreEqual(channels, sample.ChannelCount);
+            Assert.AreEqual(rate, sample.SampleInfo.SamplesPerSecond);
+            Assert.AreEqual(channels * frames * 2, sample.SampleInfo.ByteLength);
+            Assert.IsNull(sample.GetChunk("path"));
+            Assert.AreEqual(2, pair.ICBBank.GetAllBankChunks().OfType<SoundEventSoundTracksFour>().Count());
+            var compression = sample.CompressionInfo;
+            Assert.AreEqual(CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS, compression.CurrentFormat);
+            Assert.AreEqual(compression.CurrentFormat, compression.TargetFormat);
+            Assert.AreEqual(0.65f, compression.CompressionQuality);
+            Assert.AreEqual(0, compression.PacketSize);
+            Assert.AreEqual(0f, compression.CompressionRatio);
+            Assert.AreEqual(sample.SampleData.Length, compression.TotalSize);
+            Assert.IsTrue(sample.SampleData.AsSpan().StartsWith("OggS"u8));
+            if (frames == 48) Assert.IsTrue(sample.SampleData.Length > new FileInfo(wave).Length);
+            using var decoded = new MemoryStream();
+            ISACTVorbis.Decode(sample, decoded);
+            Assert.AreEqual((long)sample.SampleInfo.ByteLength, decoded.Length);
+            Assert.IsTrue(decoded.ToArray().Any(value => value != 0));
+
+            using var package = MEPackageHandler.CreateMemoryEmptyPackage(Path.Combine(directory, "Test.pcc"), MEGame.LE1);
+            var export = ISACTHelper.CreateSoundNodeWaveStreamingData(package, "test", files.ICBPath, files.ISBPath, MELocalization.FRA);
+            var embedded = export.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair;
+            CollectionAssert.AreEqual(Serialize(pair.ICBBank), Serialize(embedded.ICBBank));
+            var metadata = Samples(embedded.ISBBank).Single();
+            Assert.IsNull(metadata.SampleData);
+            Assert.AreEqual((uint)sample.GetChunk("data").ChunkDataStartOffset, metadata.SampleOffset);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [TestMethod]
+    public async Task AppendAndReplace_InPlace_PreserveOtherSamplesAndLinks()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            string firstWave = Path.Combine(directory, "VO_101.wav");
+            WritePcmWave(firstWave, 2048);
+            var files = await ISACTBankBuilder.BuildFinalBanksFromWavFolder(directory, directory, "test", 1800);
+            var original = Samples(ReadFinal(files).ISBBank).Single().SampleData;
+            string add = Directory.CreateDirectory(Path.Combine(directory, "append")).FullName;
+            WritePcmWave(Path.Combine(add, "VO_102.wav"), 256);
+            await ISACTBankBuilder.AppendFinalBanksFromWavFolder(files.ICBPath, files.ISBPath, add, directory);
+            var appended = ReadFinal(files);
+            var before = Samples(appended.ISBBank);
+            Assert.AreEqual(2, before.Length);
+            CollectionAssert.AreEqual(original, before[0].SampleData);
+
+            string replacement = Path.Combine(directory, "new take.wav");
+            WritePcmWave(replacement, 44100, 2);
+            await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(files.ISBPath, 0, replacement, files.ISBPath,
+                expectedSampleName: "VO_101.wav");
+            var replaced = ReadFinal(files);
+            var after = Samples(replaced.ISBBank);
+            Assert.AreEqual("VO_101.wav", after[0].TitleInfo.Value);
+            Assert.AreEqual(2, after[0].ChannelCount);
+            ISACTVorbis.Decode(after[0], Stream.Null);
+            CollectionAssert.AreEqual(before[1].SampleData, after[1].SampleData);
+            Assert.AreNotEqual(before[1].GetChunk("data").ChunkDataStartOffset, after[1].GetChunk("data").ChunkDataStartOffset);
+            CollectionAssert.AreEqual(Serialize(appended.ICBBank), Serialize(replaced.ICBBank));
+            Assert.AreEqual(1800, replaced.ISBBank.BankChunks.OfType<IntBankChunk>().Single(x => x.ChunkName == "stri").Value);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [TestMethod]
+    public async Task BuildFinal_LoopingMusic_CancellationAndInvalidQualityDoNotPublish()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            WritePcmWave(Path.Combine(directory, "mus_theme.wav"), 8193, 2, 48000);
+            Task<ISACTBankBuilder.FinalBankFiles> Build(float quality, CancellationToken token = default) =>
+                ISACTBankBuilder.BuildFinalBanksFromWavFolder(directory, directory, "mus_bank", 2000, quality, token,
+                    authoringMode: ISACTBankBuilder.AuthoringMode.Music, createLoopingMusicQueue: true);
+            var files = await Build(0.8f);
+            Assert.AreEqual(1, ReadFinal(files).ICBBank.BankChunks.OfType<ISACTListBankChunk>().Count(x => x.ObjectType == "sdqu"));
+            var original = File.ReadAllBytes(files.ISBPath);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => Build(0.5f, new CancellationToken(true)));
+            await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => Build(float.NaN));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(files.ISBPath));
+            Assert.AreEqual(3, Directory.GetFiles(directory).Length);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static ISACTListBankChunk[] Samples(ISACTBank bank) =>
+        bank.GetAllBankChunks().OfType<ISACTListBankChunk>().Where(item => item.ObjectType == "samp").ToArray();
+
+    private static ISACTBankPair ReadFinal(ISACTBankBuilder.FinalBankFiles files)
+    {
+        using var icb = File.OpenRead(files.ICBPath);
+        using var isb = File.OpenRead(files.ISBPath);
+        return new ISACTBankPair { ICBBank = new ISACTBank(icb), ISBBank = new ISACTBank(isb) };
     }
 
     [TestMethod]
@@ -660,7 +807,7 @@ public class ISACTBankBuilderTests
             byte[] original = File.ReadAllBytes(files.ISBPath);
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
                 ISACTBankBuilder.ReplaceFinalBankSampleFromWave(files.ISBPath, 0, wav, files.ISBPath,
-                    Path.Combine(directory, "absent.exe"), expectedSampleName: "VO_200.wav"));
+                    expectedSampleName: "VO_200.wav"));
             CollectionAssert.AreEqual(original, File.ReadAllBytes(files.ISBPath));
         }
         finally
@@ -812,13 +959,13 @@ public class ISACTBankBuilderTests
     /// <summary>
     /// Writes a deterministic mono PCM16 WAV fixture without relying on external audio files.
     /// </summary>
-    private static void WritePcmWave(string path, int frameCount)
+    private static void WritePcmWave(string path, int frameCount, ushort channels = 1, uint sampleRate = 44100)
     {
-        const ushort channels = 1;
         const ushort bitsPerSample = 16;
-        const uint sampleRate = 44100;
-        const ushort blockAlign = channels * (bitsPerSample / 8);
+        ushort blockAlign = (ushort)(channels * (bitsPerSample / 8));
         byte[] pcm = new byte[frameCount * blockAlign];
+        for (int i = 0; i < pcm.Length / 2; i++)
+            BitConverter.TryWriteBytes(pcm.AsSpan(i * 2), (short)(16000 * Math.Sin(i * 0.2)));
 
         using var stream = File.Create(path);
         using var writer = new BinaryWriter(stream);

@@ -86,11 +86,6 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         AuthoringModeComboBox.ItemsSource = AuthoringModes;
         AuthoringModeComboBox.SelectedIndex = 0;
 
-        string defaultBuilder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            "ISACT", "ISACT SDK", "Win", "Bin", "BankBuilder.exe");
-        if (File.Exists(defaultBuilder)) BankBuilderBox.Text = defaultBuilder;
-
         // Build and rebuild share the form; only rebuild exposes existing-bank inputs.
         bool rebuild = mode == ISACTBankBuildMode.Rebuild;
         ExistingBankPanel.Visibility = rebuild ? Visibility.Visible : Visibility.Collapsed;
@@ -155,10 +150,6 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         if (string.IsNullOrWhiteSpace(OutputFolderBox.Text)) OutputFolderBox.Text = Path.GetDirectoryName(path);
     }
 
-    /// <summary>Selects the external ISACT BankBuilder executable.</summary>
-    private void BrowseBankBuilder_Click(object sender, RoutedEventArgs e) =>
-        SetFile(BankBuilderBox, "BankBuilder.exe|BankBuilder.exe|Executable (*.exe)|*.exe", "Select BankBuilder.exe");
-
     /// <summary>
     /// Selects an LE1 package and loads its localization and streaming-data exports.
     /// </summary>
@@ -221,7 +212,6 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         string wavFolder = WavFolderBox.Text;
         string outputFolder = OutputFolderBox.Text;
         string bankName = BankNameBox.Text;
-        string bankBuilder = BankBuilderBox.Text;
         string existingIsb = ExistingIsbBox.Text;
         string existingIcb = ExistingIcbBox.Text;
         string package = DestinationPccBox.Text;
@@ -263,8 +253,8 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
                 string built = Path.Combine(staging, "built");
                 var result = rebuild
                     ? await ISACTBankBuilder.AppendFinalBanksFromWavFolder(existingIcb, existingIsb, input,
-                        built, bankBuilder, packet, quality, cancellationToken: token, authoringMode: mode)
-                    : await ISACTBankBuilder.BuildFinalBanksFromWavFolder(input, built, bankName, bankBuilder,
+                        built, packet, quality, cancellationToken: token, authoringMode: mode)
+                    : await ISACTBankBuilder.BuildFinalBanksFromWavFolder(input, built, bankName,
                         packet, quality, cancellationToken: token, sampleBankName: sampleName,
                         authoringMode: mode, createLoopingMusicQueue: loop);
 
@@ -300,7 +290,6 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         if (!Directory.Exists(WavFolderBox.Text)) throw new DirectoryNotFoundException("Select a valid WAV source folder.");
         if (string.IsNullOrWhiteSpace(OutputFolderBox.Text)) throw new InvalidDataException("Select an output folder.");
         if (string.IsNullOrWhiteSpace(BankNameBox.Text)) throw new InvalidDataException("Enter a bank name.");
-        if (!File.Exists(BankBuilderBox.Text)) throw new FileNotFoundException("Select BankBuilder.exe.", BankBuilderBox.Text);
         if (!int.TryParse(PacketSizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int packet) || packet < 0)
             throw new InvalidDataException("Stream packet size must be a non-negative integer.");
         if (!float.TryParse(QualityBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float quality) || !float.IsFinite(quality) || quality is < 0 or > 1)

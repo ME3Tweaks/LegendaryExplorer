@@ -539,19 +539,6 @@
 	</Target>
 
 	<ItemGroup>
-		<!--These are for encoding ogg - used by ISACTHelper.dll -->
-		<ContentWithTargetPath Include="Libraries\ogg.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>ogg.dll</TargetPath>
-		</ContentWithTargetPath>
-		<ContentWithTargetPath Include="Libraries\vorbis.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>vorbis.dll</TargetPath>
-		</ContentWithTargetPath>
-		<ContentWithTargetPath Include="Libraries\vorbisenc.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>vorbisenc.dll</TargetPath>
-		</ContentWithTargetPath>
 		<ContentWithTargetPath Include="Libraries\HLSLDecompiler.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<TargetPath>HLSLDecompiler.dll</TargetPath>

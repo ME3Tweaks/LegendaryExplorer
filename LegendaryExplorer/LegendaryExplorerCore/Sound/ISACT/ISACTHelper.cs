@@ -1781,11 +1781,13 @@ public class SoundEventSoundTracks : BankChunk
         ChunkName = FixedChunkTitle;
         ChunkDataStartOffset = inStream.Position;
         SoundTracks = new List<ISACTSoundTrack>();
-        int numEntriesInArray = 4; // BioWare seems to have capped this to 4 slots instead of ISACT's max of 32
-        var numTracksToRead = dataSize / 728; // Struct size of a track is 768 in this chunk
+        // Unlike the 4-send sdtf layout, sndt stores 32 values per array.
+        // Some shipped banks use nonzero values in the remaining slots.
+        const int numEntriesInArray = 32;
+        if (dataSize % 728 != 0) throw new InvalidDataException("Invalid sndt track length.");
+        int numTracksToRead = dataSize / 728;
         for (int i = 0; i < numTracksToRead; i++)
         {
-            var startPos = inStream.Position;
             ISACTSoundTrack st = new ISACTSoundTrack();
             st.BufferIndex = inStream.ReadUInt32();
             st.PathIndex = inStream.ReadUInt32();
@@ -1810,24 +1812,13 @@ public class SoundEventSoundTracks : BankChunk
             st.MaxSendHF = new float[numEntriesInArray];
 
             for (int j = 0; j < numEntriesInArray; j++) { st.SendEnable[j] = inStream.ReadInt32(); }
-            inStream.Skip(28 * sizeof(int)); // long in cpp - Remaining bytes are garbage
             for (int j = 0; j < numEntriesInArray; j++) { st.MinSend[j] = inStream.ReadFloat(); }
-            inStream.Skip(28 * sizeof(float)); // Remaining bytes are garbage
             for (int j = 0; j < numEntriesInArray; j++) { st.MaxSend[j] = inStream.ReadFloat(); }
-            inStream.Skip(28 * sizeof(float)); // Remaining bytes are garbage
             for (int j = 0; j < numEntriesInArray; j++) { st.MinSendHF[j] = inStream.ReadFloat(); }
-            inStream.Skip(28 * sizeof(float)); // Remaining bytes are garbage
             for (int j = 0; j < numEntriesInArray; j++) { st.MaxSendHF[j] = inStream.ReadFloat(); }
-            inStream.Skip(28 * sizeof(float)); // Remaining bytes are garbage
 
             st.Flags = inStream.ReadUInt32();
 
-            var endPos = inStream.Position;
-            var diff = endPos - startPos;
-            if (diff != 728)
-            {
-
-            }
             SoundTracks.Add(st);
         }
     }
@@ -1867,15 +1858,15 @@ public class SoundEventSoundTracks : BankChunk
             outStream.WriteFloat(st.MaxDirectHF);
 
             for (int j = 0; j < st.SendEnable.Length; j++) { outStream.WriteInt32(st.SendEnable[j]); }
-            outStream.WriteZeros(28 * sizeof(float));
+            outStream.WriteZeros((32 - st.SendEnable.Length) * sizeof(float));
             for (int j = 0; j < st.MinSend.Length; j++) { outStream.WriteFloat(st.MinSend[j]); }
-            outStream.WriteZeros(28 * sizeof(float));
+            outStream.WriteZeros((32 - st.MinSend.Length) * sizeof(float));
             for (int j = 0; j < st.MaxSend.Length; j++) { outStream.WriteFloat(st.MaxSend[j]); }
-            outStream.WriteZeros(28 * sizeof(float));
+            outStream.WriteZeros((32 - st.MaxSend.Length) * sizeof(float));
             for (int j = 0; j < st.MinSendHF.Length; j++) { outStream.WriteFloat(st.MinSendHF[j]); }
-            outStream.WriteZeros(28 * sizeof(float));
+            outStream.WriteZeros((32 - st.MinSendHF.Length) * sizeof(float));
             for (int j = 0; j < st.MaxSendHF.Length; j++) { outStream.WriteFloat(st.MaxSendHF[j]); }
-            outStream.WriteZeros(28 * sizeof(float));
+            outStream.WriteZeros((32 - st.MaxSendHF.Length) * sizeof(float));
             outStream.WriteUInt32(st.Flags);
         }
 
