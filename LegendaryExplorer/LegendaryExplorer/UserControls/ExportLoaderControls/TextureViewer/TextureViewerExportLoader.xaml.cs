@@ -22,6 +22,7 @@ using LegendaryExplorer.UserControls.ExportLoaderControls.TextureViewer;
 using LegendaryExplorer.UserControls.Interfaces;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.GameFilesystem;
+using LegendaryExplorerCore.Gammtek;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Textures;
@@ -30,6 +31,8 @@ using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.Classes;
 using Microsoft.Win32;
 using Image = LegendaryExplorerCore.Textures.Image;
+using UnrealTexture2D = LegendaryExplorerCore.Unreal.Classes.Texture2D;
+using TexturePixelFormat = LegendaryExplorerCore.Textures.PixelFormat;
 using LegendaryExplorerCore.Helpers;
 using SharpDX.Direct3D11;
 using LegendaryExplorer.Misc;
@@ -45,8 +48,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         private TextureRenderContext TextureContext { get; } = new TextureRenderContext();
         public ObservableCollectionExtended<Texture2DMipInfo> MipList { get; } = new ObservableCollectionExtended<Texture2DMipInfo>();
         private string CurrentLoadedFormat;
-        private string CurrentLoadedCacheName;
-        private string CurrentLoadedBasePackageName;
+        private PackageCache cubemapFacePackages;
+
+        private sealed record CubemapFace(int Slice, string Label, ObjectProperty Reference);
+
+        private static readonly string[] CubemapFaceLabels = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
 
         //public ObservableCollectionExtended<string> AvailableTFCNames { get; } = new ObservableCollectionExtended<string>();
 
@@ -244,6 +250,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             LoadCommands();
             InitializeComponent();
             this.PreviewRenderer.Context = this.TextureContext;
+            TextureContext.ViewChanged += RequestRender;
             this.TextureContext.BackgroundColor = new Vector4(0.5f, 0.5f, 0.5f, 1.0f);
             this.PreviewRenderer.Loaded += RendererLoaded;
             this.PreviewRenderer.Unloaded += RendererUnloaded;
@@ -263,7 +270,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void RendererLoaded(object sender, RoutedEventArgs e)
         {
-            MipList_SelectedItemChanged(sender, null);
+            if (TextureContext.ViewMode == CubemapView.Face)
+                MipList_SelectedItemChanged(sender, null);
+            else if (TextureContext.Texture == null)
+                LoadCubemapPreview();
+
             RequestRender();
             if (Parent is TabItem { Parent: TabControl tc })
             {
@@ -273,6 +284,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void RendererUnloaded(object sender, RoutedEventArgs e)
         {
+            TextureContext.LostMouseFocus();
+            PreviewRenderer.SyncMouseCapture();
             if (Parent is TabItem { Parent: TabControl tc })
             {
                 tc.SelectionChanged -= TextureViewer_HostingTabSelectionChanged;
@@ -313,7 +326,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private bool CanReplaceTexture()
         {
-            return CurrentLoadedExport != null && CurrentLoadedExport.FileRef.CanReconstruct() && !ViewerModeOnly;
+            return !ViewerModeOnly && CurrentLoadedExport?.IsTexture() == true && CurrentLoadedExport.FileRef.CanReconstruct();
         }
 
         private void ReplaceFromFile()
@@ -469,6 +482,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void ExportToPNG()
         {
+            var export = ((Texture2DMipInfo)Mips_ListBox.SelectedItem).Export;
             SaveFileDialog d = new SaveFileDialog
             {
 #if WINDOWS
@@ -476,11 +490,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 #else
                 Filter = "PNG files|*.png",
 #endif
-                FileName = CurrentLoadedExport.ObjectName.Instanced + ".png"
+                FileName = export.ObjectName.Instanced + ".png"
             };
             if (d.ShowDialog() == true)
             {
-                LegendaryExplorerCore.Unreal.Classes.Texture2D t2d = new LegendaryExplorerCore.Unreal.Classes.Texture2D(CurrentLoadedExport);
+                LegendaryExplorerCore.Unreal.Classes.Texture2D t2d = new LegendaryExplorerCore.Unreal.Classes.Texture2D(export);
 #if WINDOWS
                 t2d.ExportToFile(d.FileName);
 #else
@@ -498,7 +512,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             return false;
         }
 
-        public override bool CanParse(ExportEntry exportEntry) => !exportEntry.IsDefaultObject && exportEntry.IsTexture();
+        public override bool CanParse(ExportEntry exportEntry) =>
+            !exportEntry.IsDefaultObject && (exportEntry.IsTexture() || exportEntry.ClassName == "TextureCube");
 
         public override void PopOut()
         {
@@ -514,96 +529,184 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public override void LoadExport(ExportEntry exportEntry)
         {
-            TextureContext.Texture = null;
-            TextureCachePath = null;
-            TextureCacheToolTip = null;
+            UnloadExport();
+            CurrentLoadedExport = exportEntry;
             try
             {
-                MipList.ClearEx();
-                PropertyCollection properties = exportEntry.GetProperties();
-                var format = properties.GetProp<EnumProperty>("Format");
-                var cache = properties.GetProp<NameProperty>("TextureFileCacheName");
-                if (cache != null)
+                if (exportEntry.ClassName == "TextureCube")
                 {
-                    CurrentLoadedCacheName = cache.Value.Name;
+                    LoadCubemap(exportEntry);
                 }
-
-                var neverStream = properties.GetProp<BoolProperty>("NeverStream") ?? false;
-
-                //Populate list first in event loading fails, so user has way to still try to fix texture.
-                if (cache != null)
+                else
                 {
-                    TextureCacheName = cache.Value.Instanced;
-                }
-
-                List<Texture2DMipInfo> mips = LegendaryExplorerCore.Unreal.Classes.Texture2D.GetTexture2DMipInfos(exportEntry, CurrentLoadedCacheName);
-                CurrentLoadedExport = exportEntry;
-
-                if (mips.Any())
-                {
-                    var topmip = mips.FirstOrDefault(x => x.storageType != StorageTypes.empty);
-
-                    // Some textures list a tfc but are stored locally still
-                    // so the tfc is never actually used
-
-                    if (topmip is { storageType: StorageTypes.pccLZO or StorageTypes.pccZlib or StorageTypes.pccOodle or StorageTypes.pccUnc })
-                    {
-                        TextureCacheName = "Package stored";
-                    }
-
-                    if (cache == null && exportEntry.Game > MEGame.ME1)
-                    {
-                        TextureCacheName = "Package stored";
-                    }
-
-                    // ME1's external mips are in texture packages, and the cache label isn't shown for it
-                    var externalMip = mips.Find(x => x.storageType != StorageTypes.empty && ((int)x.storageType & (int)StorageFlags.externalFile) != 0);
-                    if (externalMip != null && exportEntry.Game != MEGame.ME1)
-                    {
-                        // Resolved the way the mips are read, so this is the file they come from
-                        TextureCachePath = LegendaryExplorerCore.Unreal.Classes.Texture2D.FindTextureArchive(exportEntry.Game, externalMip.TextureCacheName, null, null, exportEntry.FileRef.FilePath);
-                        TextureCacheToolTip = TextureCachePath ?? $"{externalMip.TextureCacheName}.tfc was not found on disk"
-                            + (exportEntry.Game == MEGame.ME3 ? "; it may be read from an official DLC's SFAR" : "");
-                    }
-
-                    if (exportEntry.FileRef.Game == MEGame.ME1)
-                    {
-                        string baseName = exportEntry.FileRef.FollowLink(exportEntry.idxLink).Split('.')[0].ToUpper();
-                        if (mips.Exists(s => s.storageType == StorageTypes.extLZO) ||
-                            mips.Exists(s => s.storageType == StorageTypes.extZlib) ||
-                            mips.Exists(s => s.storageType == StorageTypes.extUnc))
-                        {
-                            CurrentLoadedBasePackageName = baseName;
-                        }
-                        else
-                        {
-                            if (baseName != "" && !neverStream)
-                            {
-                                List<string> gameFiles =
-                                    MEDirectories.EnumerateGameFiles(MEGame.ME1, ME1Directory.DefaultGamePath);
-                                if (gameFiles.Exists(s =>
-                                    Path.GetFileNameWithoutExtension(s).ToUpperInvariant() == baseName))
-                                {
-                                    CurrentLoadedBasePackageName = baseName;
-                                }
-                            }
-                        }
-                    }
-
-                    CurrentLoadedFormat = format.Value.Name;
-                    MipList.ReplaceAll(mips);
-                    TextureCRC = LegendaryExplorerCore.Unreal.Classes.Texture2D.GetTextureCRC(exportEntry);
-                    if (Settings.TextureViewer_AutoLoadMip || ViewerModeOnly || IsPoppedOut)
-                    {
-                        Mips_ListBox.SelectedIndex = MipList.IndexOf(topmip);
-                    }
+                    LoadTexture2D(exportEntry);
                 }
             }
             catch (Exception e)
             {
-                //Error loading texture
-                CannotShowTextureText = e.Message;
+                ShowPreviewMessage(e.Message);
             }
+        }
+
+        private void LoadCubemap(ExportEntry cube)
+        {
+            var lazyPackage = cube.FileRef as ILazyLoadPackage;
+            lazyPackage?.LoadExport(cube);
+            var properties = cube.GetProperties();
+            var faceProperties = RenderContextExtensions.CubemapFaceProperties;
+            var faces = new List<CubemapFace>(faceProperties.Length);
+            for (int slice = 0; slice < faceProperties.Length; slice++)
+            {
+                var reference = properties.GetProp<ObjectProperty>(faceProperties[slice]);
+                if (reference?.ResolveToEntry(cube.FileRef) is not { } entry || !entry.IsTexture())
+                    continue;
+
+                if (entry is ExportEntry face)
+                    lazyPackage?.LoadExport(face);
+
+                faces.Add(new CubemapFace(slice, CubemapFaceLabels[slice], reference));
+            }
+
+            CubemapFaceSelector.ItemsSource = faces;
+            CubemapFaceSelector.SelectedIndex = faces.Count > 0 ? 0 : -1;
+            CubemapOptions.Visibility = Visibility.Visible;
+            UpdateCubemapView();
+        }
+
+        private void CubemapViewSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            e.Handled = true;
+            if (CubemapOptions?.Visibility == Visibility.Visible)
+                UpdateCubemapView();
+        }
+
+        private void UpdateCubemapView()
+        {
+            var previousView = TextureContext.ViewMode;
+            var view = (CubemapView)CubemapViewSelector.SelectedIndex;
+            TextureContext.ViewMode = view;
+            PreviewRenderer.SyncMouseCapture();
+            CubemapFaceSelector.Visibility = view == CubemapView.Face && CubemapFaceSelector.HasItems ? Visibility.Visible : Visibility.Collapsed;
+            MipPanel.Visibility = view == CubemapView.Face ? Visibility.Visible : Visibility.Collapsed;
+            ScaleComboBox.Visibility = view == CubemapView.Sphere ? Visibility.Collapsed : Visibility.Visible;
+            CubemapDragHint.Visibility = view == CubemapView.Sphere ? Visibility.Visible : Visibility.Collapsed;
+
+            if (view == CubemapView.Face)
+            {
+                LoadSelectedCubemapFace();
+            }
+            else if (previousView == CubemapView.Face || TextureContext.Texture == null)
+            {
+                ClearMipPreview();
+                LoadCubemapPreview();
+            }
+            RequestRender();
+        }
+
+        private void CubemapFaceSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            e.Handled = true;
+            if (CubemapOptions.Visibility == Visibility.Visible && TextureContext.ViewMode == CubemapView.Face)
+                LoadSelectedCubemapFace();
+        }
+
+        private ExportEntry ResolveCubemapFace(CubemapFace face)
+        {
+            if (face.Reference.Value < 0)
+                cubemapFacePackages ??= new PackageCache("Texture Viewer cubemap faces");
+
+            return face.Reference.ResolveToExport(CurrentLoadedExport.FileRef, cubemapFacePackages)
+                ?? throw new InvalidDataException($"Could not resolve cubemap face {face.Label}.");
+        }
+
+        private void LoadSelectedCubemapFace()
+        {
+            ClearMipPreview();
+            if (CubemapFaceSelector.SelectedItem is not CubemapFace face)
+            {
+                ShowPreviewMessage("This cubemap has no referenced texture faces.");
+                return;
+            }
+
+            try
+            {
+                LoadTexture2D(ResolveCubemapFace(face));
+            }
+            catch (Exception ex)
+            {
+                ShowPreviewMessage(ex.Message);
+            }
+        }
+
+        private void LoadCubemapPreview()
+        {
+            if (!TextureContext.IsReady)
+                return;
+
+            try
+            {
+                var faces = new Fixed6<UnrealTexture2D>();
+                if (CubemapFaceSelector.Items.Count != faces.Length)
+                    throw new InvalidDataException("The cross and sphere views require six cubemap faces.");
+
+                foreach (CubemapFace face in CubemapFaceSelector.Items)
+                {
+                    faces[face.Slice] = new UnrealTexture2D(ResolveCubemapFace(face));
+                }
+                var (texture, _, _) = TextureContext.LoadUnrealCubemapFaces(faces, CurrentLoadedExport.InstancedFullPath, useSrgbViews: false);
+                TextureContext.Texture = texture;
+                SetNormalReconstruction(Image.getPixelFormatType(faces[0].TextureFormat));
+                ShowPreviewMessage(null);
+            }
+            catch (Exception ex)
+            {
+                TextureContext.Texture = null;
+                ShowPreviewMessage(ex.Message);
+            }
+        }
+
+        private void LoadTexture2D(ExportEntry exportEntry)
+        {
+            PropertyCollection properties = exportEntry.GetProperties();
+            var format = properties.GetProp<EnumProperty>("Format");
+            var cache = properties.GetProp<NameProperty>("TextureFileCacheName");
+            TextureCacheName = cache?.Value.Instanced;
+
+            List<Texture2DMipInfo> mips = LegendaryExplorerCore.Unreal.Classes.Texture2D.GetTexture2DMipInfos(exportEntry, cache?.Value.Name);
+            var topMip = mips.FirstOrDefault(x => x.storageType != StorageTypes.empty);
+            CurrentLoadedFormat = format?.Value.Name;
+            MipList.ReplaceAll(mips);
+            if (topMip == null)
+            {
+                ShowPreviewMessage("This texture has no non-empty mips.");
+                return;
+            }
+
+            // Some textures name a TFC even though their mips are stored in the package.
+            if (topMip is { storageType: StorageTypes.pccLZO or StorageTypes.pccZlib or StorageTypes.pccOodle or StorageTypes.pccUnc }
+                || (cache == null && exportEntry.Game > MEGame.ME1))
+            {
+                TextureCacheName = "Package stored";
+            }
+
+            // ME1's external mips are in texture packages, and the cache label isn't shown for it.
+            var externalMip = mips.Find(x => x.storageType != StorageTypes.empty && ((int)x.storageType & (int)StorageFlags.externalFile) != 0);
+            if (externalMip != null && exportEntry.Game != MEGame.ME1)
+            {
+                TextureCachePath = LegendaryExplorerCore.Unreal.Classes.Texture2D.FindTextureArchive(exportEntry.Game, externalMip.TextureCacheName, null, null, exportEntry.FileRef.FilePath);
+                TextureCacheToolTip = TextureCachePath ?? $"{externalMip.TextureCacheName}.tfc was not found on disk"
+                    + (exportEntry.Game == MEGame.ME3 ? "; it may be read from an official DLC's SFAR" : "");
+            }
+
+            if (CurrentLoadedFormat == null)
+            {
+                ShowPreviewMessage("This texture has no pixel format.");
+                return;
+            }
+
+            TextureCRC = LegendaryExplorerCore.Unreal.Classes.Texture2D.GetMipCRC(topMip, CurrentLoadedFormat);
+            if (Settings.TextureViewer_AutoLoadMip || ViewerModeOnly || IsPoppedOut || CurrentLoadedExport.ClassName == "TextureCube")
+                Mips_ListBox.SelectedIndex = MipList.IndexOf(topMip);
         }
 
         private void LoadMip(Texture2DMipInfo mipToLoad)
@@ -650,17 +753,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 LegendaryExplorerCore.Textures.PixelFormat pixelFormat = Image.getPixelFormatType(CurrentLoadedFormat);
                 TextureContext.Texture = TextureContext.LoadUnrealMip(mipToLoad, pixelFormat);
-                bool needsReconstruction = pixelFormat is LegendaryExplorerCore.Textures.PixelFormat.ATI2
-                    or LegendaryExplorerCore.Textures.PixelFormat.BC5
-                    or LegendaryExplorerCore.Textures.PixelFormat.V8U8;
-                if (needsReconstruction)
-                {
-                    this.TextureContext.Constants.Flags |= TextureRenderContext.TextureViewFlags.ReconstructNormalZ;
-                }
-                else
-                {
-                    this.TextureContext.Constants.Flags &= ~TextureRenderContext.TextureViewFlags.ReconstructNormalZ;
-                }
+                SetNormalReconstruction(pixelFormat);
                 CannotShowTextureTextVisibility = Visibility.Collapsed;
             }
             catch (Exception e)
@@ -671,14 +764,47 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
         }
 
+        private void SetNormalReconstruction(TexturePixelFormat pixelFormat)
+        {
+            if (pixelFormat is TexturePixelFormat.ATI2 or TexturePixelFormat.BC5 or TexturePixelFormat.V8U8)
+                TextureContext.Constants.Flags |= TextureRenderContext.TextureViewFlags.ReconstructNormalZ;
+            else
+                TextureContext.Constants.Flags &= ~TextureRenderContext.TextureViewFlags.ReconstructNormalZ;
+        }
+
         public override void UnloadExport()
+        {
+            CubemapOptions.Visibility = Visibility.Collapsed;
+            CubemapFaceSelector.ItemsSource = null;
+            CubemapFaceSelector.Visibility = Visibility.Collapsed;
+            MipPanel.Visibility = Visibility.Visible;
+            ScaleComboBox.Visibility = Visibility.Visible;
+            TextureContext.ViewMode = CubemapView.Face;
+            TextureContext.ResetLookDirection();
+            PreviewRenderer.SyncMouseCapture();
+            ClearMipPreview();
+            CurrentLoadedExport = null;
+            cubemapFacePackages?.Dispose();
+            cubemapFacePackages = null;
+        }
+
+        private void ClearMipPreview()
         {
             TextureContext.Texture = null;
             CurrentLoadedFormat = null;
+            TextureCacheName = null;
             TextureCachePath = null;
             TextureCacheToolTip = null;
+            TextureCRC = 0;
             MipList.ClearEx();
-            CurrentLoadedExport = null;
+            ShowPreviewMessage(ViewerModeOnly ? string.Empty : "Select a mip to view");
+            RequestRender();
+        }
+
+        private void ShowPreviewMessage(string message)
+        {
+            CannotShowTextureText = message;
+            CannotShowTextureTextVisibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void CopyTextureCachePath_Click(object sender, RoutedEventArgs e)
@@ -717,6 +843,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public override void Dispose()
         {
+            TextureContext.ViewChanged -= RequestRender;
+            cubemapFacePackages?.Dispose();
+            cubemapFacePackages = null;
             PreviewRenderer.OnImageRendered = null; // Remove reference to this
             PreviewRenderer.Loaded -= RendererLoaded;
             PreviewRenderer.Unloaded -= RendererUnloaded;
