@@ -13,7 +13,6 @@ using LegendaryExplorerCore.Sound.ISACT;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using Microsoft.Win32;
 using Microsoft.WindowsAPICodePack.Dialogs;
-using NAudio.Wave;
 
 namespace LegendaryExplorer.Dialogs;
 
@@ -65,7 +64,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         new(ISACTBankBuilder.AuthoringMode.Soundset, "Soundset",
             "Names end in a three-letter cue plus two digits; racial abilities use sb + variant + two digits, such as sb100."),
         new(ISACTBankBuilder.AuthoringMode.Music, "Music",
-            "The mus_ bank name is required. Each filename becomes a Sound Event; looping is optional.")
+            "New music banks use the mus_ prefix. Each filename becomes a Sound Event.")
     ];
 
     private readonly ISACTBankBuildMode _mode;
@@ -134,6 +133,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         string path = SelectFile("ISACT Sample Bank (*.isb)|*.isb", "Select the existing ISB");
         if (path is null) return;
         ExistingIsbBox.Text = path;
+        MusicQueueBox.Text = string.Empty;
         string isbName = Path.GetFileNameWithoutExtension(path);
         LocalizationChoice localization = Localizations.FirstOrDefault(choice =>
             choice.Suffix.Length > 0 && isbName.EndsWith(choice.Suffix, StringComparison.OrdinalIgnoreCase));
@@ -210,6 +210,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     {
         // Snapshot every WPF value before dispatching file I/O and compilation.
         string wavFolder = WavFolderBox.Text;
+        string queueName = MusicQueueBox.Text.Trim();
         string outputFolder = OutputFolderBox.Text;
         string bankName = BankNameBox.Text;
         string existingIsb = ExistingIsbBox.Text;
@@ -243,7 +244,6 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
                     ISACTBankOutput.EnsurePackageClosed(package);
                 if (updatePackage || (rebuild && string.IsNullOrWhiteSpace(existingIcb)))
                     output.TrackInput(package);
-                string input = PrepareWavInput(wavFolder, normalize, Path.Combine(staging, "wav"), token);
                 if (rebuild && string.IsNullOrWhiteSpace(existingIcb))
                 {
                     existingIcb = Path.Combine(staging, bankName + ".icb");
@@ -252,11 +252,12 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
 
                 string built = Path.Combine(staging, "built");
                 var result = rebuild
-                    ? await ISACTBankBuilder.AppendFinalBanksFromWavFolder(existingIcb, existingIsb, input,
-                        built, packet, quality, cancellationToken: token, authoringMode: mode)
-                    : await ISACTBankBuilder.BuildFinalBanksFromWavFolder(input, built, bankName,
+                    ? await ISACTBankBuilder.AppendFinalBanksFromWavFolder(existingIcb, existingIsb, wavFolder,
+                        built, packet, quality, token, mode, normalize,
+                        mode == ISACTBankBuilder.AuthoringMode.Music ? queueName : null)
+                    : await ISACTBankBuilder.BuildFinalBanksFromWavFolder(wavFolder, built, bankName,
                         packet, quality, cancellationToken: token, sampleBankName: sampleName,
-                        authoringMode: mode, createLoopingMusicQueue: loop);
+                        authoringMode: mode, createLoopingMusicQueue: loop, normalizeWav: normalize);
 
                 token.ThrowIfCancellationRequested();
                 string icb = Path.Combine(outputFolder, Path.GetFileName(result.ICBPath));
@@ -296,8 +297,6 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
             throw new InvalidDataException("Vorbis quality must be between 0 and 1.");
         if (_mode == ISACTBankBuildMode.Rebuild && !File.Exists(ExistingIsbBox.Text))
             throw new FileNotFoundException("Select an existing ISB.");
-        if (_mode == ISACTBankBuildMode.Rebuild && LoopingMusicQueueCheckBox.IsChecked == true)
-            throw new InvalidDataException("Appending to an existing music queue is not yet supported.");
         if (CopyIsbCheckBox.IsChecked == true && string.IsNullOrWhiteSpace(DlcContentBox.Text))
             throw new InvalidDataException("Select the DLC Content folder.");
 
@@ -315,41 +314,30 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
             throw new FileNotFoundException("The optional existing ICB could not be found.", ExistingIcbBox.Text);
     }
 
-    /// <summary>
-    /// Verifies WAV channel and sample formats and optionally creates temporary PCM16 copies.
-    /// </summary>
-    private static string PrepareWavInput(string sourceFolder, bool allowNormalisation, string convertedFolder,
-        CancellationToken token)
+    private void MusicQueueBox_DropDownOpened(object sender, EventArgs e)
     {
-        string[] files = Directory.GetFiles(sourceFolder, "*.wav", SearchOption.TopDirectoryOnly);
-        if (files.Length == 0) throw new InvalidDataException("The selected folder contains no WAV files.");
-
-        bool requiresConversion = false;
-        foreach (string file in files)
+        try
         {
-            token.ThrowIfCancellationRequested();
-            using var reader = new WaveFileReader(file);
-            if (reader.WaveFormat.Channels is not (1 or 2))
-                throw new InvalidDataException($"ISACT audio must be mono or stereo: {Path.GetFileName(file)}");
-            requiresConversion |= reader.WaveFormat.Encoding != WaveFormatEncoding.Pcm || reader.WaveFormat.BitsPerSample != 16;
-        }
-        if (!requiresConversion) return sourceFolder;
-        if (!allowNormalisation)
-            throw new InvalidDataException("One or more WAV files are not signed 16-bit PCM. Enable automatic conversion or clean the sources first.");
-
-        // Converted copies preserve source filenames because event naming is filename-driven.
-        Directory.CreateDirectory(convertedFolder);
-        foreach (string file in files)
-        {
-            string destination = Path.Combine(convertedFolder, Path.GetFileName(file));
-            token.ThrowIfCancellationRequested();
-            using var reader = new WaveFileReader(file);
-            if (reader.WaveFormat.Encoding == WaveFormatEncoding.Pcm && reader.WaveFormat.BitsPerSample == 16)
-                File.Copy(file, destination);
+            if (File.Exists(ExistingIcbBox.Text))
+            {
+                using var file = File.OpenRead(ExistingIcbBox.Text);
+                MusicQueueBox.ItemsSource = ISACTBankBuilder.GetLoopingMusicQueues(new ISACTBank(file));
+            }
             else
-                WaveFileWriter.CreateWaveFile16(destination, reader.ToSampleProvider());
+            {
+                int index = GetSelectedStreamingDataIndex();
+                if (index <= 0 || !File.Exists(DestinationPccBox.Text))
+                    throw new InvalidDataException("Select an existing ICB or a streaming-data export first.");
+                using var package = MEPackageHandler.OpenMEPackage(DestinationPccBox.Text, forceLoadFromDisk: true);
+                var data = package.GetUExport(index).GetBinaryData<BioSoundNodeWaveStreamingData>();
+                MusicQueueBox.ItemsSource = ISACTBankBuilder.GetLoopingMusicQueues(data.BankPair.ICBBank);
+            }
         }
-        return convertedFolder;
+        catch (Exception e1)
+        {
+            MusicQueueBox.ItemsSource = null;
+            StatusText.Text = e1.Message;
+        }
     }
 
     /// <summary>
@@ -393,7 +381,9 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     {
         if (WavFolderBox is null || AuthoringModeComboBox.SelectedItem is not AuthoringModeChoice choice) return;
         WavFolderBox.ToolTip = choice.WavTooltip;
-        LoopingMusicQueueCheckBox.Visibility = choice.Mode == ISACTBankBuilder.AuthoringMode.Music
+        MusicQueuePanel.Visibility = choice.Mode == ISACTBankBuilder.AuthoringMode.Music && _mode == ISACTBankBuildMode.Rebuild
+            ? Visibility.Visible : Visibility.Collapsed;
+        LoopingMusicQueueCheckBox.Visibility = choice.Mode == ISACTBankBuilder.AuthoringMode.Music && _mode == ISACTBankBuildMode.Build
             ? Visibility.Visible
             : Visibility.Collapsed;
         if (choice.Mode != ISACTBankBuilder.AuthoringMode.Music)

@@ -63,14 +63,14 @@ public static partial class ISACTBankBuilder
     /// <summary>
     /// Appends compiled samples and Sound Events without recompressing existing samples.
     /// </summary>
-    public static ISACTBankPair AppendCompiledBanks(ISACTBankPair existing, ISACTBankPair additions)
+    public static ISACTBankPair AppendCompiledBanks(ISACTBankPair existing, ISACTBankPair additions, string musicQueueName = null)
     {
         ArgumentNullException.ThrowIfNull(existing);
         ArgumentNullException.ThrowIfNull(additions);
         ValidateAppendTarget(existing);
         ValidateBankPair(additions, nameof(additions));
         if (GetObjects(additions.ICBBank, "sdqu").Count != 0)
-            throw new InvalidDataException("Appending Sound Queues is not supported.");
+            throw new InvalidDataException("Supply new events or samples to extend an existing queue. Incoming banks must not define another queue.");
 
         List<ISACTListBankChunk> existingSamples = GetObjects(existing.ISBBank, "samp");
         List<ISACTListBankChunk> addedSamples = GetObjects(additions.ISBBank, "samp");
@@ -83,7 +83,8 @@ public static partial class ISACTBankBuilder
         if (!addedSamples.Select(sample => GetRequiredIndex(sample).Value).Order().SequenceEqual(Enumerable.Range(0, addedSamples.Count)))
             throw new InvalidDataException("Appended samples must use consecutive indices starting at zero.");
         EnsureUniqueTitles(existingSamples, addedSamples, "sample");
-        EnsureUniqueTitles(existingEvents, addedEvents, "sound event");
+        EnsureUniqueTitles(existingEvents.Concat(GetObjects(existing.ICBBank, "sdqu"))
+            .Concat(GetObjects(existing.ICBBank, "sdtl")), addedEvents, "sound event");
         int sampleBase = GetNextResourceIndex(existingSamples);
         int eventBase = GetNextResourceIndex(existingEvents);
         if (sampleBase + addedSamples.Count > ushort.MaxValue)
@@ -92,6 +93,7 @@ public static partial class ISACTBankBuilder
         if (addedEvents.Any(item => GetRequiredIndex(item).Value > int.MaxValue - eventBase))
             throw new InvalidDataException("The merged event index exceeds the supported range.");
 
+        var appendQueue = PlanQueueAppend(existing, additions, musicQueueName, eventBase, sampleBase);
         foreach (ISACTListBankChunk sample in addedSamples)
         {
             IntBankChunk index = GetRequiredIndex(sample);
@@ -124,6 +126,7 @@ public static partial class ISACTBankBuilder
             }))
             .ToArray();
         contentIndex.IndexPages = CreateIndexPages(mergedIndexEntries);
+        appendQueue?.Invoke();
         return existing;
     }
 
@@ -183,12 +186,18 @@ public static partial class ISACTBankBuilder
     {
         ArgumentNullException.ThrowIfNull(sample);
         ArgumentNullException.ThrowIfNull(pcm);
+        EncodeSample(sample, pcm.ReadExactly, quality, cancellationToken);
+    }
+
+    private static void EncodeSample(ISACTListBankChunk sample, Action<Span<byte>> readPcm, float quality,
+        CancellationToken cancellationToken)
+    {
         if (sample.ObjectType != "samp" || sample.SampleInfo is not { BitsPerSample: 16 } info ||
             sample.GetChunk("data") is not DataBankChunk data ||
             sample.GetChunk("cmpi") is not CompressionInfoBankChunk compression)
             throw new InvalidDataException("Expected an ISACT sample with PCM16 metadata and a data chunk.");
 
-        data.RawData = ISACTVorbis.Encode(pcm, info.ByteLength, sample.ChannelCount, info.SamplesPerSecond,
+        data.RawData = ISACTVorbis.Encode(readPcm, info.ByteLength, sample.ChannelCount, info.SamplesPerSecond,
             quality, cancellationToken);
         compression.CurrentFormat = compression.TargetFormat = CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS;
         compression.TotalSize = data.RawData.Length;
@@ -210,11 +219,7 @@ public static partial class ISACTBankBuilder
         string FileName,
         ulong LineId,
         DialogueGender Gender,
-        int SampleRate,
-        ushort BitsPerSample,
-        ushort Channels,
-        ushort BlockAlign,
-        int ByteLength,
+        ISACTWave.Source Source,
         BankChunk PCMData);
 
     // Maps filename cue suffixes to Sound Event stems. Values were derived by comparing sample
@@ -254,13 +259,13 @@ public static partial class ISACTBankBuilder
     private static SourceBankResult CreateSourceBanks(string wavFolderPath, string bankName,
         int streamPacketMilliseconds, string sampleBankName, AuthoringMode authoringMode,
         bool createLoopingMusicQueue, bool deferSampleData,
-        float? quality = null, CancellationToken cancellationToken = default)
+        float? quality = null, CancellationToken cancellationToken = default, bool normalizeWav = true, bool appending = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(wavFolderPath);
         ValidateBankName(bankName);
         sampleBankName ??= bankName;
         ValidateBankName(sampleBankName);
-        if (authoringMode == AuthoringMode.Music &&
+        if (!appending && authoringMode == AuthoringMode.Music &&
             !bankName.StartsWith("mus_", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Music bank names must begin with 'mus_'.");
 
@@ -282,7 +287,7 @@ public static partial class ISACTBankBuilder
         foreach (string path in wavPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            samples.Add(ReadWaveSample(path, authoringMode, deferSampleData));
+            samples.Add(ReadWaveSample(path, authoringMode, deferSampleData, normalizeWav));
         }
         if (authoringMode == AuthoringMode.Conversation)
             ValidateLineInputs(samples);
@@ -295,6 +300,8 @@ public static partial class ISACTBankBuilder
         var isb = CreateSampleBank(sampleBankName, samples, streamPacketMilliseconds, quality, cancellationToken);
         if (createLoopingMusicQueue && authoringMode != AuthoringMode.Music)
             throw new ArgumentException("Looping Sound Queues are only supported for music authoring.", nameof(createLoopingMusicQueue));
+        if (createLoopingMusicQueue && eventMappings.Any(m => m.EventName.Equals(bankName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("A Sound Event cannot have the same name as the looping Sound Queue.");
         var icb = CreateContentBank(bankName, eventMappings, createLoopingMusicQueue, quality.HasValue);
         return new SourceBankResult(new ISACTBankPair { ICBBank = icb, ISBBank = isb }, eventMappings);
     }
@@ -337,18 +344,19 @@ public static partial class ISACTBankBuilder
         CancellationToken cancellationToken = default,
         string sampleBankName = null,
         AuthoringMode authoringMode = AuthoringMode.Conversation,
-        bool createLoopingMusicQueue = false) => Task.Run(() =>
+        bool createLoopingMusicQueue = false,
+        bool normalizeWav = true) => Task.Run(() =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         sampleBankName ??= bankName;
         var result = CreateSourceBanks(wavFolderPath, bankName, streamPacketMilliseconds, sampleBankName,
-            authoringMode, createLoopingMusicQueue, deferSampleData: true, compressionQuality, cancellationToken);
+            authoringMode, createLoopingMusicQueue, deferSampleData: true, compressionQuality, cancellationToken, normalizeWav);
         string icb = Path.Combine(outputDirectory, $"{bankName}.icb");
         string isb = Path.Combine(outputDirectory, $"{sampleBankName}.isb");
         using var output = new ISACTBankOutput();
         string stagedIcb = output.AddBank(result.Banks.ICBBank, icb);
         string stagedIsb = output.AddBank(result.Banks.ISBBank, isb);
-        ValidateBuiltBanks(stagedIcb, stagedIsb, result.EventMappings.Count, createLoopingMusicQueue, result.EventMappings);
+        ValidateBuiltBanks(stagedIcb, stagedIsb, result.EventMappings.Count, createLoopingMusicQueue ? 1 : 0, result.EventMappings);
         output.Publish(cancellationToken);
         return new FinalBankFiles(icb, isb, result.EventMappings);
     }, cancellationToken);
@@ -362,7 +370,9 @@ public static partial class ISACTBankBuilder
         int streamPacketMilliseconds = 2500,
         float compressionQuality = 0.8f,
         CancellationToken cancellationToken = default,
-        AuthoringMode authoringMode = AuthoringMode.Conversation) => Task.Run(() =>
+        AuthoringMode authoringMode = AuthoringMode.Conversation,
+        bool normalizeWav = true,
+        string musicQueueName = null) => Task.Run(() =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         using var output = new ISACTBankOutput();
@@ -375,19 +385,22 @@ public static partial class ISACTBankBuilder
             ICBBank = new ISACTBank(existingIcbStream),
             ISBBank = new ISACTBank(existingIsbStream, deferSampleData: true)
         };
-        var additions = CreateSourceBanks(wavFolderPath, Path.GetFileNameWithoutExtension(existingIcbPath),
-            GetPacketDuration(existing.ISBBank) ?? streamPacketMilliseconds, Path.GetFileNameWithoutExtension(existingIsbPath),
-            authoringMode, false, deferSampleData: true, compressionQuality, cancellationToken);
+        var additions = CreateSourceBanks(wavFolderPath, GetBankTitle(existing.ICBBank),
+            GetPacketDuration(existing.ISBBank) ?? streamPacketMilliseconds, GetBankTitle(existing.ISBBank),
+            authoringMode, false, deferSampleData: true, compressionQuality, cancellationToken, normalizeWav, appending: true);
         int sampleBase = GetNextResourceIndex(GetObjects(existing.ISBBank, "samp"));
         int existingEvents = GetObjects(existing.ICBBank, "snde").Count;
-        AppendCompiledBanks(existing, additions.Banks);
+        int queueCount = GetObjects(existing.ICBBank, "sdqu").Count;
+        if (authoringMode != AuthoringMode.Music && GetLoopingMusicQueues(existing.ICBBank).Count > 0)
+            throw new InvalidDataException("Choose Music to append to a looping Sound Queue.");
+        AppendCompiledBanks(existing, additions.Banks, musicQueueName);
         var mappings = additions.EventMappings
             .Select(mapping => mapping with { SampleIndex = mapping.SampleIndex + sampleBase }).ToList();
         string icb = Path.Combine(outputDirectory, Path.GetFileName(existingIcbPath));
         string isb = Path.Combine(outputDirectory, Path.GetFileName(existingIsbPath));
         string stagedIcb = output.AddBank(existing.ICBBank, icb);
         string stagedIsb = output.AddBank(existing.ISBBank, isb);
-        ValidateBuiltBanks(stagedIcb, stagedIsb, existingEvents + mappings.Count, false, mappings);
+        ValidateBuiltBanks(stagedIcb, stagedIsb, existingEvents + mappings.Count, queueCount, mappings);
         existingIcbStream.Dispose();
         existingIsbStream.Dispose();
         output.Publish(cancellationToken);
@@ -402,7 +415,8 @@ public static partial class ISACTBankBuilder
         string outputIsbPath,
         float compressionQuality = 0.8f,
         CancellationToken cancellationToken = default,
-        string expectedSampleName = null) => Task.Run(() =>
+        string expectedSampleName = null,
+        IEnumerable<string> packagePaths = null) => Task.Run(() =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputIsbPath);
         using var output = new ISACTBankOutput();
@@ -419,6 +433,8 @@ public static partial class ISACTBankBuilder
         using (var check = File.OpenRead(staged))
             ValidateFinalIsb(check);
         existingStream.Dispose();
+        if (packagePaths?.ToArray() is { Length: > 0 } packages)
+            output.AddStreamingPackages(staged, packages);
         output.Publish(cancellationToken);
         return new SampleReplacementResult(outputIsbPath, sampleIndex, title.Value);
     }, cancellationToken);
@@ -436,7 +452,7 @@ public static partial class ISACTBankBuilder
         // Existing full-layout ISBs may store a channel mask in addition to the channel count.
         if (selected.GetChunk("chfl") != null)
         {
-            replacement.SubChunks.Add(IntChunk("chfl", GetChannelFlags(wave.Channels)));
+            replacement.SubChunks.Add(IntChunk("chfl", GetChannelFlags(wave.Source.Channels)));
             replacement.MapChildren();
         }
         ReplaceAudioChunks(selected, replacement);
@@ -450,8 +466,8 @@ public static partial class ISACTBankBuilder
         {
             token.ThrowIfCancellationRequested();
             using var pcm = File.OpenRead(wave.FilePath);
-            pcm.Position = wave.PCMData.ChunkDataStartOffset;
-            EncodeSample(this, pcm, quality, token);
+            pcm.Position = wave.Source.Offset;
+            EncodeSample(this, block => wave.Source.ReadPcm(pcm, block), quality, token);
         }
 
         public override void Write(Stream output)
@@ -485,10 +501,10 @@ public static partial class ISACTBankBuilder
 
     private static List<BankChunk> CreateSampleChunks(WaveSample sample, int sampleIndex, bool compiled)
     {
-        long frameCount = (long)sample.ByteLength / sample.BlockAlign;
+        long frameCount = (long)sample.Source.Length / (sample.Source.Channels * 2);
         int durationMilliseconds = frameCount == 0
             ? 0
-            : checked((int)(((frameCount - 1) * 1000L) / sample.SampleRate));
+            : checked((int)(((frameCount - 1) * 1000L) / sample.Source.Rate));
 
         var chunks = CreateCommonObjectChunks(
             title: sample.FileName,
@@ -501,16 +517,16 @@ public static partial class ISACTBankBuilder
             ChunkName = SampleInfoBankChunk.FixedChunkTitle,
             BufferOffset = 0,
             TimeLength = durationMilliseconds,
-            SamplesPerSecond = sample.SampleRate,
-            ByteLength = sample.ByteLength,
-            BitsPerSample = sample.BitsPerSample
+            SamplesPerSecond = sample.Source.Rate,
+            ByteLength = sample.Source.Length,
+            BitsPerSample = 16
         };
         if (!compiled) chunks.Add(info);
         chunks.Add(IntChunk("s3di", InvalidResourceIndex));
         chunks.Add(new ChannelBankChunk
         {
             ChunkName = ChannelBankChunk.FixedChunkTitle,
-            ChannelCount = sample.Channels
+            ChannelCount = sample.Source.Channels
         });
         chunks.Add(IntChunk("prel", 0));
         if (compiled) chunks.Add(info);
@@ -526,7 +542,7 @@ public static partial class ISACTBankBuilder
         });
         if (!compiled)
         {
-            chunks.Add(IntChunk("chfl", GetChannelFlags(sample.Channels)));
+            chunks.Add(IntChunk("chfl", GetChannelFlags(sample.Source.Channels)));
             chunks.Add(UnicodeChunk("path", sample.FilePath));
         }
         chunks.Add(compiled ? new DataBankChunk { ChunkName = "data" } : sample.PCMData);
@@ -622,8 +638,6 @@ public static partial class ISACTBankBuilder
     private static void ValidateAppendTarget(ISACTBankPair existing)
     {
         ValidateBankPair(existing, nameof(existing));
-        if (GetObjects(existing.ICBBank, "sdqu").Count != 0)
-            throw new InvalidDataException("Appending to an existing Sound Queue is not supported.");
 
         string content = GetBankTitle(existing.ICBBank);
         string sample = GetBankTitle(existing.ISBBank);
@@ -674,7 +688,7 @@ public static partial class ISACTBankBuilder
     private static int GetNextResourceIndex(IReadOnlyCollection<ISACTListBankChunk> objects) =>
         objects.Count == 0 ? 0 : checked(objects.Max(chunk => GetRequiredIndex(chunk).Value) + 1);
 
-    private static IReadOnlyList<ISACTSoundTrack> GetTracks(ISACTListBankChunk soundEvent) =>
+    internal static IReadOnlyList<ISACTSoundTrack> GetTracks(ISACTListBankChunk soundEvent) =>
         soundEvent.GetChunk(SoundEventSoundTracks.FixedChunkTitle) switch
         {
             SoundEventSoundTracks standard => standard.SoundTracks,
@@ -854,7 +868,7 @@ public static partial class ISACTBankBuilder
         }
     }
 
-    private static WaveSample ReadWaveSample(string path, AuthoringMode? authoringMode, bool deferSampleData)
+    private static WaveSample ReadWaveSample(string path, AuthoringMode? authoringMode, bool deferSampleData, bool normalizeWav = true)
     {
         string fileName = Path.GetFileName(path);
         string nameWithoutExtension = Path.GetFileNameWithoutExtension(path);
@@ -880,78 +894,21 @@ public static partial class ISACTBankBuilder
             };
         }
 
-        using var stream = File.OpenRead(path);
-        using var reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
-        if (ReadFourCC(reader) != "RIFF")
-            throw new InvalidDataException($"WAV does not begin with RIFF: {fileName}");
-        _ = reader.ReadUInt32();
-        if (ReadFourCC(reader) != "WAVE")
-            throw new InvalidDataException($"RIFF file is not WAVE audio: {fileName}");
-
-        ushort format = 0;
-        ushort channels = 0;
-        int sampleRate = 0;
-        ushort blockAlign = 0;
-        ushort bitsPerSample = 0;
-        BankChunk pcmData = null;
-        int byteLength = 0;
-        // RIFF chunks may appear in any order and are padded to even byte boundaries.
-        while (stream.Position + 8 <= stream.Length)
-        {
-            string chunkName = ReadFourCC(reader);
-            uint chunkSize = reader.ReadUInt32();
-            long chunkEnd = checked(stream.Position + chunkSize);
-            if (chunkEnd > stream.Length)
-                throw new InvalidDataException($"WAV contains a truncated {chunkName} chunk: {fileName}");
-
-            if (chunkName == "fmt ")
-            {
-                if (chunkSize < 16)
-                    throw new InvalidDataException($"WAV fmt chunk is too short: {fileName}");
-                format = reader.ReadUInt16();
-                channels = reader.ReadUInt16();
-                sampleRate = checked((int)reader.ReadUInt32());
-                _ = reader.ReadUInt32();
-                blockAlign = reader.ReadUInt16();
-                bitsPerSample = reader.ReadUInt16();
-            }
-            else if (chunkName == "data")
-            {
-                if (chunkSize > int.MaxValue)
-                    throw new InvalidDataException($"WAV data is too large: {fileName}");
-                byteLength = (int)chunkSize;
-                if (deferSampleData)
-                    pcmData = new DeferredSampleData(path, stream.Position, byteLength);
-                else
-                {
-                    var bytes = new byte[byteLength];
-                    stream.ReadExactly(bytes);
-                    pcmData = new DataBankChunk { ChunkName = "data", RawData = bytes };
-                }
-            }
-
-            long nextChunk = checked(chunkEnd + (chunkSize & 1));
-            if (nextChunk > stream.Length)
-                throw new InvalidDataException($"WAV contains truncated padding after {chunkName}: {fileName}");
-            stream.Position = nextChunk;
-        }
-
-        if (format != 1)
-            throw new InvalidDataException($"Only uncompressed PCM WAV files are supported: {fileName}");
-        if (bitsPerSample != 16)
-            throw new InvalidDataException($"ISACT authoring input must be signed 16-bit PCM: {fileName}");
-        if (channels is not (1 or 2))
-            throw new InvalidDataException($"ISACT dialogue input must be mono or stereo: {fileName}");
-        if (channels == 0 || sampleRate <= 0 || bitsPerSample == 0 || blockAlign == 0)
-            throw new InvalidDataException($"WAV has invalid format metadata: {fileName}");
-        if (pcmData is null)
-            throw new InvalidDataException($"WAV has no data chunk: {fileName}");
-        if (byteLength == 0 || blockAlign != channels * 2 || byteLength % blockAlign != 0)
-            throw new InvalidDataException($"WAV data is not aligned to complete sample frames: {fileName}");
+        var source = ISACTWave.ReadSource(path, normalizeWav);
         if (authoringMode.HasValue && fileName.Length > 127)
             throw new InvalidDataException($"ISACT sample names cannot exceed 127 characters: {fileName}");
-
-        return new WaveSample(path, fileName, lineId, gender, sampleRate, bitsPerSample, channels, blockAlign, byteLength, pcmData);
+        BankChunk data;
+        if (deferSampleData)
+            data = new ISACTWave.SourceChunk(source);
+        else
+        {
+            using var stream = File.OpenRead(path);
+            stream.Position = source.Offset;
+            byte[] bytes = new byte[source.Length];
+            source.ReadPcm(stream, bytes);
+            data = new DataBankChunk { ChunkName = "data", RawData = bytes };
+        }
+        return new WaveSample(path, fileName, lineId, gender, source, data);
     }
 
     private static void ValidateBankName(string bankName)
@@ -969,8 +926,6 @@ public static partial class ISACTBankBuilder
         2 => 0x3, // Front left + front right
         _ => 0
     };
-
-    private static string ReadFourCC(BinaryReader reader) => Encoding.ASCII.GetString(reader.ReadBytes(4));
 
     internal static Dictionary<int, ISACTListBankChunk> IndexObjects(ISACTBank bank, string type)
     {
@@ -1024,7 +979,7 @@ public static partial class ISACTBankBuilder
 
     // Validate staged banks before publishing any files.
     private static void ValidateBuiltBanks(
-        string icbPath, string isbPath, int expectedEventCount, bool expectedSoundQueue, IReadOnlyList<EventMapping> expectedMappings)
+        string icbPath, string isbPath, int expectedEventCount, int expectedQueueCount, IReadOnlyList<EventMapping> expectedMappings)
     {
         if (!File.Exists(icbPath))
             throw new InvalidDataException($"Missing compiled ICB: {icbPath}");
@@ -1039,7 +994,7 @@ public static partial class ISACTBankBuilder
         if (eventCount != expectedEventCount)
             throw new InvalidDataException($"Compiled bank contains {eventCount} events; expected {expectedEventCount}.");
         int queueCount = GetObjects(icb, "sdqu").Count;
-        if (queueCount != (expectedSoundQueue ? 1 : 0))
+        if (queueCount != expectedQueueCount)
             throw new InvalidDataException($"Unexpected number of Sound Queues: {queueCount}.");
 
         using var isbStream = File.OpenRead(isbPath);

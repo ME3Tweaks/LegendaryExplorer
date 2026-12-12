@@ -94,6 +94,12 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>TexConverter.dll</TargetPath>
     </ContentWithTargetPath>
+    <!-- Embedded LE1 XMA samples and the desktop Wwise tools share this decoder. -->
+    <ContentWithTargetPath Include="Libraries\Windows\vgmstream\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>exec\vgmstream\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+    </ContentWithTargetPath>
     <ContentWithTargetPath Include="Libraries\Windows\ogg.dll;Libraries\Windows\vorbis.dll;Libraries\Windows\vorbisenc.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>%(Filename)%(Extension)</TargetPath>

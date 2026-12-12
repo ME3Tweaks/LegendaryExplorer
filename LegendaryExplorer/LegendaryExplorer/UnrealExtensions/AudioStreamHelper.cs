@@ -259,18 +259,11 @@ namespace LegendaryExplorer.UnrealExtensions
             //string outPath = Path.Combine(path, currentFileName);
             MemoryStream waveStream;
             byte[] sampleData = bankEntry.SampleData;
-            if (sampleData == null && bankEntry.SampleOffset != null && isbName != null && game != MEGame.Unknown && MEDirectories.GetDefaultGamePath(game) != null)
+            if (sampleData == null && bankEntry.SampleOffset != null && isbName != null && game != MEGame.Unknown)
             {
-                // We have to fetch from external ISB
-                var fullIsbName = isbName + ".isb";
-                var isbs = Directory.EnumerateFiles(MEDirectories.GetDefaultGamePath(game), "*.isb", SearchOption.AllDirectories);
-                var fullIsbPath = isbs.FirstOrDefault(x => Path.GetFileName(x).CaseInsensitiveEquals(fullIsbName));
-                if (fullIsbPath != null)
-                {
-                    using var extIsb = File.OpenRead(fullIsbPath);
-                    extIsb.Seek((long)bankEntry.SampleOffset, SeekOrigin.Begin);
-                    sampleData = extIsb.ReadToBuffer(bankEntry.CompressionInfo.TotalSize);
-                }
+                string path = ISACTAudio.FindSampleBank(isbName, game);
+                bankEntry = ISACTAudio.ReadExternalSamples([bankEntry], isbName, path).Single();
+                sampleData = bankEntry.SampleData;
             }
 
             if (sampleData == null)
@@ -279,6 +272,14 @@ namespace LegendaryExplorer.UnrealExtensions
                 return null;
             }
 
+            if (CanWritePcm16(bankEntry) &&
+                (forceReturnWaveData || bankEntry.CompressionInfo.CurrentFormat != CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS))
+            {
+                waveStream = new MemoryStream();
+                ISACTWave.Write(bankEntry, waveStream);
+                waveStream.Position = 0;
+                return waveStream;
+            }
             switch (bankEntry.CompressionInfo.CurrentFormat)
             {
                 case CompressionInfoBankChunk.ISACTCompressionFormat.PCM:
@@ -294,11 +295,10 @@ namespace LegendaryExplorer.UnrealExtensions
 
                 // These require external conversion
                 case CompressionInfoBankChunk.ISACTCompressionFormat.IMA4ADPCM:
-                case CompressionInfoBankChunk.ISACTCompressionFormat.XMA:
                 case CompressionInfoBankChunk.ISACTCompressionFormat.MSMP3:
                 case CompressionInfoBankChunk.ISACTCompressionFormat.MSADPCM:
                 case CompressionInfoBankChunk.ISACTCompressionFormat.MSPCMBIG:
-                    //Xbox IMA, XMA, Sony MSF (PS3)
+                    //Xbox IMA, Sony MSF (PS3)
                     //Use VGM Stream
                     byte[] fakeData = bankEntry.GenerateFakeSampleISB(sampleData);
                     var tempPath = GetATempSoundPath() + ".isb";
@@ -312,18 +312,6 @@ namespace LegendaryExplorer.UnrealExtensions
                         if (!forceReturnWaveData)
                             return new OggWaveStream(sampleData);
 
-                        // Respect the last Ogg granule. NVorbis can expose padded or truncated
-                        // PCM for LE1 recordings, changing the length on export and reimport.
-                        if (bankEntry.SampleData != null && bankEntry.SampleInfo is { BitsPerSample: 16 } info &&
-                            bankEntry.ChannelCount is 1 or 2)
-                        {
-                            waveStream = new MemoryStream();
-                            var format = new WaveFormat(info.SamplesPerSecond, 16, bankEntry.ChannelCount);
-                            using (var writer = new WaveFileWriter(new NAudio.Utils.IgnoreDisposeStream(waveStream), format))
-                                ISACTVorbis.Decode(bankEntry, writer);
-                            waveStream.Position = 0;
-                            return waveStream;
-                        }
                         using var vorbis = new VorbisWaveReader(new MemoryStream(sampleData));
                         waveStream = new MemoryStream();
                         WaveFileWriter.WriteWavFileToStream(waveStream, vorbis.ToSampleProvider().ToWaveProvider16());
@@ -336,8 +324,20 @@ namespace LegendaryExplorer.UnrealExtensions
             }
         }
 
+        private static bool CanWritePcm16(ISACTListBankChunk sample) =>
+            sample.SampleInfo is { BitsPerSample: 16 } && sample.ChannelCount is 1 or 2 &&
+            sample.CompressionInfo.CurrentFormat is CompressionInfoBankChunk.ISACTCompressionFormat.PCM
+                or CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS
+                or CompressionInfoBankChunk.ISACTCompressionFormat.XMA;
+
         public static void ExportISACTWave(ISACTListBankChunk entry, string path)
         {
+            if (CanWritePcm16(entry))
+            {
+                ISACTWave.Export(entry, path);
+                return;
+            }
+            // Other Game 1 platforms use codecs handled by the desktop vgmstream fallback.
             using var wave = GetWaveStreamFromISBEntry(entry, forceReturnWaveData: true)
                 ?? throw new InvalidDataException($"Could not decode {entry.TitleInfo.Value}.");
             using var file = File.Create(path);

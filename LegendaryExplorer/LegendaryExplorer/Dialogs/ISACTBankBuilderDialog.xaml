@@ -47,6 +47,13 @@
                               DisplayMemberPath="DisplayName" SelectionChanged="AuthoringModeComboBox_SelectionChanged"
                               ToolTip="Conversation pairs VO line IDs; codex uses exact names; soundsets translate vanilla cue codes; music uses named events."/>
                 </Grid>
+                <Grid x:Name="MusicQueuePanel" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="165"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Label Content="Looping queue:"/>
+                    <ComboBox x:Name="MusicQueueBox" Grid.Column="1" Margin="3" IsEditable="True"
+                              DropDownOpened="MusicQueueBox_DropDownOpened"
+                              ToolTip="Select a queue to extend. Leave blank to use the only loop or append ordinary events when there is no loop."/>
+                </Grid>
                 <CheckBox x:Name="LoopingMusicQueueCheckBox" Margin="168,3,3,3" Visibility="Collapsed"
                           Content="Create a looping Sound Queue named after the bank"
                           ToolTip="Optional. Without this, music WAVs create ordinary Sound Events only."/>

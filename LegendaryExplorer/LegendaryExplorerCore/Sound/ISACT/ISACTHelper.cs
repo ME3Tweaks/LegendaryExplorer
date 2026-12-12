@@ -1344,7 +1344,6 @@ public class BufferSoundDistanceBankChunk : BankChunk
 internal sealed class DeferredSampleData : BankChunk
 {
     private readonly Stream source;
-    private readonly string wavePath;
     public int Length { get; }
     public bool HasOggHeader { get; }
 
@@ -1366,18 +1365,9 @@ internal sealed class DeferredSampleData : BankChunk
         stream.Position = ChunkDataStartOffset + length + (length & 1);
     }
 
-    public DeferredSampleData(string path, long offset, int length)
-    {
-        ChunkName = "data";
-        wavePath = path;
-        ChunkDataStartOffset = offset;
-        Length = length;
-    }
-
     public override void Write(Stream output)
     {
-        using var wave = wavePath == null ? null : File.OpenRead(wavePath);
-        Stream input = source ?? wave;
+        Stream input = source;
         input.Position = ChunkDataStartOffset;
         output.WriteStringASCII(ChunkName);
         output.WriteInt32(Length);

@@ -560,99 +560,19 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     CurrentLoadedExport = exportEntry;
 
                     ExportInformationList.Add($"#{exportEntry.UIndex} {exportEntry.ClassName} : {exportEntry.ObjectName.Instanced}");
-                    var soundNodeWave = exportEntry.GetBinaryData<SoundNodeWave>();
-                    if (soundNodeWave.RawData.Length > 0)
+                    try
                     {
-                        ISACTBankPair ibp = ISACTHelper.GetPairedBanks(soundNodeWave.RawData);
-                        foreach (var isbC in ibp.ISBBank.GetAllBankChunks().Where(x => x.ChunkName == "data"))
-                        {
-                            var objectParent = isbC.GetParent();
-                            if (objectParent != null)
-                            {
-                                ExportInformationList.Add(objectParent);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        var bsd = exportEntry.GetProperty<ObjectProperty>("BioStreamingData");
-                        if (bsd == null)
-                        {
-                            ExportInformationList.Add("This export contains no embedded audio");
-                            return;
-                        }
-
-                        // Imports are very unreliable here and will be slow to load
-                        if (bsd.ResolveToEntry(exportEntry.FileRef) is ExportEntry streamingData)
-                        {
-                            // Remove the ISB: prefix
-                            var indexEntryName = exportEntry.ObjectName.Instanced.Substring(exportEntry.ObjectName.Instanced.IndexOf(":") + 1);
-                            ISACTBankPair ibp = ISACTHelper.GetPairedBanks(streamingData.GetBinaryData().Skip(4).ToArray());
-                            IndexEntry foundICBInfo = null;
-                            if (ibp.ICBBank.GetAllBankChunks().FirstOrDefault(x => x.ChunkName == ContentIndexBankChunk.FixedChunkTitle) is ContentIndexBankChunk contentIndex)
-                            {
-                                // Find info about sample in ICB so we can get entry in ISB
-                                foreach (var p in contentIndex.IndexPages)
-                                {
-                                    if (foundICBInfo != null)
-                                        break;
-                                    foreach (var indexEntry in p.IndexEntries)
-                                    {
-                                        if (indexEntry.Title == indexEntryName)
-                                        {
-                                            foundICBInfo = indexEntry;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (foundICBInfo == null)
-                            {
-                                ExportInformationList.Add("Could not find information about this sound in the streaming data ICB");
-                                return;
-                            }
-
-                            var referencedSndeChunk = ibp.ICBBank.GetAllBankChunks().OfType<ISACTListBankChunk>().FirstOrDefault(x => x.GetAllSubChunks().Any(a => a is IntBankChunk { ChunkName: "indx" } ac && ac.Value == foundICBInfo.ObjectIndex));
-                            if (referencedSndeChunk == null)
-                            {
-                                ExportInformationList.Add("Could not find snde chunk about this sound in the streaming data ICB");
-                                return;
-                            }
-
-                            var soundTracks = referencedSndeChunk.GetAllSubChunks().OfType<SoundEventSoundTracksFour>().FirstOrDefault()?.SoundTracks;
-                            soundTracks ??= referencedSndeChunk.GetAllSubChunks().OfType<SoundEventSoundTracks>().FirstOrDefault()?.SoundTracks; // ISACT generated soundtracks
-                            if (soundTracks == null)
-                            {
-                                ExportInformationList.Add("Could not find sound track about this sound in the streaming data ICB");
-                                return;
-                            }
-
-                            foreach (var soundTrack in soundTracks)
-                            {
-                                var isbIndex = soundTrack.BufferIndex & 0xFFFF;
-                                var sampChunk = ibp.ISBBank.GetAllBankChunks().OfType<ISACTListBankChunk>().FirstOrDefault(x => x.ObjectType == "samp" && x.GetAllSubChunks().Any(a => a is IntBankChunk { ChunkName: "indx" } ac && ac.Value == isbIndex));
-                                if (sampChunk == null)
-                                {
-                                    ExportInformationList.Add($"Could not find samp resource index {isbIndex} in streaming ISB referenced by ICB");
-                                    continue;
-                                }
-
-                                if (sampChunk.SampleOffset != null)
-                                {
-                                    ExportInformationList.Add(sampChunk);
-                                    ExportInfoListBox.SelectedItem = sampChunk; // Select it so playback is easier to start
-                                }
-                                else
-                                {
-                                    ExportInformationList.Add("The ISB data for this entry does not list an external ISB offset for some reason");
-                                }
-                            }
-                        }
+                        var samples = ISACTAudio.GetSamples(exportEntry);
+                        foreach (var sample in samples)
+                            ExportInformationList.Add(sample);
+                        if (samples.Count == 0)
+                            ExportInformationList.Add("This export contains no playable audio.");
                         else
-                        {
-                            ExportInformationList.Add("Audio data can only load in the toolset if the streaming data is an export");
-                        }
+                            ExportInfoListBox.SelectedItem = samples[0];
+                    }
+                    catch (Exception exception)
+                    {
+                        ExportInformationList.Add(exception.Message);
                     }
                 }
             }
@@ -821,16 +741,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 {
                     if (ExportInfoListBox.SelectedItem is ISACTListBankChunk bankEntry)
                     {
-                        string isbName = null;
-                        try
-                        {
-                            // This is to prevent error if malformed names
-                            isbName = localCurrentExport.ObjectName.Instanced.Substring(0, localCurrentExport.ObjectName.Instanced.IndexOf(":"));
-                        }
-                        catch
-                        {
-                        }
-                        return AudioStreamHelper.GetWaveStreamFromISBEntry(bankEntry, isbName: isbName, game: localCurrentExport.Game);
+                        return AudioStreamHelper.GetWaveStreamFromISBEntry(bankEntry);
                     }
                 }
                 else if (forcedWemFile != null || (localCurrentExport?.ClassName == "WwiseBank"))
@@ -1270,23 +1181,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 if (CurrentLoadedExport.ClassName == "SoundNodeWave" && ExportInfoListBox.SelectedItem is ISACTListBankChunk bankEntry)
                 {
-                    var pcmStream = GetPCMStream();
-                    if (pcmStream == null)
-                    {
-                        MessageBox.Show("An error occurred converting the audio to .wav.", "Error converting", MessageBoxButton.OK, MessageBoxImage.Error);
-                        return;
-                    }
-
-                    SaveFileDialog d = new SaveFileDialog
-                    {
-                        Filter = "Wave PCM File|*.wav",
-                        FileName = CurrentLoadedExport.ObjectName.Instanced.GetPathWithoutInvalids() + ".wav"
-                    };
-                    if (d.ShowDialog() == true)
-                    {
-                        pcmStream.WriteToFile(d.FileName);
-                        MessageBox.Show("Done.");
-                    }
+                    ExportISACTWave(bankEntry);
                 }
             }
 
@@ -1452,8 +1347,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 FreeAudioResources();
                 HostingControl.IsBusy = true;
                 HostingControl.BusyText = "Compiling and replacing ISACT sample";
-                var result = await Task.Run(() => ReplaceAndRefresh(bankPath, sampleIndex, sampleName,
-                    inputWave, packages));
+                var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(bankPath, sampleIndex, inputWave,
+                    bankPath, expectedSampleName: sampleName, packagePaths: packages);
                 SoundplorerWPF.ReloadPublishedBanks(bankPath);
                 MessageBox.Show($"Replaced sample {result.SampleIndex}: {result.SampleName}\n\n" +
                     $"Refreshed {packages.Length} package(s). For any other packages using this ISB, use ISACT > Refresh streaming metadata.",
@@ -1467,41 +1362,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             finally
             {
                 HostingControl.IsBusy = false;
-            }
-        }
-
-        private static async Task<ISACTBankBuilder.SampleReplacementResult> ReplaceAndRefresh(
-            string bankPath, int sampleIndex, string sampleName, string inputWave, string[] packages)
-        {
-            using var output = new ISACTBankOutput();
-            output.TrackInput(bankPath);
-            foreach (string package in packages)
-                ISACTBankOutput.EnsurePackageClosed(package);
-            string staging = Directory.CreateTempSubdirectory("LEX_ISACTReplaceInput_").FullName;
-            try
-            {
-                string normalizedWave = Path.Combine(staging, "normalized.wav");
-                using (var reader = new AudioFileReader(inputWave))
-                {
-                    if (reader.WaveFormat.Channels is not (1 or 2))
-                        throw new InvalidDataException("ISACT audio must be mono or stereo.");
-                    WaveFileWriter.CreateWaveFile16(normalizedWave, reader);
-                }
-
-                string stagedBank = Path.Combine(staging, Path.GetFileName(bankPath));
-                var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(
-                    bankPath, sampleIndex, normalizedWave, stagedBank, expectedSampleName: sampleName);
-                output.AddFile(stagedBank, bankPath);
-                if (packages.Length > 0)
-                    output.AddStreamingPackages(stagedBank, packages);
-                output.Publish();
-                return result with { ISBPath = bankPath };
-            }
-            finally
-            {
-                try { Directory.Delete(staging, true); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
             }
         }
 
@@ -1524,16 +1384,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
             try
             {
-                var bin = ObjectBinary.From<SoundNodeWave>(CurrentLoadedExport);
-                var pair = ISACTHelper.GetPairedBanks(bin.RawData);
-                var sample = pair.ISBBank.GetAllBankChunks().OfType<ISACTListBankChunk>()
-                    .SingleOrDefault(x => x.ChunkDataStartOffset == replacementTarget.ChunkDataStartOffset);
-                if (sample == null)
-                    throw new InvalidDataException("Reload the bank and select the recording again.");
-
-                ISACTBankBuilder.ReplaceSampleFromWave(sample, d.FileName);
-                bin.RawData = ISACTHelper.SerializePairedBanks(pair);
-                CurrentLoadedExport.WriteBinary(bin);
+                if (replacementTarget.GetChunk("indx") is not IntBankChunk index)
+                    throw new InvalidDataException("The selected recording has no resource index.");
+                ISACTAudio.ReplaceEmbeddedSample(CurrentLoadedExport, index.Value, d.FileName,
+                    expectedSampleName: replacementTarget.TitleInfo.Value);
             }
             catch (Exception exception)
             {

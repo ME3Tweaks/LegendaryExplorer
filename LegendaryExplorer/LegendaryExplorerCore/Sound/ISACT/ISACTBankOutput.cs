@@ -25,7 +25,7 @@ public sealed class ISACTBankOutput : IDisposable
         inputs.TryAdd(file.FullName, (file.Length, file.LastWriteTimeUtc));
     }
 
-    private string Stage(string destination, bool isPackage = false)
+    internal string Stage(string destination, bool isPackage = false)
     {
         destination = Path.GetFullPath(destination);
         if (files.Exists(file => StringComparer.OrdinalIgnoreCase.Equals(file.Destination, destination)))

@@ -14,7 +14,7 @@ public static unsafe class ISACTVorbis
             throw new PlatformNotSupportedException("ISACT audio requires the bundled Windows x64 Vorbis libraries.");
     }
 
-    internal static byte[] Encode(Stream pcm, int length, int channels, int rate, float quality,
+    internal static byte[] Encode(Action<Span<byte>> readPcm, int length, int channels, int rate, float quality,
         CancellationToken cancellationToken)
     {
         EnsureSupported();
@@ -57,7 +57,7 @@ public static unsafe class ISACTVorbis
                 int frames = Math.Min(framesPerBlock, remaining);
                 if (frames > 0)
                 {
-                    pcm.ReadExactly(MemoryMarshal.AsBytes(samples[..(frames * channels)]));
+                    readPcm(MemoryMarshal.AsBytes(samples[..(frames * channels)]));
                     float** buffers = vorbis_analysis_buffer(&dsp, frames);
                     if (buffers == null) throw new InvalidDataException("Could not allocate Vorbis input buffers.");
                     for (int channel = 0; channel < channels; channel++)
