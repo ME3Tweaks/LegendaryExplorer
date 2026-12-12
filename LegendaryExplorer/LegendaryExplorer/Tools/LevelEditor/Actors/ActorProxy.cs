@@ -779,11 +779,12 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     }
 
     // Minimal identity for collection components, helper records and failed previews.
-    protected ActorProxy(ExportEntry actorExport)
+    protected ActorProxy(ExportEntry actorExport, IActorEditorContext context = null)
     {
+        Editor = context;
         Export = actorExport;
         pcc = actorExport.FileRef;
-        Id = ActorId.New();
+        Id = context?.RenderContext.Registry.IdFor(actorExport) ?? ActorId.New();
         DisplayText = Export.ObjectName.Instanced;
         drawScale = 1;
         location =  Vector3.Zero;

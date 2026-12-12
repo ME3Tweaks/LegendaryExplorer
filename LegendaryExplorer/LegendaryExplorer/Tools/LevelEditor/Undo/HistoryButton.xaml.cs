@@ -42,7 +42,23 @@ public partial class HistoryButton : UserControl
         }
     }
 
-    private string Operation => IsRedo ? "Redo" : "Undo";
+    public bool IsSelectionHistory
+    {
+        get;
+        set
+        {
+            field = value;
+            Refresh();
+        }
+    }
+
+    private string Operation => (IsSelectionHistory, IsRedo) switch
+    {
+        (true, true) => "Selection forward",
+        (true, false) => "Selection back",
+        (false, true) => "Redo",
+        _ => "Undo"
+    };
 
     public HistoryButton()
     {
@@ -54,14 +70,28 @@ public partial class HistoryButton : UserControl
     {
         // An edit or a pruned history invalidates the counts in an open list.
         Arrow.IsChecked = false;
-        Icon.Icon = IsRedo ? EFontAwesomeIcon.Solid_Redo : EFontAwesomeIcon.Solid_Undo;
+        Icon.Icon = (IsSelectionHistory, IsRedo) switch
+        {
+            (true, true) => EFontAwesomeIcon.Solid_ArrowRight,
+            (true, false) => EFontAwesomeIcon.Solid_ArrowLeft,
+            (false, true) => EFontAwesomeIcon.Solid_Redo,
+            _ => EFontAwesomeIcon.Solid_Undo
+        };
         AutomationProperties.SetName(SingleStep, Operation);
         AutomationProperties.SetName(Arrow, $"{Operation} history");
         Arrow.ToolTip = $"{Operation} history";
         string next = Descriptions?.FirstOrDefault();
         IsEnabled = next != null;
         string shortcut = IsRedo ? "Ctrl+Y" : "Ctrl+Z";
-        SingleStep.ToolTip = next == null ? $"{Operation} ({shortcut})" : $"{Operation} {next} ({shortcut})";
+        if (IsSelectionHistory)
+        {
+            string action = IsRedo ? "Next selection (Mouse Forward)" : "Previous selection (Mouse Back)";
+            SingleStep.ToolTip = next is null ? action : $"{action}\n{next}";
+        }
+        else
+        {
+            SingleStep.ToolTip = next == null ? $"{Operation} ({shortcut})" : $"{Operation} {next} ({shortcut})";
+        }
     }
 
     private void History_Opened(object sender, EventArgs e)
@@ -84,7 +114,9 @@ public partial class HistoryButton : UserControl
     private void Steps_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         int count = Steps.SelectedIndex + 1;
-        Summary.Text = $"{Operation} {count} {(count == 1 ? "step" : "steps")}";
+        Summary.Text = IsSelectionHistory
+            ? $"Go {(IsRedo ? "forward" : "back")} {count} {(count == 1 ? "selection" : "selections")}"
+            : $"{Operation} {count} {(count == 1 ? "step" : "steps")}";
     }
 
     private void Steps_PreviewMouseMove(object sender, MouseEventArgs e)

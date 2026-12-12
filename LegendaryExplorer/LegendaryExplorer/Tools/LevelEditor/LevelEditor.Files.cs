@@ -211,7 +211,8 @@ public partial class LevelEditor
         CancelViewportDrag();
         Game = MEGame.Unknown;
         // Through ClearSelection, so that the details panes stop showing (and offering to select) the closed levels' actors
-        ClearSelection();
+        ClearSelection(recordHistory: false);
+        ClearSelectionHistory();
         PendingLightEdits.Clear();
         SceneViewer.SetShouldRender(false);
         PendingPreviewUpdates.Clear();
@@ -371,6 +372,7 @@ public partial class LevelEditor
 
         if (OpenFiles.Count == 0)
         {
+            ClearSelectionHistory();
             SceneViewer.SetShouldRender(false);
             // No scene still references the caches. This also joins the texture worker and releases its uploads/readers.
             ForgetCaptureViews();
@@ -381,6 +383,10 @@ public partial class LevelEditor
             ReleaseUnused();
             //(with no level open, no preview refresh runs to let them go)
             ReleaseMaterialPackages(TakeRetiredMaterialPackages());
+        }
+        else
+        {
+            PruneSelectionHistory();
         }
         //(a dialog keeps dispatching, so it comes once the file's gone)
         if (errors.Count != 0) MessageBox.Show(this, string.Join("\n", errors), "Pending deletions");

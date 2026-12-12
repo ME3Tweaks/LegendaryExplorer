@@ -46,6 +46,18 @@ public class LevelEditorRenderContext : MeshRenderContext
     /// <summary>The editing session's actors, which the proxies in the draw list are views of</summary>
     public ActorRegistry Registry { get; } = new();
 
+    private Dictionary<ActorId, ActorProxy> actorViews;
+
+    internal ActorProxy FindActor(ActorId id)
+    {
+        if (actorViews is null)
+        {
+            actorViews = new Dictionary<ActorId, ActorProxy>(DrawList_3D.Count);
+            foreach (var view in DrawList_3D) actorViews.TryAdd(view.Id, view);
+        }
+        return actorViews.GetValueOrDefault(id) is { IsDisposed: false, IsInScene: true, PendingDeletion: null } actor ? actor : null;
+    }
+
     /// <summary>
     /// A <see cref="SceneEdit"/> is open. It's the only change of which views are drawn in progress: another can't start, and the editor holds back
     /// preview refreshes, history steps and commits until it ends
@@ -808,6 +820,7 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public void LoadActors(IList<ActorProxy> actors)
     {
+        actorViews = null;
         decalReceivers = null;
         DrawList_3D.AddRange(actors);
         foreach (var decal in DrawList_3D.OfType<DecalActorProxy>()) decal.BindReceivers(this);
@@ -837,6 +850,7 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public void UnloadLevel()
     {
+        actorViews = null;
         decalReceivers = null;
         TextureCache.Clear();
         EmptyCaches();
@@ -877,6 +891,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     {
         var removed = actors?.Where(a => a.IsInScene).ToHashSet();
         if (removed is not { Count: > 0 }) return;
+        actorViews = null;
         decalReceivers = null;
         DrawList_3D.RemoveAll(removed.Contains);
         foreach (var actor in removed)
@@ -906,6 +921,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     {
         var adding = actors?.Where(a => a is not null && !a.IsInScene).Distinct().ToArray();
         if (adding is not { Length: > 0 }) return;
+        actorViews = null;
         decalReceivers = null;
         DrawList_3D.AddRange(adding);
         ActivateAddedActors(adding);
@@ -919,6 +935,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     {
         var adding = entries?.Where(e => !e.Actor.IsInScene).DistinctBy(e => e.Actor).OrderBy(e => e.Index).ToArray();
         if (adding is not { Length: > 0 }) return;
+        actorViews = null;
         decalReceivers = null;
         //(merged with the list in one pass: inserting each would move the rest of the list each time)
         var merged = new List<ActorProxy>(DrawList_3D.Count + adding.Length);

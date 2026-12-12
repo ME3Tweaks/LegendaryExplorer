@@ -167,6 +167,9 @@
                         <local:HistoryButton x:Name="UndoButton" Command="{Binding UndoCommand}" Descriptions="{Binding UndoHistory.UndoDescriptions}"/>
                         <local:HistoryButton x:Name="RedoButton" Command="{Binding RedoCommand}" Descriptions="{Binding UndoHistory.RedoDescriptions}" IsRedo="True"/>
                         <Border Style="{StaticResource EditorToolbarSeparator}"/>
+                        <local:HistoryButton Command="{Binding SelectionBackCommand}" Descriptions="{Binding SelectionBackDescriptions}" IsSelectionHistory="True"/>
+                        <local:HistoryButton Command="{Binding SelectionForwardCommand}" Descriptions="{Binding SelectionForwardDescriptions}" IsSelectionHistory="True" IsRedo="True"/>
+                        <Border Style="{StaticResource EditorToolbarSeparator}"/>
                         <Border Background="{StaticResource EditorInput}" CornerRadius="2" Padding="2">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton GroupName="WidgetMode" Content="Move" Command="{Binding ToggleTranslateCommand}" IsChecked="True" ToolTip="Translate the selected actor"/>

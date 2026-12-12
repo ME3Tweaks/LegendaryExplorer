@@ -196,6 +196,7 @@ public partial class LevelEditor
             var point = RenderContext.PlacementAt(x, y);
             UndoHistory.Push(ActorCreation.Place(this, placementFile, className, point.Location, widget.TranslateSnapEnabled ? widget.TranslateSnapValue : 0, asset,
                 point.Normal));
+            RecordSelection();
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

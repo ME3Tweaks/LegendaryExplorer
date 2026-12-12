@@ -206,7 +206,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             if (OpenFiles.Count == 0) EndSculpting();
             RefreshCommandStates();
         };
-        RenderContext.SceneEditingChanged += RefreshCommandStates;
+        RenderContext.SceneEditingChanged += () =>
+        {
+            RefreshCommandStates();
+            if (!RenderContext.IsEditingScene && !_isApplyingUndoRedo) RefreshSelectionHistory();
+        };
 
         LoadCommands();
         InitializeComponent();
@@ -761,15 +765,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     }
 
     //without focusing the camera, which would also throw off a drag that's moving the selection
-    void IActorEditorContext.Select(IReadOnlyList<ActorProxy> actors)
-    {
-        SetSelection(actors, focus: false);
-        if (RenderContext.PrimarySelectedActor is { } primary)
-        {
-            if (!ActorFilter(primary)) ActorFilter_TextBox.Clear();
-            RevealActorInOutliner(primary);
-        }
-    }
+    void IActorEditorContext.Select(IReadOnlyList<ActorProxy> actors) => ShowSelectionInOutliner(actors);
 
     //(leaving the Outliner's scroll and filter as they are)
     void IActorEditorContext.Deselect(IReadOnlyCollection<ActorProxy> actors) => RemoveFromSelection(actors);
@@ -923,6 +919,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         OpenRecentSetCommand = new RelayCommand(obj => { if (obj is RecentFileSet set) OpenRecentFileSet(set); });
         UndoCommand = new RelayCommand(count => Undo(count as int? ?? 1));
         RedoCommand = new RelayCommand(count => Redo(count as int? ?? 1));
+        SelectionBackCommand = new RelayCommand(count => NavigateSelection(goForward: false, count as int? ?? 1));
+        SelectionForwardCommand = new RelayCommand(count => NavigateSelection(goForward: true, count as int? ?? 1));
         // The actor menu's items are enabled by what it found when it opened (UpdateContextMenuState), and Copy and Paste by CanPaste, which its refusal
         // notifies: checking every selected actor's refusals whenever WPF asks would be slow, and WPF doesn't ask when they change. What they run checks again
         DeleteActorCommand = new RelayCommand(DeleteActor);
@@ -1027,6 +1025,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         finally
         {
             _isApplyingUndoRedo = false;
+            ReconcileSelectionHistory();
             RefreshCommandStates();
             if (SelectedActor is not null)
             {
@@ -1427,13 +1426,15 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
         if (IsDirty && MessageBox.Show("Are you sure you want to reset uncommitted changes?", "Reset confirmation", MessageBoxButton.YesNo) is MessageBoxResult.Yes)
         {
+            var selectionReplacements = new Dictionary<ActorId, ActorId>();
             foreach (var file in OpenFiles)
             {
                 //(first, so what's reloaded is drawn without them; its material sessions' undo steps are orphaned with them)
                 DiscardMaterialsOf(file);
-                ReloadFile(file);
+                ReloadFile(file, selectionReplacements);
             }
             UndoHistory.RemoveOrphaned();
+            PruneSelectionHistory(selectionReplacements);
             ReleaseUnused();
         }
     }

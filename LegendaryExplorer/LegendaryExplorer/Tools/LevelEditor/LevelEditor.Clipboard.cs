@@ -323,6 +323,7 @@ public partial class LevelEditor
     private void OnDuplicateDragComplete(IUndoAction step)
     {
         UndoHistory.Push(step);
+        if (step is not null) RecordSelection();
         //the copy is selected, and its drag is part of the step
         _preEditSnapshot = selectedActor?.SnapshotTransform();
         LightDiagnosticsStale = true;
