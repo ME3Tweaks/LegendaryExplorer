@@ -52,6 +52,16 @@ namespace LegendaryExplorerCore.Sound.ISACT
             return null;
         }
 
+        public static string ReadSampleBankTitle(string path)
+        {
+            using var stream = File.OpenRead(path);
+            var bank = new ISACTBank(stream, deferSampleData: true);
+            if (bank.BankType != ISACTBankType.ISB)
+                throw new InvalidDataException("Expected an ISACT sample bank.");
+            return bank.BankChunks.OfType<TitleBankChunk>().SingleOrDefault()?.Value
+                ?? throw new InvalidDataException("The sample bank has no title.");
+        }
+
         /// <summary>
         /// Refreshes stripped ISB metadata while preserving the ICB.
         /// </summary>
@@ -65,7 +75,7 @@ namespace LegendaryExplorerCore.Sound.ISACT
 
             ISACTBank externalIsb;
             using (var stream = File.OpenRead(isbPath))
-                externalIsb = new ISACTBank(stream);
+                externalIsb = new ISACTBank(stream, deferSampleData: true);
             if (externalIsb.BankType != ISACTBankType.ISB)
                 throw new InvalidDataException("The selected file is not an ISACT sample bank.");
             externalIsb.StripSamples();
@@ -134,7 +144,7 @@ namespace LegendaryExplorerCore.Sound.ISACT
             using var icbFs = File.OpenRead(icbPath);
             using var isbFs = File.OpenRead(isbPath);
             ibp.ICBBank = new ISACTBank(icbFs);
-            ibp.ISBBank = new ISACTBank(isbFs);
+            ibp.ISBBank = new ISACTBank(isbFs, deferSampleData: true);
 
             ibp.ISBBank.StripSamples();
             MemoryStream ms = new MemoryStream(SerializePairedBanks(ibp));
@@ -223,7 +233,9 @@ namespace LegendaryExplorerCore.Sound.ISACT
             BankChunks = new List<BankChunk>();
         }
 
-        public ISACTBank(Stream inStream)
+        public ISACTBank(Stream inStream) : this(inStream, false) { }
+
+        internal ISACTBank(Stream inStream, bool deferSampleData)
         {
             // Stream should start on RIFF
             BankRIFFPosition = inStream.Position;
@@ -257,11 +269,14 @@ namespace LegendaryExplorerCore.Sound.ISACT
 #if ISACTDEBUGLOG
                 Debug.Write($"Reading chunk at 0x{inStream.Position:X8}, endpos: 0x{endPos:X8}");
 #endif
-                ReadChunk(inStream, BankChunks, null);
+                ReadChunk(inStream, BankChunks, null, deferSampleData);
             }
         }
 
-        public static void ReadChunk(Stream inStream, List<BankChunk> chunks, BankChunk parent)
+        public static void ReadChunk(Stream inStream, List<BankChunk> chunks, BankChunk parent) =>
+            ReadChunk(inStream, chunks, parent, false);
+
+        internal static void ReadChunk(Stream inStream, List<BankChunk> chunks, BankChunk parent, bool deferSampleData)
         {
             var chunkName = inStream.ReadStringASCII(4);
 #if ISACTDEBUGLOG
@@ -301,7 +316,7 @@ namespace LegendaryExplorerCore.Sound.ISACT
                     break;
                 case "LIST":
                     // These are special listing things.
-                    chunks.Add(new ISACTListBankChunk(chunkLen, inStream, parent)); // We need to know data for this to replace audio
+                    chunks.Add(new ISACTListBankChunk(chunkLen, inStream, parent, deferSampleData)); // We need to know data for this to replace audio
                     break;
                 case "titl":
                     chunks.Add(new TitleBankChunk(chunkName, chunkLen, inStream, parent)); // Easier to use for debugging
@@ -348,7 +363,9 @@ namespace LegendaryExplorerCore.Sound.ISACT
                     chunks.Add(new SoundEventInfoBankChunk(inStream, parent));
                     break;
                 case "data":
-                    chunks.Add(new DataBankChunk(chunkName, chunkLen, inStream, parent));
+                    chunks.Add(deferSampleData
+                        ? new DeferredSampleData(inStream, chunkLen, parent)
+                        : new DataBankChunk(chunkName, chunkLen, inStream, parent));
                     break;
                 case "sdtf":
                     chunks.Add(new SoundEventSoundTracksFour(chunkLen, inStream, parent));
@@ -425,7 +442,11 @@ namespace LegendaryExplorerCore.Sound.ISACT
                     chunks[i] = new SampleOffsetBankChunk() { SampleOffset = (uint)bc.ChunkDataStartOffset };  // Points directly at OggS
                 }
                 if (bc.SubChunks.Any())
+                {
                     stripSubchunks(bc.SubChunks);
+                    if (bc is ISACTListBankChunk list)
+                        list.MapChildren();
+                }
             }
         }
     }
@@ -587,6 +608,9 @@ namespace LegendaryExplorerCore.Sound.ISACT
         }
 
         public ISACTListBankChunk(int chunkLen, Stream inStream, BankChunk parent)
+            : this(chunkLen, inStream, parent, false) { }
+
+        internal ISACTListBankChunk(int chunkLen, Stream inStream, BankChunk parent, bool deferSampleData)
         {
             Parent = parent;
             ChunkDataStartOffset = inStream.Position;
@@ -602,17 +626,13 @@ namespace LegendaryExplorerCore.Sound.ISACT
 #if ISACTDEBUGLOG
                 Debug.Write($"Reading ListBank SubChunk at 0x{inStream.Position:X8}, endpos: 0x{endPos:X8}: ");
 #endif
-                ISACTBank.ReadChunk(inStream, SubChunks, this);
+                ISACTBank.ReadChunk(inStream, SubChunks, this, deferSampleData);
 
                 if (inStream.Position + 1 == endPos)
                     inStream.ReadByte(); // Even boundary
             }
 
-            // Map the items
-            foreach (var chunk in SubChunks)
-            {
-                BankSubChunkMap[chunk.ChunkName] = chunk;
-            }
+            MapChildren();
         }
 
         /// <summary>
@@ -623,9 +643,15 @@ namespace LegendaryExplorerCore.Sound.ISACT
             ChunkName = FixedChunkTitle;
             ObjectType = objectType;
             SubChunks = subChunks?.ToList() ?? new List<BankChunk>();
+            MapChildren();
+        }
 
+        internal void MapChildren()
+        {
+            BankSubChunkMap.Clear();
             foreach (var chunk in SubChunks)
             {
+                chunk.Parent = this;
                 BankSubChunkMap[chunk.ChunkName] = chunk;
             }
         }
@@ -728,7 +754,7 @@ public class BankChunk
     /// <summary>
     /// References the containing object
     /// </summary>
-    protected BankChunk Parent;
+    protected internal BankChunk Parent;
 
     /// <summary>
     /// Some chunks have subchunks
@@ -805,6 +831,14 @@ public class TitleBankChunk : BankChunk
     /// </summary>
     public static readonly string FixedChunkTitle = "titl";
     public string Value { get; }
+
+    public TitleBankChunk(string title)
+    {
+        Value = title;
+        ChunkName = FixedChunkTitle;
+        RawData = Encoding.Unicode.GetBytes(title + '\0');
+    }
+
     public TitleBankChunk(string chunkName, int chunkLen, Stream inStream, BankChunk parent) : base(chunkName, chunkLen, inStream, parent)
     {
         Value = Encoding.Unicode.GetString(RawData, 0, chunkLen - 2); //exclude null terminator
@@ -1278,9 +1312,56 @@ public class BufferSoundDistanceBankChunk : BankChunk
     }
 }
 
-/// <summary>
-/// Data segment bank chunk. Contains the raw audio samples
-/// </summary>
+// Used only during file-to-file operations. The caller keeps the source stream open until Write completes.
+internal sealed class DeferredSampleData : BankChunk
+{
+    private readonly Stream source;
+    private readonly string wavePath;
+    public int Length { get; }
+    public bool HasOggHeader { get; }
+
+    public DeferredSampleData(Stream stream, int length, BankChunk parent)
+    {
+        ChunkName = "data";
+        Parent = parent;
+        source = stream;
+        ChunkDataStartOffset = stream.Position;
+        Length = length;
+        if (length < 0 || stream.Length - stream.Position < length)
+            throw new InvalidDataException("Truncated ISACT sample payload.");
+        if (length >= 4)
+        {
+            Span<byte> header = stackalloc byte[4];
+            stream.ReadExactly(header);
+            HasOggHeader = header.SequenceEqual("OggS"u8);
+        }
+        stream.Position = ChunkDataStartOffset + length + (length & 1);
+    }
+
+    public DeferredSampleData(string path, long offset, int length)
+    {
+        ChunkName = "data";
+        wavePath = path;
+        ChunkDataStartOffset = offset;
+        Length = length;
+    }
+
+    public override void Write(Stream output)
+    {
+        using var wave = wavePath == null ? null : File.OpenRead(wavePath);
+        Stream input = source ?? wave;
+        input.Position = ChunkDataStartOffset;
+        output.WriteStringASCII(ChunkName);
+        output.WriteInt32(Length);
+        input.CopyToEx(output, Length);
+        if (input.Position - ChunkDataStartOffset != Length)
+            throw new EndOfStreamException("Audio input changed during the build.");
+        if ((Length & 1) != 0)
+            output.WriteByte(0);
+    }
+}
+
+/// <summary>Contains raw audio samples.</summary>
 public class DataBankChunk : BankChunk
 {
     /// <summary>

@@ -1444,18 +1444,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 return;
             }
 
-            string normalizedWave = Path.Combine(Path.GetTempPath(), $"LEX_ISACTReplaceInput_{Guid.NewGuid():N}.wav");
+            string inputWave = audioDialog.FileName;
+            string bankPath = soundplorer.LoadedISBFilePath;
+            int sampleIndex = sampleIndexChunk.Value;
             try
             {
-                // BankBuilder expects PCM16 input; normalisation is isolated from the user's source file.
-                using (var reader = new AudioFileReader(audioDialog.FileName))
-                    WaveFileWriter.CreateWaveFile16(normalizedWave, reader);
-                using (var waveReader = new WaveFileReader(normalizedWave))
-                {
-                    if (waveReader.WaveFormat.Channels is not (1 or 2))
-                        throw new InvalidDataException("ISACT audio must be mono or stereo.");
-                }
-
                 string bankBuilderPath = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
                     "ISACT", "ISACT SDK", "Win", "Bin", "BankBuilder.exe");
@@ -1475,33 +1468,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 FreeAudioResources();
                 HostingControl.IsBusy = true;
                 HostingControl.BusyText = "Compiling and replacing ISACT sample";
-                var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(
-                    soundplorer.LoadedISBFilePath, sampleIndexChunk.Value, normalizedWave,
-                    soundplorer.LoadedISBFilePath, bankBuilderPath);
-
-                Exception metadataError = null;
-                if (packagePath is not null)
-                {
-                    // Sample offsets are stored in the package, but a failed refresh must not undo the ISB replacement.
-                    try
-                    {
-                        await Task.Run(() => RefreshExternalISBMetadata(packagePath, result.ISBPath));
-                    }
-                    catch (Exception exception)
-                    {
-                        metadataError = exception;
-                    }
-                }
-
+                var result = await Task.Run(() => ReplaceAndRefresh(bankPath, sampleIndex, inputWave,
+                    bankBuilderPath, packagePath));
                 soundplorer.ReloadLoadedISB();
-                if (metadataError is not null)
-                {
-                    MessageBox.Show(
-                        $"Replaced sample {result.SampleIndex}: {result.SampleName}\n\nThe BioStreamingData metadata could not be refreshed:\n{metadataError.Message}",
-                        "ISACT sample replaced", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
                 string packageMessage = packagePath is null
                     ? "\n\nThe ISB was updated, but the package metadata was not. Refresh its BioStreamingData before testing in game."
                     : "\n\nThe matching BioStreamingData metadata was also refreshed.";
@@ -1516,23 +1485,48 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             finally
             {
                 HostingControl.IsBusy = false;
-                if (File.Exists(normalizedWave)) File.Delete(normalizedWave);
             }
         }
 
-        /// <summary>
-        /// Finds the matching streaming-data export by ISB title and replaces its stripped ISB metadata.
-        /// </summary>
-        private static void RefreshExternalISBMetadata(string packagePath, string isbPath)
+        private static async Task<ISACTBankBuilder.SampleReplacementResult> ReplaceAndRefresh(
+            string bankPath, int sampleIndex, string inputWave, string bankBuilderPath, string packagePath)
         {
-            string isbTitle;
-            using (var stream = File.OpenRead(isbPath))
+            if (packagePath != null)
+                ISACTBankOutput.EnsurePackageClosed(packagePath);
+            string staging = Directory.CreateTempSubdirectory("LEX_ISACTReplaceInput_").FullName;
+            try
             {
-                var bank = new ISACTBank(stream);
-                isbTitle = bank.BankChunks.OfType<TitleBankChunk>().FirstOrDefault()?.Value
-                    ?? throw new InvalidDataException("The updated ISB has no bank title.");
-            }
+                string normalizedWave = Path.Combine(staging, "normalized.wav");
+                using (var reader = new AudioFileReader(inputWave))
+                {
+                    if (reader.WaveFormat.Channels is not (1 or 2))
+                        throw new InvalidDataException("ISACT audio must be mono or stereo.");
+                    WaveFileWriter.CreateWaveFile16(normalizedWave, reader);
+                }
 
+                string stagedBank = Path.Combine(staging, Path.GetFileName(bankPath));
+                var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(
+                    bankPath, sampleIndex, normalizedWave, stagedBank, bankBuilderPath);
+                using var output = new ISACTBankOutput();
+                output.AddFile(stagedBank, bankPath);
+                if (packagePath != null)
+                    RefreshExternalISBMetadata(output, packagePath, stagedBank);
+                output.Publish();
+                return result with { ISBPath = bankPath };
+            }
+            finally
+            {
+                try { Directory.Delete(staging, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        /// <summary>Stages the matching package with the new external sample offsets.</summary>
+        private static void RefreshExternalISBMetadata(ISACTBankOutput output, string packagePath, string isbPath)
+        {
+            string isbTitle = ISACTHelper.ReadSampleBankTitle(isbPath);
+            ISACTBankOutput.EnsurePackageClosed(packagePath);
             using IMEPackage package = MEPackageHandler.OpenMEPackage(packagePath, forceLoadFromDisk: true);
             if (package.Game != MEGame.LE1)
                 throw new InvalidDataException("The streaming-data package must be an LE1 package.");
@@ -1555,7 +1549,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     $"Expected exactly one BioStreamingData export for '{isbTitle}' in the selected package, but found {matches.Count}.");
 
             ISACTHelper.RefreshStreamingDataSampleBank(matches[0], isbPath);
-            package.Save();
+            output.AddPackage(package);
         }
 
         private void ReplaceEmbeddedSoundNodeWave()

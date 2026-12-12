@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Misc;
@@ -67,6 +68,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     ];
 
     private readonly ISACTBankBuildMode _mode;
+    private CancellationTokenSource _operation;
 
     /// <summary>
     /// Creates a bank-authoring dialog configured for a new build or an append operation.
@@ -93,6 +95,10 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         ExistingBankPanel.Visibility = rebuild ? Visibility.Visible : Visibility.Collapsed;
         ExistingIcbPanel.Visibility = rebuild ? Visibility.Visible : Visibility.Collapsed;
         BankNameBox.IsEnabled = !rebuild;
+        PacketSizeBox.IsEnabled = !rebuild;
+        if (rebuild)
+            PacketSizeBox.ToolTip = "Uses the existing ISB packet duration when present.";
+        DestinationPccBox.TextChanged += (_, _) => SetStreamingDataChoices([]);
         RunButton.Content = rebuild ? "Rebuild" : "Build";
         Title = rebuild ? "Rebuild ISACT Banks" : "Build ISACT Banks";
         DescriptionText.Text = rebuild
@@ -178,76 +184,100 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     /// </summary>
     private async void Run_Click(object sender, RoutedEventArgs e)
     {
-        string normalizedFolder = null;
-        string extractedIcbDirectory = null;
+        if (_operation != null) return;
         try
         {
             ValidateInputs();
-            SetRunning(true, "Checking WAV input...");
-            // Conversion uses a temporary folder so the author's source WAVs remain unchanged.
-            bool allowNormalisation = NormalizeCheckBox.IsChecked == true;
-            normalizedFolder = await Task.Run(() => PrepareWavInput(WavFolderBox.Text, allowNormalisation));
-
-            int packetSize = int.Parse(PacketSizeBox.Text, CultureInfo.InvariantCulture);
-            float quality = float.Parse(QualityBox.Text, CultureInfo.InvariantCulture);
-            int selectedStreamingData = GetSelectedStreamingDataIndex();
-            string inputIcbPath = ExistingIcbBox.Text;
-            if (_mode == ISACTBankBuildMode.Rebuild && string.IsNullOrWhiteSpace(inputIcbPath))
-            {
-                // Rebuild can recover a discarded ICB from the selected package's stripped bank pair.
-                extractedIcbDirectory = Path.Combine(Path.GetTempPath(), $"LEX_ISACTEmbeddedICB_{Guid.NewGuid():N}");
-                Directory.CreateDirectory(extractedIcbDirectory);
-                inputIcbPath = Path.Combine(extractedIcbDirectory, $"{BankNameBox.Text}.icb");
-                ExtractEmbeddedIcb(DestinationPccBox.Text, selectedStreamingData, ExistingIsbBox.Text, inputIcbPath);
-            }
-
-            // Only newly supplied WAVs reach BankBuilder during an append operation.
-            SetRunning(true, _mode == ISACTBankBuildMode.Build
-                ? "Building ISACT banks..."
-                : "Compiling and appending new ISACT content...");
-            ISACTBankBuilder.FinalBankFiles result = _mode == ISACTBankBuildMode.Build
-                ? await ISACTBankBuilder.BuildFinalBanksFromWavFolder(
-                    normalizedFolder ?? WavFolderBox.Text, OutputFolderBox.Text, BankNameBox.Text,
-                    BankBuilderBox.Text, packetSize, quality,
-                    sampleBankName: BankNameBox.Text + GetLocalizationSuffix(),
-                    authoringMode: GetAuthoringMode(),
-                    createLoopingMusicQueue: LoopingMusicQueueCheckBox.IsChecked == true)
-                : await ISACTBankBuilder.AppendFinalBanksFromWavFolder(
-                    inputIcbPath, ExistingIsbBox.Text, normalizedFolder ?? WavFolderBox.Text,
-                    OutputFolderBox.Text, BankBuilderBox.Text, packetSize, quality,
-                    authoringMode: GetAuthoringMode());
-
-            if (CopyIsbCheckBox.IsChecked == true)
-            {
-                // ISBs are external runtime files and may be installed directly into DLC Content.
-                Directory.CreateDirectory(DlcContentBox.Text);
-                File.Copy(result.ISBPath, Path.Combine(DlcContentBox.Text, Path.GetFileName(result.ISBPath)), true);
-            }
-
-            if (PackageIntegrationCheckBox.IsChecked == true)
-            {
-                // Existing exports retain their references; new exports are created in the LE1 streaming hierarchy.
-                SetRunning(true, "Updating BioSoundNodeWaveStreamingData...");
-                await Task.Run(() => InstallStreamingData(
-                    DestinationPccBox.Text, selectedStreamingData, BankNameBox.Text,
-                    GetLocalization(), result.ICBPath, result.ISBPath));
-            }
-
-            SetRunning(false, $"Created {result.EventMappings.Count} sound events.\n{result.ICBPath}\n{result.ISBPath}");
+            _operation = new CancellationTokenSource();
+            SetRunning(true, "Preparing WAVs and compiling ISACT banks...");
+            string status = await RunOperationAsync(_operation.Token);
+            StatusText.Text = status;
             System.Windows.MessageBox.Show(this, "ISACT bank operation completed successfully.", Title,
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Bank operation cancelled.";
+        }
         catch (Exception exception)
         {
-            SetRunning(false, exception.Message);
+            StatusText.Text = exception.Message;
             System.Windows.MessageBox.Show(this, exception.Message, "ISACT bank operation failed",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
-            DeleteTemporaryDirectory(normalizedFolder);
-            DeleteTemporaryDirectory(extractedIcbDirectory);
+            _operation?.Dispose();
+            _operation = null;
+            SetRunning(false, StatusText.Text);
         }
+    }
+
+    private Task<string> RunOperationAsync(CancellationToken token)
+    {
+        // Snapshot every WPF value before dispatching file I/O and compilation.
+        string wavFolder = WavFolderBox.Text;
+        string outputFolder = OutputFolderBox.Text;
+        string bankName = BankNameBox.Text;
+        string bankBuilder = BankBuilderBox.Text;
+        string existingIsb = ExistingIsbBox.Text;
+        string existingIcb = ExistingIcbBox.Text;
+        string package = DestinationPccBox.Text;
+        bool updatePackage = PackageIntegrationCheckBox.IsChecked == true;
+        string dlc = CopyIsbCheckBox.IsChecked == true ? DlcContentBox.Text : null;
+        bool normalize = NormalizeCheckBox.IsChecked == true;
+        int packet = int.Parse(PacketSizeBox.Text, CultureInfo.InvariantCulture);
+        float quality = float.Parse(QualityBox.Text, CultureInfo.InvariantCulture);
+        int exportIndex = GetSelectedStreamingDataIndex();
+        var localization = GetLocalization();
+        string sampleName = bankName + GetLocalizationSuffix();
+        var mode = GetAuthoringMode();
+        bool loop = LoopingMusicQueueCheckBox.IsChecked == true;
+        bool rebuild = _mode == ISACTBankBuildMode.Rebuild;
+
+        return Task.Run(async () =>
+        {
+            string staging = Directory.CreateTempSubdirectory("LEX_ISACT_").FullName;
+            try
+            {
+                if (updatePackage) ISACTBankOutput.EnsurePackageClosed(package);
+                string input = PrepareWavInput(wavFolder, normalize, Path.Combine(staging, "wav"), token);
+                if (rebuild && string.IsNullOrWhiteSpace(existingIcb))
+                {
+                    existingIcb = Path.Combine(staging, bankName + ".icb");
+                    ExtractEmbeddedIcb(package, exportIndex, existingIsb, existingIcb);
+                }
+
+                string built = Path.Combine(staging, "built");
+                var result = rebuild
+                    ? await ISACTBankBuilder.AppendFinalBanksFromWavFolder(existingIcb, existingIsb, input,
+                        built, bankBuilder, packet, quality, cancellationToken: token, authoringMode: mode)
+                    : await ISACTBankBuilder.BuildFinalBanksFromWavFolder(input, built, bankName, bankBuilder,
+                        packet, quality, cancellationToken: token, sampleBankName: sampleName,
+                        authoringMode: mode, createLoopingMusicQueue: loop);
+
+                token.ThrowIfCancellationRequested();
+                string icb = Path.Combine(outputFolder, Path.GetFileName(result.ICBPath));
+                string isb = Path.Combine(outputFolder, Path.GetFileName(result.ISBPath));
+                using var output = new ISACTBankOutput();
+                output.AddFile(result.ICBPath, icb);
+                output.AddFile(result.ISBPath, isb);
+                if (dlc != null)
+                {
+                    string copy = Path.Combine(dlc, Path.GetFileName(isb));
+                    if (!Path.GetFullPath(copy).Equals(Path.GetFullPath(isb), StringComparison.OrdinalIgnoreCase))
+                        output.AddFile(result.ISBPath, copy);
+                }
+                if (updatePackage)
+                    InstallStreamingData(output, package, exportIndex, bankName, localization, result.ICBPath, result.ISBPath);
+                output.Publish(token);
+                return $"Created {result.EventMappings.Count} sound events.\n{icb}\n{isb}";
+            }
+            finally
+            {
+                DeleteTemporaryDirectory(staging);
+            }
+        }, token);
     }
 
     /// <summary>
@@ -261,7 +291,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         if (!File.Exists(BankBuilderBox.Text)) throw new FileNotFoundException("Select BankBuilder.exe.", BankBuilderBox.Text);
         if (!int.TryParse(PacketSizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int packet) || packet < 0)
             throw new InvalidDataException("Stream packet size must be a non-negative integer.");
-        if (!float.TryParse(QualityBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float quality) || quality is < 0 or > 1)
+        if (!float.TryParse(QualityBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float quality) || !float.IsFinite(quality) || quality is < 0 or > 1)
             throw new InvalidDataException("Vorbis quality must be between 0 and 1.");
         if (_mode == ISACTBankBuildMode.Rebuild && !File.Exists(ExistingIsbBox.Text))
             throw new FileNotFoundException("Select an existing ISB.");
@@ -278,8 +308,8 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         if (packageNeeded && GetPackageLocalization(DestinationPccBox.Text) != GetLocalization())
             throw new InvalidDataException(
                 "The selected localisation does not match the destination LOC package.");
-        if (packageNeeded && _mode == ISACTBankBuildMode.Rebuild && GetSelectedStreamingDataIndex() <= 0)
-            throw new InvalidDataException("Select the existing BioStreamingData export to rebuild.");
+        if (packageNeeded && GetSelectedStreamingDataIndex() < 0)
+            throw new InvalidDataException("Browse to the package and select a BioStreamingData destination.");
         if (_mode == ISACTBankBuildMode.Rebuild && !string.IsNullOrWhiteSpace(ExistingIcbBox.Text) && !File.Exists(ExistingIcbBox.Text))
             throw new FileNotFoundException("The optional existing ICB could not be found.", ExistingIcbBox.Text);
     }
@@ -287,8 +317,8 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     /// <summary>
     /// Verifies WAV channel and sample formats and optionally creates temporary PCM16 copies.
     /// </summary>
-    /// <returns>A temporary converted directory, or <see langword="null"/> when conversion is unnecessary.</returns>
-    private static string PrepareWavInput(string sourceFolder, bool allowNormalisation)
+    private static string PrepareWavInput(string sourceFolder, bool allowNormalisation, string convertedFolder,
+        CancellationToken token)
     {
         string[] files = Directory.GetFiles(sourceFolder, "*.wav", SearchOption.TopDirectoryOnly);
         if (files.Length == 0) throw new InvalidDataException("The selected folder contains no WAV files.");
@@ -296,21 +326,22 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         bool requiresConversion = false;
         foreach (string file in files)
         {
+            token.ThrowIfCancellationRequested();
             using var reader = new WaveFileReader(file);
             if (reader.WaveFormat.Channels is not (1 or 2))
                 throw new InvalidDataException($"ISACT audio must be mono or stereo: {Path.GetFileName(file)}");
             requiresConversion |= reader.WaveFormat.Encoding != WaveFormatEncoding.Pcm || reader.WaveFormat.BitsPerSample != 16;
         }
-        if (!requiresConversion) return null;
+        if (!requiresConversion) return sourceFolder;
         if (!allowNormalisation)
             throw new InvalidDataException("One or more WAV files are not signed 16-bit PCM. Enable automatic conversion or clean the sources first.");
 
         // Converted copies preserve source filenames because event naming is filename-driven.
-        string convertedFolder = Path.Combine(Path.GetTempPath(), $"LEX_ISACT_PCM16_{Guid.NewGuid():N}");
         Directory.CreateDirectory(convertedFolder);
         foreach (string file in files)
         {
             string destination = Path.Combine(convertedFolder, Path.GetFileName(file));
+            token.ThrowIfCancellationRequested();
             using var reader = new WaveFileReader(file);
             if (reader.WaveFormat.Encoding == WaveFormatEncoding.Pcm && reader.WaveFormat.BitsPerSample == 16)
                 File.Copy(file, destination);
@@ -415,9 +446,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         ExportEntry streamingData = GetStreamingDataExport(package, streamingDataUIndex);
         string embeddedIsbTitle = streamingData.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair.ISBBank.BankChunks
             .OfType<TitleBankChunk>().FirstOrDefault()?.Value;
-        string externalIsbTitle;
-        using (var stream = File.OpenRead(existingIsbPath))
-            externalIsbTitle = new ISACTBank(stream).BankChunks.OfType<TitleBankChunk>().FirstOrDefault()?.Value;
+        string externalIsbTitle = ISACTHelper.ReadSampleBankTitle(existingIsbPath);
         if (!string.Equals(embeddedIsbTitle, externalIsbTitle, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(
                 $"The selected BioStreamingData references '{embeddedIsbTitle}', but the existing ISB is '{externalIsbTitle}'.");
@@ -428,20 +457,27 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     /// Updates a selected export or creates one under the localized DVDStreamingAudioData package.
     /// </summary>
     private static void InstallStreamingData(
-        string destinationPath, int streamingDataUIndex, string bankName, MELocalization localization,
+        ISACTBankOutput output, string destinationPath, int streamingDataUIndex, string bankName, MELocalization localization,
         string icbPath, string isbPath)
     {
+        ISACTBankOutput.EnsurePackageClosed(destinationPath);
         using IMEPackage destination = MEPackageHandler.OpenMEPackage(destinationPath, forceLoadFromDisk: true);
         if (destination.Game != MEGame.LE1)
             throw new InvalidDataException("BioSoundNodeWaveStreamingData generation is only supported for LE1 packages.");
 
         if (streamingDataUIndex > 0)
-            ISACTHelper.GenerateSoundNodeWaveStreamingDataCS(
-                GetStreamingDataExport(destination, streamingDataUIndex), icbPath, isbPath);
+        {
+            var export = GetStreamingDataExport(destination, streamingDataUIndex);
+            string embedded = export.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair.ISBBank.BankChunks
+                .OfType<TitleBankChunk>().SingleOrDefault()?.Value;
+            string external = ISACTHelper.ReadSampleBankTitle(isbPath);
+            if (!string.Equals(embedded, external, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"The selected export references '{embedded}', not '{external}'.");
+            ISACTHelper.GenerateSoundNodeWaveStreamingDataCS(export, icbPath, isbPath);
+        }
         else
-            ISACTHelper.CreateSoundNodeWaveStreamingData(
-                destination, bankName, icbPath, isbPath, localization);
-        destination.Save();
+            ISACTHelper.CreateSoundNodeWaveStreamingData(destination, bankName, icbPath, isbPath, localization);
+        output.AddPackage(destination);
     }
 
     /// <summary>Resolves and validates a BioSoundNodeWaveStreamingData export by UIndex.</summary>
@@ -455,13 +491,29 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     /// <summary>Updates command availability, progress visibility, and operation status.</summary>
     private void SetRunning(bool running, string status)
     {
+        foreach (UIElement child in FormGrid.Children)
+            if (child != Actions && child != Progress && child != StatusText)
+                child.IsEnabled = !running;
+        PacketSizeBox.IsEnabled = !running && _mode == ISACTBankBuildMode.Build;
+        CancelButton.IsEnabled = true;
         RunButton.IsEnabled = !running;
         Progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         StatusText.Text = status;
     }
 
-    /// <summary>Closes the dialog.</summary>
     private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (_operation != null)
+        {
+            e.Cancel = true;
+            CancelButton.IsEnabled = false;
+            StatusText.Text = "Cancelling...";
+            _operation.Cancel();
+        }
+        base.OnClosing(e);
+    }
 
     /// <summary>Displays an owned folder picker and returns the selected path.</summary>
     private string SelectFolder(string title)

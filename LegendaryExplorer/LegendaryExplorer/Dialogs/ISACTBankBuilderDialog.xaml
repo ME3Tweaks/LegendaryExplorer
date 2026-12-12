@@ -5,7 +5,7 @@
         Title="ISACT Bank Builder" Width="760" SizeToContent="Height"
         MaxHeight="850" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <Grid Margin="12">
+        <Grid Margin="12" x:Name="FormGrid">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="165"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/>
             </Grid.ColumnDefinitions>
@@ -115,8 +115,8 @@
             <Separator Grid.Row="17" Grid.ColumnSpan="3" Margin="0,8"/>
             <TextBlock x:Name="StatusText" Grid.Row="18" Grid.ColumnSpan="3" Margin="3" TextWrapping="Wrap"/>
             <ProgressBar x:Name="Progress" Grid.Row="19" Grid.ColumnSpan="3" Height="16" Margin="3" IsIndeterminate="True" Visibility="Collapsed"/>
-            <StackPanel Grid.Row="20" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                <Button Width="90" Margin="3" Content="Cancel" Click="Cancel_Click" ToolTip="Close without running the operation."/>
+            <StackPanel x:Name="Actions" Grid.Row="20" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                <Button x:Name="CancelButton" Width="90" Margin="3" Content="Cancel" Click="Cancel_Click" ToolTip="Cancel the current operation or close the dialog."/>
                 <Button x:Name="RunButton" Width="110" Margin="3" Content="Build" IsDefault="True" Click="Run_Click" ToolTip="Run the configured ISACT bank operation."/>
             </StackPanel>
         </Grid>
