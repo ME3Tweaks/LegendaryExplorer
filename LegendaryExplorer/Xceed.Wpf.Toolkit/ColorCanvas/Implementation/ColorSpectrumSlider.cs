@@ -15,7 +15,6 @@
   ***********************************************************************************/
 
 using System;
-using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -47,17 +46,13 @@ namespace Xceed.Wpf.Toolkit
 
     #region Dependency Properties
 
-    public static readonly DependencyProperty SelectedColorProperty = DependencyProperty.Register( "SelectedColor", typeof( Color ), typeof( ColorSpectrumSlider ), new PropertyMetadata( System.Windows.Media.Colors.Transparent ) );
+    public static readonly DependencyProperty SelectedColorProperty = DependencyProperty.Register(
+      "SelectedColor", typeof( Color ), typeof( ColorSpectrumSlider ), new PropertyMetadata( Colors.Red ) );
+
     public Color SelectedColor
     {
-      get
-      {
-        return ( Color )GetValue( SelectedColorProperty );
-      }
-      set
-      {
-        SetValue( SelectedColorProperty, value );
-      }
+      get => ( Color )GetValue( SelectedColorProperty );
+      set => SetValue( SelectedColorProperty, value );
     }
 
     #endregion //Dependency Properties
@@ -68,17 +63,21 @@ namespace Xceed.Wpf.Toolkit
     {
       base.OnApplyTemplate();
 
-      _spectrumDisplay = ( Rectangle )GetTemplateChild( PART_SpectrumDisplay );
+      _spectrumDisplay = GetTemplateChild( PART_SpectrumDisplay ) as Rectangle;
       CreateSpectrum();
-      OnValueChanged( Double.NaN, Value );
+      // Not through OnValueChanged: that raises ValueChanged, which would tell the ColorCanvas the hue was changed
+      UpdateSelectedColor();
     }
 
     protected override void OnValueChanged( double oldValue, double newValue )
     {
       base.OnValueChanged( oldValue, newValue );
+      UpdateSelectedColor();
+    }
 
-      Color color = ColorUtilities.ConvertHsvToRgb( 360 - newValue, 1, 1 );
-      SelectedColor = color;
+    private void UpdateSelectedColor()
+    {
+      SelectedColor = ColorUtilities.ConvertHsvToRgb( 360.0 - Value, 1.0, 1.0 );
     }
 
     #endregion //Base Class Overrides
@@ -87,22 +86,7 @@ namespace Xceed.Wpf.Toolkit
 
     private void CreateSpectrum()
     {
-      _pickerBrush = new LinearGradientBrush();
-      _pickerBrush.StartPoint = new Point( 0.5, 0 );
-      _pickerBrush.EndPoint = new Point( 0.5, 1 );
-      _pickerBrush.ColorInterpolationMode = ColorInterpolationMode.SRgbLinearInterpolation;
-
-      var colorsList = ColorUtilities.GenerateHsvSpectrum();
-
-      double stopIncrement = ( double )1 / (colorsList.Count - 1);
-
-      int i;
-      for( i = 0; i < colorsList.Count; i++ )
-      {
-        _pickerBrush.GradientStops.Add( new GradientStop( colorsList[ i ], i * stopIncrement ) );
-      }
-
-      _pickerBrush.GradientStops[ i - 1 ].Offset = 1.0;
+      _pickerBrush = ColorUtilities.CreateHsvSpectrumBrush( Orientation == Orientation.Vertical );
       if( _spectrumDisplay != null )
       {
         _spectrumDisplay.Fill = _pickerBrush;

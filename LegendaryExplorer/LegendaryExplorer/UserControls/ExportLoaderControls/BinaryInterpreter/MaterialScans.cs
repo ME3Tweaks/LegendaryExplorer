@@ -241,7 +241,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                                 MakeFloatNode(bin, "TilingUScale"),
                                 MakeFloatNode(bin, "TilingVScale")
                             }),
-                            ListInitHelper.ConditionalAddOne<ITreeItem>(Pcc.Game.IsLEGame(), () => MakeInt32Node(bin, "Unk"))
+                            ListInitHelper.ConditionalAddOne<ITreeItem>(Pcc.Game.IsLEGame(), () => MakeUInt32HexNode(bin, "MaterialPropertyMask"))
                         }
                     }));
                 }

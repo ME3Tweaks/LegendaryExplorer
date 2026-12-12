@@ -234,11 +234,8 @@ namespace LegendaryExplorerCore.UnrealScript.Lexing
             TokenType type;
             string value;
             char peek = GetCurrentChar();
-            if (peek == 'x')
+            if (peek == 'x' && first.Equals("0", StringComparison.Ordinal))
             {
-                if (!first.Equals("0", StringComparison.Ordinal))
-                    return null;
-
                 Advance();
                 string hex = SubNumberHex();
                 peek = GetCurrentChar();
@@ -303,7 +300,7 @@ namespace LegendaryExplorerCore.UnrealScript.Lexing
                 value = first.ToString();
             }
             
-            return new ScriptToken(type, value, startPos, CurrentIndex) { SyntaxType = ST.Number };
+            return new ScriptToken(type, value, startPos, CurrentIndex) { SyntaxType = ST.Number, RawText = Text[startPos..CurrentIndex] };
         }
 
         private string SubNumberHex()
@@ -495,7 +492,7 @@ namespace LegendaryExplorerCore.UnrealScript.Lexing
             
             Log.LogLexError("String Literal was not terminated properly!", startPos, CurrentIndex);
         end:
-            return new ScriptToken(TokenType.StringLiteral, Builder.ToString(), startPos, CurrentIndex) { SyntaxType = ST.String };
+            return new ScriptToken(TokenType.StringLiteral, Builder.ToString(), startPos, CurrentIndex) { SyntaxType = ST.String, RawText = Text[startPos..CurrentIndex] };
         }
 
         private ScriptToken MatchSingleLineComment()

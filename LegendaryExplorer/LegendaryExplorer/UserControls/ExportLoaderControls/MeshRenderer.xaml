@@ -5,7 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
              xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
-             xmlns:scene3D="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls.LegacyScene3D"
+             xmlns:scene3D="clr-namespace:LegendaryExplorer.Tools.LevelEditor.Scene3D"
              xmlns:exportLoaderControls="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls"
              xmlns:sharedUi="clr-namespace:LegendaryExplorer.SharedUI"
              xmlns:legendaryExplorer="clr-namespace:LegendaryExplorer"
@@ -27,6 +27,9 @@
                 <Setter Property="IsIndeterminate" Value="{Binding BusyProgressIndeterminate}"/>
                 <Setter Property="Height" Value="14"/>
                 <Setter Property="Margin" Value="5,0,5,5"/>
+                <Setter Property="Background" Value="{DynamicResource Theme.Background.Control}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Theme.Accent}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}"/>
             </Style>
         </xctk:BusyIndicator.ProgressBarStyle>
         <DockPanel>
@@ -39,22 +42,18 @@
                                   Visibility="{Binding IsStaticMesh, Converter={StaticResource BoolToVisibilityConverter}}"  VerticalAlignment="Center" Margin="2,0"/>
                         <CheckBox Name="Skeleton_Checkbox" IsChecked="{Binding ShowSkeleton}" Content="Skeleton"
                                   Visibility="{Binding IsSkeletalMesh, Converter={StaticResource BoolToVisibilityConverter}}"  VerticalAlignment="Center" Margin="2,0"/>
-                        <CheckBox Name="Shader_Checkbox" IsChecked="{Binding RenderGameShader}"  Content="In-Game Shader (Experimental)"  VerticalAlignment="Center"  Margin="2,0"
-                                  Visibility="{Binding CanUseGameShaders, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,2">
                         <ComboBox Name="LODPicker_ComboBox" VerticalAlignment="Center" HorizontalAlignment="Left" FontSize="11" Width="55" ItemsSource="{Binding LODPicker}" 
               SelectedIndex="{Binding CurrentLOD, Mode=TwoWay}" ToolTip="Change the visible LOD" Margin="2,0" FontStretch="UltraCondensed"/>
                         <CheckBox Name="FirstPerson_Checkbox" IsChecked="{Binding FirstPerson}"  Content="FirstPerson"  VerticalAlignment="Center" Margin="2,0"/>
                         <CheckBox Name="Rotating_Checkbox" IsChecked="{Binding Rotating}"  Content="Rotating"  VerticalAlignment="Center" Margin="2,0"/>
-                        <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="2,0"/>
+                        <Separator Style="{DynamicResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="2,0"/>
 
-                        <xctk:DropDownButton Content="View options" Margin="0,3">
-                            <xctk:DropDownButton.DropDownContent>
-                                <scene3D:SceneControlOptionsControl/>
-                            </xctk:DropDownButton.DropDownContent>
-                        </xctk:DropDownButton>
-                        <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="2,0"/>
+                        <TextBlock Text="BG:" VerticalAlignment="Center" Margin="2,0,4,0" ToolTip="Viewport background color"/>
+                        <xctk:ColorPicker Kind="Byte" Name="Background_ColorPicker" UsingAlphaChannel="False" SelectedColor="{Binding BackgroundColor}"
+                                          Width="45" VerticalAlignment="Center" Margin="0,2" ToolTip="Viewport background color"/>
+                        <Separator Style="{DynamicResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="2,0"/>
                         <Button Command="{Binding UModelExportCommand}"  ToolTip="Export with umodel" Margin="2,0"
             sharedUi:Bindings.VisibilityToEnabled="true">
                             <Image Source="/Resources/Images/umodel.ico" Width="16" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -67,14 +66,14 @@
                 </StackPanel>
             </StatusBar>
             <Grid>
-                <Expander Canvas.ZIndex="3" VerticalAlignment="Top" HorizontalAlignment="Left" ExpandDirection="Down" IsExpanded="False" Background="Transparent" Header="Camera info" Padding="3">
+                <Expander Canvas.ZIndex="3" VerticalAlignment="Top" HorizontalAlignment="Left" ExpandDirection="Down" IsExpanded="False" Background="Transparent" Foreground="Black" Header="Camera info" Padding="3">
                     <StackPanel>
                         <Grid Margin="3,2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="40"/>
                                 <ColumnDefinition Width="60"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="FOV:" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="FOV:" Margin="0,0,3,0" VerticalAlignment="Center" Foreground="Black"/>
                             <xctk:DoubleUpDown Grid.Column="1" Value="{Binding CameraFOV}"
                                                Increment="1"
                                                Minimum="1"
@@ -85,30 +84,22 @@
                                 <ColumnDefinition Width="40"/>
                                 <ColumnDefinition Width="60"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="ZNear:" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="ZNear:" Margin="0,0,3,0" VerticalAlignment="Center" Foreground="Black"/>
                             <xctk:DoubleUpDown Grid.Column="1" Value="{Binding CameraZNear}"
                                                Increment="0.01"
                                                Maximum="1"
                                                Minimum="0.00000001"/>
                         </Grid>
-                        <Grid Margin="3,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="40"/>
-                                <ColumnDefinition Width="60"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="ZFar:" Margin="0,0,3,0" VerticalAlignment="Center"/>
-                            <xctk:DoubleUpDown Grid.Column="1" Value="{Binding CameraZFar}"/>
-                        </Grid>
                         <StackPanel Orientation="Horizontal">
-                            <RadioButton Content="Degrees" GroupName="UnitType" IsChecked="{Binding UseDegrees}"/>
-                            <RadioButton Content="Radians" GroupName="UnitType"  IsChecked="{Binding UseRadians}" Margin="3,0"/>
-                            <RadioButton Content="Unreal" GroupName="UnitType" IsChecked="{Binding UseUnreal}"/>
+                            <RadioButton Content="Degrees" GroupName="UnitType" IsChecked="{Binding UseDegrees}" Foreground="Black"/>
+                            <RadioButton Content="Radians" GroupName="UnitType"  IsChecked="{Binding UseRadians}" Margin="3,0" Foreground="Black"/>
+                            <RadioButton Content="Unreal" GroupName="UnitType" IsChecked="{Binding UseUnreal}" Foreground="Black"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding CameraX, StringFormat='X: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value"/>
-                        <TextBlock Text="{Binding CameraY, StringFormat='Y: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value"/>
-                        <TextBlock Text="{Binding CameraZ, StringFormat='Z: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value"/>
-                        <TextBlock Text="{Binding CameraPitch, StringFormat='Pitch: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value"/>
-                        <TextBlock Text="{Binding CameraYaw, StringFormat='Yaw: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value"/>
+                        <TextBlock Text="{Binding CameraX, StringFormat='X: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value" Foreground="Black"/>
+                        <TextBlock Text="{Binding CameraY, StringFormat='Y: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value" Foreground="Black"/>
+                        <TextBlock Text="{Binding CameraZ, StringFormat='Z: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value" Foreground="Black"/>
+                        <TextBlock Text="{Binding CameraPitch, StringFormat='Pitch: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value" Foreground="Black"/>
+                        <TextBlock Text="{Binding CameraYaw, StringFormat='Yaw: {0}'}" Margin="3,2" MouseDown="CameraPropsMouseDown" ToolTip="Double click to copy value" Foreground="Black"/>
 
                     </StackPanel>
                 </Expander>
@@ -122,7 +113,7 @@
                         </ItemsControl.Resources>
                     </ItemsControl>
                 </StackPanel>-->
-                <scene3D:LegacySceneRenderControl Canvas.ZIndex="0"  x:Name="SceneViewer" />
+                <scene3D:SceneRenderControl Canvas.ZIndex="0"  x:Name="SceneViewer" />
             </Grid>
         </DockPanel>
     </xctk:BusyIndicator>

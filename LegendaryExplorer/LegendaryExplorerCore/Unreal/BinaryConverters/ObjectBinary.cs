@@ -49,6 +49,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 case "Material":
                     return From<Material>(export, packageCache, dataOffsetOverride);
                 case "MaterialInstanceConstant":
+                case "BioMaterialInstanceConstant":
                 case "MaterialInstanceTimeVarying":
                     if (export.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true)
                     {
@@ -69,6 +70,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 case "FracturedSkinnedMeshComponent":
                 case "StaticMeshComponent":
                     return From<StaticMeshComponent>(export, packageCache, dataOffsetOverride);
+                case "BioDecalComponent":
                 case "DecalComponent":
                     return From<DecalComponent>(export, packageCache, dataOffsetOverride);
                 case "Terrain":
@@ -262,6 +264,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 MEGame.LE1 => LE1UnrealObjectInfo.ObjectInfo.Classes,
                 MEGame.LE2 => LE2UnrealObjectInfo.ObjectInfo.Classes,
                 MEGame.LE3 => LE3UnrealObjectInfo.ObjectInfo.Classes,
+                MEGame.LMP => LMPUnrealObjectInfo.ObjectInfo.Classes, 
                 _ => throw new ArgumentOutOfRangeException(nameof(game), game, null)
             };
             while (true)
@@ -315,6 +318,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 case "FracturedSkinnedMeshComponent":
                 case "StaticMeshComponent":
                     return StaticMeshComponent.Create();
+                case "BioDecalComponent":
                 case "DecalComponent":
                     return DecalComponent.Create();
                 case "Terrain":
@@ -463,6 +467,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 case "BioGamePropertyEventDispatcher":
                     return BioGamePropertyEventDispatcher.Create();
                 case "MaterialInstanceConstant":
+                case "BioMaterialInstanceConstant":
                 case "MaterialInstanceTimeVarying":
                     if (props?.GetProp<BoolProperty>("bHasStaticPermutationResource")?.Value is true)
                     {
@@ -505,6 +510,20 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
         public virtual void ForEachUIndex<TAction>(MEGame game, in TAction action) where TAction : struct, IUIndexAction
         {
             //Not every Object has UIndexes. For those that don't, we do nothing.
+        }
+
+        /// <summary>
+        /// Calls <see cref="IUIndexRefVerifier.Verify"/> for every UIndex in this object that has been annotated with
+        /// <see cref="UIndexRefAttribute"/>, passing along the class that UIndex is allowed to refer to.
+        /// </summary>
+        /// <remarks>
+        /// Overrides of this are emitted by the LegendaryExplorerCore.SourceGenerators project.
+        /// </remarks>
+        /// <param name="game">Restricts the UIndexes to the ones that exist on this game's version of the object, and picks the expected class for the ones that differ between games.</param>
+        /// <param name="verifier">The <see cref="IUIndexRefVerifier"/> implementation whose Verify method will be called for every annotated uIndex.</param>
+        public virtual void VerifyUIndexRefs(MEGame game, IUIndexRefVerifier verifier)
+        {
+            //Not every Object has annotated UIndexes. For those that don't, we do nothing.
         }
 
         public virtual void WriteTo(EndianWriter ms, IMEPackage pcc, int fileOffset = 0)

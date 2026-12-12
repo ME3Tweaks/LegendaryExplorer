@@ -117,6 +117,11 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _sequenceeditor_favorites_le3;
             set => SetProperty(ref _sequenceeditor_favorites_le3, value);
         }
+        private static string _sequenceeditor_favorites_lmp = "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent";
+        public static string SequenceEditor_Favorites_LMP {
+            get => _sequenceeditor_favorites_lmp;
+            set => SetProperty(ref _sequenceeditor_favorites_lmp, value);
+        }
         private static string _sequenceeditor_favorites_udk = "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent";
         public static string SequenceEditor_Favorites_UDK {
             get => _sequenceeditor_favorites_udk;
@@ -192,6 +197,16 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _pathfindingnetworkeditor_rotationarrowminzoom;
             set => SetProperty(ref _pathfindingnetworkeditor_rotationarrowminzoom, value);
         }
+        private static int _leveleditor_cameraspeed = 500;
+        public static int LevelEditor_CameraSpeed {
+            get => _leveleditor_cameraspeed;
+            set => SetProperty(ref _leveleditor_cameraspeed, value);
+        }
+        private static bool _leveleditor_showselectionoutline = false;
+        public static bool LevelEditor_ShowSelectionOutline {
+            get => _leveleditor_showselectionoutline;
+            set => SetProperty(ref _leveleditor_showselectionoutline, value);
+        }
         private static string _assetdb_defaultgame = "";
         public static string AssetDB_DefaultGame {
             get => _assetdb_defaultgame;
@@ -252,11 +267,6 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _interpreter_colorize;
             set => SetProperty(ref _interpreter_colorize, value);
         }
-        private static bool _interpreter_showlinearcolorwheel = false;
-        public static bool Interpreter_ShowLinearColorWheel {
-            get => _interpreter_showlinearcolorwheel;
-            set => SetProperty(ref _interpreter_showlinearcolorwheel, value);
-        }
         private static bool _soundpanel_loopaudio = false;
         public static bool Soundpanel_LoopAudio {
             get => _soundpanel_loopaudio;
@@ -286,6 +296,11 @@ namespace LegendaryExplorer.Misc.AppSettings
         public static bool Global_Analytics_Enabled {
             get => _global_analytics_enabled;
             set => SetProperty(ref _global_analytics_enabled, value);
+        }
+        private static bool _global_darkmodeenabled = false;
+        public static bool Global_DarkModeEnabled {
+            get => _global_darkmodeenabled;
+            set => SetProperty(ref _global_darkmodeenabled, value);
         }
         private static string _global_me1directory = "";
         public static string Global_ME1Directory {
@@ -351,6 +366,7 @@ namespace LegendaryExplorer.Misc.AppSettings
             MEGame.LE1 => SequenceEditor_Favorites_LE1,
             MEGame.LE2 => SequenceEditor_Favorites_LE2,
             MEGame.LE3 => SequenceEditor_Favorites_LE3,
+            MEGame.LMP => SequenceEditor_Favorites_LMP,
             MEGame.UDK => SequenceEditor_Favorites_UDK,
             _ => default
         };
@@ -377,6 +393,9 @@ namespace LegendaryExplorer.Misc.AppSettings
                 case MEGame.LE3:
                     SequenceEditor_Favorites_LE3 = value;
                     break;
+                case MEGame.LMP:
+                    SequenceEditor_Favorites_LMP = value;
+                    break;
                 case MEGame.UDK:
                     SequenceEditor_Favorites_UDK = value;
                     break;
@@ -384,6 +403,8 @@ namespace LegendaryExplorer.Misc.AppSettings
         }
 
         // Settings converters
+        public static float TryGetSetting(Dictionary<string, object> settings, string key, float defaultValue) => settings.TryGetValue(key, out var value) && value is string svalue && float.TryParse(svalue, out var fvalue) ? fvalue : defaultValue;
+        public static double TryGetSetting(Dictionary<string, object> settings, string key, double defaultValue) => settings.TryGetValue(key, out var value) && value is string svalue && double.TryParse(svalue, out var dvalue) ? dvalue : defaultValue;
         public static int TryGetSetting(Dictionary<string, object> settings, string key, int defaultValue) => settings.TryGetValue(key, out var value) && value is string svalue && int.TryParse(svalue, out var ivalue) ? ivalue : defaultValue;
         public static bool TryGetSetting(Dictionary<string, object> settings, string key, bool defaultValue) => settings.TryGetValue(key, out var value) && value is string svalue && bool.TryParse(svalue, out var bvalue) ? bvalue : defaultValue;
         public static string TryGetSetting(Dictionary<string, object> settings, string key, string defaultValue) => settings.TryGetValue(key, out var value) && value is string svalue ? svalue : defaultValue;
@@ -435,6 +456,7 @@ namespace LegendaryExplorer.Misc.AppSettings
             SequenceEditor_Favorites_LE1 = TryGetSetting(settingsJson, "sequenceeditor_favorites_le1", "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent");
             SequenceEditor_Favorites_LE2 = TryGetSetting(settingsJson, "sequenceeditor_favorites_le2", "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent");
             SequenceEditor_Favorites_LE3 = TryGetSetting(settingsJson, "sequenceeditor_favorites_le3", "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent");
+            SequenceEditor_Favorites_LMP = TryGetSetting(settingsJson, "sequenceeditor_favorites_lmp", "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent");
             SequenceEditor_Favorites_UDK = TryGetSetting(settingsJson, "sequenceeditor_favorites_udk", "Sequence;SeqAct_Interp;InterpData;BioSeqAct_EndCurrentConvNode;BioSeqEvt_ConvNode;BioSeqVar_ObjectFindByTag;SeqVar_Object;SeqAct_ActivateRemoteEvent;SeqEvent_SequenceActivated;SeqAct_Delay;SeqAct_Gate;BioSeqAct_PMCheckState;BioSeqAct_PMExecuteTransition;SeqAct_FinishSequence;SeqEvent_RemoteEvent");
             Soundplorer_ReverseIDDisplayEndianness = TryGetSetting(settingsJson, "soundplorer_reverseiddisplayendianness", false);
             Soundplorer_AutoplayEntriesOnSelection = TryGetSetting(settingsJson, "soundplorer_autoplayentriesonselection", false);
@@ -449,6 +471,9 @@ namespace LegendaryExplorer.Misc.AppSettings
             PathfindingEditor_ShowArtLayer = TryGetSetting(settingsJson, "pathfindingeditor_showartlayer", false);
             PathfindingEditor_ShowSplinesLayer = TryGetSetting(settingsJson, "pathfindingeditor_showsplineslayer", false);
             PathfindingEditor_ShowEverythingElseLayer = TryGetSetting(settingsJson, "pathfindingeditor_showeverythingelselayer", false);
+            PathfindingNetworkEditor_RotationArrowMinZoom = TryGetSetting(settingsJson, "pathfindingnetworkeditor_rotationarrowminzoom", 1.0);
+            LevelEditor_CameraSpeed = TryGetSetting(settingsJson, "leveleditor_cameraspeed", 500);
+            LevelEditor_ShowSelectionOutline = TryGetSetting(settingsJson, "leveleditor_showselectionoutline", false);
             AssetDB_DefaultGame = TryGetSetting(settingsJson, "assetdb_defaultgame", "");
             AssetDBGame = TryGetSetting(settingsJson, "assetdbgame", "LE3");
             AssetDBPath = TryGetSetting(settingsJson, "assetdbpath", "");
@@ -461,13 +486,13 @@ namespace LegendaryExplorer.Misc.AppSettings
             Interpreter_LimitArrayPropertySize = TryGetSetting(settingsJson, "interpreter_limitarraypropertysize", true);
             Interpreter_AdvancedDisplay = TryGetSetting(settingsJson, "interpreter_advanceddisplay", true);
             Interpreter_Colorize = TryGetSetting(settingsJson, "interpreter_colorize", true);
-            Interpreter_ShowLinearColorWheel = TryGetSetting(settingsJson, "interpreter_showlinearcolorwheel", false);
             Soundpanel_LoopAudio = TryGetSetting(settingsJson, "soundpanel_loopaudio", false);
             Wwise_3773Path = TryGetSetting(settingsJson, "wwise_3773path", "");
             Wwise_7110Path = TryGetSetting(settingsJson, "wwise_7110path", "");
             TFCCompactor_LastStagingPath = TryGetSetting(settingsJson, "tfccompactor_laststagingpath", "");
             Global_PropertyParsing_ParseUnknownArrayTypeAsObject = TryGetSetting(settingsJson, "global_propertyparsing_parseunknownarraytypeasobject", false);
             Global_Analytics_Enabled = TryGetSetting(settingsJson, "global_analytics_enabled", true);
+            Global_DarkModeEnabled = TryGetSetting(settingsJson, "global_darkmodeenabled", false);
             Global_ME1Directory = TryGetSetting(settingsJson, "global_me1directory", "");
             Global_ME2Directory = TryGetSetting(settingsJson, "global_me2directory", "");
             Global_ME3Directory = TryGetSetting(settingsJson, "global_me3directory", "");
@@ -519,6 +544,7 @@ namespace LegendaryExplorer.Misc.AppSettings
                     settingsJson["sequenceeditor_favorites_le1"] = SequenceEditor_Favorites_LE1.ToString();
                     settingsJson["sequenceeditor_favorites_le2"] = SequenceEditor_Favorites_LE2.ToString();
                     settingsJson["sequenceeditor_favorites_le3"] = SequenceEditor_Favorites_LE3.ToString();
+                    settingsJson["sequenceeditor_favorites_lmp"] = SequenceEditor_Favorites_LMP.ToString();
                     settingsJson["sequenceeditor_favorites_udk"] = SequenceEditor_Favorites_UDK.ToString();
                     settingsJson["soundplorer_reverseiddisplayendianness"] = Soundplorer_ReverseIDDisplayEndianness.ToString();
                     settingsJson["soundplorer_autoplayentriesonselection"] = Soundplorer_AutoplayEntriesOnSelection.ToString();
@@ -533,6 +559,9 @@ namespace LegendaryExplorer.Misc.AppSettings
                     settingsJson["pathfindingeditor_showartlayer"] = PathfindingEditor_ShowArtLayer.ToString();
                     settingsJson["pathfindingeditor_showsplineslayer"] = PathfindingEditor_ShowSplinesLayer.ToString();
                     settingsJson["pathfindingeditor_showeverythingelselayer"] = PathfindingEditor_ShowEverythingElseLayer.ToString();
+                    settingsJson["pathfindingnetworkeditor_rotationarrowminzoom"] = PathfindingNetworkEditor_RotationArrowMinZoom.ToString();
+                    settingsJson["leveleditor_cameraspeed"] = LevelEditor_CameraSpeed.ToString();
+                    settingsJson["leveleditor_showselectionoutline"] = LevelEditor_ShowSelectionOutline.ToString();
                     settingsJson["assetdb_defaultgame"] = AssetDB_DefaultGame.ToString();
                     settingsJson["assetdbgame"] = AssetDBGame.ToString();
                     settingsJson["assetdbpath"] = AssetDBPath.ToString();
@@ -545,13 +574,13 @@ namespace LegendaryExplorer.Misc.AppSettings
                     settingsJson["interpreter_limitarraypropertysize"] = Interpreter_LimitArrayPropertySize.ToString();
                     settingsJson["interpreter_advanceddisplay"] = Interpreter_AdvancedDisplay.ToString();
                     settingsJson["interpreter_colorize"] = Interpreter_Colorize.ToString();
-                    settingsJson["interpreter_showlinearcolorwheel"] = Interpreter_ShowLinearColorWheel.ToString();
                     settingsJson["soundpanel_loopaudio"] = Soundpanel_LoopAudio.ToString();
                     settingsJson["wwise_3773path"] = Wwise_3773Path.ToString();
                     settingsJson["wwise_7110path"] = Wwise_7110Path.ToString();
                     settingsJson["tfccompactor_laststagingpath"] = TFCCompactor_LastStagingPath.ToString();
                     settingsJson["global_propertyparsing_parseunknownarraytypeasobject"] = Global_PropertyParsing_ParseUnknownArrayTypeAsObject.ToString();
                     settingsJson["global_analytics_enabled"] = Global_Analytics_Enabled.ToString();
+                    settingsJson["global_darkmodeenabled"] = Global_DarkModeEnabled.ToString();
                     settingsJson["global_me1directory"] = Global_ME1Directory.ToString();
                     settingsJson["global_me2directory"] = Global_ME2Directory.ToString();
                     settingsJson["global_me3directory"] = Global_ME3Directory.ToString();

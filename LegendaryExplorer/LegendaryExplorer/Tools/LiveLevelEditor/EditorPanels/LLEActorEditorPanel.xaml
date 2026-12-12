@@ -131,7 +131,7 @@
                 <CheckBox Content="Show trace to selected actor" IsChecked="{Binding ShowTraceToActor}" Margin="10,0,0,3"/>
                 <StackPanel Margin="5" Orientation="Horizontal">
                     <TextBlock Text="Trace Color:  " VerticalAlignment="Center"/>
-                    <xctk:ColorPicker Width="100" SelectedColor="{Binding TraceColor}" />
+                    <xctk:ColorPicker Kind="Byte" Width="100" SelectedColor="{Binding TraceColor}" />
                 </StackPanel>
                 <StackPanel Margin="5" Orientation="Horizontal">
                     <TextBlock Text="Trace Width:  " VerticalAlignment="Center"/>

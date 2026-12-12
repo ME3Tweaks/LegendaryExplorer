@@ -1,4 +1,5 @@
-﻿using LegendaryExplorer.Misc;
+﻿
+using LegendaryExplorer.Misc;
 using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorerCore.Gammtek.Extensions;
 using LegendaryExplorerCore.Gammtek.IO;
@@ -26,7 +27,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             int pos = (int)bin.Position;
             int strLen = bin.ReadInt32();
             string str;
-            if (Pcc.Game is MEGame.ME3 or MEGame.LE3)
+            if (Pcc.Game.IsGame3())
             {
                 strLen *= -2;
                 str = bin.BaseStream.ReadStringUnicodeNull(strLen);
@@ -82,6 +83,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 case "FMaterialUniformExpressionFmod":
                 case "FMaterialUniformExpressionMax":
                 case "FMaterialUniformExpressionMin":
+                case "FMaterialUniformExpressionBIOMod":
+                case "FMaterialUniformExpressionBIOSineSubtend":
                     node.Items.Add(ReadMaterialUniformExpression(bin, "A"));
                     node.Items.Add(ReadMaterialUniformExpression(bin, "B"));
                     break;
@@ -115,7 +118,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     }
                     break;
                 case "FMaterialUniformExpressionFlipbookParameter":
-                    node.Items.Add(MakeInt32Node(bin, "Index:"));
+                    node.Items.Add(MakeInt32Node(bin, "Index (1 = scale, 2 = offset)"));
                     node.Items.Add(MakeEntryNode(bin, "TextureIndex"));
                     break;
                 case "FMaterialUniformExpressionTextureParameter":
@@ -137,7 +140,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     node.Items.Add(MakeFloatNode(bin, "Default A"));
                     break;
                 case "FMaterialUniformExpressionFractionOfEffectEnabled":
-                    //Not sure what it does, but it doesn't seem to have any parameters
+                    //no parameters. In LE3 it always evaluates to 0
                     break;
                 default:
                     throw new ArgumentException(expressionType.Instanced);
@@ -230,6 +233,41 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 if (Pcc.Game == MEGame.ME3)
                 {
                     subnodes.Add(MakeLightMapNode(bin));
+                }
+
+                binarystart = (int)bin.Position;
+            }
+            catch (Exception ex)
+            {
+                subnodes.Add(new BinInterpNode { Header = $"Error reading binary data: {ex}" });
+            }
+
+            return subnodes;
+        }
+
+        private IEnumerable<ITreeItem> StartBioInertScan(byte[] data, ref int binarystart)
+        {
+            var subnodes = new List<ITreeItem>();
+            try
+            {
+                var bin = new EndianReader(new MemoryStream(data)) { Endian = CurrentLoadedExport.FileRef.Endian };
+                bin.JumpTo(binarystart);
+
+                int count = bin.ReadInt32();
+                subnodes.Add(new BinInterpNode(bin.Position - 4, $"NameEntryGuidPairs count: {count}"));
+                for (int i = 0; i < count; i++)
+                {
+                    BinInterpNode node = new BinInterpNode(bin.Position, $"NameEntryGuidPair {i}")
+                    {
+                        IsExpanded = true
+                    };
+                    node.Items.Add(MakeNameNode(bin, "Name"));
+                    if (Pcc.Game == MEGame.LE1)
+                    {
+                        node.Items.Add(MakeEntryNode(bin, "Entry"));
+                    }
+                    node.Items.Add(MakeGuidNode(bin, "GUID"));
+                    subnodes.Add(node);
                 }
 
                 binarystart = (int)bin.Position;
@@ -1383,7 +1421,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     Items = ReadList(portalNodesCount, i => MakeInt32Node(bin, $"{i}"))
                 });
 
-                if (Pcc.Game < MEGame.UDK)
+                if (Pcc.Game < MEGame.UDK || Pcc.Game.IsGame3()) // Covers LMP
                 {
                     subnodes.Add(MakeInt32Node(bin, "FMeshEdge Size"));
                     int legacyedgesCount = bin.ReadInt32();
@@ -4740,7 +4778,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     subnodes.Add(MakeEntryNode(bin, "PylonListStart"));
                     subnodes.Add(MakeEntryNode(bin, "PylonListEnd"));
                 }
-                if (Pcc.Game is MEGame.ME3 or MEGame.LE3 or MEGame.UDK)
+                if (Pcc.Game.IsGame3() || Pcc.Game == MEGame.UDK)
                 {
                     int guidToIntMapCount;
                     subnodes.Add(new BinInterpNode(bin.Position, $"CrossLevelCoverGuidRefs: ({guidToIntMapCount = bin.ReadInt32()})")

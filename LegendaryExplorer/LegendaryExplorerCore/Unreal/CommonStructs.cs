@@ -63,6 +63,12 @@ namespace LegendaryExplorerCore.Unreal
         public static Rotator GetRotator(StructProperty rotProp) =>
             new Rotator(rotProp.GetProp<IntProperty>("Pitch"), rotProp.GetProp<IntProperty>("Yaw"), rotProp.GetProp<IntProperty>("Roll"));
 
+        public static Rotator GetRotator(ExportEntry exp, string propName, Rotator defaultValue)
+        {
+            var rotProp = exp.GetProperty<StructProperty>(propName);
+            return rotProp != null ? GetRotator(rotProp) : defaultValue;
+        }
+
         public static StructProperty MatrixProp(Matrix4x4 m, NameReference? name = null)
         {
             return new StructProperty("Matrix", [
@@ -94,6 +100,21 @@ namespace LegendaryExplorerCore.Unreal
                     new FloatProperty(m.M43, "Z")
                 ], "W", true)
             ], name, true);
+        }
+
+        /// <summary>
+        /// Reads a Matrix struct. Its XPlane, YPlane, ZPlane and WPlane are the rows of the result
+        /// </summary>
+        public static Matrix4x4 GetMatrix(StructProperty matrixProp)
+        {
+            static Vector4 GetRow(StructProperty matrixProp, string plane) => matrixProp.GetProp<StructProperty>(plane) is { } planeProp
+                ? new Vector4(planeProp.GetProp<FloatProperty>("X"), planeProp.GetProp<FloatProperty>("Y"), planeProp.GetProp<FloatProperty>("Z"), planeProp.GetProp<FloatProperty>("W"))
+                : Vector4.Zero;
+            Vector4 x = GetRow(matrixProp, "XPlane");
+            Vector4 y = GetRow(matrixProp, "YPlane");
+            Vector4 z = GetRow(matrixProp, "ZPlane");
+            Vector4 w = GetRow(matrixProp, "WPlane");
+            return new Matrix4x4(x.X, x.Y, x.Z, x.W, y.X, y.Y, y.Z, y.W, z.X, z.Y, z.Z, z.W, w.X, w.Y, w.Z, w.W);
         }
 
         public static StructProperty GuidProp(Guid guid, NameReference? name = null)
@@ -167,5 +188,13 @@ namespace LegendaryExplorerCore.Unreal
                 prop.GetProp<FloatProperty>("G").Value,
                 prop.GetProp<FloatProperty>("B").Value,
                 prop.GetProp<FloatProperty>("A").Value);
+
+        public static StructProperty CylinderProp(float radius, float height, NameReference? name = null)
+        {
+            return new StructProperty("Cylinder", [
+                new FloatProperty(radius, "Radius"),
+                new FloatProperty(height, "Height"),
+            ], name);
+        }
     }
 }

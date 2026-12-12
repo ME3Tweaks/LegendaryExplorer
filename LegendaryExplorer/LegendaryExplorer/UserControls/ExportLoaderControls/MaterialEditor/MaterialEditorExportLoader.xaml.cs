@@ -199,9 +199,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor
             export.WriteBinary(mat);
         }
 
+        /// <summary>
+        /// Whether it leaves the materials the graph editor edits (<see cref="Tools.MaterialEditor.MaterialGraphDocument.Supports"/>) to it, as Package
+        /// Editor's tabs do
+        /// </summary>
+        public bool ExcludeGraphEditorMaterials { get; set; }
+
         public override bool CanParse(ExportEntry exportEntry)
         {
-            return !exportEntry.IsDefaultObject && exportEntry.IsA("MaterialInterface");
+            return !exportEntry.IsDefaultObject && exportEntry.IsA("MaterialInterface") &&
+                   !(ExcludeGraphEditorMaterials && Tools.MaterialEditor.MaterialGraphDocument.Supports(exportEntry));
         }
 
         public override void LoadExport(ExportEntry exportEntry)
@@ -310,21 +317,34 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor
             }
         }
 
+        /// <summary>
+        /// An edit in a vector parameter's color picker. Its binding only sets the parameter when told to, which is done here,
+        /// with the channel boxes' handlers suppressed, so the edit is one change. The binding giving the picker the
+        /// parameter's color, as when a box is edited, isn't an edit: the color is then what the parameter already is.
+        /// </summary>
         private void VectorColorChanged(object sender, RoutedPropertyChangedEventArgs<System.Windows.Media.Color?> e)
         {
             if (IsLoadingData) return;
-            if (sender is ColorPicker fe && fe.DataContext is VectorParameter vp && fe.SelectedColor != null)
+            if (sender is ColorPicker picker && picker.DataContext is VectorParameter vp && picker.SelectedColor is { } color
+                && vp.ParameterColor is { } current && !SameChannels(color, current))
             {
                 IsLoadingData = true; // Suppress extra change notifications
-                vp.ParameterValue.W = fe.SelectedColor.Value.R / 255f;
-                vp.ParameterValue.X = fe.SelectedColor.Value.G / 255f;
-                vp.ParameterValue.Y = fe.SelectedColor.Value.B / 255f;
-                vp.ParameterValue.Z = fe.SelectedColor.Value.A / 255f;
-                IsLoadingData = false;
+                try
+                {
+                    picker.GetBindingExpression(ColorPicker.SelectedColorProperty)?.UpdateSource();
+                }
+                finally
+                {
+                    IsLoadingData = false;
+                }
                 if (vp is VectorParameterMatEd vpme)
                     vpme.IsDefaultParameter = false;
                 VectorValueChanged?.Invoke(vp, EventArgs.Empty);
             }
+
+            // Equals, unlike ==, takes a NaN channel to be the same NaN
+            static bool SameChannels(System.Windows.Media.Color a, System.Windows.Media.Color b) =>
+                a.ScR.Equals(b.ScR) && a.ScG.Equals(b.ScG) && a.ScB.Equals(b.ScB) && a.ScA.Equals(b.ScA);
         }
 
         public void CommitSettingsToMIC(ExportEntry matInstConst, ExportEntry newTexturesPackage = null)

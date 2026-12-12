@@ -18,6 +18,7 @@ using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.DialogueEditor;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.AppSettings;
+using LegendaryExplorer.Misc.Themes;
 using LegendaryExplorerCore.Misc.ME3Tweaks;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
@@ -33,6 +34,7 @@ using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Shaders;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Sound.ISACT;
 using LegendaryExplorerCore.TLK.ME1;
 using LegendaryExplorerCore.Unreal;
@@ -150,6 +152,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private int QueuedGotoNumber;
         private bool IsLoadingFile;
+        private int treeLoadVersion;
 
         private string _searchHintText = "Object name";
 
@@ -238,6 +241,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         public ICommand FindReferencesCommand { get; set; }
         public ICommand OpenExportInCommand { get; set; }
         public ICommand CompactShaderCacheCommand { get; set; }
+        public ICommand RebuildTerrainShadersCommand { get; set; }
         public ICommand GoToArchetypeCommand { get; set; }
         public ICommand ReplaceNamesCommand { get; set; }
         public ICommand NavigateToEntryCommand { get; set; }
@@ -299,6 +303,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             FindEntryViaTagCommand = new GenericCommand(FindEntryViaTag, PackageIsLoaded);
             PopoutCurrentViewCommand = new GenericCommand(PopoutCurrentView, ExportIsSelected);
             CompactShaderCacheCommand = new GenericCommand(CompactShaderCache, HasShaderCache);
+            RebuildTerrainShadersCommand = new GenericCommand(RebuildTerrainShaders, TerrainOrTerrainMaterialIsSelected);
             GoToArchetypeCommand = new GenericCommand(GoToArchetype, CanGoToArchetype);
             ReplaceNamesCommand = new GenericCommand(SearchReplaceNames, PackageIsLoaded);
             ReindexDuplicateIndexesCommand = new GenericCommand(ReindexDuplicateIndexes, PackageIsLoaded);
@@ -1155,6 +1160,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     case "LevelEditor":
                         new LevelEditor.LevelEditor(exp).Show();
                         break;
+                    case "MaterialEditor":
+                        if (MaterialEditor.MaterialGraphDocument.Supports(exp))
+                        {
+                            MaterialEditor.MaterialEditorWindow.Open(exp);
+                        }
+                        break;
                 }
             }
         }
@@ -1183,6 +1194,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
                         return exp.ClassName == "WwiseBank";
                     case "LevelEditor":
                         return exp.ClassName is "Level" or "World" || exp.IsA("Actor") || (exp.ClassName is "StaticMeshComponent" && exp.Parent?.ClassName is "StaticMeshCollectionActor");
+                    case "MaterialEditor":
+                        return MaterialEditor.MaterialGraphDocument.Supports(exp);
                 }
             }
 
@@ -3044,6 +3057,16 @@ namespace LegendaryExplorer.Tools.PackageEditor
             DataContext = this;
             ((FrameworkElement)Resources["EntryContextMenu"]).DataContext = this;
 
+            // LeftSide_ListView is a ListBoxScroll (a ListBox subclass); for reasons not fully understood,
+            // implicit style resolution doesn't pick up the dark ListBox style for it the way it does for
+            // plain <ListBox>/<TreeView> elements elsewhere. Rather than relying on implicit lookup, or the
+            // markup-level `Style="{DynamicResource {x:Type ListBox}}"` approach that was tried and reverted
+            // (it coincided with a WPF-internal crash during resource-dictionary invalidation, cause
+            // unconfirmed), explicitly push the resolved style from code whenever the theme changes.
+            Loaded += (_, _) => ApplyListViewTheme();
+            ThemeManager.ThemeChanged += ListViewTheme_Changed;
+            Closed += (_, _) => ThemeManager.ThemeChanged -= ListViewTheme_Changed;
+
             //map export loaders to their tabs
             ExportLoaders[InterpreterTab_Interpreter] = Interpreter_Tab;
             ExportLoaders[MetadataTab_MetadataEditor] = Metadata_Tab;
@@ -3060,6 +3083,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             ExportLoaders[MeshRendererTab_MeshRenderer] = MeshRenderer_Tab;
             ExportLoaders[JPEXLauncherTab_JPEXLauncher] = JPEXLauncher_Tab;
             ExportLoaders[TlkEditorTab_TlkEditor] = TlkEditor_Tab;
+            ExportLoaders[MaterialGraphEditorTab_MaterialGraphLoader] = MaterialGraphEditor_Tab;
             ExportLoaders[MaterialEditorTab_MaterialEditorExportLoader] = MaterialEditor_Tab;
             ExportLoaders[MaterialViewerTab_MaterialExportLoader] = MaterialViewer_Tab;
             ExportLoaders[ScriptTab_UnrealScriptIDE] = Script_Tab;
@@ -3086,6 +3110,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="goToEntry"></param>
         public void LoadPackage(IMEPackage package, int goToIndex = 0, string goToEntry = null)
         {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
             var packageFilePath = package.FilePath;
             try
@@ -3117,6 +3142,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         public void LoadFile(string s, int goToIndex = 0, string goToEntry = null)
         {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
             try
             {
@@ -3165,6 +3191,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="loadingSize"></param>
         private void preloadPackage(string loadingName, long loadingSize)
         {
+            treeLoadVersion++; // Ignore completion of a previous package's background tree build.
             BusyText = $"Loading {loadingName}";
             IsBusy = true;
             IsLoadingFile = true;
@@ -3188,47 +3215,48 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private void InitializeTreeViewBackground_Completed(Task<List<TreeViewEntry>> prevTask)
         {
-            if (prevTask.Exception == null && prevTask.Result != null)
+            try
             {
+                var nodes = prevTask.GetAwaiter().GetResult();
                 ResetTreeView();
-                AllTreeViewNodesX.AddRange(prevTask.Result);
-            }
+                AllTreeViewNodesX.AddRange(nodes);
 
-            IsLoadingFile = false;
-            if (QueuedGotoNumber != 0)
-            {
-                //Wait for UI to render
-                Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle, null);
-                BusyText = $"Navigating to {QueuedGotoNumber}";
-
-                GoToNumber(QueuedGotoNumber);
-                Goto_TextBox.Text = QueuedGotoNumber.ToString();
-                if (QueuedGotoNumber > 0)
+                IsLoadingFile = false;
+                if (QueuedGotoNumber != 0)
                 {
-                    Interpreter_Tab.IsSelected = true;
+                    int target = QueuedGotoNumber;
+                    QueuedGotoNumber = 0;
+                    BusyText = $"Navigating to {target}";
+                    // Realize the tree's containers directly. Waiting for ApplicationIdle can starve
+                    // indefinitely while another window (such as the Level Editor) keeps rendering.
+                    LeftSide_TreeView.UpdateLayout();
+                    GoToNumber(target);
+                    Goto_TextBox.Text = target.ToString();
+                    if (target > 0)
+                        Interpreter_Tab.IsSelected = true;
                 }
-
-                QueuedGotoNumber = 0;
-                IsBusy = false;
             }
-            else
+            catch (Exception e)
             {
+                QueuedGotoNumber = 0;
+                StatusBar_LeftMostText.Text = "Could not finish loading the package tree";
+                Debug.WriteLine(e);
+                MessageBox.Show(this, $"Could not finish loading the package tree:\n{e.Message}", "Package Editor");
+            }
+            finally
+            {
+                IsLoadingFile = false;
                 IsBusy = false;
+                IsBusyTaskbar = false;
             }
         }
 
-        private List<TreeViewEntry> InitializeTreeViewBackground()
+        private static List<TreeViewEntry> InitializeTreeViewBackground(IMEPackage package)
         {
-            BusyText = "Loading " + Path.GetFileName(Pcc.FilePath);
-            if (Pcc == null)
-            {
-                return null;
-            }
+            IReadOnlyList<ImportEntry> Imports = package.Imports;
+            IReadOnlyList<ExportEntry> Exports = package.Exports;
 
-            IReadOnlyList<ImportEntry> Imports = Pcc.Imports;
-            IReadOnlyList<ExportEntry> Exports = Pcc.Exports;
-
-            var rootEntry = new TreeViewEntry(null, Path.GetFileName(Pcc.FilePath)) { IsExpanded = true, PackageRef = Pcc };
+            var rootEntry = new TreeViewEntry(null, Path.GetFileName(package.FilePath)) { IsExpanded = true, PackageRef = package };
 
             var rootNodes = new List<TreeViewEntry> { rootEntry };
             rootNodes.AddRange(Exports.Select(t => new TreeViewEntry(t)));
@@ -3263,14 +3291,30 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private void InitializeTreeView()
         {
-            IsBusy = true;
-            if (Pcc == null)
+            int version = ++treeLoadVersion;
+            var package = Pcc;
+            if (package == null)
             {
+                IsLoadingFile = false;
+                IsBusy = false;
                 return;
             }
+            IsBusy = true;
+            IsLoadingFile = true;
+            BusyText = "Loading " + Path.GetFileName(package.FilePath);
 
-            Task.Run(InitializeTreeViewBackground)
-                .ContinueWithOnUIThread(InitializeTreeViewBackground_Completed);
+            Task.Run(() => InitializeTreeViewBackground(package))
+                .ContinueWithOnUIThread(task =>
+                {
+                    if (version == treeLoadVersion && ReferenceEquals(Pcc, package))
+                        InitializeTreeViewBackground_Completed(task);
+                    else if (task.Exception is { } exception)
+                        Debug.WriteLine(exception); // Observe failures from superseded loads too.
+                    else if (task.IsCompletedSuccessfully)
+                        foreach (var root in task.Result)
+                            foreach (var node in root.FlattenTree())
+                                node.Dispose(); // Discarded nodes must release their package event subscriptions.
+                });
         }
 
         /// <summary>
@@ -3435,6 +3479,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         public override void HandleUpdate(List<PackageUpdate> updates)
         {
+            MaterialGraphEditorTab_MaterialGraphLoader.PackageChanged(updates);
             List<PackageChange> changes = updates.ConvertAll(x => x.Change);
             if (changes.Any(x => x.HasFlag(PackageChange.Name)))
             {
@@ -3658,6 +3703,14 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="isRefresh">true if this is just a refresh of the currently-loaded export</param>
         private void Preview(bool isRefresh = false)
         {
+            // Leaving the material being edited drops its edits that haven't been applied: if the user doesn't agree, it's selected again
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(TryGetSelectedEntry(out IEntry next) ? next : null))
+            {
+                int material = MaterialGraphEditorTab_MaterialGraphLoader.EditedMaterial.UIndex;
+                Dispatcher.BeginInvoke(() => GoToNumber(material));
+                return;
+            }
+
             if (!TryGetSelectedEntry(out IEntry selectedEntry))
             {
                 foreach ((ExportLoaderControl exportLoader, TabItem tab) in ExportLoaders)
@@ -3783,6 +3836,11 @@ namespace LegendaryExplorer.Tools.PackageEditor
             {
                 case CurrentViewMode.Tree:
                     {
+                        if (AllTreeViewNodesX.Count == 0)
+                        {
+                            QueuedGotoNumber = entryIndex;
+                            return false;
+                        }
                         /*if (entryIndex >= -pcc.ImportCount && entryIndex < pcc.ExportCount)
                         {
                             //List<AdvancedTreeViewItem<TreeViewItem>> noNameNodes = AllTreeViewNodes.Where(s => s.Name.Length == 0).ToList();
@@ -3966,7 +4024,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     return;
                 }
 
-                var portingOption = TreeMergeDialog.GetMergeType(sourceWindow, this, sourceItem, targetItem, Pcc.Game);
+                var portingOption = TreeMergeDialog.GetMergeType(sourceWindow, this, sourceItem, targetItem, Pcc.Game, out bool rebuildMaterials);
 
                 if (portingOption.PortingOptionChosen == EntryImporter.PortingOption.Cancel)
                 {
@@ -4035,11 +4093,16 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 //sw.Start();
 
                 int numExports = Pcc.ExportCount;
+                var portErrors = new List<string>();
                 //Import!
-                var rop = new RelinkerOptionsPackage
+                using var portCache = new PackageCache();
+                using var rop = new RelinkerOptionsPackage
                 {
+                    ErrorOccurredCallback = portErrors.Add,
+                    // (they're rebuilt below, which reports what can't be)
+                    ForceAllowMaterialPorting = rebuildMaterials,
                     IsCrossGame = sourceEntry.Game != targetItem.Game && sourceEntry.Game != MEGame.UDK,
-                    Cache = new PackageCache(),
+                    Cache = portCache,
                     TargetGameDonorDB = objectDB,
                     ImportExportDependencies = portingOption.PortingOptionChosen is EntryImporter.PortingOption.CloneAllDependencies
                         or EntryImporter.PortingOption.ReplaceSingularWithRelink,
@@ -4080,17 +4143,48 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 //sw.Stop();
                 //MessageBox.Show($"Took {sw.ElapsedMilliseconds}ms");
                 //MeasureProfiler.SaveData(); // End profiling
-                if ((relinkResults?.Count ?? 0) > 0)
+                relinkResults = [.. portErrors.Select(message => new EntryStringPair(message)), .. relinkResults ?? []];
+                string rebuilt = "";
+                // (what the port made, and what Replace data replaced)
+                var made = Pcc.Exports.Skip(numExports).ToList();
+                if (portingOption.PortingOptionChosen is EntryImporter.PortingOption.ReplaceSingular or EntryImporter.PortingOption.ReplaceSingularWithRelink &&
+                    targetLinkEntry is ExportEntry replaced)
+                    made.Add(replaced);
+                if (rebuildMaterials && CrossGameMaterialRebuild.Find(Pcc, rop, made) is { } rebuild)
+                {
+                    using (rebuild)
+                    {
+                        string stopped = "stopped";
+                        try
+                        {
+                            if (rebuild.Outcomes.Count < rebuild.Count && !ShaderBuildDialog.Run(this, "Rebuilding ported materials", rebuild.RunAsync))
+                                stopped = "was cancelled";
+                        }
+                        catch (Exception error) when (error is not OutOfMemoryException)
+                        {
+                            relinkResults.Add(new EntryStringPair($"Rebuilding ported materials stopped: {error.Message}"));
+                        }
+                        foreach (var (ported, problem) in rebuild.Outcomes.Where(o => o.Problem != null))
+                            relinkResults.Add(new EntryStringPair(ported, $"Shaders not rebuilt: {ported.InstancedFullPath}: {problem}"));
+                        var unreached = rebuild.Unreached.ToList();
+                        foreach (var ported in unreached)
+                            relinkResults.Add(new EntryStringPair(ported, $"Shaders not rebuilt: {ported.InstancedFullPath}: the rebuild {stopped} before reaching it."));
+                        int done = rebuild.Outcomes.Count(o => o.Problem == null), left = unreached.Count;
+                        rebuilt = $"\n\nRebuilt the shaders of {done} of the {rebuild.Count} materials, instances and terrains ported from {sourceEntry.Game}." +
+                                  (left == 0 ? "" : $" {left} {(left == 1 ? "wasn't" : "weren't")} reached: the rebuild {stopped}.");
+                    }
+                }
+                if (relinkResults.Count > 0)
                 {
                     var ld = new ListDialog(relinkResults, "Relink report",
-                        "The following items reported relinking issues.", this)
+                        "The following items reported relinking issues." + rebuilt, this)
                     { DoubleClickEntryHandler = entryDoubleClick };
                     ld.Show();
                 }
                 else
                 {
                     MessageBox.Show(
-                        "Items have been ported and relinked with no reported issues.\nNote that this does not mean all binary properties were relinked, only supported ones were.");
+                        "Items have been ported and relinked with no reported issues." + rebuilt);
                 }
 
                 RefreshView();
@@ -4410,10 +4504,30 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
+        private void ListViewTheme_Changed(object sender, EventArgs e) => ApplyListViewTheme();
+
+        private void ApplyListViewTheme()
+        {
+            LeftSide_ListView.Style = TryFindResource(typeof(ListBox)) as Style;
+        }
+
+        // Before the Closing handlers: WPFBase's tears the window down once it lets it close
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null))
+            {
+                MainWindow.LEXMainWindow.IsAllowedToClose = false;
+                e.Cancel = true;
+                return;
+            }
+            base.OnClosing(e);
+        }
+
         private void PackageEditorWPF_Closing(object sender, CancelEventArgs e)
         {
             if (!e.Cancel)
             {
+                treeLoadVersion++;
                 SoundTab_Soundpanel.FreeAudioResources();
                 foreach (ExportLoaderControl el in ExportLoaders.Keys)
                 {
@@ -4559,17 +4673,54 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private bool HasShaderCache() => PackageIsLoaded() && Pcc.Exports.Any(exp => exp.ClassName == "ShaderCache");
 
+        //a Legendary Edition terrain, or a terrain material (whose terrains in the package are rebuilt)
+        private bool TerrainOrTerrainMaterialIsSelected() => TryGetSelectedExport(out var export) && export.Game.IsLEGame() &&
+            !export.IsDefaultObject && export.ClassName is "Terrain" or "TerrainMaterial";
+
+        /// <summary>
+        /// Compiles every cached material (FTerrainMaterialResource) of the selected terrain, or of the package's terrains whose layers use the selected
+        /// terrain material, from their layers' base materials, and writes them and their shaders to the package
+        /// </summary>
+        private void RebuildTerrainShaders()
+        {
+            if (!TryGetSelectedExport(out var selected)) return;
+            const string title = "Rebuild Terrain Shaders";
+            TerrainMaterialBuild build = null;
+            try
+            {
+                List<ExportEntry> terrains = selected.ClassName == "Terrain" ? [selected] : TerrainMaterialBuild.TerrainsOf(Pcc).Where(terrain =>
+                    MaterialShaderCompiler.EnumerateTerrainWeightedLayers(terrain, e => e as ExportEntry, out _).Any(l => l.TerrainMaterial == selected)).ToList();
+                if (terrains.Count == 0)
+                {
+                    MessageBox.Show(this, $"No terrain in this package uses {selected.ObjectName.Instanced}.", title);
+                    return;
+                }
+                build = TerrainMaterialBuild.Stage(Pcc, terrains, TerrainMaterialBuildScope.Full, new() { AllMasks = true });
+                if (build.IsEmpty)
+                {
+                    MessageBox.Show(this, $"{string.Join(", ", terrains.Select(t => t.ObjectName.Instanced))} {(terrains.Count == 1 ? "has" : "have")} no cached materials to rebuild.", title);
+                    return;
+                }
+                var compiling = build;
+                if (!ShaderBuildDialog.Run(this, title, (progress, token) => Task.Run(() => compiling.CompileAsync(progress, token), token))) return;
+                build.Apply(Pcc);
+                MessageBox.Show(this, $"Rebuilt {build.ResourceCount} cached material{(build.ResourceCount == 1 ? "" : "s")} of {string.Join(", ", build.Terrains.Select(t => t.ObjectName.Instanced))}.", title);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                MessageBox.Show(this, $"Nothing was changed: {error.Message}", title);
+            }
+            finally
+            {
+                build?.Dispose();
+            }
+        }
+
         private void CompactShaderCache()
         {
             IsBusy = true;
             BusyText = "Compacting local ShaderCaches";
             Task.Run(() => ShaderCacheManipulator.CompactSeekFreeShaderCaches(Pcc)).ContinueWithOnUIThread(_ => IsBusy = false);
-        }
-
-        private void InterpreterWPF_LinearColorWheel_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            Settings.Interpreter_ShowLinearColorWheel =
-                !Settings.Interpreter_ShowLinearColorWheel;
         }
 
         private void ShowExportMetadataInTree_Clicked(object sender, RoutedEventArgs e)
@@ -4653,6 +4804,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         public void LoadFileFromStream(Stream packageStream, string associatedFilePath, int goToIndex = 0, string goToEntry = null)
         {
+            if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
             try
             {

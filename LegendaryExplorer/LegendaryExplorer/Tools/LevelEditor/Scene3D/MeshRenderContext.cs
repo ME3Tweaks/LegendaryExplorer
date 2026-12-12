@@ -1,27 +1,37 @@
-﻿using LegendaryExplorer.Misc;
+using LegendaryExplorer.Misc;
 using LegendaryExplorer.Resources;
 using LegendaryExplorerCore.Gammtek;
+using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.SharpDX;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using SharpDX.D3DCompiler;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
 using SharpDX.Mathematics.Interop;
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using System.Windows.Input;
 using Color = System.Windows.Media.Color;
-using D2D = SharpDX.Direct2D1;
 using DW = SharpDX.DirectWrite;
 using LECTexture2D = LegendaryExplorerCore.Unreal.Classes.Texture2D;
 
 namespace LegendaryExplorer.Tools.LevelEditor.Scene3D;
+
+public enum ViewportLightingMode
+{
+    Level,
+    Neutral,
+    Unlit,
+    Preview
+}
 
 /// <summary>
 /// A text label to be drawn at a screen-space position as a D2D overlay.
@@ -34,14 +44,133 @@ public struct ScreenLabel(float x, float y, string text)
 }
 
 /// <summary>
+/// A material drawn in another's place in a level (<see cref="MeshRenderContext.MaterialSubstitutes"/>), except as the parent of the instances that
+/// keep the other (<paramref name="KeptBy"/>, as they are in their package; null for none): those a swap leaves on it. Two are the same if they keep the
+/// same instances, whichever sets hold them (what changed is drawn again: LevelEditor.RefreshMaterialSubstitutes)
+/// </summary>
+internal readonly record struct MaterialSubstitute(ExportEntry Replacement, IReadOnlySet<ExportEntry> KeptBy = null)
+{
+    public bool Equals(MaterialSubstitute other) => Replacement == other.Replacement &&
+        (KeptBy is not { Count: > 0 } ? other.KeptBy is not { Count: > 0 } : other.KeptBy is { Count: > 0 } && KeptBy.SetEquals(other.KeptBy));
+
+    public override int GetHashCode() => Replacement?.GetHashCode() ?? 0;
+}
+
+/// <summary>
+/// A terrain's cached materials drawn in place of its own in a level (<see cref="MeshRenderContext.TerrainSubstitutes"/>): resources compiled for what
+/// its layers are drawn with there (TerrainMaterialBuild), by layer mask, whose textures' indices are into <paramref name="Package"/>, which has their
+/// shaders
+/// </summary>
+internal sealed record TerrainSubstitute(IMEPackage Package, IReadOnlyDictionary<ulong, TerrainMaterialResource> Resources);
+
+/// <summary>
 /// Handles rendering of mesh data
 /// </summary>
-public class MeshRenderContext : RenderContext
+public partial class MeshRenderContext : RenderContext
 {
+    // Set by views that opt into culling; null keeps the existing preview behavior.
+    public ViewFrustum CullingFrustum { get; set; }
+
     /// <summary>
     /// The current flags for rendering textures. This renderer does not support 'SetAlphaAsBlack' or 'ReconstructZ'
     /// </summary>
     public ShaderFlags RenderFlags = ShaderFlags.EnableRedChannel | ShaderFlags.EnableGreenChannel | ShaderFlags.EnableBlueChannel | ShaderFlags.EnableAlphaChannel;
+
+    /// <summary>The flags that tint what's drawn, which <see cref="SelectionColor"/> follows</summary>
+    public const ShaderFlags SelectionTintFlags = ShaderFlags.Selected | ShaderFlags.Highlighted;
+    //UE3's DefaultSelectedMaterialColor (BaseEngine.ini)
+    private static readonly Vector4 SelectedMaterialColor = new(0.04f, 0.02f, 0.24f, 1);
+    //LevelEditorRenderContext.HighlightColor, linear, at 35%
+    private static readonly Vector4 HighlightedMaterialColor = new(0.35f, 0.122f, 0.0033f, 1);
+
+    /// <summary>
+    /// UE3's SelectionColor material parameter for what's being drawn: every game material adds it to its emissive and takes it off its diffuse
+    /// (FMaterialResource::CompileProperty), so it shows on dark surfaces and in every light pass. LevelEditorShader.hlsl's SelectionColor() matches it
+    /// </summary>
+    public Vector4 SelectionColor => (RenderFlags & ShaderFlags.Selected) != 0 ? SelectedMaterialColor
+        : (RenderFlags & ShaderFlags.Highlighted) != 0 ? HighlightedMaterialColor
+        : Vector4.Zero;
+
+    private uint[] outlinedHitBits = [];
+    private uint[] outlinedHitBitsScratch = [];
+    private int outlinedWordCount;
+    private bool outlinedHitBitsDirty;
+
+    /// <summary>Sets the hit proxy IDs whose pixels the resolve outlines. Pass null or empty for none.</summary>
+    public void SetOutlinedHitIDs(IReadOnlyList<int> hitIds)
+    {
+        int maxId = -1;
+        if (hitIds is not null)
+        {
+            for (int i = 0; i < hitIds.Count; i++)
+            {
+                int id = hitIds[i];
+                if (id >= 0 && id > maxId) maxId = id;
+            }
+        }
+        int neededWords = maxId < 0 ? 0 : (maxId >> 5) + 1;
+        if (neededWords == 0)
+        {
+            if (outlinedWordCount != 0)
+            {
+                Array.Clear(outlinedHitBits, 0, outlinedWordCount);
+                outlinedWordCount = 0;
+                outlinedHitBitsDirty = true;
+            }
+            return;
+        }
+        if (outlinedHitBitsScratch.Length < neededWords)
+        {
+            outlinedHitBitsScratch = new uint[Math.Max(neededWords, 256)];
+        }
+        Array.Clear(outlinedHitBitsScratch, 0, neededWords);
+        for (int i = 0; i < hitIds.Count; i++)
+        {
+            int id = hitIds[i];
+            if (id >= 0) outlinedHitBitsScratch[id >> 5] |= 1u << (id & 31);
+        }
+        bool changed = neededWords != outlinedWordCount
+            || !outlinedHitBitsScratch.AsSpan(0, neededWords).SequenceEqual(outlinedHitBits.AsSpan(0, outlinedWordCount));
+        if (!changed) return;
+        if (outlinedHitBits.Length < neededWords)
+        {
+            int newCap = Math.Max(256, outlinedHitBits.Length);
+            while (newCap < neededWords) newCap *= 2;
+            outlinedHitBits = new uint[newCap];
+        }
+        Array.Clear(outlinedHitBits, 0, outlinedHitBits.Length);
+        Array.Copy(outlinedHitBitsScratch, outlinedHitBits, neededWords);
+        outlinedWordCount = neededWords;
+        outlinedHitBitsDirty = true;
+    }
+
+    private ShaderResourceView GetOutlinedHitBitsView()
+    {
+        if (outlinedWordCount <= 0 || Device is null) return null;
+        if (OutlinedHitBitsBuffer is null || OutlinedHitBitsCapacity < outlinedHitBits.Length)
+        {
+            OutlinedHitBitsView?.Dispose();
+            OutlinedHitBitsBuffer?.Dispose();
+            OutlinedHitBitsBuffer = new SharpDX.Direct3D11.Buffer(Device, new BufferDescription
+            {
+                SizeInBytes = outlinedHitBits.Length * sizeof(uint),
+                Usage = ResourceUsage.Default,
+                BindFlags = BindFlags.ShaderResource,
+                CpuAccessFlags = CpuAccessFlags.None,
+                OptionFlags = ResourceOptionFlags.BufferStructured,
+                StructureByteStride = sizeof(uint)
+            });
+            OutlinedHitBitsView = new ShaderResourceView(Device, OutlinedHitBitsBuffer);
+            OutlinedHitBitsCapacity = outlinedHitBits.Length;
+            outlinedHitBitsDirty = true;
+        }
+        if (outlinedHitBitsDirty)
+        {
+            ImmediateContext.UpdateSubresource(outlinedHitBits, OutlinedHitBitsBuffer);
+            outlinedHitBitsDirty = false;
+        }
+        return OutlinedHitBitsView;
+    }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public struct WorldConstants
@@ -62,47 +191,8 @@ public class MeshRenderContext : RenderContext
         }
     }
 
-    [Flags]
-    private enum KeyStates
-    {
-        None = 0,
-        W = 0b1,
-        A = 0b10,
-        S = 0b100,
-        D = 0b1000,
-        Q = 0b10000,
-        E = 0b100000
-    }
-
     public Color BackgroundColor = Color.FromArgb(255,255,255,255); //Default
 
-    #region Size-Dependent Resources
-    public RenderTargetView BackbufferView { get; private set; }
-    public Texture2D DepthBuffer { get; private set; } // also called Depth-Stencil, but we don't use stencil at the moment.
-    public DepthStencilView DepthBufferView { get; private set; }
-    protected Texture2D HitBuffer;
-    protected RenderTargetView HitBufferView;
-
-    protected D2D.RenderTarget RenderTarget2D;
-    private DW.TextFormat statsTextFormat;
-    private DW.TextFormat errorTextFormat;
-    private DW.TextFormat labelTextFormat;
-    private D2D.SolidColorBrush statsTextBrush;
-    private D2D.SolidColorBrush errorTextBrush;
-    private D2D.SolidColorBrush labelTextBrush;
-    private D2D.SolidColorBrush labelBackgroundBrush;
-    #endregion
-    public GenericEffect<WorldConstants> DefaultEffect { get; private set; }
-    public LEEffect LEEffect { get; private set; }
-    private Texture2D DefaultTexture;
-    private Texture2D WhiteTextureCube;
-    private Texture2D WhiteTex;
-    public ShaderResourceView DefaultTextureView { get; private set; }
-    public ShaderResourceView WhiteTextureCubeView { get; private set; }
-    public ShaderResourceView WhiteTexView { get; private set; }
-    private RasterizerState FillRasterizerState;
-    private RasterizerState WireframeRasterizerState;
-    public SamplerState SampleState { get; private set; }
     public readonly SceneCamera Camera = new();
     private bool wireframe;
     public bool Wireframe
@@ -126,16 +216,24 @@ public class MeshRenderContext : RenderContext
             }
         }
     }
-    private KeyStates PressedKeys;
-    private MouseButtons PressedMouseButton;
-    public float CameraSpeed { get; set; } = 500.0f; // Units per second
+
+    /// <summary>Seconds since the first frame</summary>
     public float Time { get; private set; }
+    /// <summary>
+    /// The time materials see: Time expressions' (and panners' and rotators'), flipbook textures', and time-varying instances' curves', which play as
+    /// if activated at 0, as the game plays auto-activated ones from the level's start. It ticks with <see cref="Time"/> while
+    /// <see cref="MaterialTimeTicks"/>; the material editor's timeline sets it
+    /// </summary>
+    public float MaterialTime { get; set; }
+    /// <summary>Whether <see cref="MaterialTime"/> ticks. Off, time-based material effects hold still where they are</summary>
+    public bool MaterialTimeTicks { get; set; } = true;
     public uint NumFrames { get; private set; }
 
     private float FPS;
     private float lastFPSTime;
     private float lastFPSFrame;
     public string ErrorText;
+    public bool RequireGameShaders { get; set; }
 
     /// <summary>
     /// Screen-space labels to be rendered as a D2D text overlay after 3D rendering.
@@ -149,22 +247,157 @@ public class MeshRenderContext : RenderContext
     public event EventHandler RenderScene;
 
     private readonly Dictionary<RenderTargetBlendDescription, BlendState> BlendStateCache = new(new BlendDescComparer());
-    private readonly Dictionary<Guid, VertexShader> VertexShaderCache = [];
-    private readonly Dictionary<Guid, InputLayout> InputLayoutCache = [];
-    private readonly Dictionary<Guid, PixelShader> PixelShaderCache = [];
-    public readonly PreviewTextureCache TextureCache;
-    public readonly PackageCache PackageCache;
 
-    public MeshRenderContext()
+    public readonly PreviewTextureCache TextureCache;
+    public readonly PreviewPackageCache PackageCache;
+    internal readonly StaticMeshPreviewCache StaticMeshes = new();
+
+    /// <summary>
+    /// A read-only parsed snapshot. A load shares one until it ends or this mesh export is invalidated.
+    /// Outside a load, every call parses it, so a caller that repeats should keep the result.
+    /// </summary>
+    public StaticMesh GetStaticMesh(ExportEntry export) => StaticMeshes.GetMesh(export);
+
+    /// <summary>
+    /// The mesh's collision geometry, sharing its buffers with other users of the mesh. Null if it has none. The caller disposes it.
+    /// </summary>
+    internal Mesh<WorldVertex> GetStaticMeshCollision(StaticMesh mesh) =>
+        StaticMeshes.GetCollision(mesh, () => this.GetMeshFromAggGeom(mesh.GetCollisionMeshProperty(mesh.Export.FileRef)));
+
+    /// <summary>
+    /// Materials drawn in others' places in a level, wherever one of its meshes' materials, or a material instance's parent, is one of them: its uncommitted
+    /// material edits and the material editor's preview of one (<see cref="MaterialWorkspace"/>). Each level's are its own: another file's material (one it
+    /// imports, say) is drawn in its place only in that level. Replaced whole, never changed; read as materials are read, on any thread. Meshes already made
+    /// keep what they read until they're refreshed
+    /// </summary>
+    internal IReadOnlyDictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute> MaterialSubstitutes { get; set; } =
+        new Dictionary<(IMEPackage Level, ExportEntry Material), MaterialSubstitute>();
+
+    /// <summary>
+    /// Terrains' cached materials drawn in place of their own, compiled for the substitutes of their layers' materials (<see cref="MaterialSubstitutes"/>),
+    /// keyed by each terrain's export. Replaced whole, never changed; a terrain reads it when its sections' materials are made
+    /// </summary>
+    internal IReadOnlyDictionary<ExportEntry, TerrainSubstitute> TerrainSubstitutes { get; set; } = new Dictionary<ExportEntry, TerrainSubstitute>();
+
+    /// <summary>
+    /// What a material is drawn as in <paramref name="level"/>, read as the parent of <paramref name="child"/> (null for a mesh's): its replacement there in
+    /// <see cref="MaterialSubstitutes"/> (and that one's, in turn), unless the child keeps it; or itself
+    /// </summary>
+    //(a few steps: an edit's preview of a copy that replaces another, of a swap's copy; never a cycle, but guarded against one)
+    private const int MaxSubstituteSteps = 8;
+
+    internal ExportEntry SubstituteMaterial(ExportEntry material, IMEPackage level, ExportEntry child)
+    {
+        var substitutes = MaterialSubstitutes;
+        for (int i = 0; i < MaxSubstituteSteps && Find(material, out var substitute) && !(child is not null && substitute.KeptBy?.Contains(child) == true); i++)
+            material = substitute.Replacement;
+        return material;
+
+        // Its own, or a copy's of the level's at its path (a pasted actor's captured material, which its commit finds there), whose replacement it's drawn as
+        bool Find(ExportEntry drawn, out MaterialSubstitute substitute) => substitutes.TryGetValue((level, drawn), out substitute) ||
+            drawn.FileRef != level && level.FindEntry(drawn.InstancedFullPath, drawn.ClassName) is ExportEntry own && substitutes.TryGetValue((level, own), out substitute);
+    }
+
+    /// <summary>
+    /// Lighting for meshes rendered with the game's shaders
+    /// </summary>
+    public PreviewLighting Lighting { get; } = new();
+
+    /// <summary>
+    /// Whether the actor is shown in this view, so that its meshes cast their dynamic shadows
+    /// </summary>
+    public virtual bool IsActorVisible(ActorProxy actor) => true;
+
+    /// <summary>Whether a component is shown, including its owning actor's visibility.</summary>
+    public virtual bool IsComponentVisible(PrimitiveComponentProxy component)
+        => component.IsVisible && (component.Actor is null || IsActorVisible(component.Actor));
+
+    /// <summary>
+    /// Forgets what's cached for a level that's been closed: its WorldInfo's light environment settings, and its own meshes' collision triangles, in case it's
+    /// edited and reopened. (Other packages' meshes stay cached while other levels use them)
+    /// </summary>
+    public void ForgetLevel(IMEPackage level)
+    {
+        ForgetPackage(level);
+        //(what's read through its imports is forgotten too, in case it's reopened changed)
+        EffectiveLightingProperties.InvalidateDefaults(PackageCache);
+        lock (LightsLock)
+        {
+            LightsVersion++;
+        }
+        //its lights' light function materials and failures, and the meshes that cast shadows from them, which would keep the level loaded
+        LightAttenuations.ClearMaterials();
+        ModulatedShadowsFailed = false;
+        lock (LevelGeometryLock)
+        {
+            //it may hold the level's meshes and BSP. Rebuilt the next time it's needed
+            LevelGeometry = null;
+        }
+    }
+
+    /// <summary>
+    /// Lets go of what's kept of <paramref name="package"/>, one only materials are drawn from (a copy of a level's uncommitted materials, which has its
+    /// path): its shader cache, and the textures first read from it, which are read from <paramref name="homes"/> instead (<see cref="PreviewTextureCache.Forget"/>).
+    /// Not what's kept by its path (<see cref="ForgetPackage"/>), which is the level's. Call between frames, before it's disposed
+    /// </summary>
+    internal void ForgetMaterialPackage(IMEPackage package, IReadOnlyList<IMEPackage> homes)
+    {
+        lock (SeekFreeShaderCaches)
+        {
+            SeekFreeShaderCaches.Remove(package);
+        }
+        TextureCache.Forget(package, homes);
+    }
+
+    /// <summary>
+    /// Forgets what's cached of a package, but not what the scene's lights and geometry hold of it, which <see cref="ForgetLevel"/> resets too: enough
+    /// for one that was never in the scene, a copied actor's level (<see cref="ActorCapture"/>), whose views stayed out of it
+    /// </summary>
+    internal void ForgetPackage(IMEPackage level)
+    {
+        StaticMeshes.Forget(level);
+        //the level's classes and imports key class defaults, and its materials' shaders its shader cache (or none), which would keep it loaded
+        EffectiveLightingProperties.ForgetDefaults(PackageCache, level);
+        lock (SeekFreeShaderCaches)
+        {
+            SeekFreeShaderCaches.Remove(level);
+        }
+        lock (LightsLock)
+        {
+            Volatile.Write(ref assignmentHistory, assignmentHistory.Without(level));
+            var state = LevelCaptures.GetValue(level, static _ => new LevelCaptureState());
+            state.Forgotten = true;
+            state.Generation++;
+        }
+        lock (LightEnvironments)
+        {
+            CachedWorldLightEnvironmentSettings.Remove(level);
+        }
+        string keyPrefix = $"{level.FilePath}|";
+        lock (LevelGeometryLock)
+        {
+            LevelModels.Remove(level);
+            MeshesWithoutLevelGeometry.RemoveWhere(key => key.StartsWith(keyPrefix, StringComparison.OrdinalIgnoreCase));
+            foreach (string key in LevelGeometryMeshes.Keys.Where(key => key.StartsWith(keyPrefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                LevelGeometryMeshes.Remove(key);
+            }
+            PruneLevelGeometryMeshes();
+        }
+    }
+
+    public MeshRenderContext(bool sharePackages = true)
     {
         this.Camera.FocusDepth = 100.0f;
         TextureCache = new PreviewTextureCache(this);
-        PackageCache = new PackageCache();
+        PackageCache = new PreviewPackageCache(sharePackages);
+        LightAttenuations = new LightAttenuationRenderer(this);
     }
 
     public override void Update(float timestep)
     {
         Time += timestep;
+        if (MaterialTimeTicks) MaterialTime += timestep;
         float fpsDelta = Time - lastFPSTime;
         if (fpsDelta >= 1f)
         {
@@ -175,17 +408,22 @@ public class MeshRenderContext : RenderContext
             FPS = MathF.Round(frameDelta / fpsDelta);
         }
 
+        if (!Camera.FirstPerson || Camera.IsOrthographic)
+        {
+            CameraVelocity = Vector3.Zero;
+        }
         if (Camera.IsOrthographic)
         {
             float panSpeed = Camera.OrthoWidth * 0.5f;
+            var (right, up) = Camera.OrthoScreenAxes;
             if (PressedKeys.HasFlag(KeyStates.W))
-                Camera.Position += Vector3.UnitY * timestep * panSpeed;
+                Camera.Position += up * timestep * panSpeed;
             if (PressedKeys.HasFlag(KeyStates.S))
-                Camera.Position -= Vector3.UnitY * timestep * panSpeed;
+                Camera.Position -= up * timestep * panSpeed;
             if (PressedKeys.HasFlag(KeyStates.A))
-                Camera.Position -= Vector3.UnitX * timestep * panSpeed;
+                Camera.Position -= right * timestep * panSpeed;
             if (PressedKeys.HasFlag(KeyStates.D))
-                Camera.Position += Vector3.UnitX * timestep * panSpeed;
+                Camera.Position += right * timestep * panSpeed;
             if (PressedKeys.HasFlag(KeyStates.Q))
             {
                 Camera.OrthoWidth *= 1 + timestep;
@@ -198,29 +436,23 @@ public class MeshRenderContext : RenderContext
         }
         else if (Camera.FirstPerson)
         {
-            if (PressedKeys.HasFlag(KeyStates.W))
+            Vector3 direction = Vector3.Zero;
+            if (PressedKeys.HasFlag(KeyStates.W)) direction += Camera.CameraForward;
+            if (PressedKeys.HasFlag(KeyStates.S)) direction -= Camera.CameraForward;
+            if (PressedKeys.HasFlag(KeyStates.A)) direction -= Camera.CameraRight;
+            if (PressedKeys.HasFlag(KeyStates.D)) direction += Camera.CameraRight;
+            if (PressedKeys.HasFlag(KeyStates.Q)) direction -= Vector3.UnitZ;
+            if (PressedKeys.HasFlag(KeyStates.E)) direction += Vector3.UnitZ;
+            Vector3 target = direction * (CameraSpeed * (PressedKeys.HasFlag(KeyStates.Shift) ? FastCameraMultiplier : 1));
+
+            //UE3 steps dv/dt = Damping * (target - v) once a frame; this is its exact solution, so the easing doesn't depend on the frame rate
+            float decay = MathF.Exp(-CameraVelocityDamping * timestep);
+            Vector3 lag = CameraVelocity - target;
+            Camera.Position += target * timestep + lag * ((1 - decay) / CameraVelocityDamping);
+            CameraVelocity = target + lag * decay;
+            if (CameraVelocity.LengthSquared() < 1e-4f)
             {
-                Camera.Position += Camera.CameraForward * timestep * CameraSpeed;
-            }
-            if (PressedKeys.HasFlag(KeyStates.S))
-            {
-                Camera.Position -= Camera.CameraForward * timestep * CameraSpeed;
-            }
-            if (PressedKeys.HasFlag(KeyStates.A))
-            {
-                Camera.Position -= Camera.CameraRight * timestep * CameraSpeed;
-            }
-            if (PressedKeys.HasFlag(KeyStates.D))
-            {
-                Camera.Position += Camera.CameraRight * timestep * CameraSpeed;
-            }
-            if (PressedKeys.HasFlag(KeyStates.Q))
-            {
-                Camera.Position -= Vector3.UnitZ * timestep * CameraSpeed;
-            }
-            if (PressedKeys.HasFlag(KeyStates.E))
-            {
-                Camera.Position += Vector3.UnitZ * timestep * CameraSpeed;
+                CameraVelocity = Vector3.Zero;
             }
         }
 
@@ -229,13 +461,48 @@ public class MeshRenderContext : RenderContext
 
     public override void Render()
     {
+        TextureCache.BeginStreamingFrame();
         NumFrames++;
         // Clear the color and depth buffers
         if (BackbufferView != null)
         {
+            ImmediateContext.OutputMerger.SetRenderTargets(DepthBufferView, SceneColorView, HitBufferView);
+            ImmediateContext.OutputMerger.SetDepthStencilState(DefaultDepthState);
             ClearDepthBuffer();
-            ImmediateContext.ClearRenderTargetView(BackbufferView, new RawColor4(BackgroundColor.R / 255.0f, BackgroundColor.G / 255.0f, BackgroundColor.B / 255.0f, BackgroundColor.A / 255.0f));
+            ImmediateContext.ClearRenderTargetView(SceneColorView, new RawColor4(
+                MathF.Pow(BackgroundColor.R / 255.0f, DisplayGamma), MathF.Pow(BackgroundColor.G / 255.0f, DisplayGamma), MathF.Pow(BackgroundColor.B / 255.0f, DisplayGamma),
+                0)); //alpha marks pixels rendered with game shaders, see PSMainResolve
             if (HitBufferView is not null) ImmediateContext.ClearRenderTargetView(HitBufferView, new RawColor4(1f, 1f, 1f, 1f));
+            screenPreview = false;
+            screenSplitX = 0;
+            sceneColorWanted = sceneColorRequested;
+            sceneColorRequested = false;
+            sceneColorCopied = false;
+
+            if (ErrorText is null)
+            {
+                try
+                {
+                    if (UseGameShaders)
+                    {
+                        //other users of the device may have changed them since the last frame
+                        LEEffect.PixelShaderResources.Reset();
+                        LEEffect.BeginFrame(this);
+                    }
+                    RenderScene?.Invoke(null, EventArgs.Empty);
+                }
+                catch (Exception e)
+                {
+                    ErrorText = e.FlattenException();
+                }
+                //left over if the lighting pass failed, or the scene renderer doesn't call EndLightingPass. They'd draw out of order, so they're dropped
+                System.Diagnostics.Debug.Assert(PendingLightPasses.Count + PendingPostModulatedShadowPasses.Count == 0 || ErrorText is not null,
+                    "Light passes were queued, but EndLightingPass wasn't called");
+                PendingLightPasses.Clear();
+                PendingPostModulatedShadowPasses.Clear();
+            }
+
+            ResolveSceneColor();
 
             if (ErrorText is not null)
             {
@@ -246,17 +513,6 @@ public class MeshRenderContext : RenderContext
                 }
                 RenderTarget2D.EndDraw();
             }
-            else
-            {
-                try
-                {
-                    RenderScene?.Invoke(null, EventArgs.Empty);
-                }
-                catch (Exception e)
-                {
-                    ErrorText = e.FlattenException();
-                }
-            }
 
             //render D2D overlay
             RenderTarget2D.BeginDraw();
@@ -264,7 +520,10 @@ public class MeshRenderContext : RenderContext
                 if (App.IsDebug)
                 {
                     var size = RenderTarget2D.Size;
-                    RenderTarget2D.DrawText($"{FPS} fps\n{Camera.Position}", statsTextFormat, new RawRectangleF(0, 0, size.Width, size.Height), statsTextBrush);
+                    string stats = $"{FPS} fps\n{Camera.Position}";
+                    // White text with a dark shadow stays readable over both the scene and background.
+                    RenderTarget2D.DrawText(stats, statsTextFormat, new RawRectangleF(5, 5, size.Width - 3, size.Height - 3), statsShadowBrush);
+                    RenderTarget2D.DrawText(stats, statsTextFormat, new RawRectangleF(4, 4, size.Width - 4, size.Height - 4), statsTextBrush);
                 }
 
                 foreach (ref readonly var label in CollectionsMarshal.AsSpan(ScreenLabels))
@@ -281,183 +540,203 @@ public class MeshRenderContext : RenderContext
             RenderTarget2D.EndDraw();
         }
 
+        TextureCache.EndStreamingFrame();
         base.Render();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BackdropConstants
+    {
+        public Vector2 UvPerPixel;
+        public Vector2 UvOffset;
+    }
+
+    //the pass RenderPasses is drawing, if any
+    private RenderPass? currentPass;
+
+    /// <summary>
+    /// Draws <paramref name="passes"/> in order with <paramref name="render"/>, finishing the queued lighting after the Lighting pass
+    /// (<see cref="EndLightingPass"/>) and copying <see cref="SceneColor"/> for <c>SceneColorTexture</c> before the translucent one, as UE3 resolves
+    /// scene color once, after decals
+    /// </summary>
+    internal void RenderPasses(ReadOnlySpan<RenderPass> passes, Action<RenderPass> render)
+    {
+        try
+        {
+            foreach (RenderPass pass in passes)
+            {
+                currentPass = pass;
+                if (pass is RenderPass.Translucent && sceneColorWanted && !screenPreview) CopySceneColor();
+                render(pass);
+                if (pass is RenderPass.Lighting) EndLightingPass();
+            }
+        }
+        finally
+        {
+            currentPass = null;
+        }
+    }
+
+    //SceneColorTexture: SceneColorCopy holds this frame's copy once sceneColorCopied. It's only copied in a frame after one whose translucent materials
+    //asked for it (sceneColorWanted), so a viewport whose materials don't sample scene color never pays for the copy
+    private bool sceneColorCopied, sceneColorRequested, sceneColorWanted;
+
+    /// <summary>
+    /// The copy of <see cref="SceneColor"/> a material's <c>SceneColorTexture</c> samples, or null (sampled as 0) while there's none this frame: it's
+    /// made before translucency (<see cref="RenderPasses"/>), or for a Screen preview, of its backdrop. Asking for it while translucency is drawn makes the
+    /// next frame copy it; earlier passes would never receive it.
+    /// </summary>
+    internal ShaderResourceView GetSceneColorTexture()
+    {
+        if (currentPass is RenderPass.Translucent) sceneColorRequested = true;
+        return sceneColorCopied ? SceneColorCopyView : null;
+    }
+
+    //single-sampled, with alpha 0: SceneColor's alpha is LEX's game-shader marker (PSMainResolve), not what the game stores there
+    private void CopySceneColor()
+    {
+        if (SceneColor is null) return;
+        if (SceneColorCopy is null)
+        {
+            Texture2DDescription description = SceneColor.Description;
+            description.BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource;
+            description.SampleDescription = new SampleDescription(1, 0);
+            SceneColorCopy = new Texture2D(Device, description);
+            SceneColorCopyView = new ShaderResourceView(Device, SceneColorCopy);
+            SceneColorCopyTarget = new RenderTargetView(Device, SceneColorCopy);
+        }
+        if (SceneColorCopyPixelShader is null)
+        {
+            using ShaderBytecode bytecode = ShaderBytecode.Compile($"#define MSAA_SAMPLES {SampleCount}\n" + EmbeddedResources.LevelEditorShader,
+                "PSMainSceneColorCopy", "ps_5_0").Bytecode;
+            SceneColorCopyPixelShader = new PixelShader(Device, bytecode);
+        }
+        DrawFullscreen(SceneColorCopyTarget, SceneColorCopyPixelShader, SceneColorResourceView);
+        sceneColorCopied = true;
+    }
+
+    private bool screenPreview;
+    private int screenSplitX;
+
+    /// <summary>
+    /// Starts this frame as a Screen preview (the asset preview's Screen shape): draws the bundled backdrop image into <see cref="SceneColor"/>,
+    /// center-cropped to fill the viewport (depth and hit buffers untouched), and keeps it as the frame's <c>SceneColorTexture</c>. The frame resolves
+    /// without tonemapping or gamma correction, as a post-tonemap (<c>bMergePostUber</c>) effect: a material doesn't say where it's applied, so
+    /// that's assumed. Pixels left of <paramref name="splitFraction"/> of the width show the backdrop as it was drawn. Lasts until the next frame.
+    /// </summary>
+    internal void BeginScreenPreview(float splitFraction)
+    {
+        DrawMaterialPreviewBackdrop();
+        CopySceneColor();
+        screenPreview = true;
+        screenSplitX = Width > 0 && splitFraction > 0f ? (int)MathF.Round(Math.Clamp(splitFraction, 0f, 1f) * Width) : 0;
+    }
+
+    private void DrawMaterialPreviewBackdrop()
+    {
+        if (SceneColorView is null || Width <= 0 || Height <= 0) return;
+        ShaderResourceView backdrop = GetMaterialPreviewBackdrop();
+        if (backdrop is null || MaterialPreviewBackdropWidth <= 0 || MaterialPreviewBackdropHeight <= 0) return;
+
+        float viewportAspect = (float)Width / Height;
+        float imageAspect = (float)MaterialPreviewBackdropWidth / MaterialPreviewBackdropHeight;
+        Vector2 uvScale = viewportAspect > imageAspect
+            ? new Vector2(1f, imageAspect / viewportAspect)
+            : new Vector2(viewportAspect / imageAspect, 1f);
+        var constants = new BackdropConstants
+        {
+            UvPerPixel = uvScale / new Vector2(Width, Height),
+            UvOffset = (Vector2.One - uvScale) * 0.5f
+        };
+        ImmediateContext.UpdateSubresource(ref constants, BackdropConstantBuffer);
+        ImmediateContext.PixelShader.SetConstantBuffer(BACKDROP_CONSTANT_BUFFER_SLOT, BackdropConstantBuffer);
+        LEEffect.PixelShaderResources.SetSampler(0, GetSamplerState(TextureAddressMode.Clamp, TextureAddressMode.Clamp));
+        LEEffect.PixelShaderResources.Apply(ImmediateContext.PixelShader);
+        DrawFullscreen(SceneColorView, BackdropPixelShader, backdrop);
+        RestoreDefaultSamplers();
+    }
+
+    /// <summary>
+    /// Draws VSMainResolve's fullscreen triangle into <paramref name="target"/> alone, with <paramref name="source"/> as the pixel shader's t0, then
+    /// restores the scene's targets and states
+    /// </summary>
+    private void DrawFullscreen(RenderTargetView target, PixelShader pixelShader, ShaderResourceView source)
+    {
+        ImmediateContext.Rasterizer.State = FillRasterizerState;
+        ImmediateContext.OutputMerger.SetRenderTargets((DepthStencilView)null, target);
+        ImmediateContext.OutputMerger.SetBlendState(null);
+        ImmediateContext.InputAssembler.InputLayout = null;
+        ImmediateContext.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
+        ImmediateContext.VertexShader.Set(ResolveVertexShader);
+        ImmediateContext.PixelShader.Set(pixelShader);
+        //(the target may still be bound as an input, from the last frame's materials)
+        ImmediateContext.PixelShader.SetShaderResources(0, NoShaderResources);
+        ImmediateContext.PixelShader.SetShaderResource(0, source);
+
+        ImmediateContext.Draw(3, 0);
+
+        //(the source may be bound as a render target next)
+        ImmediateContext.PixelShader.SetShaderResource(0, null);
+        ImmediateContext.OutputMerger.SetRenderTargets(DepthBufferView, SceneColorView, HitBufferView);
+        ImmediateContext.OutputMerger.SetDepthStencilState(DefaultDepthState);
+        RestoreRasterizerState();
+        LEEffect.PixelShaderResources.Reset();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ResolveConstants
+    {
+        public int OutlinedWordCount;
+        public int ScreenPreview;
+        public int ScreenSplitX;
+        private readonly int Padding;
+    }
+
+    /// <summary>
+    /// Resolves the multisampled linear scene color into the gamma-encoded backbuffer, outlining selected hit proxy IDs, and copies the hit proxy
+    /// IDs into <see cref="HitBuffer"/>
+    /// </summary>
+    private void ResolveSceneColor()
+    {
+        ImmediateContext.Rasterizer.State = FillRasterizerState;
+        ImmediateContext.OutputMerger.SetRenderTargets((DepthStencilView)null, BackbufferView, HitBufferResolvedView);
+        ImmediateContext.OutputMerger.SetBlendState(null);
+        ImmediateContext.InputAssembler.InputLayout = null;
+        ImmediateContext.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
+        ImmediateContext.VertexShader.Set(ResolveVertexShader);
+        ImmediateContext.PixelShader.Set(ResolvePixelShader);
+        ImmediateContext.PixelShader.SetShaderResource(0, SceneColorResourceView);
+        ImmediateContext.PixelShader.SetShaderResource(1, HitBufferMSResourceView);
+        int splitX = screenSplitX > 0 && sceneColorCopied ? screenSplitX : 0;
+        ImmediateContext.PixelShader.SetShaderResource(2, splitX > 0 ? SceneColorCopyView : null);
+        ShaderResourceView outlineView = GetOutlinedHitBitsView();
+        ImmediateContext.PixelShader.SetShaderResource(3, outlineView);
+        var constants = new ResolveConstants
+        {
+            OutlinedWordCount = outlineView is not null ? outlinedWordCount : 0,
+            ScreenPreview = screenPreview ? 1 : 0,
+            ScreenSplitX = splitX
+        };
+        ImmediateContext.UpdateSubresource(ref constants, ResolveConstantBuffer);
+        ImmediateContext.PixelShader.SetConstantBuffer(RESOLVE_CONSTANT_BUFFER_SLOT, ResolveConstantBuffer);
+
+        ImmediateContext.Draw(3, 0);
+
+        //these will be bound as render targets next frame, so they can't stay bound as shader resources
+        ImmediateContext.PixelShader.SetShaderResource(0, null);
+        ImmediateContext.PixelShader.SetShaderResource(1, null);
+        ImmediateContext.PixelShader.SetShaderResource(2, null);
+        ImmediateContext.PixelShader.SetShaderResource(3, null);
+        RestoreRasterizerState();
     }
 
     public void ClearDepthBuffer()
     {
         if (DepthBufferView != null)
         {
-            ImmediateContext.ClearDepthStencilView(DepthBufferView, DepthStencilClearFlags.Depth, 1.0f, 0);
+            //reversed depth: 0 is the far plane
+            ImmediateContext.ClearDepthStencilView(DepthBufferView, DepthStencilClearFlags.Depth, 0f, 0);
         }
-    }
-
-    public override void CreateResources()
-    {
-        base.CreateResources();
-
-        // Build a custom rasterizer state that doesn't cull backfaces
-        var frs = new RasterizerStateDescription
-        {
-            CullMode = CullMode.None,
-            FillMode = FillMode.Solid
-        };
-        FillRasterizerState = new RasterizerState(Device, frs);
-        ImmediateContext.Rasterizer.State = FillRasterizerState;
-        // Build a custom rasterizer state for wireframe drawing
-        var wrs = new RasterizerStateDescription
-        {
-            CullMode = CullMode.None,
-            FillMode = FillMode.Wireframe,
-            IsAntialiasedLineEnabled = false,
-            DepthBias = -10
-        };
-        WireframeRasterizerState = new RasterizerState(Device, wrs);
-
-        // Set texture sampler state
-        var ssd = new SamplerStateDescription
-        {
-            AddressU = TextureAddressMode.Wrap,
-            AddressV = TextureAddressMode.Wrap,
-            AddressW = TextureAddressMode.Wrap,
-            Filter = Filter.Anisotropic,
-            MaximumAnisotropy = 8
-        };
-        SampleState = new SamplerState(Device, ssd);
-        //just set all the sample state slots.
-        const int numSampleStates = 16;
-        for (int i = 0; i < numSampleStates; i++)
-        {
-            ImmediateContext.PixelShader.SetSampler(i, SampleState);
-        }
-
-        // Load the default texture
-        DefaultTexture = this.LoadTextureFromFile(Path.Combine(AppDirectories.ExecFolder, "Default.png"));
-        DefaultTextureView = new ShaderResourceView(Device, DefaultTexture);
-
-        // Load the default position-texture shader
-        DefaultEffect = new GenericEffect<WorldConstants>(Device, EmbeddedResources.LevelEditorShader);
-
-        //create fallback textures
-        var whiteCubeData = new Fixed6<byte[]>();
-        whiteCubeData[0] = whiteCubeData[1] = whiteCubeData[2] = whiteCubeData[3] = whiteCubeData[4] = whiteCubeData[5] = [255, 255, 255, 255];
-        WhiteTextureCube = this.LoadTextureCube(1, Format.R8G8B8A8_UNorm, whiteCubeData);
-        WhiteTextureCubeView = new ShaderResourceView(Device, WhiteTextureCube);
-        WhiteTex = new Texture2D(Device, new Texture2DDescription{ Width = 1, Height = 1, MipLevels = 1, ArraySize = 1, Format = Format.R8G8B8A8_UNorm, SampleDescription = new SampleDescription(1, 0), BindFlags = BindFlags.ShaderResource});
-        int white = int.MaxValue;
-        Device.ImmediateContext.UpdateSubresource(ref white, WhiteTex, rowPitch: 8);
-        WhiteTexView = new ShaderResourceView(Device, WhiteTex);
-
-        LEEffect = new LEEffect(Device);
-    }
-
-    public override void CreateSizeDependentResources(int width, int height, Texture2D newBackBuffer)
-    {
-        base.CreateSizeDependentResources(width, height, newBackBuffer);
-        BackbufferView = new RenderTargetView(Device, Backbuffer);
-        DepthBuffer = new Texture2D(Device, new Texture2DDescription
-        {
-            ArraySize = 1,
-            BindFlags = BindFlags.DepthStencil,
-            CpuAccessFlags = CpuAccessFlags.None,
-            Format = Format.D32_Float,
-            Height = Height,
-            Width = Width,
-            MipLevels = 1,
-            OptionFlags = ResourceOptionFlags.None,
-            SampleDescription = new SampleDescription(1, 0),
-            Usage = ResourceUsage.Default
-        });
-        DepthBufferView = new DepthStencilView(Device, DepthBuffer);
-
-        HitBuffer = new Texture2D(Device, new Texture2DDescription
-        {
-            ArraySize = 1,
-            BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
-            CpuAccessFlags = CpuAccessFlags.None,
-            Format = Format.B8G8R8A8_UNorm,
-            Height = Height,
-            Width = Width,
-            MipLevels = 1,
-            OptionFlags = ResourceOptionFlags.None,
-            SampleDescription = new SampleDescription(1, 0),
-            Usage = ResourceUsage.Default
-        });
-        HitBufferView = new RenderTargetView(Device, HitBuffer);
-
-        ImmediateContext.OutputMerger.SetRenderTargets(DepthBufferView, BackbufferView, HitBufferView);
-        ImmediateContext.Rasterizer.SetViewport(0, 0, Width, Height);
-
-        Camera.aspect = (float)Width / Height;
-
-
-        using var factory = new D2D.Factory(D2D.FactoryType.SingleThreaded, App.IsDebug ? D2D.DebugLevel.Information : D2D.DebugLevel.None);
-        RenderTarget2D = new D2D.RenderTarget(factory, newBackBuffer.QueryInterface<Surface>(), new D2D.RenderTargetProperties(new D2D.PixelFormat(Format.Unknown, D2D.AlphaMode.Premultiplied)));
-        statsTextBrush = new D2D.SolidColorBrush(RenderTarget2D, new RawColor4(0, 0, 0, 1), new D2D.BrushProperties { Opacity = 1 });
-        errorTextBrush = new D2D.SolidColorBrush(RenderTarget2D, new RawColor4(0.2f, 0, 0, 1), new D2D.BrushProperties { Opacity = 1 });
-        using var dwFactory = new DW.Factory(DW.FactoryType.Shared);
-        statsTextFormat = new DW.TextFormat(dwFactory, "Verdana", 12)
-        {
-            TextAlignment = DW.TextAlignment.Trailing,
-            ParagraphAlignment = DW.ParagraphAlignment.Near
-        };
-        errorTextFormat = new DW.TextFormat(dwFactory, "Verdana", 18)
-        {
-            TextAlignment = DW.TextAlignment.Leading,
-            ParagraphAlignment = DW.ParagraphAlignment.Center
-        };
-        labelTextFormat = new DW.TextFormat(dwFactory, "Verdana", 8)
-        {
-            TextAlignment = DW.TextAlignment.Center,
-            ParagraphAlignment = DW.ParagraphAlignment.Center
-        };
-        labelTextBrush = new D2D.SolidColorBrush(RenderTarget2D, new RawColor4(1, 1, 1, 1), new D2D.BrushProperties { Opacity = 1 });
-        labelBackgroundBrush = new D2D.SolidColorBrush(RenderTarget2D, new RawColor4(0, 0, 0, 0.65f), new D2D.BrushProperties { Opacity = 1 });
-    }
-
-    public override void DisposeSizeDependentResources()
-    {
-        ImmediateContext.OutputMerger.SetRenderTargets((RenderTargetView)null);
-        BackbufferView.Dispose();
-        BackbufferView = null;
-        DepthBufferView.Dispose();
-        DepthBufferView = null;
-        DepthBuffer.Dispose();
-        DepthBuffer = null;
-        HitBufferView?.Dispose();
-        HitBufferView = null;
-        HitBuffer?.Dispose();
-        HitBuffer = null;
-        RenderTarget2D.Dispose();
-        statsTextFormat?.Dispose();
-        errorTextFormat?.Dispose();
-        labelTextFormat?.Dispose();
-        statsTextBrush?.Dispose();
-        errorTextBrush?.Dispose();
-        labelTextBrush?.Dispose();
-        labelBackgroundBrush?.Dispose();
-        base.DisposeSizeDependentResources();
-    }
-
-    public override void DisposeResources()
-    {
-        if (!IsReady)
-            return;
-
-        TextureCache?.Dispose();
-        DefaultTextureView?.Dispose();
-        WhiteTextureCubeView?.Dispose();
-        WhiteTexView?.Dispose();
-        DefaultTexture?.Dispose();
-        WhiteTextureCube?.Dispose();
-        WhiteTex?.Dispose();
-        SampleState?.Dispose();
-        DefaultEffect?.Dispose();
-        LEEffect?.Dispose();
-        FillRasterizerState?.Dispose();
-        WireframeRasterizerState?.Dispose();
-        EmptyCaches();
-        base.DisposeResources();
     }
 
     public void RenderMeshAsWireframe(Mesh<WorldVertex> mesh)
@@ -466,6 +745,17 @@ public class MeshRenderContext : RenderContext
         Wireframe = true;
         DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
         DefaultEffect.RenderObject(ImmediateContext, mesh, null);
+        Wireframe = wireframeBackup;
+    }
+
+    public void RenderMeshAsWireframe(Mesh<LEVertex> mesh)
+    {
+        bool wireframeBackup = Wireframe;
+        Wireframe = true;
+        DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.InputAssembler.InputLayout = LEVertexDefaultInputLayout;
+        ImmediateContext.VertexShader.Set(LEVertexDefaultVertexShader);
+        DefaultEffect.RenderObject(ImmediateContext, mesh, 0, mesh.Triangles.Count * 3, null);
         Wireframe = wireframeBackup;
     }
 
@@ -480,269 +770,141 @@ public class MeshRenderContext : RenderContext
 
     public WorldConstants GetWorldConstants(Matrix4x4 localToWorld)
     {
-        return new WorldConstants(Matrix4x4.Transpose(Camera.ProjectionMatrix), Matrix4x4.Transpose(Camera.ViewMatrix), Matrix4x4.Transpose(localToWorld), RenderFlags, CurrentHitTestId);
+        ShaderFlags flags = IsUnlit ? RenderFlags | ShaderFlags.Unlit : RenderFlags;
+        return new WorldConstants(Matrix4x4.Transpose(Camera.ProjectionMatrix), Matrix4x4.Transpose(Camera.ViewMatrix), Matrix4x4.Transpose(localToWorld), flags, CurrentHitTestId);
     }
 
-    public BlendState GetCachedBlendState(RenderTargetBlendDescription renderTargetBlendDesc)
+    /// <summary>Draws a terrain section with LEX's terrain shaders: neutral material, hit proxy and selection flags as for other meshes</summary>
+    internal void RenderTerrainSection(SharpDX.Direct3D11.Buffer vertexBuffer, SharpDX.Direct3D11.Buffer indexBuffer, Format indexFormat, int indexCount, Matrix4x4 localToWorld)
     {
-        if (!BlendStateCache.TryGetValue(renderTargetBlendDesc, out BlendState blendState))
+        DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(localToWorld));
+        ImmediateContext.InputAssembler.InputLayout = TerrainInputLayout;
+        ImmediateContext.VertexShader.Set(TerrainVertexShader);
+        ImmediateContext.PixelShader.Set(TerrainPixelShader);
+        ImmediateContext.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(vertexBuffer, TerrainVertex.Stride, 0));
+        ImmediateContext.InputAssembler.SetIndexBuffer(indexBuffer, indexFormat, 0);
+        ImmediateContext.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
+        ImmediateContext.DrawIndexed(indexCount, 0, 0);
+    }
+
+    public void RenderMeshWithDefaultEffect(Mesh<LEVertex> mesh, ModelPreviewSection section, ShaderResourceView diffuseTexture)
+    {
+        DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.InputAssembler.InputLayout = LEVertexDefaultInputLayout;
+        ImmediateContext.VertexShader.Set(LEVertexDefaultVertexShader);
+        DefaultEffect.RenderObject(ImmediateContext, mesh, (int)section.StartIndex, (int)section.TriangleCount * 3,
+            Wireframe ? null : diffuseTexture ?? DefaultTextureView);
+    }
+
+    /// <summary>
+    /// Invalidates package-backed resources between frames. Returns true if any shared resource (textures, shader bytecode,
+    /// or light-environment settings) changed.
+    /// </summary>
+    public bool InvalidatePreviewResources(IMEPackage package, IReadOnlySet<int> exports) => InvalidatePreviewResources(package, exports, out _);
+
+    /// <param name="rebuild">The mesh previews that must be rebuilt to reacquire them. (Textures are reloaded in place, so they need none)</param>
+    public bool InvalidatePreviewResources(IMEPackage package, IReadOnlySet<int> exports, out PreviewRebuild rebuild)
+    {
+        //before the affected meshes are refreshed, so that they follow their materials' new dependencies
+        PackageCache.MaterialDependencies.Invalidate(package, exports);
+        StaticMeshes.Invalidate(package, exports);
+        InvalidateLevelGeometryMeshes(package, exports);
+        bool textures = TextureCache.Invalidate(package, exports);
+        bool shaders = exports.Any(index => package.GetEntry(index)?.ClassName == "ShaderCache");
+        lock (SeekFreeShaderCaches)
+            shaders |= SeekFreeShaderCaches.TryGetValue(package, out var previousCache)
+                       && previousCache?.Export is { } shaderExport && exports.Contains(shaderExport.UIndex);
+        int? modelToRefresh = null;
+        lock (LevelGeometryLock)
+            if (LevelModels.TryGetValue(package, out var model) && exports.Contains(model.Export.UIndex))
+                modelToRefresh = model.Export.UIndex;
+        if (modelToRefresh is { } modelIndex) SetLevelModel(package, modelIndex);
+        bool environments = exports.Any(index => package.GetEntry(index) is ExportEntry entry
+            && (entry.ClassName.Contains("LightEnvironment", StringComparison.Ordinal)
+                || entry.ClassName == "WorldInfo"
+                || (entry.Game is MEGame.LE1 && entry.IsDefaultObject && entry.IsA("LightComponent"))));
+        if (shaders)
         {
-            blendState = new BlendState(Device, new BlendStateDescription
+            DepthPixelShaderByteCodes.Clear();
+            LightAttenuations.ClearDepthPixelShaders();
+            lock (SeekFreeShaderCaches) SeekFreeShaderCaches.Remove(package);
+            lock (VertexShaderCache)
             {
-                AlphaToCoverageEnable = false,
-                IndependentBlendEnable = true,
-                RenderTarget =
+                foreach (var cached in VertexShaderCache.Values)
                 {
-                    [0] = renderTargetBlendDesc
+                    cached.Shader.Dispose();
+                    cached.InputLayout.Dispose();
                 }
-            });
-            BlendStateCache.Add(renderTargetBlendDesc, blendState);
-        }
-        return blendState;
-    }
-
-    public (VertexShader, InputLayout) GetCachedVertexShader(Guid id, byte[] shaderBytecode)
-    {
-        InputLayout inputLayout;
-        if (VertexShaderCache.TryGetValue(id, out VertexShader shader))
-        {
-            inputLayout = InputLayoutCache[id];
-        }
-        else
-        {
-            shader = new VertexShader(Device, shaderBytecode);
-            VertexShaderCache.Add(id, shader);
-            inputLayout = new InputLayout(Device, shaderBytecode, LEVertex.InputElements);
-            InputLayoutCache.Add(id, inputLayout);
-        }
-        return (shader, inputLayout);
-    }
-
-    public PixelShader GetCachedPixelShader(Guid id, byte[] shaderBytecode)
-    {
-        if (!PixelShaderCache.TryGetValue(id, out PixelShader shader))
-        {
-            string code = HLSLDecompiler.DecompileShader(shaderBytecode, false);
-            //HACK: LE shaders seem to always output pixels with no alpha (Maybe it's inverted? Investigate transparent mats) 
-            code = code.Replace("o0.w = 0;", "o0.w = 1;", StringComparison.Ordinal);
-            //3DMigoto outputs "inf" for the infinity constant, but that's not valid HLSL
-            code = code.Replace("// 3Dmigoto declarations", "// 3Dmigoto declarations\n" +
-                                                            "#define inf 1.#INF");
-            try
-            {
-                shaderBytecode = ShaderBytecode.Compile(code, "main", "ps_5_0");
+                VertexShaderCache.Clear();
             }
-            catch (Exception e)
-            {
-                MessageBox.Show(e.Message);
-            }
-
-            shader = new PixelShader(Device, shaderBytecode);
-            PixelShaderCache.Add(id, shader);
+            lock (PixelShaderCache) PixelShaderCache.DisposeValuesAndClear();
         }
-        return shader;
+        if (environments)
+        {
+            lock (LightEnvironments)
+            {
+                LightEnvironments.Clear();
+                CachedWorldLightEnvironmentSettings.Clear();
+                InstalledEnvironmentDefaults.Clear();
+            }
+        }
+        if (textures || shaders || environments)
+        {
+            LightAttenuations.ClearMaterials();
+            ModulatedShadowsFailed = false;
+        }
+        rebuild = shaders ? PreviewRebuild.AllMeshes : environments ? PreviewRebuild.LightEnvironmentMeshes : PreviewRebuild.None;
+        return textures || shaders || environments;
     }
 
     public override void EmptyCaches()
     {
+        StaticMeshes.Clear();
         PackageCache?.ReleasePackages();
+        //they're keyed by the levels' imports, and hold the released packages' class default objects
+        EffectiveLightingProperties.InvalidateDefaults(PackageCache);
+        LightAttenuations?.ClearMaterials();
+        LightAttenuations?.ClearDepthPixelShaders();
+        ModulatedShadowsFailed = false;
+        lock (SeekFreeShaderCaches)
+        {
+            SeekFreeShaderCaches.Clear();
+        }
+        lock (PendingGameShaderLoads)
+        {
+            foreach (MaterialRenderProxy material in PendingGameShaderLoads) material.Dequeued();
+            PendingGameShaderLoads.Clear();
+        }
+        DepthPixelShaderByteCodes.Clear();
+        //light environments themselves belong to their meshes' components, which remove them when disposed
+        lock (LightEnvironments)
+        {
+            CachedWorldLightEnvironmentSettings.Clear();
+            InstalledEnvironmentDefaults.Clear();
+        }
+        lock (LevelGeometryLock)
+        {
+            LevelGeometryMeshes.Clear();
+            MeshesWithoutLevelGeometry.Clear();
+            LevelModels.Clear();
+            LevelGeometry = null;
+        }
+        InvalidateLevelGeometry();
         TextureCache?.ExpungeStaleCacheItems();
         BlendStateCache.DisposeValuesAndClear();
-        VertexShaderCache.DisposeValuesAndClear();
-        InputLayoutCache.DisposeValuesAndClear();
-        PixelShaderCache.DisposeValuesAndClear();
-    }
-
-    private System.Drawing.Point mouseDownPos;
-    public override bool MouseDown(MouseButtons button, int x, int y)
-    {
-        if (PressedMouseButton is MouseButtons.None)
+        lock (VertexShaderCache)
         {
-            mouseDownPos = new System.Drawing.Point(x, y);
-            PressedMouseButton = button;
-        }
-        return false;
-    }
-
-    public override bool MouseUp(MouseButtons button, int x, int y)
-    {
-        PressedMouseButton = MouseButtons.None;
-
-        //if it moved any significant amount, we count it as a drag
-        return Math.Abs(x - mouseDownPos.X) > 3 || Math.Abs(y - mouseDownPos.Y) > 3;
-    }
-
-    private System.Drawing.Point lastMouse;
-    public override bool MouseMove(int x, int y)
-    {
-        bool handled = false;
-        int xDiff = (x - lastMouse.X);
-        int yDiff = (y - lastMouse.Y);
-        if (Camera.IsOrthographic)
-        {
-            switch (PressedMouseButton)
+            foreach (var cached in VertexShaderCache.Values)
             {
-                case MouseButtons.Left:
-                case MouseButtons.Middle:
-                    float worldPerPixel = Camera.OrthoWidth / Width;
-                    Camera.Position += new Vector3(-xDiff * worldPerPixel, yDiff * worldPerPixel, 0);
-                    handled = true;
-                    break;
-                case MouseButtons.Right:
-                    Camera.OrthoWidth *= MathF.Pow(1.01f, yDiff);
-                    Camera.OrthoWidth = MathF.Max(Camera.OrthoWidth, 1f);
-                    handled = true;
-                    break;
+                cached.Shader.Dispose();
+                cached.InputLayout.Dispose();
             }
+            VertexShaderCache.Clear();
         }
-        else if (Camera.FirstPerson)
+        lock (PixelShaderCache)
         {
-            switch (PressedMouseButton)
-            {
-                case MouseButtons.Left:
-                    var camFwd = (Camera.CameraForward with { Z = 0 }).Normal();
-                    Camera.Position += camFwd * -yDiff * (CameraSpeed / FPS);
-                    Camera.Yaw += xDiff * 0.01f;
-                    handled = true;
-                    break;
-                case MouseButtons.Middle:
-                    Camera.Position += Camera.CameraRight * -xDiff * (CameraSpeed / FPS);
-                    Camera.Position += Camera.CameraUp * yDiff * (CameraSpeed / FPS);
-                    handled = true;
-                    break;
-                case MouseButtons.Right:
-                    Camera.Yaw += xDiff * 0.01f;
-                    Camera.Pitch = (Camera.Pitch - yDiff * 0.01f).Clamp(-MathF.PI / 2 + 0.01f, MathF.PI / 2 - 0.01f);
-                    handled = true;
-                    break;
-            }
+            PixelShaderCache.DisposeValuesAndClear();
         }
-        else
-        {
-            switch (PressedMouseButton)
-            {
-                //orbiting
-                case MouseButtons.Left:
-                    Camera.Yaw += xDiff * 0.01f;
-                    Camera.Pitch = (Camera.Pitch - yDiff * 0.01f).Clamp(-MathF.PI / 2 + 0.01f, MathF.PI / 2 - 0.01f);
-                    handled = true;
-                    break;
-                //panning
-                case MouseButtons.Middle:
-                    Camera.Position -= Camera.CameraRight * xDiff * Camera.FocusDepth * 0.004f;
-                    Camera.Position += Camera.CameraUp * yDiff * Camera.FocusDepth * 0.004f;
-                    handled = true;
-                    break;
-                //zooming
-                case MouseButtons.Right:
-                    Camera.FocusDepth += yDiff * Camera.FocusDepth * 0.1f * 0.1f;
-                    if (Camera.FocusDepth < 0.1) Camera.FocusDepth = 0.1f;
-                    handled = true;
-                    break;
-            }
-        }
-        lastMouse = new System.Drawing.Point(x, y);
-        return handled;
-    }
-
-    public override bool MouseScroll(int delta)
-    {
-        if (Camera.IsOrthographic)
-        {
-            Camera.OrthoWidth *= MathF.Pow(1.2f, -Math.Sign(delta));
-            Camera.OrthoWidth = MathF.Max(Camera.OrthoWidth, 1f);
-        }
-        else if (Camera.FirstPerson)
-        {
-            Camera.Position += Camera.CameraForward * (CameraSpeed / FPS ) * (delta / 10f);
-        }
-        else
-        {
-            Camera.FocusDepth *= MathF.Pow(1.2f, -Math.Sign(delta)); // kinda hacky because this moves in constant increments regardless of how far the user scrolls.
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// Handles key down events. Returns true if the key was accepted.
-    /// </summary>
-    /// <param name="key"></param>
-    /// <returns></returns>
-    public override bool KeyDown(Key key)
-    {
-        switch (key)
-        {
-            case Key.W:
-                PressedKeys |= KeyStates.W;
-                return true;
-            case Key.S:
-                PressedKeys |= KeyStates.S;
-                return true;
-            case Key.A:
-                PressedKeys |= KeyStates.A;
-                return true;
-            case Key.D:
-                PressedKeys |= KeyStates.D;
-                return true;
-            case Key.Q:
-                PressedKeys |= KeyStates.Q;
-                return true;
-            case Key.E:
-                PressedKeys |= KeyStates.E;
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// Handles key up events. Returns true if the key was accepted.
-    /// </summary>
-    /// <param name="key"></param>
-    /// <returns></returns>
-    public override bool KeyUp(Key key)
-    {
-        switch (key)
-        {
-            case Key.W:
-                PressedKeys &= ~KeyStates.W;
-                return true;
-            case Key.S:
-                PressedKeys &= ~KeyStates.S;
-                return true;
-            case Key.A:
-                PressedKeys &= ~KeyStates.A;
-                return true;
-            case Key.D:
-                PressedKeys &= ~KeyStates.D;
-                return true;
-            case Key.Q:
-                PressedKeys &= ~KeyStates.Q;
-                return true;
-            case Key.E:
-                PressedKeys &= ~KeyStates.E;
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    public override bool LostKeyboardFocus()
-    {
-        bool handled = PressedKeys is not KeyStates.None;
-
-        PressedKeys = KeyStates.None;
-
-        return handled;
-    }
-
-    public override bool LostMouseFocus()
-    {
-        bool handled = PressedMouseButton is not MouseButtons.None;
-
-        PressedMouseButton = MouseButtons.None;
-
-        return handled;
     }
 
     public Vector4 WorldToScreen(Vector3 point)
@@ -764,45 +926,6 @@ public class MeshRenderContext : RenderContext
     }
 
     public bool WorldToPixel(Vector3 point, out Vector2 pixel) => ScreenToPixel(WorldToScreen(point), out pixel);
-
-    public Texture2D LoadUnrealTexture(ExportEntry texture2DExport)
-    {
-        if (texture2DExport.ClassName is "TextureRenderTarget2D" or "TextureMovie")
-        {
-            return WhiteTex;
-        }
-        var unrealTexture = new LECTexture2D(texture2DExport);
-        return this.LoadUnrealMip(unrealTexture.GetTopMip(), LegendaryExplorerCore.Textures.Image.getPixelFormatType(unrealTexture.Export.GetProperty<EnumProperty>("Format").Value.Name));
-    }
-
-    public Texture2D LoadUnrealTextureCube(ExportEntry textureCubeExport, PackageCache packageCache = null)
-    {
-        if (textureCubeExport.ClassName != "TextureCube") throw new ArgumentException("Expected a TextureCube export.", nameof(textureCubeExport));
-
-        var props = textureCubeExport.GetProperties();
-        var faceTextures = new Fixed6<LECTexture2D>();
-        Span<string> facePropNames = ["FacePosX", "FaceNegX", "FacePosY", "FaceNegY", "FacePosZ", "FaceNegZ"];
-        for (int i = 0; i < 6; i++)
-        {
-            ObjectProperty faceProp = props.GetProp<ObjectProperty>(facePropNames[i]);
-            if (faceProp is null)
-            {
-                return WhiteTextureCube;
-            }
-            faceTextures[i] = new(faceProp.ResolveToExport(textureCubeExport.FileRef, packageCache));
-        }
-        var pixelData = new Fixed6<byte[]>();
-
-        //should be the same for all textures
-        uint size = (uint)faceTextures[0].GetTopMip().width;
-        var format = (Format)LegendaryExplorerCore.Textures.TexConverter.GetDXGIFormatForPixelFormat(
-            LegendaryExplorerCore.Textures.Image.getPixelFormatType(faceTextures[0].Export.GetProperty<EnumProperty>("Format").Value.Name));
-        for (int i = 0; i < 6; i++)
-        {
-            pixelData[i] = LECTexture2D.GetTextureData(faceTextures[i].GetTopMip(), textureCubeExport.Game);
-        }
-        return this.LoadTextureCube(size, format, pixelData);
-    }
 }
 
 file class BlendDescComparer : IEqualityComparer<RenderTargetBlendDescription>

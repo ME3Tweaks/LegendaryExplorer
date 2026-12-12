@@ -1,4 +1,4 @@
-﻿using LegendaryExplorerCore.GameFilesystem;
+using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Gammtek.IO;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Memory;
@@ -97,6 +97,8 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             }
 
             IMEPackage sourcePcc = sourceEntry.FileRef;
+            // (what the port makes is added after these)
+            int firstNewExport = destPcc.ExportCount;
 
             rop.IsCrossGame = sourcePcc.Game != destPcc.Game;
 
@@ -121,6 +123,10 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 {
                     //importing an export (check if it exists first, if it does, just link to it)
                     newEntry = destPcc.FindEntry(sourceEntry.InstancedFullPath); // 12/09/2023 - Change from FindExport to FindEntry
+                    if (newEntry == null && rop.AllowMemoryPathLookups)
+                    {
+                        newEntry = destPcc.FindEntry(sourceEntry.MemoryFullPath); // 09/07/2026 - Use memory path lookups - useful for decook work
+                    }
                     if (newEntry == null)
                     {
                         // 12/09/2023 - Add ability to convert directly to import
@@ -184,33 +190,40 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             }
 
             //Port Shaders
-            //var portingCache = ShaderCacheManipulator.GetLocalShadersForMaterials(sourceExports); // CrossGen Disabled
-            bool allowedToPortShaders = destPcc.Game == sourcePcc.Game;
-            bool isCrossGame = destPcc.Game != sourcePcc.Game;
-            ShaderCache portingCache = null;
-
-            // Allow LE1 <-> LE3 for now
-            /*if ((destPcc.Game == MEGame.LE1 && sourcePcc.Game == MEGame.LE3) ||
-                (destPcc.Game == MEGame.LE3 && sourcePcc.Game == MEGame.LE1))
             {
-                portingCache = ShaderCacheManipulator.GetAllShadersForMaterials(rop.CrossPackageMap.Keys.OfType<ExportEntry>().ToList(), rop.GamePathOverride);
-                allowedToPortShaders = true;
-            }*/
+                // This is purposely scoped to prevent variables from leaking into scope
 
-            if (portingCache == null && !isCrossGame)
-            {
-                portingCache = ShaderCacheManipulator.GetLocalShadersForMaterials(rop.CrossPackageMap.Keys.OfType<ExportEntry>().ToList(), rop.GamePathOverride);
-            }
-
-            if (!rop.ForceAllowMaterialPorting && !allowedToPortShaders)
-            {
-                rop.ErrorOccurredCallback?.Invoke($"You cannot port Materials from {sourcePcc.Game} into {destPcc.Game}");
-            }
-
-
-            if (portingCache is not null)
-            {
-                ShaderCacheManipulator.AddShadersToFile(destPcc, portingCache);
+                // 09/08/2026 - Allow porting LE3 <-> LMP as they are both based on LE3
+                bool ShadersPortable(IEntry e) => e.Game == destPcc.Game || (e.Game.IsLEGame3() && destPcc.Game.IsLEGame3());
+                var compatibleSources = rop.CrossPackageMap.Keys.OfType<ExportEntry>()
+                    .Where(ShadersPortable)
+                    .GroupBy(e => e.FileRef).ToList();
+                if (rop.PortShaderMaps)
+                {
+                    foreach (var sources in compatibleSources)
+                    {
+                        var portingCache = ShaderCacheManipulator.GetLocalShadersForMaterials(sources.ToList(), rop.GamePathOverride);
+                        if (portingCache is not null)
+                        {
+                            ShaderCacheManipulator.AddShadersToFile(destPcc, portingCache);
+                        }
+                    }
+                }
+                // A material from another game brings no shaders (they're compiled for that game's), so the game draws it with the default material
+                // until it's recompiled. Only what the port made or replaced is reported: a source mapped to what the destination already had (or to
+                // a donor, the destination game's own) brought nothing
+                if (!rop.ForceAllowMaterialPorting && rop.ErrorOccurredCallback != null)
+                {
+                    var unshaded = rop.CrossPackageMap
+                        .Where(pair => pair.Key is ExportEntry source && !ShadersPortable(source) && HasShaderMap(source) && pair.Value is ExportEntry copy &&
+                                       (copy.UIndex > firstNewExport || portingOption == PortingOption.ReplaceSingular && copy == targetLinkEntry))
+                        .Select(pair => pair.Value.InstancedFullPath).ToList();
+                    if (unshaded.Count > 0)
+                    {
+                        rop.ErrorOccurredCallback($"Materials ported from {sourcePcc.Game} have no shaders in {destPcc.Game} until they're recompiled: " +
+                                                  string.Join(", ", unshaded));
+                    }
+                }
             }
 
             // Reindex - disabled for now as it causes issues
@@ -335,6 +348,9 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             }
         }
 
+        private static bool HasShaderMap(ExportEntry export) => export.IsA("Material") ||
+            export.IsA("MaterialInstance") && export.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true;
+
         /// <summary>
         /// Imports an export from another package file. Does not perform a relink, if you want to relink, use ImportAndRelinkEntries(). This returns IEntry, as it may return an ImportEntry if the export is found in a higher tier file and ROP options for imports are set.
         /// </summary>
@@ -439,6 +455,21 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
 
                             if (testExp.ClassName.CaseInsensitiveEquals(sourceExport.ClassName) || (sourceExport.ClassName.CaseInsensitiveEquals("BioSWF") && testExp.ClassName.CaseInsensitiveEquals("GFxMovieInfo")) || (sourceExport.ClassName == "Material" && testExp.ClassName == "MaterialInstanceConstant"))
                             {
+                                // Ensure correct link is used if we are using a redirected object, otherwise it will be placed
+                                // at the wrong location and lookup will also fail.
+                                if (usingRedirectedObject)
+                                {
+                                    // If link is 0 that means it was porting to the root originally
+                                    var plannedParentDestinationIFP = destPackage.GetEntry(link)?.MemoryFullPath;
+                                    var newParentDestionationIFP = testExp.Parent?.MemoryFullPath; // Important to use memory full path here cause donor coming from a non-forced export package needs converted over. Don't know if our code handles that though.
+                                    if (newParentDestionationIFP != null && !string.Equals(plannedParentDestinationIFP, newParentDestionationIFP, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        // Port in parents and set the new link as that so it transfers to the correct location, which means later ports of this object during relink will hit the correct object
+                                        var newParent = EntryExporter.PortParents(testExp, destPackage, customROP: rop);
+                                        link = newParent.UIndex;
+                                    }
+                                }
+
                                 sourceExport = testExp;
                                 isCached = true;
                                 usingDonor = true;
@@ -472,6 +503,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
 
                     if (!isCached)
                     {
+                        // Not found in our cache, we need to locate this object and load it into the cache
                         var dfp = Path.Combine(MEDirectories.GetDefaultGamePath(destPackage.Game), donorFiles[0]);
                         if (rop.Cache.TryGetCachedPackage(dfp, true, out donorPackage))
                         {
@@ -490,6 +522,21 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
 
                             if (testExp.ClassName == sourceExport.ClassName || (sourceExport.ClassName == "BioSWF" && testExp.ClassName == "GFxMovieInfo") || (sourceExport.ClassName == "Material" && testExp.ClassName == "MaterialInstanceConstant")) // Use GFxMovieInfo Donors for BioSWF export
                             {
+                                // Ensure correct link is used if we are using a redirected object, otherwise it will be placed
+                                // at the wrong location and lookup will also fail.
+                                if (usingRedirectedObject)
+                                {
+                                    // If link is 0 that means it was porting to the root originally
+                                    var plannedParentDestinationIFP = destPackage.GetEntry(link)?.MemoryFullPath;
+                                    var newParentDestionationIFP = testExp.Parent?.MemoryFullPath; // Important to use memory full path here cause donor coming from a non-forced export package needs converted over. Don't know if our code handles that though.
+                                    if (newParentDestionationIFP != null && !string.Equals(plannedParentDestinationIFP, newParentDestionationIFP, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        // Port in parents and set the new link as that so it transfers to the correct location, which means later ports of this object during relink will hit the correct object
+                                        var newParent = EntryExporter.PortParents(testExp, destPackage, customROP: rop);
+                                        link = newParent.UIndex;
+                                    }
+                                }
+
                                 sourceExport = testExp;
                                 usingDonor = true;
                             }
@@ -530,8 +577,12 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 // Would be nice if this could be done as import. But that'd break a lot of stuff.
                 if (usingRedirectedObject && usingDonor)
                 {
-                    if (destPackage.FindExport(sourceExport.InstancedFullPath, sourceExport.ClassName) != null)
-                        return destPackage.FindExport(sourceExport.InstancedFullPath, sourceExport.ClassName);
+                    var existingRedirectedObject = destPackage.FindExport(sourceExport.InstancedFullPath, sourceExport.ClassName);
+                    if (existingRedirectedObject != null)
+                    {
+                        // Object that was redirected to is already in the package.
+                        return existingRedirectedObject;
+                    }
                 }
 
                 // 07/20/2024 - Add custom way to handle donor importing for users of LEC
@@ -790,7 +841,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             // Mgamerz
 
             // Doesn't go backwards for OT since they use different Wwise versions
-            if (sourceExport.Game == MEGame.LE2 && destPackage.Game == MEGame.LE3 && sourceExport.ClassName == "WwiseEvent")
+            if (sourceExport.Game == MEGame.LE2 && destPackage.Game.IsLEGame3() && sourceExport.ClassName == "WwiseEvent")
             {
                 // Convert the property format
                 var refs = props.GetProp<ArrayProperty<StructProperty>>("References");
@@ -848,14 +899,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                     }
                     else if (format.Value.Name == "PF_BC7")
                     {
-                        // UDK doesn't support BC7
-                        // Don't remove these properties as they are needed to load data out of a TFC
-                        //props.RemoveNamedProperty("TextureFileCacheName");
-                        //props.RemoveNamedProperty("TFCFileGuid");
-                        props.RemoveNamedProperty("LODGroup");
-                        props.AddOrReplaceProp(new EnumProperty("PF_DXT1", "EPixelFormat", MEGame.UDK, "Format"));
-                        props.AddOrReplaceProp(new EnumProperty("TC_NormalMap", "TextureCompressionSettings", MEGame.UDK, "CompressionSettings"));
-                        // Texture data is converted in ConvertPostPropBinary()
+                        UdkTextureEncodingPolicy.PrepareProperties(props, UdkTextureEncodingPolicy.Plan(sourceExport));
                     }
                 }
             }
@@ -949,6 +993,10 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             }
 
             var foundEntry = destinationPCC.FindEntry(importFullNameInstanced);
+            if (foundEntry == null && rop.AllowMemoryPathLookups)
+            {
+                foundEntry = destinationPCC.FindEntry(destinationPCC.FileNameNoExtension + "." + importFullNameInstanced);
+            }
             if (foundEntry != null)
             {
                 return foundEntry;
@@ -1299,6 +1347,20 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             // Add DLC startup files here
         ];
 
+        private static readonly string[] lmpFilesSafeToImportFrom =
+        [
+            //Class libary: These files contain ME3's standard library of classes, structs, enums... Also a few assets
+            // Note: You must use MELoadedFiles for Startup.pcc as it exists in METR Patch and is not used by game! (and is also wrong file)
+            "Core.pcc", "Engine.pcc", "GameFramework.pcc", "IPDrv.pcc", "GFxUI.pcc", "WwiseAudio.pcc", "SFXOnlineFoundation.pcc", "SFXGame.pcc", "Startup.pcc",
+        ];
+
+        private static readonly string[] lmpFilesSafeToImportFromPostLoad =
+        [
+            // These files are safe to import from if the file doing the import is post-save (e.g. it is not a seekfree or startup file)
+            // Will need to see how to handle this in the event you're working on EntryMenu.
+            "BIOP_MP_COMMON.pcc",
+        ];
+
         // Advanced users can add to this list to make additional files be treated as safe
         // For example if they want to use a custom startup file
         // These only are allowed for post load usage!
@@ -1310,6 +1372,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         private static readonly SortedSet<string> le1FilesSafeToImportFromUser = [];
         private static readonly SortedSet<string> le2FilesSafeToImportFromUser = [];
         private static readonly SortedSet<string> le3FilesSafeToImportFromUser = [];
+        private static readonly SortedSet<string> lmpFilesSafeToImportFromUser = [];
 
         /// <summary>
         /// Gets the list of safe to import files from (user defined) for a game. For public read-only access use <see cref="UserSpecifiedSafeToImportFromFiles(MEGame)"/>
@@ -1327,6 +1390,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 MEGame.LE1 => le1FilesSafeToImportFromUser,
                 MEGame.LE2 => le2FilesSafeToImportFromUser,
                 MEGame.LE3 => le3FilesSafeToImportFromUser,
+                MEGame.LMP => lmpFilesSafeToImportFromUser,
                 MEGame.UDK => [], // Dunno how to do Set.Empty<string>()
                 _ => throw new Exception($"Cannot lookup user-defined safe post-load files for {game}")
             };
@@ -1426,7 +1490,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                     return true;
                 }
             }
-            else if (game.IsGame2() || game.IsGame3())
+            else if (game.IsGame2() || (game.IsGame3() && game != MEGame.LMP))
             {
                 // DO NOT ADD BIOG
                 if (postLoadTest.StartsWith("BIOP_MP")) // 12/11/2023 - LE3R - Do not allow usage of BIO_COMMON as it breaks MP power porting when using MP Common package
@@ -1443,6 +1507,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                     return true;
                 }
 
+                // Do not add LMP here, it doesn't have anything to do with BioNPC
                 if (game == MEGame.LE3)
                 {
                     // BioNPC is used by LE3 framework. It will have a lot of these and might confuse devs so we mark it as a 
@@ -1452,6 +1517,16 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                         return true;
                     }
                 }
+            }
+            else if (game == MEGame.LMP)
+            {
+                if (sourceFilePath.StartsWith("EntryMenu", StringComparison.InvariantCultureIgnoreCase))
+                {
+                    return false; // EntryMenu is NOT post load!
+                }
+
+                // Everything else is postload; it can access BIOP_MP_COMMON
+                return true;
             }
 
             return false;
@@ -1472,6 +1547,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 MEGame.LE1 => le1FilesSafeToImportFrom,
                 MEGame.LE2 => le2FilesSafeToImportFrom,
                 MEGame.LE3 => le3FilesSafeToImportFrom,
+                MEGame.LMP => lmpFilesSafeToImportFrom,
                 MEGame.UDK => FileLib.BaseFileNames(MEGame.UDK),
                 _ => throw new Exception($"Cannot lookup safe files for {game}")
             };
@@ -1492,6 +1568,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 MEGame.LE1 => le1FilesSafeToImportFromPostLoad,
                 MEGame.LE2 => le2FilesSafeToImportFromPostLoad,
                 MEGame.LE3 => le3FilesSafeToImportFromPostLoad,
+                MEGame.LMP => lmpFilesSafeToImportFromPostLoad,
                 MEGame.UDK => [],
                 _ => throw new Exception($"Cannot lookup post-load safe files for {game}")
             };
@@ -1529,11 +1606,19 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         /// <param name="localization"></param>
         /// <param name="localDirFiles">Used to improve performance by not having to enumerate local files and testing their existence</param>
         /// <returns></returns>
-        public static bool CanResolveImport(ImportEntry entry, PackageCache cache, string localization = "INT", IEnumerable<string> localDirFiles = null)
+        public static bool CanResolveImport(ImportEntry entry, PackageCache cache, string localization = "INT", IEnumerable<string> localDirFiles = null, Func<string, PackageCache, IMEPackage> fileResolver = null)
         {
-            var exp = ResolveImport(entry, cache, localization, true, localDirFiles);
+            var exp = ResolveImport(entry, cache, localization, true, localDirFiles, fileResolver: fileResolver);
             return exp != null;
         }
+
+        /// <summary>
+        /// Attempts to resolve the import through <paramref name="cache"/>, which by default does what the overload with more options does.
+        /// </summary>
+        /// <param name="entry">The import to resolve</param>
+        /// <param name="cache">Package cache that is used to improve performnace by not having to open all packages from disk. A <see cref="TieredPackageCache"/> is preferred.</param>
+        public static ExportEntry ResolveImport(ImportEntry entry, PackageCache cache) =>
+            cache is null ? ResolveImport(entry, null, "INT") : cache.ResolveImport(entry);
 
         /// <summary>
         /// Attempts to resolve the import by looking at associated files that are loaded before this one, and by looking at globally loaded files.
@@ -1551,6 +1636,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             Func<ExportEntry, bool> unsafeLoadDelegate = null, string instancedFullPathOverride = null)
         {
             var entryFullPath = instancedFullPathOverride ?? entry.InstancedFullPath;
+            if (IsNativeClassImport(entry, entryFullPath)) return null;
             cache ??= new PackageCache();
             //if (entry.ObjectName == "HMM_EYE_MASTER_OVRD_MAT")
             //{
@@ -1570,7 +1656,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 // package will be inspected. This allows you to resolve
                 // package lookups outside of game
                 var customResolvedPackage = fileResolver?.Invoke(fileName, cache);
-                if (customResolvedPackage != null)
+                if (customResolvedPackage != null && customResolvedPackage.Game == entry.Game) // Prevents wrong game package from being resolved.
                 {
                     var export = FindExportInPackage(customResolvedPackage, fileName, entryFullPath);
                     if (export != null)
@@ -1626,7 +1712,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 }
                 else
                 {
-                    return MEPackageHandler.OpenMEPackage(packagePath, forceLoadFromDisk: true);
+                    return MEPackageHandler.OpenMEPackage(packagePath, forceLoadFromDisk: true, diskIOSyncLock: cache.DiskIOSyncLock);
                 }
             }
 
@@ -1644,6 +1730,15 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                 return FindExportInPackage(package, packagePath, entryFullPath);
             }
         }
+
+        /// <summary>
+        /// Whether an import is of a class defined only in native code, which has no export in any package to find
+        /// </summary>
+        public static bool IsNativeClassImport(ImportEntry entry) => IsNativeClassImport(entry, entry.InstancedFullPath);
+
+        /// <param name="fullPath">The path it's resolved by, which may be an override of its own</param>
+        private static bool IsNativeClassImport(ImportEntry entry, string fullPath) =>
+            entry.ClassName == "Class" && GlobalUnrealObjectInfo.IsAKnownNativeClass(fullPath, entry.Game);
 
         /// <summary>
         /// Finds an export in a package based on its full path. This can change depending on if it's forced export or not.
@@ -1708,6 +1803,12 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         /// <returns>List of filenames of potential files imported from - this does not include filepaths and not all files will be guaranteed to exist</returns>
         public static List<string> GetPossibleImportFiles(IMEPackage package, ImportEntry entry, string localization = @"INT", string gameRootOverride = null)
         {
+            if (package.Game == MEGame.UDK)
+            {
+                // Imports point directly to files in UDK. No point looking elsewhere.
+                return new List<string>([entry.GetLinker() + ".upk"]);
+            }
+
             var gameFiles = MELoadedFiles.GetFilesLoadedInGame(package.Game, forceUseCached: true, gameRootOverride: gameRootOverride);
 
             List<string> filesToCheck = new List<string>();
@@ -1801,10 +1902,20 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             // Parents are allowed to have localizations
             associatedFiles.AddRange(GetBioXParentFiles(package.Game, filenameWithoutExtension, true, true, bioFileExt, localization));
 
-            if (package.Game == MEGame.ME3 && filenameWithoutExtension.Contains("MP", StringComparison.OrdinalIgnoreCase) && !filenameWithoutExtension.CaseInsensitiveEquals("BIOP_MP_COMMON"))
+            if (package.Game == MEGame.ME3)
             {
-                associatedFiles.Add("BIOP_MP_COMMON.pcc");
+                if (filenameWithoutExtension.Contains("MP", StringComparison.OrdinalIgnoreCase) && !filenameWithoutExtension.CaseInsensitiveEquals("BIOP_MP_COMMON"))
+                {
+                    associatedFiles.Add("BIOP_MP_COMMON.pcc");
+                }
+                else if (package.FilePath.Contains("DLC_CON_MP"))
+                {
+                    // Files here should be able to link to the MP_COMMON package
+                    // This isn't 100% bulletproof
+                    associatedFiles.Add("BIOP_MP_COMMON.pcc");
+                }
             }
+
 
             return associatedFiles;
         }
@@ -1854,6 +1965,12 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                     return null;
                 }
 
+                // CitSim files seem to also depend on Loader?
+                if (game.IsGame3() && filenameWithoutExtension.StartsWith("BioD_CitSim_", StringComparison.OrdinalIgnoreCase))
+                {
+                    associatedFiles.Add("BioD_CitSim_Loader.pcc");
+                }
+
                 string nextfile = bioXNextFileLookup(game, filenameWithoutExtension);
                 while (nextfile != null)
                 {
@@ -1871,6 +1988,28 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                         associatedFiles.Add($"{nextfile}{bioFileExt}");
                     }
                     nextfile = bioXNextFileLookup(game, nextfile.ToLower());
+                }
+
+                // LE2's Omega sectors have no separator before the sector number: BioA_OmgHub300_barone
+                // imports from BioP_OmgHub, which is tried after the ordinary parents.
+                string[] fileNameSegments = filenameWithoutExtension.Split('_');
+                if (fileNameSegments.Length >= 2 && fileNameSegments[0].Length == 4)
+                {
+                    string sector = fileNameSegments[1];
+                    if (game == MEGame.LE2 && filenameWithoutExtension[3] is 'a' or 'd' or 's'
+                        && sector.Length == 9 && sector.StartsWith("omghub", StringComparison.Ordinal)
+                        && sector[6..].All(char.IsAsciiDigit))
+                    {
+                        if (includeNonBioPTiers)
+                        {
+                            string hub = $"bio{filenameWithoutExtension[3]}_omghub";
+                            associatedFiles.Add($"{hub}{bioFileExt}");
+                            if (includeLocalizations) associatedFiles.Add($"{hub}_LOC_{localization}{bioFileExt}");
+                        }
+                        associatedFiles.Add($"biop_omghub{bioFileExt}");
+                        if (includeNonBioPTiers && includeLocalizations)
+                            associatedFiles.Add($"biop_omghub_LOC_{localization}{bioFileExt}");
+                    }
                 }
             }
 
@@ -2097,36 +2236,33 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         /// </summary>
         /// <param name="export">The export to check</param>
         /// <param name="includeLink">If the link should be included, which can sometimes pull in way more stuff than you want</param>
+        /// <param name="sharedVisited">A shared visited set. When used, this method will only return referenced entries that are not already in this set.</param>
         /// <returns></returns>
-        public static List<IEntry> GetAllReferencesOfExport(ExportEntry export, bool includeLink = false)
+        public static IEnumerable<IEntry> GetAllReferencesOfExport(ExportEntry export, bool includeLink = false, HashSet<IEntry> sharedVisited = null)
         {
-            var referencedItems = new List<IEntry>();
-            RecursiveGetDependencies(export, referencedItems, includeLink);
-            return referencedItems.Distinct().ToList();
+            var referencedEntries = new HashSet<IEntry>();
+            RecursiveGetDependencies(export, referencedEntries, includeLink, sharedVisited);
+            return referencedEntries;
         }
 
-        private static void AddEntryReference(int referenceIdx, IMEPackage package, List<IEntry> referencedItems)
+        private static void RecursiveGetDependencies(ExportEntry relinkingExport, HashSet<IEntry> referencedEntries, bool includeLink, HashSet<IEntry> sharedVisited)
         {
-            if (package.TryGetEntry(referenceIdx, out IEntry reference) && !referencedItems.Contains(reference))
-            {
-                referencedItems.Add(reference);
-            }
-        }
+            if (sharedVisited is not null && !sharedVisited.Add(relinkingExport))
+                return;
 
-        private static void RecursiveGetDependencies(ExportEntry relinkingExport, List<IEntry> referencedItems, bool includeLink)
-        {
             var localExportReferences = new List<ExportEntry>();
 
             // Compiles list of items local to this entry
             void AddReferenceLocal(int entryUIndex)
             {
-                if (relinkingExport.FileRef.TryGetUExport(entryUIndex, out ExportEntry exp) && referencedItems.All(x => x.UIndex != entryUIndex))
+                if (relinkingExport.FileRef.TryGetEntry(entryUIndex, out IEntry reference) && referencedEntries.Add(reference))
                 {
-                    // Add objects that we have not referenced yet.
-                    localExportReferences.Add(exp);
+                    if (reference is ExportEntry exp && (sharedVisited is null || !sharedVisited.Contains(exp)))
+                    {
+                        // Add objects that we have not referenced yet.
+                        localExportReferences.Add(exp);
+                    }
                 }
-                // Global add
-                AddEntryReference(entryUIndex, relinkingExport.FileRef, referencedItems);
             }
 
             if (includeLink && relinkingExport.Parent != null)
@@ -2183,7 +2319,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
             // We should reach out and see if we need to index others.
             foreach (var v in localExportReferences)
             {
-                RecursiveGetDependencies(v, referencedItems, true);
+                RecursiveGetDependencies(v, referencedEntries, true, sharedVisited);
             }
         }
 
@@ -2257,40 +2393,69 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
         /// <returns></returns>
         public static ImportEntry ConvertExportToImport(ExportEntry export, string forcedPackageFile = null)
         {
-            string packageFile = ImportEntry.GetPackageFile(export);
-            if (forcedPackageFile == null && GlobalUnrealObjectInfo.GetClasses(export.Game).TryGetValue(export.ClassName, out var classInfo))
-            {
-                // PackageFile on an import is the package file that contains the class of the class
-                // E.g.
-                // Texture_Shepard is of type 'Texture2D'
-                // An import of this would have PackageFile 'Engine'
-                // Because the class of Texture_Shepard is Texture2D and Texture2D is defined in Engine.
-                // Now, how do we find that?
-            }
-            var convertedItem = new ImportEntry(export.FileRef, export.Parent, new NameReference(export.ObjectName.Name + "_TMP", export.ObjectName.Number))
-            {
-                ClassName = export.ClassName,
-                PackageFile = forcedPackageFile ?? packageFile,
-            };
-            export.FileRef.AddImport((ImportEntry)convertedItem);
+            return ConvertExportsToImports([export], forcedPackageFile)[export];
+        }
 
-            // Repoint the object.
-            Relinker.RepointObject(export, convertedItem);
+        /// <summary>
+        /// Experimental: Converts a set of exports in the same package to imports, performing a single same-package relink for all of them.
+        /// Only use if you really know what you're doing!
+        /// </summary>
+        /// <param name="exports">Exports to convert. All must be in the same package.</param>
+        /// <param name="forcedPackageFile">If set, the PackageFile to use on all converted imports</param>
+        /// <returns>Map of original export to the import that replaced it</returns>
+        public static Dictionary<ExportEntry, ImportEntry> ConvertExportsToImports(IReadOnlyCollection<ExportEntry> exports, string forcedPackageFile = null)
+        {
+            var converted = new Dictionary<ExportEntry, ImportEntry>(exports.Count);
+            if (exports.Count == 0)
+                return converted;
 
-            // Move any children to the new import
-            var children = export.FileRef.Exports.Where(x => x.idxLink == export.UIndex).OfType<IEntry>().Concat(export.FileRef.Imports.Where(x => x.idxLink == export.UIndex)).ToList();
-            foreach (var child in children)
+            var package = exports.First().FileRef;
+            if (exports.Any(x => x.FileRef != package))
             {
-                child.idxLink = convertedItem.UIndex;
+                throw new Exception("All exports being converted to imports must be in the same package");
             }
+
+            // PackageFile on an import is the package file that contains the class of the class
+            // E.g.
+            // Texture_Shepard is of type 'Texture2D'
+            // An import of this would have PackageFile 'Engine'
+            // Because the class of Texture_Shepard is Texture2D and Texture2D is defined in Engine.
+            // Now, how do we find that?
+
+            // Create all the imports first. Temp names are used so they don't collide with the exports during relink.
+            var remap = new ListenableDictionary<IEntry, IEntry>();
+            foreach (var export in exports)
+            {
+                var convertedItem = new ImportEntry(package, export.Parent, new NameReference(export.ObjectName.Name + "_TMP", export.ObjectName.Number))
+                {
+                    ClassName = export.ClassName,
+                    PackageFile = forcedPackageFile ?? ImportEntry.GetPackageFile(export),
+                };
+                package.AddImport(convertedItem);
+                converted[export] = convertedItem;
+                remap[export] = convertedItem;
+            }
+
+            // Move any children (including the new imports) from the converted exports to their new imports
+            foreach (var child in package.Exports.OfType<IEntry>().Concat(package.Imports).ToList())
+            {
+                if (child.idxLink > 0 && package.GetUExport(child.idxLink) is { } parentExp && converted.TryGetValue(parentExp, out var newParent))
+                {
+                    child.idxLink = newParent.UIndex;
+                }
+            }
+
+            // Repoint all the objects in one pass.
+            Relinker.RelinkSamePackage(package, remap);
 
             // Cleanup temporary stuff
-            convertedItem.ObjectName = export.ObjectName;
-            EntryPruner.TrashEntries(export.FileRef, new[] { export });
+            foreach (var (export, import) in converted)
+            {
+                import.ObjectName = export.ObjectName;
+            }
+            EntryPruner.TrashEntries(package, converted.Keys);
 
-
-
-            return convertedItem;
+            return converted;
         }
     }
 }

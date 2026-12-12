@@ -1,62 +1,52 @@
-using LegendaryExplorer.Dialogs;
+using LegendaryExplorer.Tools.AssetDatabase;
+using LegendaryExplorer.Lightmaps.Lightmass;
 using LegendaryExplorer.Misc;
+using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
-using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.SharpDX;
+using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.Win32;
 using LegendaryExplorer.Tools.PackageEditor;
+using LegendaryExplorer.UserControls.ExportLoaderControls;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
-/// <summary>
-/// Interaction logic for LevelEditor.xaml
-/// </summary>
-public class RecentFileSet
-{
-    public MEGame Game { get; set; }
-    public List<string> FilePaths { get; set; } = [];
-    public List<string> ReadOnlyFilePaths { get; set; } = [];
-
-    [JsonIgnore]
-    public string DisplayName => FilePaths.Count switch
-    {
-        0 => "(empty)",
-        1 => Path.GetFileName(FilePaths[0]),
-        _ => $"{Path.GetFileName(FilePaths[0])} (+{FilePaths.Count - 1} more)"
-    };
-
-    [JsonIgnore]
-    public string TooltipText => string.Join("\n", FilePaths.Select(Path.GetFileName));
-}
-
-public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditorContext
+public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IActorEditorContext
 {
     public LevelEditorRenderContext RenderContext { get; }
 
     public ObservableCollectionExtended<OpenLevelFile> OpenFiles { get; } = [];
     public ObservableCollectionExtended<ActorProxy> Actors { get; } = [];
     public ICollectionView ActorsView { get; }
-    private string _actorFilterText = "";
+    public ListCollectionView PendingChangesView { get; }
+    // Pending deletions, which have left Actors (and so PendingChangesView)
+    private readonly ObservableCollectionExtended<ActorProxy> pendingDeletionActors = [];
+    /// <summary>The change list: changed actors in the scene, then those pending deletion</summary>
+    public CompositeCollection PendingChanges { get; }
+    public int PendingChangeCount => PendingChangesView.Count + pendingDeletionActors.Count;
+    public bool HasPendingChanges => PendingChangeCount != 0;
 
     private bool _hasAnyFileOpen;
     public bool HasAnyFileOpen
@@ -70,16 +60,6 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
     {
         get => _game;
         private set => SetProperty(ref _game, value);
-    }
-
-    private ActorProxy selectedActor;
-    public ActorProxy SelectedActor
-    {
-        get => selectedActor;
-        set
-        {
-            SelectActor(value, true);
-        }
     }
 
     private bool isDirty;
@@ -96,18 +76,19 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
         set => SetProperty(ref _showCollision, value);
     }
 
-    private bool _showVolumes = false;
-    public bool ShowVolumes
+    private bool _showHidden = false;
+    public bool ShowHidden
     {
-        get => _showVolumes;
-        set => SetProperty(ref _showVolumes, value);
+        get => _showHidden;
+        set => SetProperty(ref _showHidden, value);
     }
 
-    private bool _showVolumetrics = false;
-    public bool ShowVolumetrics
+    private readonly ViewFrustum viewFrustum = new();
+    private bool _useFrustumCulling = true;
+    public bool UseFrustumCulling
     {
-        get => _showVolumetrics;
-        set => SetProperty(ref _showVolumetrics, value);
+        get => _useFrustumCulling;
+        set => SetProperty(ref _useFrustumCulling, value);
     }
 
     public bool UseLocalCoordsForWidget
@@ -147,26 +128,129 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
         set => SetProperty(ref RenderContext.TransformWidget.ScaleSnapValue, value);
     }
 
-    public ObservableCollectionExtended<RecentFileSet> RecentSets { get; } = [];
+    public bool IsBakePreview { get; }
+    public bool CanEditScene => !IsBakePreview;
 
-    private static string RecentSetsFile => Path.Combine(
-        Directory.CreateDirectory(Path.Combine(AppDirectories.AppDataFolder, "LevelEditor")).FullName,
-        "RECENTSETS");
+    /// <summary>
+    /// Nothing else is changing the scene or reading it in the background: no preview refresh, file load or save (which read packages and the scene
+    /// on other threads while the window stays responsive), history step or scene edit is in progress, and the material editor isn't open (its session is
+    /// one undo step, once it closes), nor is what it saved still to be given to what it was opened for. Undo, redo and commit wait for this
+    /// </summary>
+    private bool CanMutateScene => SceneIsIdle && !IsMaterialEditing;
 
-    public LevelEditor()
+    //nothing is changing the scene or reading it in the background: what giving what the material editor saved waits for (GiveChosenMaterial), and copying
+    //an actor, which only reads the level
+    private bool SceneIsIdle => CanEditScene && !IsBusy && !PreviewRefreshInProgress && !loadingBakePreview && !_isApplyingUndoRedo
+        && !UndoHistory.IsExecuting && !RenderContext.IsEditingScene;
+
+    /// <summary>Why the scene can't be changed now (<see cref="CanMutateScene"/>), for an edit that's refused; null if it can</summary>
+    private string SceneMutationRefusal => CanMutateScene ? null
+        : IsMaterialEditing ? MaterialEditingRefusal
+        : "Wait for the current operation (such as saving or refreshing the preview) to finish, then try again.";
+    private bool loadingBakePreview;
+
+    public LevelEditor() : this(false) { }
+
+    // Level Editor has its own dark styling (LevelEditorStyles.xaml), which the app theme would override.
+    public LevelEditor(bool readOnlyPreview) : base("Level Editor", true, followAppTheme: false)
     {
-        RenderContext = new LevelEditorRenderContext();
+        IsBakePreview = readOnlyPreview;
+        RenderContext = new LevelEditorRenderContext(readOnlyPreview)
+        {
+            UseGameShaders = true,
+            TextureStreamingEnabled = true,
+            CameraSpeed = Math.Max(1, Settings.LevelEditor_CameraSpeed)
+        };
+        // Not Background: continuous rendering of a slow scene (such as preview lighting) never leaves the dispatcher idle,
+        // so a Background timer could starve and leave lighting-mode switches and package refreshes pending indefinitely.
+        PreviewUpdateTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(75)
+        };
+        PreviewUpdateTimer.Tick += ProcessPreviewUpdates;
+        RenderContext.PackageCache.PackageUpdated += QueuePreviewUpdate;
         RenderContext.TransformWidget.OnDragComplete = OnWidgetDragComplete;
-        ActorsView = CollectionViewSource.GetDefaultView(Actors);
+        RenderContext.TransformWidget.OnDuplicateDragStart = BeginDuplicateDrag;
+        RenderContext.TransformWidget.OnDuplicateDragComplete = OnDuplicateDragComplete;
+        //once the drag has ended, so the message doesn't arrive in the middle of its mouse input
+        RenderContext.TransformWidget.OnDuplicateDragFailed = error => Dispatcher.InvokeAsync(() => MessageBox.Show(this, error.Message, "Duplicate"));
+        RenderContext.LightGizmo.OnDragComplete = OnLightGizmoDragComplete;
+        RenderContext.SplineGizmo.OnDragComplete = OnSplineGizmoDragComplete;
+        InitTerrainSculpting();
+        ActorsView =CollectionViewSource.GetDefaultView(Actors);
         ActorsView.Filter = ActorFilter;
-        ActorsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ActorProxy.OwningFile)));
+        // A preview refresh can change a mesh's category (whether it's volumetric)
+        if (ActorsView is ICollectionViewLiveShaping { CanChangeLiveGrouping: true } liveView)
+        {
+            liveView.LiveGroupingProperties.Add(nameof(ActorProxy.Category));
+            liveView.IsLiveGrouping = true;
+        }
+        UpdateOutlinerGrouping();
+
+        // A separate view keeps the change list independent of outliner searching/grouping.
+        // Live filtering also updates it for viewport drags, undo, redo and commits.
+        PendingChangesView = new ListCollectionView(Actors)
+        {
+            Filter = actor => actor is ActorProxy { IsPendingChange: true }
+        };
+        PendingChangesView.LiveFilteringProperties.Add(nameof(ActorProxy.IsPendingChange));
+        PendingChangesView.IsLiveFiltering = true;
+        PendingChanges = [new CollectionContainer { Collection = PendingChangesView }, new CollectionContainer { Collection = pendingDeletionActors }];
+        ((INotifyCollectionChanged)PendingChangesView).CollectionChanged += (_, _) => OnPendingChangeCountChanged();
+        pendingDeletionActors.CollectionChanged += (_, _) => OnPendingChangeCountChanged();
+        Actors.CollectionChanged += (_, _) => OnPropertyChanged(nameof(OutlinerActorCountText));
+        OpenFiles.CollectionChanged += (_, _) =>
+        {
+            UpdatePlacementOptions();
+            //(with no level open, the Terrain tab is disabled, so its tool couldn't be clicked off)
+            if (OpenFiles.Count == 0) EndSculpting();
+            RefreshCommandStates();
+        };
+        RenderContext.SceneEditingChanged += () =>
+        {
+            RefreshCommandStates();
+            if (!RenderContext.IsEditingScene && !_isApplyingUndoRedo) RefreshSelectionHistory();
+        };
 
         LoadCommands();
         InitializeComponent();
-        LoadRecentSets();
+        EditorTitleBar.Apply(this);
+        if (IsBakePreview)
+        {
+            // Reclaim the space reserved for the editor's details and changes panes.
+            DetailsColumn.MinWidth = 0;
+            DetailsColumn.Width = new GridLength(0);
+            DetailsSplitterColumn.Width = new GridLength(0);
+            ChangesRow.MinHeight = 0;
+            ChangesRow.Height = new GridLength(0);
+            ChangesSplitterRow.Height = new GridLength(0);
+        }
+        AllowDrop = !IsBakePreview;
+        if (!IsBakePreview) LoadRecentSets();
 
         SceneViewer.Context = RenderContext;
         UndoHistory.PropertyChanged += UndoHistory_PropertyChanged;
+        //(an undone paste a dropped step held may have been the last user of its copied actor)
+        UndoHistory.Dropped += ReleaseUnused;
+        // What's edited with a color picker while it's open is one step
+        var pickers = new ColorPickerEdits(this);
+        UndoHistory.ContinuousEdit = () => pickers.Current;
+        assetPackages = new AssetPackages(RenderContext);
+        // What this window has of the copied actors is its own. It shares the clipboard with the other windows from when it's shown until it has closed
+        // (a window that's never shown never closes)
+        copiedActors = new CopiedActors(this);
+        IDisposable clipboard = null;
+        SourceInitialized += (_, _) => clipboard ??= ActorClipboard.Join(ClipboardChanged);
+        Closed += (_, _) => clipboard?.Dispose();
+        OpenFiles.CollectionChanged += (_, _) =>
+        {
+            foreach (var key in _outlinerGroupStates.Keys
+                         .Where(key => key.Name is OpenLevelFile file && !OpenFiles.Contains(file)).ToArray())
+            {
+                _outlinerGroupStates.Remove(key);
+            }
+            OnScannedFilesChanged();
+        };
     }
 
     private string FileQueuedForLoad;
@@ -185,29 +269,63 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
 
     private void RenderScene(object sender, EventArgs e)
     {
-        RenderContext.ShowVolumes = ShowVolumes;
-        RenderContext.ShowVolumetrics = ShowVolumetrics;
-        Span<RenderPass> passes = ShowCollision
-            ? [RenderPass.Base, RenderPass.Hair, RenderPass.Collision]
-            : [RenderPass.Base, RenderPass.Hair];
-
-        foreach (RenderPass pass in passes)
+        ApplyActorLightingEdits();
+        ApplyLightEdits();
+        UpdateLightHighlights();
+        // Meshes created outside a load or refresh (Matinee's actors, a reset) queue their materials too.
+        // They use LEX's shader until the next preparation batch, which suspends rendering and shows the busy overlay while loading shaders.
+        if (_busyCount == 0 && !PreviewRefreshInProgress && !PreviewShaderPreparationRequested && RenderContext.HasPendingGameShaderLoads)
         {
-            DoRenderPass(pass);
+            PrepareGameShaders();
         }
+        if (LightDiagnosticsStale && !RenderContext.LightGizmo.IsDragging && !RenderContext.TransformWidget.IsDragging
+            && LightDiagnosticsThrottle.ElapsedMilliseconds > 250)
+        {
+            RefreshLightingDiagnostics();
+        }
+        // Match MeshRenderContext.CreateRasterizerState, which disables near/far depth clipping.
+        if (UseFrustumCulling) viewFrustum.Update(RenderContext.Camera.ViewProjectionMatrix, depthClipEnabled: false);
+        RenderContext.CullingFrustum = UseFrustumCulling ? viewFrustum : null;
+        RenderContext.ShowHidden = ShowHidden;
+        outlinedHitIds.Clear();
+        if (ShowSelectionOutline)
+        {
+            foreach (ActorProxy selected in RenderContext.SelectedActors) outlinedHitIds.Add(selected.HitID);
+        }
+        RenderContext.SetOutlinedHitIDs(outlinedHitIds);
+        visibleActors.Clear();
+        foreach (ActorProxy actor in RenderContext.DrawList_3D)
+        {
+            if (RenderContext.IsActorVisible(actor)) visibleActors.Add(actor);
+        }
+        Span<RenderPass> passes = ShowCollision
+            ? [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent, RenderPass.Collision]
+            : [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent];
+
+        //(after the Lighting pass, the queued light passes are drawn, then light environments' shadows, which darken the lit scene but not translucency)
+        RenderContext.RenderPasses(passes, doRenderPass ??= DoRenderPass);
 
         RenderContext.DrawUI();
     }
+
+    //the frame's actors, which every render pass goes through
+    private readonly List<ActorProxy> visibleActors = [];
+    //reused per frame to avoid allocating a hit-ID list when updating selection outlines
+    private readonly List<int> outlinedHitIds = [];
+    //(DoRenderPass, made once rather than each frame)
+    private Action<RenderPass> doRenderPass;
+
     void DoRenderPass(RenderPass pass)
     {
-        for (int i = 0; i < RenderContext.DrawList_3D.Count; i++)
+        var actors = pass == RenderPass.Decals
+            ? visibleActors.OrderBy(a => (a as DecalActorProxy)?.SortOrder ?? 0)
+            : (IEnumerable<ActorProxy>)visibleActors;
+        foreach (ActorProxy actor in actors)
         {
-            ActorProxy actor = RenderContext.DrawList_3D[i];
-            if (actor.IsVolume && !ShowVolumes) continue;
-            if (actor.IsVolumetricMesh && !ShowVolumetrics) continue;
             int hitID = actor.HitID;
             RenderContext.CurrentHitTestId = new Vector3((hitID & 0xFF) / 255f, ((hitID >> 8) & 0xFF) / 255f, ((hitID >> 16) & 0xFF) / 255f);
-            if (actor == selectedActor)
+            //(not while the material editor is open: the selection is often what its edits are seen on)
+            if (RenderContext.IsActorSelected(actor) && !IsMaterialEditing)
             {
                 RenderContext.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Selected;
             }
@@ -216,48 +334,76 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
         }
     }
 
-    private void ViewportActorSelect(ActorProxy actor)
+    /// <summary>Opens the outliner's actor menu over the viewport, for an actor right-clicked there</summary>
+    private void ViewportActorMenu(ActorProxy actor)
     {
-        SelectActor(actor, false);
-        MeshExportsList.ScrollIntoView(selectedActor);
+        //(after the release has finished routing, so the menu taking the mouse doesn't interrupt the viewport's handling of it)
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!RenderContext.IsActorSelected(actor)) return;
+            //where its Paste puts a copy
+            viewportMenuPoint = Mouse.GetPosition(SceneViewer);
+            var menu = (ContextMenu)FindResource("ActorContextMenu");
+            menu.DataContext = actor;
+            menu.PlacementTarget = SceneViewer;
+            menu.Placement = PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        });
     }
 
-    private void SelectActor(ActorProxy actor, bool focus)
+    //UE3's editor viewports are top, front, side and perspective. Shipping levels with views mostly have a camera only in the perspective one
+    private const int PerspectiveEditorView = 3;
+
+    /// <summary>
+    /// Where the camera starts when <paramref name="levelExport"/> is the first file opened: where it was when the recent set being opened was last closed,
+    /// else the level's own perspective editor view, else looking over the whole scene
+    /// </summary>
+    private void PlaceStartingCamera(ExportEntry levelExport)
     {
-        var prev = selectedActor;
-        if (SetProperty(ref selectedActor, actor, nameof(SelectedActor)))
+        if (pendingRecentCamera is { } recent)
         {
-            if (prev is not null)
-            {
-                prev.PropertyChanged -= OnActorPropertyChanged;
-            }
-            if (selectedActor is not null)
-            {
-                if (focus)
-                {
-                    FocusOnBounds(selectedActor.GetBounds());
-                    RenderContext.TransformWidget.Attach = selectedActor;
-                }
-                selectedActor.PropertyChanged += OnActorPropertyChanged;
-                _preEditSnapshot = selectedActor.SnapshotTransform();
-            }
-            else
-            {
-                _preEditSnapshot = null;
-            }
+            PlaceCamera(new Vector3(recent.X, recent.Y, recent.Z), recent.Pitch, recent.Yaw);
+        }
+        else if (levelExport.Parent is ExportEntry { ClassName: "World" } worldExport
+                 && worldExport.GetBinaryData<World>().EditorViews[PerspectiveEditorView] is { } view
+                 && (view.CamPosition != Vector3.Zero || view.CamRotation != new Rotator(0, 0, 0)))
+        {
+            //(stored rotators aren't normalized: a pitch of 60000 is -5536)
+            float pitch = ((int)unchecked((short)view.CamRotation.Pitch)).UnrealRotationUnitsToRadians();
+            PlaceCamera(view.CamPosition, pitch, view.CamRotation.Yaw.UnrealRotationUnitsToRadians());
+        }
+        else
+        {
+            CenterView();
+        }
+    }
+
+    /// <summary>
+    /// Puts the perspective camera at <paramref name="position"/>, looking along <paramref name="pitch"/> and <paramref name="yaw"/> (radians).
+    /// The top view is placed over it, clipped at its height, and switching back to perspective returns to it
+    /// </summary>
+    private void PlaceCamera(Vector3 position, float pitch, float yaw)
+    {
+        SceneCamera camera = RenderContext.Camera;
+        camera.Position = position;
+        camera.Pitch = pitch.Clamp(-MathF.PI / 2 + 0.01f, MathF.PI / 2 - 0.01f);
+        camera.Yaw = yaw;
+        if (camera.IsOrthographic)
+        {
+            camera.SavePerspectiveState();
+            PlaceOrthographicCamera(position.X, position.Y, position.Z);
         }
     }
 
     private void CenterView()
     {
-        if (Actors.Count > 0)
+        if (GetSceneBounds() is BoxSphereBounds fullBounds)
         {
-            BoxSphereBounds fullBounds = Actors[0].GetBounds();
-            for (int i = 1; i < Actors.Count; i++)
-            {
-                fullBounds = fullBounds.Union(Actors[i].GetBounds());
-            }
             FocusOnBounds(fullBounds);
+        }
+        else if (RenderContext.Camera.IsOrthographic)
+        {
+            PlaceOrthographicCamera(0, 0, RenderContext.Camera.Position.Z);
         }
         else
         {
@@ -267,12 +413,58 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
         }
     }
 
+    private BoxSphereBounds? GetSceneBounds()
+    {
+        BoxSphereBounds? fullBounds = null;
+        foreach (ActorProxy actor in Actors.Where(a => a is not EditorActorProxy && a.HasSpatialRepresentation))
+        {
+            BoxSphereBounds bounds = actor.GetBounds();
+            fullBounds = fullBounds?.Union(bounds) ?? bounds;
+        }
+        return fullBounds;
+    }
+
+    private const float OrthoDepthMargin = 1000;
+    //the scene's lowest point when the top view was last placed, which its depth range reaches below
+    private float _orthoSceneBottom;
+
+    /// <summary>
+    /// Puts the orthographic camera over (x, y) at <paramref name="clipHeight"/>, the top view's near plane, with a depth range that reaches below everything in the scene
+    /// </summary>
+    private void PlaceOrthographicCamera(float x, float y, float clipHeight)
+    {
+        _orthoSceneBottom = GetSceneBounds() is BoxSphereBounds bounds ? bounds.Origin.Z - bounds.BoxExtent.Z : -60_000;
+        RenderContext.Camera.Position = new Vector3(x, y, clipHeight);
+        UpdateOrthoDepthRange();
+        OnPropertyChanged(nameof(TopDownClipHeight));
+    }
+
+    private void UpdateOrthoDepthRange() =>
+        RenderContext.Camera.OrthoDepthRange = MathF.Max(RenderContext.Camera.Position.Z - _orthoSceneBottom + OrthoDepthMargin, 100_000);
+
+    /// <summary>
+    /// The height the top view is clipped at: what's above it isn't drawn, so a level can be seen under its ceilings. It's the top view's camera height,
+    /// which starts at the perspective camera's
+    /// </summary>
+    public float TopDownClipHeight
+    {
+        get => RenderContext.Camera.IsOrthographic ? RenderContext.Camera.Position.Z : 0;
+        set
+        {
+            if (!RenderContext.Camera.IsOrthographic || RenderContext.Camera.Position.Z == value) return;
+            RenderContext.Camera.Position = RenderContext.Camera.Position with { Z = value };
+            UpdateOrthoDepthRange();
+            OnPropertyChanged();
+        }
+    }
+
     private void FocusOnBounds(BoxSphereBounds fullBounds)
     {
         Vector3 origin = fullBounds.Origin;
         if (RenderContext.Camera.IsOrthographic)
         {
-            RenderContext.Camera.Position = new Vector3(origin.X, origin.Y, RenderContext.Camera.ZFar * 0.4f);
+            //(focusing keeps the clip height chosen)
+            PlaceOrthographicCamera(origin.X, origin.Y, RenderContext.Camera.Position.Z);
             RenderContext.Camera.OrthoWidth = fullBounds.SphereRadius.Clamp(10, float.MaxValue) * 3f;
         }
         else
@@ -284,267 +476,306 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
         }
     }
 
-    #region File Management
-
-    public async Task LoadFileAsync(string s)
-    {
-        try
-        {
-            CloseAllFiles();
-            Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle, null);
-
-
-            using var guard = new RenderGuard(this);
-
-            await AddLevelFile(s).ConfigureAwait(true);
-        }
-        catch (Exception e)
-        {
-            StatusBar_LeftMostText.Text = "Failed to load " + Path.GetFileName(s);
-            MessageBox.Show($"Error loading {Path.GetFileName(s)}:\n{e.Message}");
-            IsBusy = false;
-            IsBusyTaskbar = false;
-        }
-    }
-
-    private async Task AddLevelFile(string path)
-    {
-        path = Path.GetFullPath(path);
-
-        if (OpenFiles.Any(f => f.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase)))
-        {
-            MessageBox.Show(this, $"{Path.GetFileName(path)} is already open.");
-            return;
-        }
-
-        using IMEPackage pcc = MEPackageHandler.OpenMEPackage(path);
-        if (OpenFiles.Count > 0 && pcc.Game != Game)
-        {
-            MessageBox.Show(this, $"Cannot mix games. The open files are {Game}, but {Path.GetFileName(path)} is {pcc.Game}.");
-            return;
-        }
-        Game = pcc.Game;
-        ExportEntry levelExport = pcc.Exports.FirstOrDefault(exp => exp.ClassName == "Level");
-        if (levelExport is null)
-        {
-            MessageBox.Show(this, $"{Path.GetFileName(path)} is not a level file!");
-            return;
-        }
-
-        var openFile = new OpenLevelFile(this, pcc, levelExport);
-        // Register the OpenLevelFile as a user of the package for update notifications
-        pcc.RegisterTool(openFile);
-        OpenFiles.Add(openFile);
-        HasAnyFileOpen = true;
-
-        RecordCurrentFilesAsRecent();
-
-        Level levelBin = levelExport.GetBinaryData<Level>();
-        bool isFirstFile = OpenFiles.Count == 1;
-
-        IsBusy = true;
-        BusyText = $"Loading {Path.GetFileName(path)}...";
-
-        var (actors, ignoredClasses) = await Task.Run(() => LoadActors(levelBin, openFile)).ConfigureAwait(true);
-        var sorted = actors.OrderBy(actor => actor.Export.UIndex).ToList();
-        openFile.Actors.AddRange(sorted);
-        Actors.AddRange(sorted);
-        RenderContext.LoadActors(sorted);
-
-        if (isFirstFile)
-        {
-            CenterView();
-        }
-
-        if (ignoredClasses.Count > 0)
-        {
-            string existing = string.IsNullOrEmpty(TextBelowActors) ? "" : TextBelowActors + "\n";
-            TextBelowActors = existing + $"{Path.GetFileName(path)} unrendered: {string.Join(", ", ignoredClasses)}";
-        }
-
-        if (ExportQueuedForFocusing > 0)
-        {
-            if (sorted.FirstOrDefault(a => a.Export.UIndex == ExportQueuedForFocusing) is { } proxy)
-            {
-                SelectedActor = proxy;
-                ExportQueuedForFocusing = 0;
-            }
-        }
-
-        UpdateTitle();
-    }
-
-    private void CloseAllFiles()
-    {
-        Game = MEGame.Unknown;
-        if (selectedActor is not null)
-        {
-            selectedActor.PropertyChanged -= OnActorPropertyChanged;
-            selectedActor = null;
-        }
-        SceneViewer.SetShouldRender(false);
-        RenderContext.UnloadLevel();
-        Actors.Clear();
-        foreach (var file in OpenFiles)
-        {
-            file.Dispose();
-        }
-        OpenFiles.Clear();
-        HasAnyFileOpen = false;
-        TextBelowActors = "";
-        IsDirty = false;
-        UndoHistory.Clear();
-        _preEditSnapshot = null;
-    }
-
-    public void CloseFile(OpenLevelFile file)
-    {
-        if (file is null) return;
-
-        if (file.IsDirty)
-        {
-            var result = MessageBox.Show(this,
-                $"{file.FileName} has uncommitted changes. Close anyway?",
-                "Unsaved Changes", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (result != MessageBoxResult.Yes) return;
-        }
-        else if (file.Package.IsModified && file.Package.Users.Count <= 1)
-        {
-            var result = MessageBox.Show(this,
-                $"{file.FileName} has unsaved changes. Close anyway?",
-                "Unsaved Changes", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (result != MessageBoxResult.Yes) return;
-        }
-
-        if (SelectedActor is not null && file.Actors.Contains(SelectedActor))
-        {
-            SelectedActor = null;
-        }
-
-        foreach (var actor in file.Actors)
-        {
-            Actors.Remove(actor);
-            RenderContext.RemoveActor(actor);
-            actor.Dispose();
-        }
-
-        file.Dispose();
-        OpenFiles.Remove(file);
-        HasAnyFileOpen = OpenFiles.Count > 0;
-        UpdateGlobalDirtyState();
-        UpdateTitle();
-
-        if (OpenFiles.Count == 0)
-        {
-            SceneViewer.SetShouldRender(false);
-            TextBelowActors = "";
-            UndoHistory.Clear();
-            _preEditSnapshot = null;
-        }
-    }
-
-    public void CloseFileByName(string fileName)
-    {
-        var file = OpenFiles.FirstOrDefault(f => f.FileName == fileName);
-        if (file is not null)
-        {
-            CloseFile(file);
-        }
-    }
-
-    private void UpdateTitle()
-    {
-        if (OpenFiles.Count == 0)
-            Title = "Level Editor";
-        else if (OpenFiles.Count == 1)
-            Title = $"Level Editor - {OpenFiles[0].FilePath}";
-        else
-            Title = $"Level Editor - {OpenFiles.Count} files";
-
-        StatusBar_LeftMostText.Text = OpenFiles.Count switch
-        {
-            0 => "Select package file to load",
-            1 => OpenFiles[0].FileName,
-            _ => $"{OpenFiles.Count} files loaded"
-        };
-    }
-
-    #endregion
-
     #region Actor Loading
 
     private readonly record struct LoadActorsResult(List<ActorProxy> actors, HashSet<string> ignoredActorClasses);
 
     private LoadActorsResult LoadActors(Level level, OpenLevelFile owningFile)
     {
-        var actorExports = level.Actors.Where(level.Export.FileRef.IsUExport).Select(level.Export.FileRef.GetUExport);
-        var actors = new List<ActorProxy>();
-        HashSet<string> ignoredActorClasses = [];
-        foreach (var actorExport in actorExports)
-        {
-            var className = actorExport.ClassName;
-            if (className is "StaticMeshCollectionActor")
-            {
-                var smca = actorExport.GetBinaryData<StaticMeshCollectionActor>();
-                for (int i = 0; i < smca.Components.Count; i++)
-                {
-                    if (level.Export.FileRef.TryGetUExport(smca.Components[i], out ExportEntry smcExport))
-                    {
-                        var smcActor = new StaticMeshComponentActorProxy(this, smcExport, smca, i);
-                        smcActor.OwningFile = owningFile;
-                        actors.Add(smcActor);
-                    }
-                }
-            }
-            else if (ActorProxy.Create(this, actorExport) is { } actorProxy)
-            {
-                actorProxy.OwningFile = owningFile;
-                actors.Add(actorProxy);
-            }
-            else if (className is not "BioWorldInfo")
-            {
-                ignoredActorClasses.Add(className);
-            }
-        }
+        var actors = level.Actors.Where(level.Export.FileRef.IsUExport)
+            .SelectMany(index => CreateActorViews(level.Export.FileRef.GetUExport(index), owningFile)).ToList();
+        HashSet<string> ignoredActorClasses = actors.Where(a => a.Coverage.Representation == ActorRepresentation.Unsupported)
+            .Select(a => a.Export.ClassName).ToHashSet();
+        var actorsByExport = ActorProxy.BuildExportLookup(actors);
         foreach (var actor in actors)
         {
-            actor.ResolveAttachment(actors);
+            actor.ResolveAttachment(actorsByExport);
         }
+        if (CreateLevelModelView(level, owningFile) is { } bsp) actors.Add(bsp);
+
+        //The level's lights, for rendering static meshes the way the game lights them. (Light actors aren't otherwise shown)
+        owningFile.ReloadLights(level, RenderContext);
+        //The level's BSP blocks light environments' visibility traces
+        RenderContext.SetLevelModel(level.Export.FileRef, level.Model);
         return new(actors, ignoredActorClasses);
+    }
+
+    /// <summary>
+    /// The views of one of a level's actors: a collection actor's are its components', but not those whose deletion is pending (their views are out of
+    /// the scene, which undo can bring back)
+    /// </summary>
+    private List<ActorProxy> CreateActorViews(ExportEntry actorExport, OpenLevelFile owningFile, IReadOnlySet<ExportEntry> pendingDeletions = null)
+    {
+        bool isCollection = actorExport.ClassName is "StaticMeshCollectionActor" or "StaticLightCollectionActor";
+        List<ActorProxy> views = isCollection
+            ? ActorProxy.CreateCollection(this, actorExport)
+            : ActorProxy.Create(this, actorExport) is { } actor ? [actor] : [];
+        if (isCollection && (pendingDeletions is not null ? pendingDeletions.Count > 0 : owningFile.PendingDeletions.Count > 0))
+        {
+            var pending = pendingDeletions ?? owningFile.PendingDeletions.Select(d => d.Actor.Export).ToHashSet();
+            views.RemoveAll(v =>
+            {
+                if (v.CollectionOwner is null || !pending.Contains(v.Export)) return false;
+                v.Dispose();
+                return true;
+            });
+        }
+        foreach (var view in views) view.OwningFile = owningFile;
+        return views;
+    }
+
+    /// <summary>
+    /// Replaces the views of collections and their members with views of them as the package has them, for those it still has, in one remove and one
+    /// add. Members' uncommitted edits and undo steps go with their views
+    /// </summary>
+    /// <returns>The new views</returns>
+    private List<ActorProxy> RebuildCollections(IReadOnlySet<ExportEntry> collections, OpenLevelFile file)
+    {
+        if (collections.Count == 0) return [];
+        var removed = new List<ActorProxy>();
+        for (int i = file.Actors.Count - 1; i >= 0; i--)
+        {
+            var actor = file.Actors[i];
+            if (actor.Export is not null && collections.Contains(actor.Export)
+                || actor.CollectionOwner is { } owner && collections.Contains(owner))
+            {
+                //(a caller that reselects it does so by its export)
+                removed.Add(actor);
+            }
+        }
+        foreach (var actor in removed)
+        {
+            RenderContext.Registry.Invalidate(actor.Export);
+        }
+        RemoveActors(removed);
+
+        var pending = file.PendingDeletions.Count > 0 ? file.PendingDeletions.Select(d => d.Actor.Export).ToHashSet() : null;
+        var views = new List<ActorProxy>();
+        foreach (var collection in collections)
+        {
+            if (file.Package.GetEntry(collection.UIndex) is ExportEntry newCollection)
+            {
+                views.AddRange(CreateActorViews(newCollection, file, pending));
+            }
+        }
+        AddActors(views, sort: false);
+        return views;
+    }
+
+    /// <summary>
+    /// The level's BSP surfaces, as one world-geometry entry, or null if it has none (which the file notes, so that a change to the Level that
+    /// leaves its model as it was doesn't read it again: <see cref="OpenLevelFile.UndrawnModel"/>)
+    /// </summary>
+    private LevelModelProxy CreateLevelModelView(Level level, OpenLevelFile owningFile)
+    {
+        owningFile.UndrawnModel = null;
+        if (!level.Export.FileRef.TryGetUExport(level.Model, out ExportEntry modelExport)) return null;
+        var bsp = new LevelModelProxy(this, modelExport, level.Export) { OwningFile = owningFile };
+        if (bsp.Components.Count > 0) return bsp;
+        bsp.Dispose();
+        owningFile.UndrawnModel = (level.Model, level.ModelComponents.ToArray());
+        return null;
     }
 
     public void RemoveActor(ActorProxy actor)
     {
-        if (Actors.Remove(actor))
+        if (actor is not null) RemoveActors([actor]);
+    }
+
+    public void RemoveActors(IReadOnlyList<ActorProxy> actors)
+    {
+        if (actors is not { Count: > 0 }) return;
+        List<ActorProxy> removing;
+        List<ActorProxy> remaining = null;
+        HashSet<ActorProxy> removingSet = null;
+        if (actors.Count == 1)
         {
-            actor.Detach();
-            actor.OwningFile?.Actors.Remove(actor);
-            RenderContext.RemoveActor(actor);
-            actor.Dispose();
+            var single = actors[0];
+            if (single is null || !Actors.Contains(single)) return;
+            removing = [single];
         }
+        else
+        {
+            var candidates = actors.Where(a => a is not null).ToHashSet();
+            if (candidates.Count == 0) return;
+            if (candidates.Count == 1)
+            {
+                var single = candidates.First();
+                if (!Actors.Contains(single)) return;
+                removing = [single];
+            }
+            else
+            {
+                removing = new List<ActorProxy>(Math.Min(candidates.Count, Actors.Count));
+                foreach (var existing in Actors)
+                {
+                    if (candidates.Contains(existing)) removing.Add(existing);
+                }
+                if (removing.Count == 0) return;
+                if (removing.Count > 1)
+                {
+                    removingSet = removing.ToHashSet();
+                    remaining = new List<ActorProxy>(Actors.Count - removing.Count);
+                    foreach (var existing in Actors)
+                    {
+                        if (!removingSet.Contains(existing)) remaining.Add(existing);
+                    }
+                }
+            }
+        }
+
+        RemoveFromSelection(removingSet is not null ? removingSet : removing);
+        MutateActors(() =>
+        {
+            if (removing.Count == 1) Actors.Remove(removing[0]);
+            else Actors.ReplaceAll(remaining);
+        });
+        foreach (var actor in removing) actor.Detach();
+        if (removing.Count == 1)
+        {
+            removing[0].OwningFile?.Actors.Remove(removing[0]);
+        }
+        else
+        {
+            foreach (var group in removing.Where(a => a.OwningFile is not null).GroupBy(a => a.OwningFile))
+            {
+                group.Key.Actors.ReplaceAll([.. group.Key.Actors.Where(a => !removingSet.Contains(a))]);
+            }
+        }
+        RenderContext.RemoveActors(removing);
+        foreach (var actor in removing) actor.Dispose();
     }
 
     public void AddActor(ActorProxy actor, bool sort = true)
     {
-        if (!Actors.Contains(actor))
+        if (actor is not null) AddActors([actor], sort);
+    }
+
+    public void AddActors(IReadOnlyList<ActorProxy> actors, bool sort = true)
+    {
+        if (actors is not { Count: > 0 }) return;
+        List<ActorProxy> adding;
+        if (actors.Count == 1)
         {
-            Actors.Add(actor);
-            actor.ResolveAttachment(Actors);
-            actor.OwningFile?.Actors.Add(actor);
-            RenderContext.AddActor(actor);
+            var single = actors[0];
+            if (single is null || Actors.Contains(single)) return;
+            adding = [single];
+        }
+        else
+        {
+            var existing = Actors.ToHashSet();
+            adding = new List<ActorProxy>(actors.Count);
+            foreach (var actor in actors)
+            {
+                if (actor is not null && existing.Add(actor)) adding.Add(actor);
+            }
+            if (adding.Count == 0) return;
+        }
+
+        MutateActors(() =>
+        {
             if (sort)
             {
-                Actors.Sort(a => a.Export.UIndex);
+                var sorted = new List<ActorProxy>(Actors.Count + adding.Count);
+                sorted.AddRange(Actors);
+                sorted.AddRange(adding);
+                sorted.Sort((a, b) => a.SortIndex.CompareTo(b.SortIndex));
+                Actors.ReplaceAll(sorted);
             }
-        }
+            else if (adding.Count == 1)
+            {
+                Actors.Add(adding[0]);
+            }
+            else
+            {
+                Actors.AddRange(adding);
+            }
+
+            Dictionary<ExportEntry, ActorProxy> byExport = null;
+            foreach (var actor in adding)
+            {
+                if (!actor.HasBaseProperty) continue;
+                if (adding.Count == 1) actor.ResolveAttachment(Actors);
+                else actor.ResolveAttachment(byExport ??= ActorProxy.BuildExportLookup(Actors));
+            }
+
+            if (adding.Count == 1)
+            {
+                adding[0].OwningFile?.Actors.Add(adding[0]);
+            }
+            else
+            {
+                foreach (var group in adding.Where(a => a.OwningFile is not null).GroupBy(a => a.OwningFile))
+                {
+                    group.Key.Actors.AddRange(group);
+                }
+            }
+
+            RenderContext.AddActors(adding);
+        });
     }
+
+    //a scene edit has already drawn the views and made them their files' actors
+    void IActorEditorContext.OnViewsAttached(IReadOnlyList<ActorProxy> views)
+    {
+        var added = views.Except(Actors).ToList();
+        if (added.Count == 0) return;
+        MutateActors(() =>
+        {
+            var sorted = new List<ActorProxy>(Actors.Count + added.Count);
+            sorted.AddRange(Actors);
+            sorted.AddRange(added);
+            sorted.Sort((a, b) => a.SortIndex.CompareTo(b.SortIndex));
+            Actors.ReplaceAll(sorted);
+
+            Dictionary<ExportEntry, ActorProxy> byExport = null;
+            foreach (var view in added)
+            {
+                if (!view.HasBaseProperty) continue;
+                if (added.Count == 1) view.ResolveAttachment(Actors);
+                else view.ResolveAttachment(byExport ??= ActorProxy.BuildExportLookup(Actors));
+            }
+            foreach (var group in added.Where(v => v.OwningFile is not null).GroupBy(v => v.OwningFile))
+            {
+                group.Key.ReattachTo(group.ToArray());
+            }
+        });
+        foreach (var light in added.OfType<ILightProxy>()) OnLightEdited(light);
+        UpdateGlobalDirtyState();
+    }
+
+    //the views aren't disposed: the scene edit's caller (an undo step) can attach them again. The scene edit deselected them first (Deselect)
+    void IActorEditorContext.OnViewsDetached(IReadOnlyList<ActorProxy> views)
+    {
+        var going = views.ToHashSet();
+        var removed = Actors.Where(going.Contains).ToList();
+        if (removed.Count == 0) return;
+        //(one goes as a removal, which the Outliner applies as it is; more, in one pass over the list, which the Outliner regroups once)
+        MutateActors(() =>
+        {
+            if (removed.Count == 1) Actors.Remove(removed[0]);
+            else Actors.ReplaceAll([.. Actors.Where(a => !going.Contains(a))]);
+        });
+        foreach (var view in removed)
+        {
+            view.Detach();
+            if (view is ILightProxy light) OnLightEdited(light);
+        }
+        UpdateGlobalDirtyState();
+    }
+
+    //without focusing the camera, which would also throw off a drag that's moving the selection
+    void IActorEditorContext.Select(IReadOnlyList<ActorProxy> actors) => ShowSelectionInOutliner(actors);
+
+    //(leaving the Outliner's scroll and filter as they are)
+    void IActorEditorContext.Deselect(IReadOnlyCollection<ActorProxy> actors) => RemoveFromSelection(actors);
 
     #endregion
 
     #region Commands
 
     public ICommand OpenFileCommand { get; set; }
-    public ICommand AddFileCommand { get; set; }
+    public ICommand AddFilesCommand { get; set; }
     public ICommand SaveAllCommand { get; set; }
     public ICommand SaveAsCommand { get; set; }
     public ICommand SaveSingleFileCommand { get; set; }
@@ -554,7 +785,6 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
     public ICommand ToggleScaleCommand { get; set; }
     public ICommand ToggleUniformScaleCommand { get; set; }
     public ICommand CommitChangesCommand { get; set; }
-    public ICommand CommitSingleFileCommand { get; set; }
     public ICommand LoadRelatedLevelsCommand { get; set; }
     public ICommand FocusSelectedCommand { get; set; }
     public ICommand ToggleLocalCoordsCommand { get; set; }
@@ -562,50 +792,172 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
     public ICommand OpenRecentSetCommand { get; set; }
     public ICommand UndoCommand { get; set; }
     public ICommand RedoCommand { get; set; }
+    public ICommand DeleteActorCommand { get; set; }
+    public ICommand UpgradeActorCommand { get; set; }
+    public ICommand BakeSelectedActorsCommand { get; set; }
+    public ICommand DuplicateActorCommand { get; set; }
+    public ICommand CopyActorCommand { get; set; }
+    /// <summary>Pastes the copied actor (<see cref="PasteActor"/>). Its parameter is the menu it's chosen from, if any</summary>
+    public ICommand PasteActorCommand { get; set; }
     public ICommand ToggleOrthoViewCommand { get; set; }
+    public ICommand FocusFileCommand { get; set; }
+    public ICommand SelectChangedActorCommand { get; set; }
+    public ICommand SelectLightCommand { get; set; }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+
+        // Handle unmodified shortcuts after controls have had a chance to process the key.
+        // Window InputBindings consume these keys even when a text editor has focus.
+        if (e.Handled) return;
+        // Copy and paste, but not a text editor's
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.C or Key.V)
+        {
+            //(the window's only text editors)
+            if (Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) return;
+            // One copy per press, however long it's held. Ctrl+C with nothing selected is left to whatever else uses it
+            if (e.IsRepeat || (e.Key is Key.C ? CopyActor(null) : PasteActor(null))) e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        //wherever focus is, if no control used the key
+        if (e.Key is Key.Escape)
+        {
+            if (RenderContext.IsDragging)
+            {
+                CancelViewportDrag();
+                e.Handled = true;
+                return;
+            }
+            if (placing is not null || sculpting is not null)
+            {
+                EndPlacement();
+                EndSculpting();
+                e.Handled = true;
+                return;
+            }
+            if (Keyboard.FocusedElement is not (TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) && HasSelection)
+            {
+                ClearSelection();
+                e.Handled = true;
+                return;
+            }
+        }
+        if (Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) return;
+
+        ICommand command = e.Key switch
+        {
+            Key.F => FocusSelectedCommand,
+            Key.L => ToggleLocalCoordsCommand,
+            Key.NumPad5 => ToggleOrthoViewCommand,
+            //(with nothing selected, the key is left for whatever else wants it)
+            Key.Delete when HasSelection => DeleteActorCommand,
+            _ => null
+        };
+        if (command?.CanExecute(null) == true)
+        {
+            command.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    //a drag works in the mode it started in
+    private void SetWidgetMode(EWidgetMode mode, string name)
+    {
+        CancelViewportDrag();
+        RenderContext.TransformWidget.Mode = mode;
+        CurrentModeName = name;
+    }
+
+    /// <summary>
+    /// Tells the commands to ask again whether they can run: call when the scene's state they depend on changes (whether it can be changed, the open
+    /// files, the history, the selection). WPF asks again by itself only after input or a change of focus, which a background refresh ends without
+    /// </summary>
+    private void RefreshCommandStates()
+    {
+        //CommandManager is the UI thread's
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(RefreshCommandStates);
+            return;
+        }
+        CommandManager.InvalidateRequerySuggested();
+    }
+
     private void LoadCommands()
     {
-        OpenFileCommand = new GenericCommand(OpenFile);
-        AddFileCommand = new GenericCommand(AddFile);
-        SaveAllCommand = new GenericCommand(SaveAllFiles, PackageIsLoaded);
-        SaveAsCommand = new GenericCommand(SaveFileAs, PackageIsLoaded);
-        SaveSingleFileCommand = new RelayCommand(SaveSingleFileExecute, _ => PackageIsLoaded());
-        CloseFileCommand = new RelayCommand(CloseFileExecute);
-        ToggleTranslateCommand = new GenericCommand(() => { RenderContext.TransformWidget.Mode = EWidgetMode.Translate; CurrentModeName = "Translate"; }, PackageIsLoaded);
-        ToggleRotateCommand = new GenericCommand(() => { RenderContext.TransformWidget.Mode = EWidgetMode.Rotate; CurrentModeName = "Rotate"; }, PackageIsLoaded);
-        ToggleScaleCommand = new GenericCommand(() => { RenderContext.TransformWidget.Mode = EWidgetMode.Scale; CurrentModeName = "Scale"; }, PackageIsLoaded);
-        ToggleUniformScaleCommand = new GenericCommand(() => { RenderContext.TransformWidget.Mode = EWidgetMode.UniformScale; CurrentModeName = "Uniform Scale"; }, PackageIsLoaded);
-        CommitChangesCommand = new GenericCommand(CommitChanges, PackageIsLoaded);
-        CommitSingleFileCommand = new RelayCommand(CommitSingleFileExecute, _ => PackageIsLoaded());
-        LoadRelatedLevelsCommand = new GenericCommand(LoadRelatedLevels, PackageIsLoaded);
+        SetAssignmentPolicyCommand = new RelayCommand(policy => AssignmentPolicy = (LightAssignmentPolicy)policy);
+        SetLightingModeCommand = new RelayCommand(mode => LightingMode = (ViewportLightingMode)mode);
+        OpenFileCommand = new GenericCommand(OpenFile, () => CanEditScene);
+        AddFilesCommand = new GenericCommand(AddFiles, () => CanEditScene);
+        SaveAllCommand = new GenericCommand(SaveAllFiles, () => CanEditScene && PackageIsLoaded());
+        SaveAsCommand = new GenericCommand(SaveFileAs, () => CanEditScene && PackageIsLoaded());
+        SaveSingleFileCommand = new RelayCommand(SaveSingleFileExecute, _ => CanEditScene && PackageIsLoaded());
+        CloseFileCommand = new RelayCommand(CloseFileExecute, _ => CanEditScene);
+        ToggleTranslateCommand = new GenericCommand(() => SetWidgetMode(EWidgetMode.Translate, "Translate"), PackageIsLoaded);
+        ToggleRotateCommand = new GenericCommand(() => SetWidgetMode(EWidgetMode.Rotate, "Rotate"), PackageIsLoaded);
+        ToggleScaleCommand = new GenericCommand(() => SetWidgetMode(EWidgetMode.Scale, "Scale"), PackageIsLoaded);
+        ToggleUniformScaleCommand = new GenericCommand(() => SetWidgetMode(EWidgetMode.UniformScale, "Uniform Scale"), PackageIsLoaded);
+        // Commit, undo and redo are enabled by notifying properties (IsDirty, CanUndo, CanRedo), which a command's CanExecute would override: WPF asks it
+        // only when it chooses to, and leaves the buttons as it last found them. What they run checks that the scene can change
+        CommitChangesCommand = new GenericCommand(() => CommitChanges());
+        LoadRelatedLevelsCommand = new GenericCommand(LoadRelatedLevels, () => CanEditScene && PackageIsLoaded());
         FocusSelectedCommand = new GenericCommand(() =>
         {
-            if (SelectedActor is not null)
+            if (PrimarySelectedActor is { } primary)
             {
-                FocusOnBounds(SelectedActor.GetBounds());
+                if (!ActorFilter(primary)) ActorFilter_TextBox.Clear();
+                RevealActorInOutliner(primary);
+                FocusOnSelectionBounds();
             }
-        }, () => PackageIsLoaded() && SelectedActor is not null);
-        ToggleLocalCoordsCommand = new GenericCommand(() => UseLocalCoordsForWidget = !UseLocalCoordsForWidget, PackageIsLoaded);
+        }, () => PackageIsLoaded() && RenderContext.SelectedActors.Any(a => a.HasSpatialRepresentation));
+        ToggleLocalCoordsCommand = new GenericCommand(() => { CancelViewportDrag(); UseLocalCoordsForWidget = !UseLocalCoordsForWidget; }, PackageIsLoaded);
         OpenInPackageEditorCommand = new GenericCommand(() =>
         {
-            if (SelectedActor is not null)
-            {
-                var p = new PackageEditorWindow();
-                p.Show();
-                p.LoadFile(SelectedActor.Export.FileRef.FilePath, SelectedActor.Export.UIndex);
-                p.Activate();
-            }
-        }, () => PackageIsLoaded() && SelectedActor is not null);
+            if (SelectedActor?.Export is { } export) OpenInPackageEditor(export);
+        }, () => CanEditScene && PackageIsLoaded() && SelectedActor is { PackageEditorRefusal: null });
         OpenRecentSetCommand = new RelayCommand(obj => { if (obj is RecentFileSet set) OpenRecentFileSet(set); });
-        UndoCommand = new GenericCommand(Undo, () => UndoHistory.CanUndo);
-        RedoCommand = new GenericCommand(Redo, () => UndoHistory.CanRedo);
+        UndoCommand = new RelayCommand(count => Undo(count as int? ?? 1));
+        RedoCommand = new RelayCommand(count => Redo(count as int? ?? 1));
+        SelectionBackCommand = new RelayCommand(count => NavigateSelection(goForward: false, count as int? ?? 1));
+        SelectionForwardCommand = new RelayCommand(count => NavigateSelection(goForward: true, count as int? ?? 1));
+        // The actor menu's items are enabled by what it found when it opened (UpdateContextMenuState), and Copy and Paste by CanPaste, which its refusal
+        // notifies: checking every selected actor's refusals whenever WPF asks would be slow, and WPF doesn't ask when they change. What they run checks again
+        DeleteActorCommand = new RelayCommand(DeleteActor);
+        DuplicateActorCommand = new RelayCommand(DuplicateActor);
+        CopyActorCommand = new RelayCommand(parameter => CopyActor(parameter));
+        PasteActorCommand = new RelayCommand(parameter => PasteActor(parameter as ContextMenu));
+        UpgradeActorCommand = new RelayCommand(UpgradeActor);
+        BakeSelectedActorsCommand = new RelayCommand(parameter => OpenLightmassBakerForActors(ResolveActionTargets(parameter)));
         ToggleOrthoViewCommand = new GenericCommand(() => IsOrthographicView = !IsOrthographicView);
+        FocusFileCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is OpenLevelFile file && file.Actors.FirstOrDefault(a => a is not EditorActorProxy && a.HasSpatialRepresentation) is { } actor)
+            {
+                SelectAndRevealActor(actor);
+            }
+        });
+        SelectChangedActorCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is ActorProxy actor)
+            {
+                //a pending deletion isn't in the scene to select
+                if (Actors.Contains(actor)) SelectAndRevealActor(actor);
+            }
+        });
+        SelectLightCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is ActorProxy light)
+            {
+                SelectAndRevealActor(light);
+            }
+        });
     }
 
     #endregion
 
     #region Undo/Redo
-    public readonly UndoHistory UndoHistory = new();
+    public UndoHistory UndoHistory { get; } = new();
     private TransformSnapshot? _preEditSnapshot;
     private bool _isApplyingUndoRedo;
     public bool IsApplyingUndoRedo => _isApplyingUndoRedo;
@@ -615,607 +967,347 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
 
     private void UndoHistory_PropertyChanged(object sender, PropertyChangedEventArgs e)
     {
+        // Both stacks are updated together. Refresh the editor once per change.
+        if (e.PropertyName != nameof(UndoHistory.CanUndo)) return;
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
+        RefreshCommandStates();
+        MarkScanStale();
+    }
+
+    /// <summary>
+    /// Abandons a viewport drag, restoring what it started from, before something that can't happen mid-drag (undo, a mode change, closing a file)
+    /// </summary>
+    private void CancelViewportDrag()
+    {
+        if (!RenderContext.IsDragging) return;
+        RenderContext.EndDrag(DragEndReason.Cancelled);
+        SceneViewer.SyncMouseCapture();
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        CancelViewportDrag();
+        base.OnDeactivated(e);
     }
 
     public void Undo_Clicked(object sender, RoutedEventArgs e) => Undo();
-    public void Undo()
+    public void Undo() => Undo(1);
+    private void Undo(int count)
     {
-        if (UndoHistory.CanUndo)
-        {
-            _isApplyingUndoRedo = true;
-            UndoHistory.Undo();
-            _isApplyingUndoRedo = false;
-            if (SelectedActor is not null)
-            {
-                _preEditSnapshot = SelectedActor.SnapshotTransform();
-            }
-        }
+        if (!CanMutateScene) return;
+        CancelViewportDrag();
+        if (UndoHistory.CanUndo) ApplyHistory(() => UndoHistory.UndoMultiple(count), "Undo");
     }
 
     public void Redo_Clicked(object sender, RoutedEventArgs e) => Redo();
-    void Redo()
+    private void Redo(int count = 1)
     {
-        if (UndoHistory.CanRedo)
+        if (!CanMutateScene) return;
+        CancelViewportDrag();
+        if (UndoHistory.CanRedo) ApplyHistory(() => UndoHistory.RedoMultiple(count), "Redo");
+    }
+
+    /// <summary>
+    /// A step that fails stays in the history where it was and stops the batch.
+    /// </summary>
+    private void ApplyHistory(Action apply, string name)
+    {
+        _isApplyingUndoRedo = true;
+        try
         {
-            _isApplyingUndoRedo = true;
-            UndoHistory.Redo();
+            apply();
+        }
+        catch (InvalidOperationException e)
+        {
+            MessageBox.Show(this, e.Message, $"{name} failed");
+        }
+        finally
+        {
             _isApplyingUndoRedo = false;
+            ReconcileSelectionHistory();
+            RefreshCommandStates();
             if (SelectedActor is not null)
             {
                 _preEditSnapshot = SelectedActor.SnapshotTransform();
             }
+            _preEditLightSettings = SelectedLight?.Settings;
         }
     }
     #endregion
 
-    #region Load Related Levels
+    #region Lightmass Baker
 
-    private async void LoadRelatedLevels()
+    private const string BakeSelectedDefaultToolTip =
+        "Opens the Lightmass Baker pre-filtered to bake only the selected actors in editable files (all other actors and files only cast shadows and bounce light).";
+
+    private void BuildMenu_SubmenuOpened(object sender, RoutedEventArgs e)
     {
-        if (OpenFiles.Count == 0) return;
-
-        var firstFile = OpenFiles[0];
-        string rootFilename = firstFile.FileName;
-        MEGame game = Game;
-
-        if (rootFilename.StartsWith("Bio") && rootFilename.Length > 3
-            && rootFilename[3] is 'P' or 'D' or 'A' or 'S'
-            && rootFilename.Split('_') is [_, string levelIdent, ..]
-            && levelIdent.Split('.') is [string realLevelIdent, ..])
-        {
-            List<(string filename, string path)> candidates = [];
-            var regex = new Regex($"^Bio[PDA]_{realLevelIdent}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-            var openFilePaths = OpenFiles.Select(f => Path.GetFileName(f.FilePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach ((string filename, string path) in MELoadedFiles.GetFilesLoadedInGame(game))
-            {
-                if (regex.IsMatch(filename) && !filename.Contains("_LOC_", StringComparison.OrdinalIgnoreCase) && !openFilePaths.Contains(filename))
-                {
-                    candidates.Add((filename, path));
-                }
-            }
-            if (candidates.Count is 0) return;
-
-            var dialogItems = candidates.Select(c => new CheckedListItem
-            {
-                DisplayName = c.filename,
-                IsSelected = true,
-                Tag = c.path
-            }).ToList();
-
-            var dialog = new CheckedListDialog(dialogItems, "Load Related Levels",
-                $"Select levels related to {realLevelIdent} to load:", this);
-
-            if (dialog.ShowDialog() != true) return;
-
-            var selectedPaths = dialog.GetSelectedItems().Select(i => (string)i.Tag).ToList();
-            if (selectedPaths.Count is 0) return;
-
-            using var guard = new RenderGuard(this);
-
-            foreach (string path in selectedPaths)
-            {
-                await AddLevelFile(path).ConfigureAwait(true);
-            }
-        }
+        string refusal = IsMaterialEditing ? MaterialEditingRefusal : PlanSelectedActorBake(OpenFiles, RenderContext.SelectedActors, RenderContext.PackageCache).Refusal;
+        BuildMenuCanBakeSelected = CanEditScene && refusal is null;
+        BuildMenuBakeSelectedToolTip = refusal ?? BakeSelectedDefaultToolTip;
+        OnPropertyChanged(nameof(BuildMenuCanBakeSelected));
+        OnPropertyChanged(nameof(BuildMenuBakeSelectedToolTip));
     }
 
-    #endregion
-
-    #region Commit & Save
-
-    private void CommitChanges()
+    private bool CanStartLightmassBaker()
     {
-        if (!PackageIsLoaded() || Actors.Count is 0) return;
-
-        foreach (var file in OpenFiles)
+        if (OpenFiles.Count is 0) return false;
+        //(it's told which files it may write, which none are meanwhile)
+        if (IsMaterialEditing)
         {
-            if (!file.IsReadOnly)
-                CommitChangesForFile(file);
+            MessageBox.Show(this, MaterialEditingRefusal, "Bake Lighting");
+            return false;
         }
-        IsDirty = false;
+        return true;
     }
 
-    private void CommitChangesForFile(OpenLevelFile file)
+    private bool ConfirmDirtyFilesForLightmassBaker()
     {
-        Dictionary<int, StaticCollectionActor> collectionActorMap = [];
+        if (!IsDirty && !OpenFiles.Any(f => !f.IsReadOnly && f.Package.IsModified)) return true;
+        return MessageBox.Show(this,
+            "The Lightmass Baker bakes files from disk: you must save changes you wish to be part of the bake, and this editor won't show the new lighting until the files are reopened. Open the baker anyway?",
+            "Bake Lighting", MessageBoxButton.OKCancel) == MessageBoxResult.OK;
+    }
 
-        foreach (ActorProxy actor in file.Actors)
+    private void OpenInLightmassBaker_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanStartLightmassBaker() || !ConfirmDirtyFilesForLightmassBaker()) return;
+        new LightmassBaker.LightmassBakerWindow(OpenFiles.Select(f => (f.FilePath, !f.IsReadOnly))) { AssignmentPolicy = AssignmentPolicy }.Show();
+    }
+
+    private void BakeSelectedActorsInLightmassBaker_Click(object sender, RoutedEventArgs e) =>
+        OpenLightmassBakerForActors(RenderContext.SelectedActors);
+
+    private void OpenLightmassBakerForActors(IReadOnlyList<ActorProxy> targets)
+    {
+        if (!CanStartLightmassBaker()) return;
+        var (files, _, refusal) = PlanSelectedActorBake(OpenFiles, targets, RenderContext.PackageCache);
+        if (refusal is not null)
         {
-            if (!actor.IsDirty)
-            {
-                continue;
-            }
-            if (actor is CollectionActorComponentProxy cacp)
-            {
-                if (!collectionActorMap.TryGetValue(cacp.CollectionActorExport.UIndex, out var collectionActor))
-                {
-                    collectionActor = (StaticCollectionActor)ObjectBinary.From(cacp.CollectionActorExport);
-                    collectionActorMap.Add(cacp.CollectionActorExport.UIndex, collectionActor);
-                }
-                cacp.CommitChanges(collectionActor);
-            }
+            MessageBox.Show(this, refusal, "Bake Lighting");
+            return;
+        }
+        if (!ConfirmDirtyFilesForLightmassBaker()) return;
+        new LightmassBaker.LightmassBakerWindow(files) { AssignmentPolicy = AssignmentPolicy }.Show();
+    }
+
+    /// <summary>
+    /// The Lightmass Baker's files for baking the selected actors: every open file, for its shadows and bounced light, of which only the files of
+    /// selected actors it can bake (<see cref="BakeInputs.ReceivesBakedLighting"/>) are baked, each with those actors (by InstancedFullPath) as its
+    /// actor filter. The baker reads the files on disk, so a selection with a draft, or a bakeable actor in a file with unsaved changes, is refused;
+    /// so is one with a bakeable actor in a read-only file, which it can't bake
+    /// </summary>
+    internal static (List<(string Path, bool Editable, IReadOnlyList<string> Actors)> Files, int BakeableCount, string Refusal)
+        PlanSelectedActorBake(IReadOnlyList<OpenLevelFile> openFiles, IReadOnlyList<ActorProxy> targets, PackageCache cache)
+    {
+        if (targets is not { Count: > 0 }) return ([], 0, "Select one or more actors first.");
+        if (targets.Any(actor => actor.IsDraft))
+            return ([], 0, "Commit and save the selected actors first: the Lightmass Baker bakes them as they're saved on disk.");
+        var unsaved = new HashSet<OpenLevelFile>();
+        var readOnly = new HashSet<OpenLevelFile>();
+        var byFile = new Dictionary<OpenLevelFile, List<string>>();
+        foreach (var actor in targets.Distinct())
+        {
+            if (actor.OwningFile is not { } file || !BakeInputs.ReceivesBakedLighting(actor, cache)) continue;
+            if (file.IsReadOnly) readOnly.Add(file);
+            else if (file.Package.IsModified) unsaved.Add(file);
             else
             {
-                actor.CommitChanges();
-            }
-            actor.MarkClean();
-        }
-
-        foreach (var collectionActor in collectionActorMap.Values)
-        {
-            collectionActor.Export.WriteBinary(collectionActor);
-        }
-        file.IsDirty = false;
-    }
-
-    private void CommitSingleFileExecute(object parameter)
-    {
-        OpenLevelFile file = ResolveFileParameter(parameter);
-        if (file is not null && !file.IsReadOnly)
-        {
-            CommitChangesForFile(file);
-        }
-    }
-
-    private async void SaveAllFiles()
-    {
-        if (IsDirty)
-        {
-            switch (MessageBox.Show("Do you want to commit your Level Editor changes before saving all files?", "Uncommitted changes", MessageBoxButton.YesNoCancel))
-            {
-                case MessageBoxResult.Yes:
-                    CommitChanges();
-                    break;
-                case MessageBoxResult.No:
-                    break;
-                case MessageBoxResult.Cancel:
-                default:
-                    return;
+                if (!byFile.TryGetValue(file, out var paths)) byFile[file] = paths = [];
+                paths.Add(actor.Export.InstancedFullPath);
             }
         }
-        foreach (var file in OpenFiles)
-        {
-            if (!file.IsReadOnly && file.Package.IsModified)
-            {
-                await file.Package.SaveAsync();
-            }
-        }
-    }
-
-    private async void SaveSingleFileExecute(object parameter)
-    {
-        OpenLevelFile file = ResolveFileParameter(parameter);
-        if (file is null || file.IsReadOnly) return;
-
-        if (file.IsDirty)
-        {
-            switch (MessageBox.Show($"Do you want to commit changes to {file.FileName} before saving?", "Uncommitted changes", MessageBoxButton.YesNoCancel))
-            {
-                case MessageBoxResult.Yes:
-                    CommitChangesForFile(file);
-                    break;
-                case MessageBoxResult.No:
-                    break;
-                case MessageBoxResult.Cancel:
-                default:
-                    return;
-            }
-        }
-        await file.Package.SaveAsync();
-    }
-
-    private void CloseFileExecute(object parameter)
-    {
-        OpenLevelFile file = ResolveFileParameter(parameter);
-        if (file is not null)
-        {
-            CloseFile(file);
-        }
-    }
-
-    private OpenLevelFile ResolveFileParameter(object parameter)
-    {
-        if (parameter is OpenLevelFile file) return file;
-        if (parameter is string fileName)
-        {
-            return OpenFiles.FirstOrDefault(f => f.FileName == fileName);
-        }
-        return null;
-    }
-
-    private async void SaveFileAs()
-    {
-        if (OpenFiles.Count == 0) return;
-
-        // Save As applies to the first file when only one is open,
-        // otherwise prompt which file to save
-        OpenLevelFile fileToSave;
-        if (OpenFiles.Count == 1)
-        {
-            fileToSave = OpenFiles[0];
-        }
-        else
-        {
-            // For multi-file, Save As saves all files to a chosen directory
-            // For simplicity, just save the selected actor's file, or the first file
-            fileToSave = SelectedActor?.OwningFile ?? OpenFiles[0];
-        }
-
-        if (fileToSave.IsDirty)
-        {
-            switch (MessageBox.Show($"Do you want to commit changes to {fileToSave.FileName} before saving?", "Uncommitted changes", MessageBoxButton.YesNoCancel))
-            {
-                case MessageBoxResult.Yes:
-                    CommitChangesForFile(fileToSave);
-                    break;
-                case MessageBoxResult.No:
-                    break;
-                case MessageBoxResult.Cancel:
-                default:
-                    return;
-            }
-        }
-
-        string fileFilter;
-        switch (fileToSave.Package.Game)
-        {
-            case MEGame.ME1:
-                fileFilter = GameFileFilters.ME1SaveFileFilter;
-                break;
-            case MEGame.ME2:
-            case MEGame.ME3:
-                fileFilter = GameFileFilters.ME3ME2SaveFileFilter;
-                break;
-            default:
-                string extension = Path.GetExtension(fileToSave.FilePath);
-                fileFilter = $"*{extension}|*{extension}";
-                break;
-        }
-        var d = new SaveFileDialog { Filter = fileFilter };
-        if (d.ShowDialog() == true)
-        {
-            IsBusy = true;
-            BusyText = "Saving...";
-            await fileToSave.Package.SaveAsync(d.FileName);
-            IsBusy = false;
-        }
+        static string Names(IEnumerable<OpenLevelFile> files) => string.Join(", ", files.Select(f => Path.GetFileName(f.FilePath)));
+        if (unsaved.Count > 0)
+            return ([], 0, $"Save {Names(unsaved)} first: the Lightmass Baker bakes the selected actors as they're saved on disk.");
+        if (readOnly.Count > 0)
+            return ([], 0, $"Some of the selected actors are in read-only files ({Names(readOnly)}), which can't be baked: deselect them first.");
+        int count = byFile.Values.Sum(p => p.Count);
+        if (count == 0)
+            return ([], 0, "None of the selected actors receive baked static lighting (select static meshes, spline meshes, terrain, or BSP).");
+        return (openFiles.Select(f => (f.FilePath, byFile.ContainsKey(f), (IReadOnlyList<string>)byFile.GetValueOrDefault(f))).ToList(), count, null);
     }
 
     #endregion
 
-    #region HandleUpdate
+    private LevelEditorHelpWindow helpWindow;
 
-    public void HandleFileUpdate(OpenLevelFile file, List<PackageUpdate> updates)
+    private void Help_Click(object sender, RoutedEventArgs e)
     {
-        if (file.LevelExport is null) return;
-
-        IEnumerable<PackageUpdate> relevantUpdates = updates.Where(x => x.Change.Has(PackageChange.Export));
-        HashSet<int> updatedExports = relevantUpdates.Select(x => x.Index).ToHashSet();
-        if (updatedExports.Contains(file.LevelExport.UIndex))
+        if (helpWindow is null)
         {
-            ReloadFile(file);
+            //owned, so it stays over this window while it's read, and closes with it
+            helpWindow = new LevelEditorHelpWindow { Owner = this };
+            helpWindow.Closed += (_, _) => helpWindow = null;
+            helpWindow.Show();
         }
         else
         {
-            bool updated = false;
-            int reselectUIndex = 0;
-            (Vector3, float, float) savedCamPOV = default;
-            Vector3 savedActorPos = default;
-            List<ExportEntry> collectionActorsToUpdate = [];
-            for (int i = file.Actors.Count - 1; i >= 0; i--)
-            {
-                ActorProxy alteredActor = file.Actors[i];
-                if (alteredActor.TestUIndexes(updatedExports))
-                {
-                    updated = true;
-                    if (alteredActor == SelectedActor)
-                    {
-                        reselectUIndex = alteredActor.Export.UIndex;
-                        savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-                        savedActorPos = SelectedActor.Location;
-                    }
-                    if (alteredActor is CollectionActorComponentProxy cacp)
-                    {
-                        collectionActorsToUpdate.Add(cacp.Export);
-                        continue;
-                    }
-                    RemoveActor(alteredActor);
-                    if (file.Package.GetEntry(alteredActor.Export.UIndex) is ExportEntry actorExport
-                        && ActorProxy.Create(this, actorExport) is { } actorProxy)
-                    {
-                        actorProxy.OwningFile = file;
-                        AddActor(actorProxy);
-                    }
-                }
-            }
-            foreach (var collectionActor in collectionActorsToUpdate)
-            {
-                for (int i = file.Actors.Count - 1; i >= 0; i--)
-                {
-                    if (file.Actors[i] is CollectionActorComponentProxy)
-                    {
-                        RemoveActor(file.Actors[i]);
-                    }
-                }
-                if (file.Package.GetEntry(collectionActor.UIndex) is ExportEntry newCollectionActor)
-                {
-                    string className = newCollectionActor.ClassName;
-                    if (className is "StaticMeshCollectionActor")
-                    {
-                        var smca = newCollectionActor.GetBinaryData<StaticMeshCollectionActor>();
-                        for (int i = 0; i < smca.Components.Count; i++)
-                        {
-                            if (file.Package.TryGetUExport(smca.Components[i], out ExportEntry smcExport))
-                            {
-                                var smcActor = new StaticMeshComponentActorProxy(this, smcExport, smca, i);
-                                smcActor.OwningFile = file;
-                                AddActor(smcActor, false);
-                            }
-                        }
-                    }
-                }
-            }
-            if (updated)
-            {
-                Actors.Sort(a => a.Export.UIndex);
-                UpdateGlobalDirtyState();
-            }
-            if (reselectUIndex is not 0)
-            {
-                SelectedActor = Actors.FirstOrDefault(a => a.Export.UIndex == reselectUIndex && a.Export.FileRef == file.Package);
-                if (SelectedActor is not null)
-                {
-                    (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw)
-                    = (savedCamPOV.Item1 + SelectedActor.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
-                }
-            }
+            if (helpWindow.WindowState == WindowState.Minimized) helpWindow.WindowState = WindowState.Normal;
+            helpWindow.Activate();
         }
     }
-
-    private void ReloadFile(OpenLevelFile file)
-    {
-        // Remove all actors for this file, then re-load
-        (Vector3, float, float) savedCamPOV = default;
-        Vector3 savedActorPos = default;
-        int reselectUIndex = 0;
-        if (SelectedActor is not null && file.Actors.Contains(SelectedActor))
-        {
-            savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-            savedActorPos = SelectedActor.Location;
-            reselectUIndex = SelectedActor.Export.UIndex;
-            SelectedActor = null;
-        }
-
-        foreach (var actor in file.Actors.ToList())
-        {
-            Actors.Remove(actor);
-            RenderContext.RemoveActor(actor);
-            actor.Dispose();
-        }
-        file.Actors.Clear();
-
-        Level levelBin = file.LevelExport.GetBinaryData<Level>();
-        var (actors, _) = LoadActors(levelBin, file);
-        var sorted = actors.OrderBy(a => a.Export.UIndex).ToList();
-        file.Actors.AddRange(sorted);
-        Actors.AddRange(sorted);
-        RenderContext.LoadActors(sorted);
-
-        if (reselectUIndex is not 0)
-        {
-            var reselect = Actors.FirstOrDefault(a => a.Export.UIndex == reselectUIndex && a.Export.FileRef == file.Package);
-            if (reselect is not null)
-            {
-                SelectedActor = reselect;
-                (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw)
-                = (savedCamPOV.Item1 + reselect.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
-            }
-        }
-
-        file.IsDirty = false;
-    }
-
-    #endregion
 
     public void UpdateGlobalDirtyState()
     {
         IsDirty = OpenFiles.Any(f => f.IsDirty);
+        RefreshCommandStates();
+    }
+
+    private void ActorContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        UpdateContextMenuState((sender as FrameworkElement)?.DataContext as ActorProxy);
+        NotifyPasteRefusal();
+    }
+
+    /// <summary>Lists or unlists an actor pending deletion in the change list</summary>
+    internal void ShowPendingDeletion(ActorProxy actor, bool pending)
+    {
+        if (pending) pendingDeletionActors.Add(actor);
+        else pendingDeletionActors.Remove(actor);
+    }
+
+    private void OnPendingChangeCountChanged()
+    {
+        OnPropertyChanged(nameof(PendingChangeCount));
+        OnPropertyChanged(nameof(HasPendingChanges));
     }
 
     private bool PackageIsLoaded() => OpenFiles.Count > 0;
 
     private void OnActorPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
-        if (_isApplyingUndoRedo || RenderContext.TransformWidget.IsDragging) return;
         if (e.PropertyName is not (nameof(ActorProxy.Location) or nameof(ActorProxy.Rotation) or nameof(ActorProxy.DrawScale) or nameof(ActorProxy.DrawScale3D))) return;
+        // Which lights reach the selection depends on its bounds. Refreshed once a drag ends
+        LightDiagnosticsStale = true;
+        if (PreviewRefreshInProgress)
+        {
+            _preEditSnapshot = selectedActor?.SnapshotTransform();
+            return;
+        }
+        if (_isApplyingUndoRedo || RenderContext.TransformWidget.IsDragging) return;
 
         if (sender is ActorProxy actor && _preEditSnapshot is { } before)
         {
             var after = actor.SnapshotTransform();
             if (!before.Equals(after))
             {
-                UndoHistory.Push(new TransformAction(actor, before, after, $"Edit {actor.Export.ObjectName.Instanced}"));
+                UndoHistory.Push(new TransformAction(actor, before, after, DescribeTransformEdit(actor, before, after)));
                 _preEditSnapshot = after;
             }
         }
     }
 
-    private void OnWidgetDragComplete(ActorProxy actor, TransformSnapshot before, TransformSnapshot after)
+    // The details panel edits one component at a time. A whole vector can also be assigned at once.
+    private static string DescribeTransformEdit(ActorProxy actor, TransformSnapshot before, TransformSnapshot after)
     {
-        if (before.Equals(after)) return;
-        UndoHistory.Push(new TransformAction(actor, before, after, $"Drag {actor.Export.ObjectName.Instanced}"));
-        _preEditSnapshot = after;
-    }
-
-    private bool ActorFilter(object obj)
-    {
-        if (string.IsNullOrEmpty(_actorFilterText)) return true;
-        return obj is ActorProxy actor &&
-               actor.Export.ObjectName.Instanced.Contains(_actorFilterText, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void ActorFilter_TextBox_KeyUp(object sender, KeyEventArgs e)
-    {
-        _actorFilterText = ActorFilter_TextBox.Text;
-        ActorsView.Refresh();
-    }
-
-    private void Goto_TextBox_KeyUp(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Return && !e.IsRepeat)
-        {
-            GotoButton_Clicked(null, null);
-        }
-    }
-
-    private void GotoButton_Clicked(object sender, RoutedEventArgs e)
-    {
-        if (int.TryParse(Goto_TextBox.Text, out int uIdx)
-            && Actors.FirstOrDefault(a => a.Export.UIndex == uIdx) is ActorProxy actor)
-        {
-            SelectedActor = actor;
-        }
-    }
-
-    #region Open / Drag-Drop
-
-    private async void OpenFile()
-    {
-        var d = AppDirectories.GetOpenPackageDialog();
-        if (d.ShowDialog() == true)
-        {
-#if !DEBUG
-            try
+        string name = actor.HistoryName;
+        string VectorEdit(string field, Vector3 from, Vector3 to) =>
+            (from.X != to.X, from.Y != to.Y, from.Z != to.Z) switch
             {
-#endif
-            await LoadFileAsync(d.FileName);
-#if !DEBUG
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Unable to open file:\n" + ex.Message);
-            }
-#endif
-        }
+                (true, false, false) => $"Set X {field} of {name} to {to.X:0.###}",
+                (false, true, false) => $"Set Y {field} of {name} to {to.Y:0.###}",
+                (false, false, true) => $"Set Z {field} of {name} to {to.Z:0.###}",
+                _ => $"Set {field} of {name}"
+            };
+
+        if (before.Location != after.Location) return VectorEdit("position", before.Location, after.Location);
+        if (before.DrawScale3D != after.DrawScale3D) return VectorEdit("scale", before.DrawScale3D, after.DrawScale3D);
+        if (before.DrawScale != after.DrawScale) return $"Set uniform scale of {name} to {after.DrawScale:0.###}";
+        var from = before.Rotation;
+        var to = after.Rotation;
+        return (from.Roll != to.Roll, from.Pitch != to.Pitch, from.Yaw != to.Yaw) switch
+        {
+            (true, false, false) => $"Set roll of {name} to {actor.RollDegrees:0.##}°",
+            (false, true, false) => $"Set pitch of {name} to {actor.PitchDegrees:0.##}°",
+            (false, false, true) => $"Set yaw of {name} to {actor.YawDegrees:0.##}°",
+            _ => $"Set rotation of {name}"
+        };
     }
 
-    private async void AddFile()
+    private void OnWidgetDragComplete(IReadOnlyList<(ActorProxy Actor, TransformSnapshot Before, TransformSnapshot After)> changes)
     {
-        var d = AppDirectories.GetOpenPackageDialog();
-        if (d.ShowDialog() == true)
+        if (changes is null || changes.Count == 0) return;
+        var widget = RenderContext.TransformWidget;
+        string target = changes.Count == 1 ? changes[0].Actor.HistoryName
+            : $"{changes.Count} actors [{ActorProxy.HistoryLevels(changes.Select(change => change.Actor))}]";
+        var axis = widget.CurrentAxis;
+        string description = widget.Mode switch
         {
-#if !DEBUG
-            try
-            {
-#endif
-
-            using var guard = new RenderGuard(this);
-            await AddLevelFile(d.FileName).ConfigureAwait(true);
-#if !DEBUG
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Unable to open file:\n" + ex.Message);
-            }
-#endif
-        }
-    }
-
-    private void Window_DragOver(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            EWidgetMode.Translate when axis is EWidgetAxis.XY or EWidgetAxis.YZ or EWidgetAxis.XZ => $"Move {target} in the {axis} plane",
+            EWidgetMode.Translate => axis == EWidgetAxis.None ? $"Move {target}" : $"Move {target} along {axis}",
+            EWidgetMode.Rotate => axis == EWidgetAxis.None ? $"Rotate {target}" : $"Rotate {target} around {axis}",
+            EWidgetMode.Scale => axis == EWidgetAxis.None ? $"Scale {target}" : $"Scale {target} along {axis}",
+            EWidgetMode.UniformScale => $"Scale {target} uniformly",
+            _ => throw new ArgumentOutOfRangeException(nameof(widget.Mode))
+        };
+        if (changes.Count == 1)
         {
-            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-            string ext = Path.GetExtension(files[0]).ToLower();
-            if (ext != ".upk" && ext != ".pcc" && ext != ".sfm")
-            {
-                e.Effects = DragDropEffects.None;
-                e.Handled = true;
-            }
+            var (actor, before, after) = changes[0];
+            UndoHistory.Push(new TransformAction(actor, before, after, description));
+            if (actor == selectedActor) _preEditSnapshot = after;
         }
         else
         {
-            e.Effects = DragDropEffects.None;
-            e.Handled = true;
+            UndoHistory.Push(new MultiTransformAction(changes, description));
         }
     }
-
-    private async void Window_Drop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
-        {
-            bool isFirst = true;
-            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-            if (files.Length is 0) return;
-            if (PackageIsLoaded())
-            {
-                string q = files.Length is 1 ? "these files" : "";
-                var result = MessageBox.Show("Do you want to add" + q + "to the existing level view? Select no to unload all open files first.", "Add to files?", MessageBoxButton.YesNoCancel);
-                if (result == MessageBoxResult.Cancel) return;
-                isFirst = result == MessageBoxResult.No;
-            }
-            foreach (string file in files)
-            {
-                string ext = Path.GetExtension(file).ToLower();
-                if (ext is not (".upk" or ".pcc" or ".sfm")) continue;
-
-                if (isFirst && OpenFiles.Count == 0)
-                {
-                    await LoadFileAsync(file);
-                    isFirst = false;
-                }
-                else
-                {
-                    using var guard = new RenderGuard(this);
-
-                    await AddLevelFile(file).ConfigureAwait(true);
-                    isFirst = false;
-                }
-            }
-        }
-    }
-
-    #endregion
 
     #region Window Lifecycle
 
     private void LevelEditor_Closing(object sender, CancelEventArgs e)
     {
         if (e.Cancel) return;
-
-        var dirtyFiles = OpenFiles.Where(f => f.IsDirty || f.Package.IsModified).ToList();
-        if (dirtyFiles.Count > 0)
+        if (IsBusy || PreviewRefreshInProgress || loadingBakePreview)
         {
-            string fileNames = string.Join(",\n", dirtyFiles.Select(f => f.FileName));
-            var result = MessageBox.Show(this,
-                $"The following files have unsaved changes:\n{fileNames}\n\nClose anyway?",
-                "Unsaved Changes", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (result == MessageBoxResult.No)
-            {
-                e.Cancel = true;
-                return;
-            }
+            // Background loads and saves are still using the scene and its packages
+            e.Cancel = true;
+            MessageBox.Show(this, "The Level Editor can't close until it has finished" + (string.IsNullOrEmpty(BusyText) ? "." : $": {BusyText}"),
+                "Level Editor is busy");
+            return;
+        }
+
+        if (!ConfirmCloseFiles("Close anyway?"))
+        {
+            e.Cancel = true;
+            return;
         }
 
         CloseAllFiles();
+        ReleaseAll();
+        terrainWindow?.CloseForGood();
+        //a search of the game's files for missing assets
+        scanCancellation?.Cancel();
+        scanCancellation?.Dispose();
+        scanCancellation = null;
 
+        PreviewClosed = true;
+        PreviewUpdateTimer.Stop();
+        PendingPreviewUpdates.Clear();
+        RenderContext.PackageCache.PackageUpdated -= QueuePreviewUpdate;
         RenderContext.UpdateScene -= UpdateScene;
         RenderContext.RenderScene -= RenderScene;
-        RenderContext.SelectActor -= ViewportActorSelect;
+        RenderContext.ActorPicked -= ViewportActorPicked;
+        RenderContext.ActorMenuRequested -= ViewportActorMenu;
 
         UndoHistory.PropertyChanged -= UndoHistory_PropertyChanged;
+        UndoHistory.Dropped -= ReleaseUnused;
         UndoHistory.Clear();
 
         SceneViewer.Dispose();
+        // (what terrains were drawn from)
+        ReleaseTerrainBuilds();
+
+        Settings.LevelEditor_CameraSpeed = (int)MathF.Round(CameraSpeed);
     }
 
     private void LevelEditor_Loaded(object sender, RoutedEventArgs e)
     {
         RenderContext.UpdateScene += UpdateScene;
         RenderContext.RenderScene += RenderScene;
-        RenderContext.SelectActor += ViewportActorSelect;
+        RenderContext.ActorPicked += ViewportActorPicked;
+        RenderContext.ActorMenuRequested += ViewportActorMenu;
 
         if (!string.IsNullOrEmpty(FileQueuedForLoad))
         {
@@ -1226,98 +1318,6 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
 
                 Activate();
             }));
-        }
-    }
-
-    #endregion
-
-    #region Recent File Sets
-
-    private void LoadRecentSets()
-    {
-        if (!File.Exists(RecentSetsFile)) return;
-        try
-        {
-            var json = File.ReadAllText(RecentSetsFile);
-            var sets = JsonConvert.DeserializeObject<List<RecentFileSet>>(json);
-            if (sets is null) return;
-            foreach (var set in sets)
-            {
-                set.FilePaths.RemoveAll(p => !File.Exists(p));
-                if (set.FilePaths.Count > 0)
-                    RecentSets.Add(set);
-            }
-        }
-        catch { /* corrupt file, ignore */ }
-        RefreshRecentsMenu();
-    }
-
-    private void SaveRecentSets()
-    {
-        var json = JsonConvert.SerializeObject(RecentSets.ToList(), Formatting.Indented);
-        File.WriteAllText(RecentSetsFile, json);
-        RefreshRecentsMenu();
-    }
-
-    private void RecordCurrentFilesAsRecent()
-    {
-        if (OpenFiles.Count == 0) return;
-        var currentPaths = OpenFiles.Select(f => f.FilePath).ToList();
-
-        for (int i = 0; i < RecentSets.Count; i++)
-        {
-            var existing = RecentSets[i].FilePaths;
-            if (existing.Count > 0 && existing[0] == currentPaths[0])
-            {
-                RecentSets.RemoveAt(i);
-            }
-        }
-
-        RecentSets.Insert(0, new RecentFileSet
-        {
-            Game = Game,
-            FilePaths = currentPaths,
-            ReadOnlyFilePaths = OpenFiles.Where(f => f.IsReadOnly).Select(f => f.FilePath).ToList()
-        });
-
-        while (RecentSets.Count > 10)
-            RecentSets.RemoveAt(RecentSets.Count - 1);
-
-        SaveRecentSets();
-    }
-
-    private async void OpenRecentFileSet(RecentFileSet set)
-    {
-        CloseAllFiles();
-
-        using var guard = new RenderGuard(this);
-
-        foreach (string path in set.FilePaths)
-        {
-            if (File.Exists(path))
-            {
-                await AddLevelFile(path).ConfigureAwait(true);
-                var openFile = OpenFiles.LastOrDefault(f => f.FilePath == path);
-                if (openFile is not null && set.ReadOnlyFilePaths.Contains(path))
-                    openFile.IsReadOnly = true;
-            }
-        }
-    }
-
-    private void RefreshRecentsMenu()
-    {
-        Recents_MenuItem.Items.Clear();
-        Recents_MenuItem.IsEnabled = RecentSets.Count > 0;
-        foreach (var set in RecentSets)
-        {
-            var mi = new MenuItem
-            {
-                Header = set.DisplayName.Replace("_", "__"),
-                ToolTip = set.TooltipText,
-                Tag = set
-            };
-            mi.Click += (_, _) => OpenRecentFileSet((RecentFileSet)mi.Tag);
-            Recents_MenuItem.Items.Add(mi);
         }
     }
 
@@ -1352,6 +1352,42 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
     private string _currentModeName = "Translate";
     public string CurrentModeName { get => _currentModeName; set => SetProperty(ref _currentModeName, value); }
 
+    /// <summary>Outline the selected actor in the viewport, kept between sessions</summary>
+    public bool ShowSelectionOutline
+    {
+        get => Settings.LevelEditor_ShowSelectionOutline;
+        set
+        {
+            if (Settings.LevelEditor_ShowSelectionOutline == value) return;
+            Settings.LevelEditor_ShowSelectionOutline = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Units per second the camera flies at, kept between sessions</summary>
+    public float CameraSpeed
+    {
+        get => RenderContext.CameraSpeed;
+        set
+        {
+            if (RenderContext.CameraSpeed == value) return;
+            RenderContext.CameraSpeed = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Whether time-based material effects move in the viewport (<see cref="Scene3D.MeshRenderContext.MaterialTimeTicks"/>)</summary>
+    public bool MaterialTimeTicks
+    {
+        get => RenderContext.MaterialTimeTicks;
+        set
+        {
+            if (RenderContext.MaterialTimeTicks == value) return;
+            RenderContext.MaterialTimeTicks = value;
+            OnPropertyChanged();
+        }
+    }
+
     private bool _isOrthographicView;
     public bool IsOrthographicView
     {
@@ -1362,10 +1398,12 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
             {
                 if (value)
                 {
+                    //clipped where the camera is, so the view from inside a room is of that room, not its ceiling
+                    float eyeHeight = RenderContext.Camera.EyePosition.Z;
                     RenderContext.Camera.SavePerspectiveState();
                     RenderContext.Camera.IsOrthographic = true;
                     var pos = RenderContext.Camera.Position;
-                    RenderContext.Camera.Position = new Vector3(pos.X, pos.Y, RenderContext.Camera.ZFar * 0.4f);
+                    PlaceOrthographicCamera(pos.X, pos.Y, eyeHeight);
                     float focusDepth = RenderContext.Camera.FocusDepth;
                     RenderContext.Camera.OrthoWidth = MathF.Max(focusDepth * 4f, 500f);
                 }
@@ -1373,6 +1411,7 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
                 {
                     RenderContext.Camera.IsOrthographic = false;
                     RenderContext.Camera.RestorePerspectiveState();
+                    OnPropertyChanged(nameof(TopDownClipHeight));
                 }
             }
         }
@@ -1380,12 +1419,23 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
 
     private void ResetUncommittedChanges_Click(object sender, RoutedEventArgs e)
     {
+        if (IsMaterialEditing)
+        {
+            MessageBox.Show(this, MaterialEditingRefusal, "Reset confirmation");
+            return;
+        }
         if (IsDirty && MessageBox.Show("Are you sure you want to reset uncommitted changes?", "Reset confirmation", MessageBoxButton.YesNo) is MessageBoxResult.Yes)
         {
+            var selectionReplacements = new Dictionary<ActorId, ActorId>();
             foreach (var file in OpenFiles)
             {
-                ReloadFile(file);
+                //(first, so what's reloaded is drawn without them; its material sessions' undo steps are orphaned with them)
+                DiscardMaterialsOf(file);
+                ReloadFile(file, selectionReplacements);
             }
+            UndoHistory.RemoveOrphaned();
+            PruneSelectionHistory(selectionReplacements);
+            ReleaseUnused();
         }
     }
 
@@ -1396,11 +1446,16 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
     #region Busy variables
 
     private bool _isBusy;
+    // Loading, Save As and preview refreshes can overlap, so the editor is busy until each has ended. (Package saves are tracked by SavingFiles)
+    private int _busyCount;
 
     public bool IsBusy
     {
         get => _isBusy;
-        set => SetProperty(ref _isBusy, value);
+        private set
+        {
+            if (SetProperty(ref _isBusy, value)) RefreshCommandStates();
+        }
     }
 
     private bool _isBusyTaskbar;
@@ -1419,45 +1474,48 @@ public partial class LevelEditor : NotifyPropertyChangedWindowBase, IActorEditor
         set => SetProperty(ref _busyText, value);
     }
 
+    /// <summary>
+    /// Marks the start of an operation the editor must wait for. Pair each call with <see cref="EndBusy"/>
+    /// </summary>
     public virtual void SetBusy(string text = null)
     {
-        BusyText = text;
-        IsBusy = true;
+        //a nested operation without its own text keeps its outer operation's
+        if (!IsBusy || text is not null) BusyText = text;
+        _busyCount++;
+        UpdateIsBusy();
     }
     public virtual void EndBusy()
     {
-        IsBusy = false;
+        if (_busyCount > 0) _busyCount--;
+        UpdateIsBusy();
+        //(once what ended it has finished)
+        if (pendingMaterialChoice is not null) Dispatcher.InvokeAsync(GiveChosenMaterial);
     }
 
-    public void HandleSaveStateChange(bool isSaving)
+    // Files whose packages are being saved. Tracked by file rather than counted, so that a save whose end is never reported
+    // (because its file was closed, and so stopped being a user of the package) can't leave the editor busy for good
+    private readonly HashSet<OpenLevelFile> SavingFiles = [];
+
+    public void HandleSaveStateChange(OpenLevelFile file, bool isSaving)
     {
-        if (isSaving)
+        if (!Dispatcher.CheckAccess())
         {
-            SetBusy("Saving");
+            Dispatcher.InvokeAsync(() => HandleSaveStateChange(file, isSaving));
+            return;
         }
-        else
+        if (isSaving ? SavingFiles.Add(file) : SavingFiles.Remove(file))
         {
-            EndBusy();
+            if (isSaving) BusyText = "Saving";
+            UpdateIsBusy();
         }
     }
+
+    private void StopTrackingSave(OpenLevelFile file)
+    {
+        if (SavingFiles.Remove(file)) UpdateIsBusy();
+    }
+
+    private void UpdateIsBusy() => IsBusy = _busyCount > 0 || SavingFiles.Count > 0;
 
     #endregion
-
-    private readonly struct RenderGuard : IDisposable
-    {
-        private readonly LevelEditor levelEditor;
-
-        public RenderGuard(LevelEditor levEd)
-        {
-            levelEditor = levEd;
-            levelEditor.SceneViewer.SetShouldRender(false);
-            levelEditor.SetBusy();
-        }
-
-        public readonly void Dispose()
-        {
-            levelEditor.SceneViewer.SetShouldRender(true);
-            levelEditor.EndBusy();
-        }
-    }
 }

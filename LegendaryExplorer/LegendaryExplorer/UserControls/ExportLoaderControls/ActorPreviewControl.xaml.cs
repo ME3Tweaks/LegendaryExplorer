@@ -2,7 +2,11 @@ using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using System;
+using System.Collections.Frozen;
+using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -15,6 +19,9 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
 
     private ActorProxy _actor;
     private bool _controlIsLoaded;
+    private bool _loadingShaders;
+    private bool _pendingEmptyCaches;
+    private bool _disposed;
 
     private bool _showWireframe;
     public bool ShowWireframe
@@ -34,12 +41,62 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
         set => SetProperty(ref _showCollision, value);
     }
 
+    // Load game shaders on a background thread so the UI doesn't stall on first load.
+    // OT/UDK materials don't queue shader loads and automatically fall back to LEX's shader.
+    private async void LoadGameShaders()
+    {
+        if (_disposed || _loadingShaders || !RenderContext.HasPendingGameShaderLoads)
+        {
+            return;
+        }
+        _loadingShaders = true;
+        IsBusy = true;
+        BusyText = "Loading game shaders...";
+        try
+        {
+            await Task.Run(() => RenderContext.LoadPendingGameShaders()).ConfigureAwait(true);
+        }
+        catch (Exception e)
+        {
+            //materials that failed to load will be retried, and fall back to LEX's shader, when rendered
+            Debug.WriteLine($"Failed to load game shaders: {e}");
+        }
+        finally
+        {
+            _loadingShaders = false;
+            IsBusy = false;
+        }
+        if (_disposed)
+        {
+            return;
+        }
+        if (_pendingEmptyCaches)
+        {
+            _pendingEmptyCaches = false;
+            if (_actor is null)
+            {
+                RenderContext.EmptyCaches();
+                return;
+            }
+        }
+        if (RenderContext.HasPendingGameShaderLoads)
+        {
+            LoadGameShaders();
+        }
+    }
+
+    private readonly Action<RenderPass> renderActor;
+
     public ActorPreviewControl() : base("Actor Preview")
     {
+        renderActor = pass => _actor?.Render(RenderContext, pass);
         DataContext = this;
         InitializeComponent();
         SceneViewer.Context = RenderContext;
+        RenderContext.UseGameShaders = true;
         RenderContext.Camera.FirstPerson = false;
+        //this previews a single actor, so show it even if it's hidden in game
+        RenderContext.ShowHidden = true;
         SceneViewer.Loaded += SceneViewer_Loaded;
         SceneViewer.Unloaded += SceneViewer_Unloaded;
     }
@@ -56,7 +113,6 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
         }
 
         _controlIsLoaded = true;
-        RenderContext.UpdateScene += OnUpdateScene;
         RenderContext.RenderScene += OnRenderScene;
         if (Parent is TabItem { Parent: TabControl tc })
             tc.SelectionChanged += HostingTabSelectionChanged;
@@ -77,23 +133,26 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
         }
     }
 
-    private void OnUpdateScene(object sender, float deltaTime)
-    {
-        _actor?.UpdateScene(RenderContext, deltaTime);
-    }
-
     private void OnRenderScene(object sender, EventArgs e)
     {
+        if (_loadingShaders)
+        {
+            return;
+        }
         Span<RenderPass> passes = ShowCollision
-            ? [RenderPass.Base, RenderPass.Hair, RenderPass.Collision]
-            : [RenderPass.Base, RenderPass.Hair];
-        foreach (RenderPass pass in passes)
-            _actor?.Render(RenderContext, pass);
+            ? [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent, RenderPass.Collision]
+            : [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent];
+        RenderContext.RenderPasses(passes, renderActor);
         RenderContext.DrawUI();
     }
 
+    /// <summary>
+    /// Actor classes the level editor shows, but that have no useful standalone preview (lights are icons; spline lofts need their connected points)
+    /// </summary>
+    private static readonly FrozenSet<string> ExcludedClasses = new[] { "Light", "SplineLoftActor" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     public override bool CanParse(ExportEntry exportEntry) =>
-        !exportEntry.IsDefaultObject && ActorProxy.CanCreate(exportEntry);
+        !exportEntry.IsDefaultObject && ActorProxy.CanCreate(exportEntry) && !exportEntry.IsA(ExcludedClasses);
 
     public override void LoadExport(ExportEntry exportEntry)
     {
@@ -127,17 +186,26 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
             RenderContext.ErrorText = ex.FlattenException();
         }
         IsBusy = false;
+
+        LoadGameShaders();
     }
 
     public override void UnloadExport()
     {
         if (_actor is not null)
         {
-            RenderContext.UnloadActors([_actor]);
+            RenderContext.RemoveActors([_actor]);
             _actor.Dispose();
             _actor = null;
         }
-        RenderContext.EmptyCaches();
+        if (_loadingShaders)
+        {
+            _pendingEmptyCaches = true;
+        }
+        else
+        {
+            RenderContext.EmptyCaches();
+        }
         CurrentLoadedExport = null;
     }
 
@@ -146,7 +214,7 @@ public partial class ActorPreviewControl : ExportLoaderControl, IActorEditorCont
 
     public override void Dispose()
     {
-        RenderContext.UpdateScene -= OnUpdateScene;
+        _disposed = true;
         RenderContext.RenderScene -= OnRenderScene;
         _actor?.Dispose();
         _actor = null;

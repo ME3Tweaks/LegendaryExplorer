@@ -18,121 +18,50 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:Xceed.Wpf.Toolkit"
                     xmlns:conv="clr-namespace:Xceed.Wpf.Toolkit.Core.Converters"
-                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
-                    xmlns:chrome="clr-namespace:Xceed.Wpf.Toolkit.Chromes">
-
-  <ResourceDictionary.MergedDictionaries>
-    <ResourceDictionary Source="..\..\Themes\Generic\Common.xaml" />
-    <ResourceDictionary Source="..\..\Themes\Generic\Glyphs.xaml" />
-  </ResourceDictionary.MergedDictionaries>
-
-  <SolidColorBrush x:Key="ButtonHover"
-                   Color="#C2E0FF" />
-  <SolidColorBrush x:Key="ButtonHoverBorder"
-                   Color="#3399FF" />
-  <SolidColorBrush x:Key="ButtonChecked"
-                   Color="#E6F0FA" />
-  <SolidColorBrush x:Key="ButtonPressed"
-                   Color="#99CCFF" />
-  <SolidColorBrush x:Key="ButtonPressedBorder"
-                   Color="#3399FF" />
-
-  <!-- =============================================================================== -->
-  <!-- ColorPicker                                                                     -->
-  <!-- =============================================================================== -->
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
   <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
   <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
   <conv:ColorToSolidColorBrushConverter x:Key="ColorToSolidColorBrushConverter" />
-  <conv:AdditionConverter x:Key="AdditionConverter" />
-  <conv:ColorModeToTabItemSelectedConverter x:Key="ColorModeToTabItemSelectedConverter" />
+  <conv:ColorPreviewBrushConverter x:Key="ColorPreviewBrushConverter" />
+  <conv:EnumEqualityConverter x:Key="EnumEqualityConverter" />
 
-  <LinearGradientBrush x:Key="ColorPickerDarkBorderBrush"
-                       EndPoint="0.5,1"
-                       StartPoint="0.5,0">
-    <GradientStop Color="#FFA3AEB9"
-                  Offset="0" />
-    <GradientStop Color="#FF8399A9"
-                  Offset="0.375" />
-    <GradientStop Color="#FF718597"
-                  Offset="0.375" />
-    <GradientStop Color="#FF617584"
-                  Offset="1" />
-  </LinearGradientBrush>
-
-  <LinearGradientBrush x:Key="PopupBackgroundBrush"
-                       StartPoint="0,0"
-                       EndPoint="0,1">
-    <LinearGradientBrush.GradientStops>
-      <GradientStopCollection>
-        <GradientStop Offset="0"
-                      Color="#FFffffff" />
-        <GradientStop Offset="1"
-                      Color="#FFE8EBED" />
-      </GradientStopCollection>
-    </LinearGradientBrush.GradientStops>
-  </LinearGradientBrush>
-
-  <Style x:Key="ColorItemContainerStyle"
-         TargetType="{x:Type ListBoxItem}">
-    <Setter Property="ToolTip"
-            Value="{Binding Name}" />
+  <!-- Swatch item container -->
+  <Style x:Key="ColorItemContainerStyle" TargetType="{x:Type ListBoxItem}">
+    <Setter Property="ToolTip" Value="{Binding Name}" />
+    <Setter Property="Padding" Value="1" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type ListBoxItem}">
-          <Grid x:Name="mainGrid"
-                ToolTip="{Binding Name}">
-            <Grid.Resources>
+          <Border x:Name="Bd"
+                  BorderThickness="1.5"
+                  CornerRadius="2"
+                  Background="Transparent"
+                  BorderBrush="Transparent"
+                  Padding="1"
+                  ToolTip="{Binding Name}">
+            <Border.Resources>
               <Style TargetType="ToolTip">
                 <Style.Triggers>
-                  <Trigger Property="Content"
-                           Value="{x:Static sys:String.Empty}">
-                    <Setter Property="Visibility"
-                            Value="Collapsed" />
+                  <Trigger Property="Content" Value="{x:Static sys:String.Empty}">
+                    <Setter Property="Visibility" Value="Collapsed" />
                   </Trigger>
                 </Style.Triggers>
               </Style>
-            </Grid.Resources>
-            <ContentPresenter HorizontalAlignment="Center"
-                              VerticalAlignment="Center" />
-            <Border BorderThickness="1"
-                    Background="Transparent"
-                    BorderBrush="Transparent"
-                    x:Name="_outerBorder"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch">
-              <Border Background="Transparent"
-                      BorderThickness="1"
-                      BorderBrush="Transparent"
-                      x:Name="_innerBorder"
-                      HorizontalAlignment="Stretch"
-                      VerticalAlignment="Stretch" />
-            </Border>
-          </Grid>
+            </Border.Resources>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver"
-                     Value="True">
-              <Setter TargetName="_outerBorder"
-                      Property="BorderBrush"
-                      Value="#FFFF0000" />
-              <Setter TargetName="_innerBorder"
-                      Property="BorderBrush"
-                      Value="#FFFFFF00" />
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
             </Trigger>
-            <Trigger Property="IsSelected"
-                     Value="True">
-              <Setter TargetName="_outerBorder"
-                      Property="BorderBrush"
-                      Value="#FFFF0000" />
-              <Setter TargetName="_innerBorder"
-                      Property="BorderBrush"
-                      Value="#FFFFFF00" />
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
             </Trigger>
-            <DataTrigger Binding="{Binding DisplayColorTooltip, RelativeSource={RelativeSource AncestorType={x:Type local:ColorPicker}}}"
-                         Value="False">
-              <Setter Property="ToolTip"
-                      Value="{x:Static sys:String.Empty}"
-                      TargetName="mainGrid" />
+            <DataTrigger Binding="{Binding DisplayColorTooltip, RelativeSource={RelativeSource AncestorType={x:Type local:ColorPicker}}}" Value="False">
+              <Setter TargetName="Bd" Property="ToolTip" Value="{x:Static sys:String.Empty}" />
             </DataTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -141,79 +70,74 @@
   </Style>
 
   <DataTemplate x:Key="ColorItemTemplate">
-    <Grid>
-      <Border Background="{StaticResource CheckerBrush}"
-              BorderBrush="Black"
-              BorderThickness="1"
-              Margin="2,2,2,2">
-        <Rectangle Width="14"
-                   Height="14">
-          <Rectangle.Style>
-            <Style TargetType="Rectangle">
-              <Setter Property="Fill"
-                      Value="{Binding Color, Converter={StaticResource ColorToSolidColorBrushConverter}}" />
-            </Style>
-          </Rectangle.Style>
-        </Rectangle>
-      </Border>
-    </Grid>
+    <Border Background="{Binding CheckerBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+            BorderBrush="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+            BorderThickness="1"
+            CornerRadius="2"
+            ClipToBounds="True">
+      <Rectangle Width="15" Height="15">
+        <Rectangle.Fill>
+          <MultiBinding Converter="{StaticResource ColorPreviewBrushConverter}">
+            <Binding Path="Color" />
+            <Binding Path="Kind" RelativeSource="{RelativeSource AncestorType=local:ColorPicker}" />
+            <Binding Path="UseSrgbPreview" RelativeSource="{RelativeSource AncestorType=local:ColorPicker}" />
+          </MultiBinding>
+        </Rectangle.Fill>
+      </Rectangle>
+    </Border>
   </DataTemplate>
 
-  <Style x:Key="ColorPickerToggleButtonStyle"
-         TargetType="ToggleButton">
+  <Style x:Key="ColorListStyle" TargetType="ListBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ItemsPanel">
+      <Setter.Value>
+        <ItemsPanelTemplate>
+          <WrapPanel IsItemsHost="True" />
+        </ItemsPanelTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="ItemContainerStyle" Value="{StaticResource ColorItemContainerStyle}" />
+    <Setter Property="ItemTemplate" Value="{StaticResource ColorItemTemplate}" />
+    <Setter Property="SelectionMode" Value="Single" />
+  </Style>
+
+  <Style x:Key="CompactSwatchStripStyle" TargetType="ListBox" BasedOn="{StaticResource ColorListStyle}">
+    <Setter Property="MinHeight" Value="21" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+  </Style>
+
+  <!-- Compact "+" pin button -->
+  <Style x:Key="ColorPickerSmallButtonStyle" TargetType="Button">
+    <Setter Property="Width" Value="19" />
+    <Setter Property="Height" Value="19" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Background" Value="{Binding ControlBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+    <Setter Property="BorderBrush" Value="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
     <Setter Property="Template">
       <Setter.Value>
-        <ControlTemplate TargetType="ToggleButton">
-          <Grid SnapsToDevicePixels="True">
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-
-              <Border Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}"
-                      Padding="{TemplateBinding Padding}"
-                      SnapsToDevicePixels="True">
-                <ContentPresenter Content="{TemplateBinding Content}"
-                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                  ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
-                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
-              </Border>
-
-              <chrome:ButtonChrome x:Name="ToggleButtonChrome"
-                                   Grid.Column="1"
-                                   CornerRadius="0,2.75,2.75,0"
-                                   Visibility="{Binding ShowDropDownButton, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=local:ColorPicker}, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                   RenderChecked="{Binding IsOpen, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=local:ColorPicker}}"
-                                   RenderEnabled="{Binding IsEnabled, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=local:ColorPicker}}"
-                                   RenderMouseOver="{TemplateBinding IsMouseOver}"
-                                   RenderPressed="{TemplateBinding IsPressed}">
-
-                <Grid x:Name="arrowGlyph"
-                      IsHitTestVisible="False"
-                      Grid.Column="1"
-                      Margin="5">
-                  <Path x:Name="Arrow"
-                        Width="9"
-                        Height="5"
-                        Data="{StaticResource DownArrowGeometry}"
-                        Fill="#FF000000"
-                        Margin="0,1,0,0" />
-                </Grid>
-              </chrome:ButtonChrome>
-            </Grid>
-
-          </Grid>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
+          </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsEnabled"
-                     Value="False">
-              <Setter Property="Fill"
-                      TargetName="Arrow"
-                      Value="#AFAFAF" />
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlHoverBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{Binding ControlPressedBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -221,128 +145,159 @@
     </Setter>
   </Style>
 
-  <Style x:Key="ColorDisplayStyle"
-         TargetType="ContentControl">
-    <Setter Property="Focusable"
-            Value="False" />
+  <!-- Swatch preview box (shows checkerboard, normalized color fill, and HDR pill when overbright) -->
+  <Style x:Key="ColorDisplayStyle" TargetType="ContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
     <Setter Property="ContentTemplate">
       <Setter.Value>
         <DataTemplate>
-          <Border Background="{StaticResource CheckerBrush}">
-            <Rectangle Fill="{Binding SelectedColor, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=local:ColorPicker}, Converter={StaticResource ColorToSolidColorBrushConverter}}" />
+          <Border x:Name="SwatchBorder"
+                  MinHeight="14"
+                  Background="{Binding CheckerBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+                  BorderBrush="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  ClipToBounds="True">
+            <Grid>
+              <Rectangle Fill="{Binding PreviewColorBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+              <Border Background="#B8000000"
+                      CornerRadius="2"
+                      Padding="3,0"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Margin="2"
+                      Visibility="{Binding IsCurrentColorHdr, RelativeSource={RelativeSource AncestorType=local:ColorPicker}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="HDR" Foreground="White" FontSize="8" FontWeight="Bold" />
+              </Border>
+            </Grid>
           </Border>
         </DataTemplate>
       </Setter.Value>
     </Setter>
     <Style.Triggers>
-      <DataTrigger Binding="{Binding SelectedColor, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=local:ColorPicker}}"
-                   Value="{x:Null}">
-        <Setter Property="Visibility"
-                Value="Collapsed" />
+      <DataTrigger Binding="{Binding SelectedColor, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" Value="{x:Null}">
+        <Setter Property="Visibility" Value="Collapsed" />
       </DataTrigger>
     </Style.Triggers>
   </Style>
 
-  <Style x:Key="ColorListStyle"
-         TargetType="ListBox">
-    <Setter Property="Background"
-            Value="Transparent" />
-    <Setter Property="BorderThickness"
-            Value="0" />
-    <Setter Property="MaxHeight"
-            Value="500" />
-    <!-- ConverterParameter is margin/Padding from Popup-->
-    <Setter Property="Width"
-            Value="{Binding MaxDropDownWidth, RelativeSource={RelativeSource AncestorType={x:Type local:ColorPicker}}, Converter={StaticResource AdditionConverter}, ConverterParameter=-18}" />
-    <Setter Property="ItemsPanel">
+  <!-- ToggleButton chrome (fully theme-aware, no hardcoded ButtonChrome gradients) -->
+  <Style x:Key="ColorPickerToggleButtonStyle" TargetType="ToggleButton">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
       <Setter.Value>
-        <ItemsPanelTemplate>
-          <WrapPanel Width="{Binding ActualWidth, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType=ListBox}, Converter={StaticResource AdditionConverter}, ConverterParameter=-4}" />
-        </ItemsPanelTemplate>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="OuterBorder"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="2"
+                  SnapsToDevicePixels="True">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <ContentPresenter Grid.Column="0"
+                                Margin="{TemplateBinding Padding}"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+
+              <Border x:Name="ArrowChrome"
+                      Grid.Column="1"
+                      Width="18"
+                      Background="Transparent"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="1,0,0,0"
+                      Visibility="{Binding ShowDropDownButton, RelativeSource={RelativeSource AncestorType=local:ColorPicker}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Path x:Name="Arrow"
+                      Width="8"
+                      Height="4"
+                      Data="M0,0 L4,4 L8,0"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+                      StrokeThickness="1.4"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+              </Border>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="OuterBorder" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+              <Setter TargetName="ArrowChrome" Property="Background" Value="{Binding ControlHoverBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="OuterBorder" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+              <Setter TargetName="ArrowChrome" Property="Background" Value="{Binding ControlPressedBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
       </Setter.Value>
     </Setter>
-    <Setter Property="ItemContainerStyle"
-            Value="{StaticResource ColorItemContainerStyle}" />
-    <Setter Property="ItemTemplate"
-            Value="{StaticResource ColorItemTemplate}" />
-    <Setter Property="SelectionMode"
-            Value="Single" />
   </Style>
 
-  <ControlTemplate x:Key="TabItemTemplate"
-                   TargetType="{x:Type local:ColorPickerTabItem}">
-    <Grid x:Name="templateRoot"
-          SnapsToDevicePixels="true">
-      <Border x:Name="mainBorder"
-              BorderBrush="{TemplateBinding BorderBrush}"
-              BorderThickness="1,1,1,0"
-              Background="{TemplateBinding Background}"
-              Margin="0">
-        <Border x:Name="innerBorder"
-                BorderBrush="#ACACAC"
-                BorderThickness="1,1,1,0"
-                Background="{TemplateBinding Background}"
-                Margin="-1"
-                Opacity="0" />
-      </Border>
+  <!-- Modern flat tab item template -->
+  <ControlTemplate x:Key="TabItemTemplate" TargetType="{x:Type local:ColorPickerTabItem}">
+    <Border x:Name="mainBorder"
+            BorderBrush="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+            BorderThickness="1,1,1,0"
+            CornerRadius="3,3,0,0"
+            Background="{TemplateBinding Background}"
+            Margin="0,0,2,0"
+            Padding="10,4"
+            Cursor="Hand">
       <ContentPresenter x:Name="contentPresenter"
                         ContentSource="Header"
                         Focusable="False"
-                        HorizontalAlignment="{Binding HorizontalContentAlignment, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
-                        Margin="{TemplateBinding Padding}"
                         RecognizesAccessKey="True"
-                        SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
-                        VerticalAlignment="{Binding VerticalContentAlignment, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}" />
-    </Grid>
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+    </Border>
     <ControlTemplate.Triggers>
-      <MultiDataTrigger>
-        <MultiDataTrigger.Conditions>
-          <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}"
-                     Value="true" />
-        </MultiDataTrigger.Conditions>
-        <Setter Property="Panel.ZIndex"
-                Value="1" />
-        <Setter Property="Margin"
-                Value="-2,-2,-2,0" />
-        <Setter Property="Opacity"
-                TargetName="innerBorder"
-                Value="1" />
-      </MultiDataTrigger>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="mainBorder" Property="Background" Value="{Binding ControlHoverBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+      </Trigger>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter TargetName="mainBorder" Property="Background" Value="{Binding DropDownBackground, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+        <Setter TargetName="mainBorder" Property="BorderBrush" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+        <Setter TargetName="mainBorder" Property="BorderThickness" Value="1,2,1,0" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
 
-  <Style TargetType="{x:Type local:ColorPicker}">
-    <Setter Property="Background"
-            Value="White" />
-    <Setter Property="BorderBrush"
-            Value="{StaticResource ColorPickerDarkBorderBrush}" />
-    <Setter Property="BorderThickness"
-            Value="1,1,0,1" />
-    <Setter Property="ButtonStyle"
-            Value="{StaticResource ColorPickerToggleButtonStyle}" />
-    <Setter Property="IsTabStop"
-            Value="False" />
-    <Setter Property="HorizontalContentAlignment"
-            Value="Stretch" />
-    <Setter Property="VerticalContentAlignment"
-            Value="Center" />
-    <Setter Property="MaxDropDownWidth"
-            Value="350" />
-    <Setter Property="HeaderBackground"
-            Value="AliceBlue" />
-    <Setter Property="DropDownBackground">
-      <Setter.Value>
-        <LinearGradientBrush EndPoint="0.5,1"
-                             StartPoint="0.5,0">
-          <GradientStop Color="#FFFAFBFB"
-                        Offset="0" />
-          <GradientStop Color="#FFF4F4F4"
-                        Offset="1" />
-        </LinearGradientBrush>
-      </Setter.Value>
-    </Setter>
-    <Setter Property="TabBackground"
-            Value="#FFF0F0F0" />
+  <!-- =============================================================================== -->
+  <!-- ColorPicker                                                                     -->
+  <!-- =============================================================================== -->
+
+  <Style x:Key="ColorPicker" TargetType="{x:Type local:ColorPicker}">
+    <Setter Property="Background" Value="#FFFFFFFF" />
+    <Setter Property="Foreground" Value="#FF1E1E1E" />
+    <Setter Property="BorderBrush" Value="#FFB8C0C8" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="ButtonStyle" Value="{StaticResource ColorPickerToggleButtonStyle}" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="MaxDropDownWidth" Value="320" />
+    <Setter Property="HeaderBackground" Value="#FFECEFF2" />
+    <Setter Property="HeaderForeground" Value="#FF4A4F55" />
+    <Setter Property="DropDownBackground" Value="#FFF8F9FA" />
+    <Setter Property="TabBackground" Value="#FFEAECEF" />
+    <Setter Property="TabForeground" Value="#FF1E1E1E" />
+    <!-- The brushes the drop-down's canvas inherits from the picker (ControlBackground and the rest) default as ColorCanvas
+         registers them: a setter here would also block an ancestor's values from being inherited -->
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type local:ColorPicker}">
@@ -360,192 +315,216 @@
                           IsHitTestVisible="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource InverseBoolConverter}}"
                           Style="{TemplateBinding ButtonStyle}">
               <Grid Margin="2">
-                <ContentControl x:Name="ColorOnly"
-                                Style="{StaticResource ColorDisplayStyle}" />
+                <ContentControl x:Name="ColorOnly" Style="{StaticResource ColorDisplayStyle}" />
 
-                <Border x:Name="ColorAndName"
-                        Background="White"
-                        Visibility="Hidden">
-                  <StackPanel Orientation="Horizontal">
-                    <ContentControl HorizontalAlignment="Left"
-                                    Width="20"
-                                    Margin="2,1,4,1"
-                                    Style="{StaticResource ColorDisplayStyle}"
-                                    BorderThickness="1"
-                                    BorderBrush="#FFC9CACA" />
-                    <TextBlock Text="{Binding SelectedColorText, RelativeSource={RelativeSource TemplatedParent}}"
-                               VerticalAlignment="Center" >
-                    </TextBlock>
-                  </StackPanel>
-                </Border>
+                <Grid x:Name="ColorAndName" Visibility="Collapsed">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <ContentControl Grid.Column="0"
+                                  Width="22"
+                                  Margin="0,0,5,0"
+                                  Style="{StaticResource ColorDisplayStyle}" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding SelectedColorText, RelativeSource={RelativeSource TemplatedParent}}"
+                             Foreground="{TemplateBinding Foreground}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                </Grid>
               </Grid>
             </ToggleButton>
 
             <Popup x:Name="PART_ColorPickerPalettePopup"
-                   VerticalAlignment="Bottom"
-                   IsOpen="{Binding ElementName=PART_ColorPickerToggleButton, Path=IsChecked}"
+                   Placement="Bottom"
+                   IsOpen="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                    StaysOpen="False"
                    AllowsTransparency="True"
                    Focusable="False"
-                   HorizontalOffset="1"
-                   VerticalOffset="1"
-                   PopupAnimation="Slide"
+                   HorizontalOffset="0"
+                   VerticalOffset="2"
+                   PopupAnimation="Fade"
                    ToolTip="{x:Static sys:String.Empty}"
                    Width="{TemplateBinding MaxDropDownWidth}">
               <Popup.Resources>
                 <Style TargetType="ToolTip">
                   <Style.Triggers>
-                    <Trigger Property="Content"
-                             Value="{x:Static sys:String.Empty}">
-                      <Setter Property="Visibility"
-                              Value="Collapsed" />
+                    <Trigger Property="Content" Value="{x:Static sys:String.Empty}">
+                      <Setter Property="Visibility" Value="Collapsed" />
                     </Trigger>
                   </Style.Triggers>
                 </Style>
               </Popup.Resources>
-              <Border BorderThickness="1"
+
+              <Border Margin="0,0,6,6"
+                      CornerRadius="5"
+                      BorderThickness="1"
                       Background="{TemplateBinding DropDownBackground}"
-                      BorderBrush="{StaticResource ColorPickerDarkBorderBrush}"
-                      Padding="3">
+                      BorderBrush="{TemplateBinding ControlBorderBrush}"
+                      Padding="4">
+                <Border.Effect>
+                  <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.32" Color="Black" />
+                </Border.Effect>
+
                 <TabControl x:Name="ColorPickerTabControl"
                             Background="Transparent"
-                            SelectedIndex="{Binding ColorMode, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource ColorModeToTabItemSelectedConverter}}">
-                  <local:ColorPickerTabItem x:Name="StandardTabItem"
-                                            Header="{Binding StandardTabHeader, RelativeSource={RelativeSource TemplatedParent}}"
-                                            Background="{TemplateBinding TabBackground}"
-                                            Foreground="{TemplateBinding TabForeground}"
-                                            Template="{StaticResource TabItemTemplate}">
-                    <Grid x:Name="_colorPaletteHost"
-                          Margin="4">
-                      <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                      </Grid.RowDefinitions>
+                            BorderThickness="0"
+                            Padding="0">
+                  <TabControl.Template>
+                    <ControlTemplate TargetType="TabControl">
+                      <DockPanel>
+                        <TabPanel x:Name="HeaderPanel"
+                                  DockPanel.Dock="Top"
+                                  IsItemsHost="True"
+                                  Margin="2,0,2,0" />
+                        <Border BorderBrush="{Binding ControlBorderBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}"
+                                BorderThickness="0,1,0,0"
+                                Background="Transparent">
+                          <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+                        </Border>
+                      </DockPanel>
+                    </ControlTemplate>
+                  </TabControl.Template>
 
-                      <!-- Available Colors -->
-                      <Grid Grid.Row="1"
-                            Visibility="{TemplateBinding ShowAvailableColors, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Grid>
-                          <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition />
-                          </Grid.RowDefinitions>
-                          <TextBlock Text="{TemplateBinding AvailableColorsHeader}"
-                                     Background="{TemplateBinding HeaderBackground}"
-                                     Foreground="{TemplateBinding HeaderForeground}"
-                                     Padding="2"
-                                     Margin="0,0,0,1" >
-                          </TextBlock>
-                          <ListBox x:Name="PART_AvailableColors"
-                                   Grid.Row="1"
-                                   ItemsSource="{Binding AvailableColors, RelativeSource={RelativeSource TemplatedParent}}"
-                                   Style="{StaticResource ColorListStyle}" >
-                          </ListBox>
-                        </Grid>
-                      </Grid>
-
-                      <!-- Standard Colors-->
-                      <Grid Grid.Row="2"
-                            Visibility="{TemplateBinding ShowStandardColors, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Grid>
-                          <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                          </Grid.RowDefinitions>
-                          <TextBlock Text="{TemplateBinding StandardColorsHeader}"
-                                     Background="{TemplateBinding HeaderBackground}"
-                                     Foreground="{TemplateBinding HeaderForeground}"
-                                     Padding="2"
-                                     Margin="0,1,0,1" >
-                          </TextBlock>
-                          <ListBox x:Name="PART_StandardColors"
-                                   Grid.Row="1"
-                                   ItemsSource="{Binding StandardColors, RelativeSource={RelativeSource TemplatedParent}}"
-                                   Style="{StaticResource ColorListStyle}" >
-                          </ListBox>
-                        </Grid>
-                      </Grid>
-
-                      <!-- Recent Colors-->
-                      <Grid Grid.Row="3"
-                            Margin="0,1,0,1"
-                            Visibility="{TemplateBinding ShowRecentColors, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Grid>
-                          <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="22" />
-                          </Grid.RowDefinitions>
-                          <TextBlock Text="{TemplateBinding RecentColorsHeader}"
-                                     Background="{TemplateBinding HeaderBackground}"
-                                     Foreground="{TemplateBinding HeaderForeground}"
-                                     Padding="2"
-                                     Margin="0,1,0,1" >
-                          </TextBlock>
-                          <ListBox x:Name="PART_RecentColors"
-                                   Grid.Row="1"
-                                   ItemsSource="{Binding RecentColors, RelativeSource={RelativeSource TemplatedParent}}"
-                                   Style="{StaticResource ColorListStyle}" >
-                          </ListBox>
-                        </Grid>
-                      </Grid>
-                    </Grid>
-                  </local:ColorPickerTabItem>
+                  <!-- Tab 0: Primary Modern ColorCanvas + Inline Pinned & Recent Swatches -->
                   <local:ColorPickerTabItem x:Name="AdvancedTabItem"
                                             Header="{Binding AdvancedTabHeader, RelativeSource={RelativeSource TemplatedParent}}"
+                                            IsSelected="{Binding ColorMode, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay, Converter={StaticResource EnumEqualityConverter}, ConverterParameter={x:Static local:ColorMode.ColorCanvas}}"
                                             Background="{TemplateBinding TabBackground}"
                                             Foreground="{TemplateBinding TabForeground}"
                                             Template="{StaticResource TabItemTemplate}">
-                    <!-- ColorCanvas -->
-                    <!-- ConverterParameter is margin/Padding from Popup-->
-                    <Grid x:Name="_colorCanvasHost"
-                          Width="{Binding MaxDropDownWidth, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource AdditionConverter}, ConverterParameter=-18}">
-                      <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                                    VerticalScrollBarVisibility="Hidden">
-                        <local:ColorCanvas Background="Transparent"
-                                           BorderThickness="0"
-                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"
-                                           UsingAlphaChannel="{Binding UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}}"
-                                           SelectedColor="{Binding SelectedColor, RelativeSource={RelativeSource TemplatedParent}}" />
-                      </ScrollViewer>
-                    </Grid>
+                    <StackPanel>
+                      <local:ColorCanvas x:Name="PART_ColorCanvas"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="{TemplateBinding TabForeground}"
+                                         OriginalColor="{Binding InitialColor, RelativeSource={RelativeSource TemplatedParent}}"
+                                         UsingAlphaChannel="{Binding UsingAlphaChannel, RelativeSource={RelativeSource TemplatedParent}}"
+                                         Kind="{Binding Kind, RelativeSource={RelativeSource TemplatedParent}}"
+                                         UseSrgbPreview="{Binding UseSrgbPreview, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                         ShowEyedropper="{Binding ShowEyedropper, RelativeSource={RelativeSource TemplatedParent}}"
+                                         SelectedColor="{Binding SelectedColor, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+
+                      <!-- Inline Pinned Colors Strip -->
+                      <Border Margin="6,0,6,4"
+                              Padding="0,5,0,0"
+                              BorderBrush="{TemplateBinding ControlBorderBrush}"
+                              BorderThickness="0,1,0,0"
+                              Visibility="{TemplateBinding ShowPinnedColors, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <DockPanel>
+                          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                            <TextBlock Text="Pinned"
+                                       FontSize="10"
+                                       Foreground="{TemplateBinding SecondaryForeground}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,5,0" />
+                            <Button x:Name="PART_PinColorButton"
+                                    Content="+"
+                                    Style="{StaticResource ColorPickerSmallButtonStyle}"
+                                    ToolTip="Pin current color (right-click any pinned swatch to remove)" />
+                          </StackPanel>
+                          <ListBox x:Name="PART_PinnedColors"
+                                   ItemsSource="{Binding PinnedColors, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Style="{StaticResource CompactSwatchStripStyle}" />
+                        </DockPanel>
+                      </Border>
+
+                      <!-- Inline Recent Colors Strip -->
+                      <Border Margin="6,0,6,4"
+                              Padding="0,4,0,0"
+                              BorderBrush="{TemplateBinding ControlBorderBrush}"
+                              BorderThickness="0,1,0,0"
+                              Visibility="{TemplateBinding ShowRecentColors, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Left"
+                                     Text="{TemplateBinding RecentColorsHeader}"
+                                     FontSize="10"
+                                     Foreground="{TemplateBinding SecondaryForeground}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,8,0" />
+                          <ListBox x:Name="PART_InlineRecentColors"
+                                   ItemsSource="{Binding RecentColors, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Style="{StaticResource CompactSwatchStripStyle}" />
+                        </DockPanel>
+                      </Border>
+                    </StackPanel>
+                  </local:ColorPickerTabItem>
+
+                  <!-- Tab 1: Standard & Named Color Swatches Palette -->
+                  <local:ColorPickerTabItem x:Name="StandardTabItem"
+                                            Header="{Binding StandardTabHeader, RelativeSource={RelativeSource TemplatedParent}}"
+                                            IsSelected="{Binding ColorMode, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay, Converter={StaticResource EnumEqualityConverter}, ConverterParameter={x:Static local:ColorMode.ColorPalette}}"
+                                            Background="{TemplateBinding TabBackground}"
+                                            Foreground="{TemplateBinding TabForeground}"
+                                            Template="{StaticResource TabItemTemplate}">
+                    <StackPanel Margin="6">
+                      <!-- Standard Colors -->
+                      <StackPanel Visibility="{TemplateBinding ShowStandardColors, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,6">
+                        <TextBlock Text="{TemplateBinding StandardColorsHeader}"
+                                   Background="{TemplateBinding HeaderBackground}"
+                                   Foreground="{TemplateBinding HeaderForeground}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Padding="4,2"
+                                   Margin="0,0,0,3" />
+                        <ListBox x:Name="PART_StandardColors"
+                                 ItemsSource="{Binding StandardColors, RelativeSource={RelativeSource TemplatedParent}}"
+                                 Style="{StaticResource ColorListStyle}" />
+                      </StackPanel>
+
+                      <!-- Available / Named Colors -->
+                      <StackPanel Visibility="{TemplateBinding ShowAvailableColors, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,6">
+                        <TextBlock Text="{TemplateBinding AvailableColorsHeader}"
+                                   Background="{TemplateBinding HeaderBackground}"
+                                   Foreground="{TemplateBinding HeaderForeground}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Padding="4,2"
+                                   Margin="0,0,0,3" />
+                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                          <ListBox x:Name="PART_AvailableColors"
+                                   ItemsSource="{Binding AvailableColors, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Style="{StaticResource ColorListStyle}" />
+                        </ScrollViewer>
+                      </StackPanel>
+
+                      <!-- Recent Colors -->
+                      <StackPanel Visibility="{TemplateBinding ShowRecentColors, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{TemplateBinding RecentColorsHeader}"
+                                   Background="{TemplateBinding HeaderBackground}"
+                                   Foreground="{TemplateBinding HeaderForeground}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Padding="4,2"
+                                   Margin="0,0,0,3" />
+                        <ListBox x:Name="PART_RecentColors"
+                                 ItemsSource="{Binding RecentColors, RelativeSource={RelativeSource TemplatedParent}}"
+                                 Style="{StaticResource ColorListStyle}" />
+                      </StackPanel>
+                    </StackPanel>
                   </local:ColorPickerTabItem>
                 </TabControl>
               </Border>
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="DisplayColorAndName"
-                     Value="True">
-              <Setter TargetName="ColorOnly"
-                      Property="Visibility"
-                      Value="Collapsed" />
-              <Setter TargetName="ColorAndName"
-                      Property="Visibility"
-                      Value="Visible" />
+            <Trigger Property="DisplayColorAndName" Value="True">
+              <Setter TargetName="ColorOnly" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="ColorAndName" Property="Visibility" Value="Visible" />
             </Trigger>
-
-            <Trigger Property="ShowTabHeaders"
-                     Value="False">
-              <Setter Property="Visibility"
-                      Value="Collapsed"
-                      TargetName="StandardTabItem" />
-              <Setter Property="Visibility"
-                      Value="Collapsed"
-                      TargetName="AdvancedTabItem" />
+            <Trigger Property="ShowTabHeaders" Value="False">
+              <Setter TargetName="StandardTabItem" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="AdvancedTabItem" Property="Visibility" Value="Collapsed" />
             </Trigger>
-
-            <Trigger Property="ShowDropDownButton"
-                     Value="False">
-              <Setter Property="BorderThickness"
-                      Value="1" />
+            <Trigger Property="ShowDropDownButton" Value="False">
+              <Setter Property="BorderThickness" Value="1" />
             </Trigger>
-
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
   </Style>
+
+  <Style TargetType="{x:Type local:ColorPicker}" BasedOn="{StaticResource ColorPicker}" />
 
 </ResourceDictionary>

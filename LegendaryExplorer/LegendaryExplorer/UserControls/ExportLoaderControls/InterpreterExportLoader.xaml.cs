@@ -15,6 +15,7 @@ using Be.Windows.Forms;
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.AppSettings;
+using LegendaryExplorer.Misc.Themes;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorer.Tools.PackageEditor;
@@ -152,7 +153,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             LoadCommands();
             InitializeComponent();
+            // Hosts can load an export before this control's Loaded event - store it here
+            Interpreter_Hexbox = (HexBox)Interpreter_Hexbox_Host.Child;
             Settings.StaticPropertyChanged += SettingChanged;
+            ThemeManager.ThemeChanged += Theme_Changed;
             EditorSetElements.Add(Value_TextBox); //str, strref, int, float, obj
             EditorSetElements.Add(Value_ObjectComboBox); // Object selector
             EditorSetElements.Add(Value_ComboBox); //bool, name
@@ -171,6 +175,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 OnPropertyChanged(nameof(AdvancedView));
                 OnPropertyChanged(nameof(ShowPropOffsets));
             }
+        }
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            ThemeManager.ApplyHexBoxTheme(Interpreter_Hexbox);
         }
 
         private static void ForceSimpleModeChangedCallback(DependencyObject obj, DependencyPropertyChangedEventArgs e)
@@ -1508,6 +1517,20 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     {
                         parsedValue = $"{sp.GetProp<IntProperty>("NumVariations").Value} material variants | {sp.GetProp<IntProperty>("MaterialsPerVariation").Value} materials per variant";
                     }
+                    else if (sp.StructType is "SFXOnlineComponentDescription")
+                    {
+                        var className = sp.GetProp<ObjectProperty>("ClassName");
+                        var resolved = parsingExport.FileRef.GetEntry(className.Value);
+                        var componentType = sp.GetProp<EnumProperty>("ComponentType");
+                        var platform = sp.GetProp<NameProperty>("PlatformName");
+
+                        parsedValue = $"({(platform.Value == "None" ? "All" : platform.Value)}) {componentType.Value} = {resolved?.ObjectName}";
+                    }
+                    else if (sp.StructType is "SimpleVOEvent")
+                    {
+                        var eventName = sp.GetProp<NameProperty>("EventName");
+                        parsedValue = $"Event: {eventName.Value.Instanced}";
+                    }
                     else
                     {
                         parsedValue = sp.StructType;
@@ -1622,10 +1645,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                                     else
                                     {
                                         // It's likely a cross level reference.
-                                        var coverRefGuid = level.CrossLevelCoverGuidRefs.Find(x => x.CoverIndexIdx == (int)cover.CoverIndexIdx);
-                                        if (coverRefGuid.Guid != Guid.Empty)
+                                        var coverRefGuid = level.CrossLevelCoverGuidRefs[(int)cover.CoverIndexIdx];
+                                        if (coverRefGuid != Guid.Empty)
                                         {
-                                            return $"Cross Level Cover Reference: {coverRefGuid.Guid} slot {cover.SlotIdx}, DynamicLinkInfoIndex: {dynamicLinkInfoIndex}";
+                                            return $"Cross Level Cover Reference: {coverRefGuid} slot {cover.SlotIdx}, DynamicLinkInfoIndex: {dynamicLinkInfoIndex}";
                                         }
                                         /*else
                                         {
@@ -2411,6 +2434,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         private void Interpreter_Loaded(object sender, RoutedEventArgs e)
         {
             Interpreter_Hexbox = (HexBox)Interpreter_Hexbox_Host.Child;
+            ThemeManager.ApplyHexBoxTheme(Interpreter_Hexbox);
             Interpreter_Hexbox.ByteProvider ??= new ReadOptimizedByteProvider();
             //remove in the event this object is reloaded again
             Interpreter_Hexbox.ByteProvider.Changed -= Interpreter_Hexbox_BytesChanged;
@@ -2796,6 +2820,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public override void Dispose()
         {
             Settings.StaticPropertyChanged -= SettingChanged;
+            ThemeManager.ThemeChanged -= Theme_Changed;
 
             if (Interpreter_Hexbox != null)
             {
@@ -2896,9 +2921,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         var g = colorStruct.GetProp<FloatProperty>("G").Value;
                         var b = colorStruct.GetProp<FloatProperty>("B").Value;
 
-                        static int ToByteColor(float f) => ((int)(f * 255)).Clamp(0, 255);
-
-                        return _colorStructCode = $"#{ToByteColor(a):X2}{ToByteColor(r):X2}{ToByteColor(g):X2}{ToByteColor(b):X2}";
+                        //The picker edits it as linear floats, without quantizing or clamping them
+                        return _colorStructCode = Color.FromScRgb(a, r, g, b).ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }
                 }
 
@@ -2906,7 +2930,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
             set
             {
-                if (_colorStructCode != value && ColorConverter.ConvertFromString(value) is Color newColor)
+                if (_colorStructCode != value && new ColorConverter().ConvertFromString(null, System.Globalization.CultureInfo.InvariantCulture, value) is Color newColor)
                 {
                     if (Property is StructProperty { StructType: "Color" } colorStruct)
                     {
@@ -2928,10 +2952,10 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         var r = linColStruct.GetProp<FloatProperty>("R");
                         var g = linColStruct.GetProp<FloatProperty>("G");
                         var b = linColStruct.GetProp<FloatProperty>("B");
-                        a.Value = newColor.A / 255f;
-                        r.Value = newColor.R / 255f;
-                        g.Value = newColor.G / 255f;
-                        b.Value = newColor.B / 255f;
+                        a.Value = newColor.ScA;
+                        r.Value = newColor.ScR;
+                        g.Value = newColor.ScG;
+                        b.Value = newColor.ScB;
 
                         _colorStructCode = value;
                         OnPropertyChanged();
@@ -2939,6 +2963,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 }
             }
         }
+
+        /// <summary>What the color picker shown for a Color or LinearColor struct edits</summary>
+        public Xceed.Wpf.Toolkit.ColorPickerKind ColorPickerKind => Property is StructProperty { StructType: "LinearColor" }
+            ? Xceed.Wpf.Toolkit.ColorPickerKind.HdrFloat
+            : Xceed.Wpf.Toolkit.ColorPickerKind.Byte;
 
         private bool isSelected;
         public bool IsSelected
