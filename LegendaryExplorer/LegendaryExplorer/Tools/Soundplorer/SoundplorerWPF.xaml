@@ -79,6 +79,8 @@
                 <MenuItem Header="_ISACT" Padding="4">
                     <MenuItem Header="Build ISACT Banks" Click="BuildISACTBanks_Clicked"/>
                     <MenuItem Header="Rebuild ISACT Banks" Click="RebuildISACTBanks_Clicked"/>
+                    <MenuItem Header="Refresh streaming metadata..." Click="RefreshStreamingMetadata_Clicked"
+                              ToolTip="Refresh sample offsets in all selected LE1 packages using an existing ISB."/>
                     <Separator/>
                     <MenuItem Header="Extract all audio from this file" Click="ExtractAllAudio_Clicked" IsEnabled="{Binding AudioFileLoaded, Converter={StaticResource NullEnabledConverter}}"/>
                 </MenuItem>

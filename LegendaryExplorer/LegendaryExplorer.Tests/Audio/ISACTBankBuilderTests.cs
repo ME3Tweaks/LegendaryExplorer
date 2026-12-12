@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.ISACT;
@@ -583,11 +584,18 @@ public class ISACTBankBuilderTests
         string directory = CreateTempDirectory();
         try
         {
-            WritePcmWave(Path.Combine(directory, "VO_100.wav"), 40);
-            var source = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, directory, "batarian");
-            string isb = TestData.GetTestDataFilePath("isb", "le1_batarian_24.isb");
+            string fixture = TestData.GetTestDataFilePath("isb", "le1_batarian_24.isb");
+            using var input = File.OpenRead(fixture);
+            var bank = new ISACTBank(input);
+            var samplesByIndex = bank.BankChunks.OfType<ISACTListBankChunk>().Where(item => item.ObjectType == "samp").ToList();
+            WritePcmWave(Path.Combine(directory, samplesByIndex[0].TitleInfo.Value), 40);
+            var source = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, directory, "batarian",
+                authoringMode: ISACTBankBuilder.AuthoringMode.Soundset);
             using var package = MEPackageHandler.CreateMemoryEmptyPackage("LOC_INT.pcc", MEGame.LE1);
-            var export = ISACTHelper.CreateSoundNodeWaveStreamingData(package, "batarian", source.ICBPath, source.ISBPath);
+            var export = ISACTHelper.CreateSoundNodeWaveStreamingData(package, "batarian", source.ICBPath, fixture);
+            ISACTBankBuilder.ReplaceCompiledSample(bank, 0, samplesByIndex[1]);
+            string isb = Path.Combine(directory, "updated.isb");
+            File.WriteAllBytes(isb, Serialize(bank));
             ISACTHelper.RefreshStreamingDataSampleBank(export, isb);
             using var bytes = package.SaveToStream(compress: false);
             bytes.Position = 0;
@@ -605,6 +613,159 @@ public class ISACTBankBuilderTests
                 external.ReadExactly(header);
                 CollectionAssert.AreEqual("OggS"u8.ToArray(), header);
             }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [TestMethod]
+    public void ExportISACTWave_DecodesVorbisForReimport()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            using var input = TestData.GetTestDataStream("isb", "le1_batarian_24.isb");
+            var bank = new ISACTBank(input);
+            var samples = bank.BankChunks.OfType<ISACTListBankChunk>().Where(item => item.ObjectType == "samp").ToList();
+            foreach (var sample in samples)
+                AudioStreamHelper.ExportISACTWave(sample, Path.Combine(directory, sample.TitleInfo.Value));
+
+            var rebuilt = ISACTBankBuilder.CreateSourceBanksFromWavFolder(directory, "batarian",
+                authoringMode: ISACTBankBuilder.AuthoringMode.Soundset);
+            Assert.AreEqual(samples.Count, rebuilt.EventMappings.Count);
+            foreach (var sample in rebuilt.Banks.ISBBank.BankChunks.OfType<ISACTListBankChunk>())
+            {
+                Assert.AreEqual(16, (int)sample.SampleInfo.BitsPerSample);
+                Assert.AreEqual(48000, sample.SampleInfo.SamplesPerSecond);
+                Assert.IsTrue(sample.SampleData.Length > 0);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Replacement_RejectsReassignedIndexBeforeInvokingCompiler()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            string wav = Path.Combine(directory, "VO_100.wav");
+            WritePcmWave(wav, 40);
+            var files = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, directory, "bank");
+            byte[] original = File.ReadAllBytes(files.ISBPath);
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+                ISACTBankBuilder.ReplaceFinalBankSampleFromWave(files.ISBPath, 0, wav, files.ISBPath,
+                    Path.Combine(directory, "absent.exe"), expectedSampleName: "VO_200.wav"));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(files.ISBPath));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [TestMethod]
+    public void RefreshStreamingData_RejectsSameTitleWithDifferentIndices()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            WritePcmWave(Path.Combine(directory, "VO_200.wav"), 40);
+            var original = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, directory, "bank");
+            using var package = MEPackageHandler.CreateMemoryEmptyPackage("LOC_INT.pcc", MEGame.LE1);
+            var export = ISACTHelper.CreateSoundNodeWaveStreamingData(package, "bank", original.ICBPath, original.ISBPath);
+            byte[] before = export.GetBinaryData();
+
+            WritePcmWave(Path.Combine(directory, "VO_100.wav"), 70);
+            var changed = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, directory, "bank");
+            Assert.ThrowsExactly<InvalidDataException>(() => ISACTHelper.ValidateStreamingDataSampleBank(export, changed.ISBPath));
+            Assert.ThrowsExactly<InvalidDataException>(() => ISACTHelper.RefreshStreamingDataSampleBank(export, changed.ISBPath));
+            CollectionAssert.AreEqual(before, export.GetBinaryData());
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [TestMethod]
+    public void RefreshSharedBank_UpdatesAllPackagesOrNone()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            string firstWave = Path.Combine(directory, "VO_100.wav");
+            WritePcmWave(firstWave, 40);
+            WritePcmWave(Path.Combine(directory, "VO_200.wav"), 60);
+            var original = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, directory, "bank");
+            string[] paths = [Path.Combine(directory, "A.pcc"), Path.Combine(directory, "B.pcc")];
+            foreach (string path in paths)
+            {
+                using var package = MEPackageHandler.CreateMemoryEmptyPackage(path, MEGame.LE1);
+                ISACTHelper.CreateSoundNodeWaveStreamingData(package, "bank", original.ICBPath, original.ISBPath);
+                using var bytes = package.SaveToStream(compress: false);
+                File.WriteAllBytes(path, bytes.ToArray());
+            }
+
+            WritePcmWave(firstWave, 700);
+            var updated = ISACTBankBuilder.WriteSourceBanksFromWavFolder(directory, Path.Combine(directory, "built"), "bank");
+            byte[] originalPackage = File.ReadAllBytes(paths[0]);
+            byte[] originalBank = File.ReadAllBytes(original.ISBPath);
+            using (var output = new ISACTBankOutput())
+            {
+                output.AddFile(updated.ISBPath, original.ISBPath);
+                output.AddStreamingPackages(updated.ISBPath, paths);
+                using var locked = File.Open(paths[1], FileMode.Open, FileAccess.Read, FileShare.None);
+                Assert.Throws<IOException>(() => output.Publish());
+            }
+            CollectionAssert.AreEqual(originalPackage, File.ReadAllBytes(paths[0]));
+            CollectionAssert.AreEqual(originalBank, File.ReadAllBytes(original.ISBPath));
+
+            using (var output = new ISACTBankOutput())
+            {
+                output.AddFile(updated.ISBPath, original.ISBPath);
+                output.AddStreamingPackages(updated.ISBPath, paths);
+                output.Publish();
+            }
+            using var stream = File.OpenRead(original.ISBPath);
+            var bank = new ISACTBank(stream);
+            bank.StripSamples();
+            foreach (var path in paths)
+            {
+                using var saved = MEPackageHandler.OpenMEPackage(path, forceLoadFromDisk: true);
+                var export = saved.FindExport("DVDStreamingAudioData.PC.bank");
+                var pair = export.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair;
+                CollectionAssert.AreEqual(Serialize(bank), Serialize(pair.ISBBank));
+                CollectionAssert.AreEqual(File.ReadAllBytes(original.ICBPath), Serialize(pair.ICBBank));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [TestMethod]
+    public void Publish_RejectsInputChangedDuringStaging()
+    {
+        string directory = CreateTempDirectory();
+        try
+        {
+            string bank = Path.Combine(directory, "current.isb");
+            string changed = Path.Combine(directory, "staged.isb");
+            File.WriteAllText(bank, "original");
+            File.WriteAllText(changed, "staged");
+            using var output = new ISACTBankOutput();
+            output.TrackInput(bank);
+            output.AddFile(changed, bank);
+            File.WriteAllText(bank, "another window");
+            Assert.ThrowsExactly<IOException>(() => output.Publish());
+            Assert.AreEqual("another window", File.ReadAllText(bank));
         }
         finally
         {

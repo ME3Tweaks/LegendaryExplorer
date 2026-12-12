@@ -1,4 +1,5 @@
-﻿using NAudio.Wave;
+﻿using NAudio.Vorbis;
+using NAudio.Wave;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -297,7 +298,6 @@ namespace LegendaryExplorer.UnrealExtensions
                 case CompressionInfoBankChunk.ISACTCompressionFormat.MSMP3:
                 case CompressionInfoBankChunk.ISACTCompressionFormat.MSADPCM:
                 case CompressionInfoBankChunk.ISACTCompressionFormat.MSPCMBIG:
-                case CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS when forceReturnWaveData:
                     //Xbox IMA, XMA, Sony MSF (PS3)
                     //Use VGM Stream
                     byte[] fakeData = bankEntry.GenerateFakeSampleISB(sampleData);
@@ -309,14 +309,27 @@ namespace LegendaryExplorer.UnrealExtensions
 
                 case CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS:
                     {
-                        // Return custom stream - player will see custom class
-                        var ms = new OggWaveStream(sampleData);
-                        return ms;
+                        if (!forceReturnWaveData)
+                            return new OggWaveStream(sampleData);
+
+                        using var vorbis = new VorbisWaveReader(new MemoryStream(sampleData));
+                        waveStream = new MemoryStream();
+                        WaveFileWriter.WriteWavFileToStream(waveStream, vorbis.ToSampleProvider().ToWaveProvider16());
+                        waveStream.Position = 0;
+                        return waveStream;
                     }
                 default:
                     //Debug.WriteLine("Unsupported codec for getting wave: " + bankEntry.CodecID);
                     return null; //other codecs currently unsupported
             }
+        }
+
+        public static void ExportISACTWave(ISACTListBankChunk entry, string path)
+        {
+            using var wave = GetWaveStreamFromISBEntry(entry, forceReturnWaveData: true)
+                ?? throw new InvalidDataException($"Could not decode {entry.TitleInfo.Value}.");
+            using var file = File.Create(path);
+            wave.WriteTo(file);
         }
 
         public static string GetHircObjTypeString(byte b) => GetHircObjTypeString((HIRCType)b);

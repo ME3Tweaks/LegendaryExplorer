@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Misc;
+using LegendaryExplorer.Tools.Soundplorer;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.ISACT;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
@@ -190,8 +191,9 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
             ValidateInputs();
             _operation = new CancellationTokenSource();
             SetRunning(true, "Preparing WAVs and compiling ISACT banks...");
-            string status = await RunOperationAsync(_operation.Token);
-            StatusText.Text = status;
+            var result = await RunOperationAsync(_operation.Token);
+            SoundplorerWPF.ReloadPublishedBanks(result.Isb, result.DlcCopy);
+            StatusText.Text = result.Status;
             System.Windows.MessageBox.Show(this, "ISACT bank operation completed successfully.", Title,
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -213,7 +215,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         }
     }
 
-    private Task<string> RunOperationAsync(CancellationToken token)
+    private Task<(string Status, string Isb, string DlcCopy)> RunOperationAsync(CancellationToken token)
     {
         // Snapshot every WPF value before dispatching file I/O and compilation.
         string wavFolder = WavFolderBox.Text;
@@ -240,7 +242,17 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
             string staging = Directory.CreateTempSubdirectory("LEX_ISACT_").FullName;
             try
             {
-                if (updatePackage) ISACTBankOutput.EnsurePackageClosed(package);
+                using var output = new ISACTBankOutput();
+                if (rebuild)
+                {
+                    output.TrackInput(existingIsb);
+                    if (!string.IsNullOrWhiteSpace(existingIcb))
+                        output.TrackInput(existingIcb);
+                }
+                if (updatePackage)
+                    ISACTBankOutput.EnsurePackageClosed(package);
+                if (updatePackage || (rebuild && string.IsNullOrWhiteSpace(existingIcb)))
+                    output.TrackInput(package);
                 string input = PrepareWavInput(wavFolder, normalize, Path.Combine(staging, "wav"), token);
                 if (rebuild && string.IsNullOrWhiteSpace(existingIcb))
                 {
@@ -259,19 +271,19 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
                 token.ThrowIfCancellationRequested();
                 string icb = Path.Combine(outputFolder, Path.GetFileName(result.ICBPath));
                 string isb = Path.Combine(outputFolder, Path.GetFileName(result.ISBPath));
-                using var output = new ISACTBankOutput();
+                string copy = null;
                 output.AddFile(result.ICBPath, icb);
                 output.AddFile(result.ISBPath, isb);
                 if (dlc != null)
                 {
-                    string copy = Path.Combine(dlc, Path.GetFileName(isb));
+                    copy = Path.Combine(dlc, Path.GetFileName(isb));
                     if (!Path.GetFullPath(copy).Equals(Path.GetFullPath(isb), StringComparison.OrdinalIgnoreCase))
                         output.AddFile(result.ISBPath, copy);
                 }
                 if (updatePackage)
                     InstallStreamingData(output, package, exportIndex, bankName, localization, result.ICBPath, result.ISBPath);
                 output.Publish(token);
-                return $"Created {result.EventMappings.Count} sound events.\n{icb}\n{isb}";
+                return ($"Created {result.EventMappings.Count} sound events.\n{icb}\n{isb}", isb, copy);
             }
             finally
             {
@@ -444,12 +456,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     {
         using IMEPackage package = MEPackageHandler.OpenMEPackage(packagePath, forceLoadFromDisk: true);
         ExportEntry streamingData = GetStreamingDataExport(package, streamingDataUIndex);
-        string embeddedIsbTitle = streamingData.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair.ISBBank.BankChunks
-            .OfType<TitleBankChunk>().FirstOrDefault()?.Value;
-        string externalIsbTitle = ISACTHelper.ReadSampleBankTitle(existingIsbPath);
-        if (!string.Equals(embeddedIsbTitle, externalIsbTitle, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException(
-                $"The selected BioStreamingData references '{embeddedIsbTitle}', but the existing ISB is '{externalIsbTitle}'.");
+        ISACTHelper.ValidateStreamingDataSampleBank(streamingData, existingIsbPath);
         ISACTHelper.ExportStreamingDataContentBank(streamingData, outputPath);
     }
 
@@ -468,11 +475,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         if (streamingDataUIndex > 0)
         {
             var export = GetStreamingDataExport(destination, streamingDataUIndex);
-            string embedded = export.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair.ISBBank.BankChunks
-                .OfType<TitleBankChunk>().SingleOrDefault()?.Value;
-            string external = ISACTHelper.ReadSampleBankTitle(isbPath);
-            if (!string.Equals(embedded, external, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"The selected export references '{embedded}', not '{external}'.");
+            ISACTHelper.ValidateStreamingDataSampleBank(export, isbPath);
             ISACTHelper.GenerateSoundNodeWaveStreamingDataCS(export, icbPath, isbPath);
         }
         else

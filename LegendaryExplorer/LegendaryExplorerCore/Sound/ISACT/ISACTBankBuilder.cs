@@ -554,7 +554,8 @@ public static partial class ISACTBankBuilder
         int? streamPacketMilliseconds = null,
         float compressionQuality = 0.8f,
         TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string expectedSampleName = null)
     {
         if (!File.Exists(existingIsbPath))
             throw new FileNotFoundException("Existing ISB was not found.", existingIsbPath);
@@ -572,6 +573,12 @@ public static partial class ISACTBankBuilder
             cancellationToken.ThrowIfCancellationRequested();
             using var existingStream = File.OpenRead(existingIsbPath);
             var existing = new ISACTBank(existingStream, deferSampleData: true);
+            // Resource indices can be reassigned when another window rebuilds the same bank.
+            if (!IndexObjects(existing, "samp").TryGetValue(sampleIndex, out var selected) ||
+                selected.GetChunk("titl") is not TitleBankChunk title ||
+                (expectedSampleName != null && !string.Equals(title.Value, expectedSampleName, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"Sample {sampleIndex} has changed. Reload the ISB and select the recording again.");
+            string sampleName = title.Value;
             int packetMilliseconds = streamPacketMilliseconds ?? GetPacketDuration(existing) ?? 2500;
 
             // A one-sample temporary bank lets BankBuilder produce the exact final sample metadata and payload.
@@ -586,8 +593,6 @@ public static partial class ISACTBankBuilder
             using var replacementStream = File.OpenRead(compiled.ISBPath);
             var replacementBank = new ISACTBank(replacementStream, deferSampleData: true);
             ISACTListBankChunk replacement = GetObjects(replacementBank, "samp").Single();
-            string sampleName = GetObjects(existing, "samp")
-                .Single(sample => GetRequiredIndex(sample).Value == sampleIndex).TitleInfo.Value;
             ReplaceCompiledSample(existing, sampleIndex, replacement);
 
             // Validate a staged bank before replacing or creating the requested output file.
@@ -1167,7 +1172,7 @@ public static partial class ISACTBankBuilder
         }
     }
 
-    private static Dictionary<int, ISACTListBankChunk> IndexObjects(ISACTBank bank, string type)
+    internal static Dictionary<int, ISACTListBankChunk> IndexObjects(ISACTBank bank, string type)
     {
         var objects = new Dictionary<int, ISACTListBankChunk>();
         foreach (var item in GetObjects(bank, type))

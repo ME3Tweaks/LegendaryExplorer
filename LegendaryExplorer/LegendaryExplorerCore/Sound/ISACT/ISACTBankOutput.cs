@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
 
 namespace LegendaryExplorerCore.Sound.ISACT;
 
@@ -15,6 +16,14 @@ public sealed class ISACTBankOutput : IDisposable
     private sealed record Output(string Destination, string Staged, string Backup, bool IsPackage);
     private readonly List<Output> files = new();
     private static readonly Lock PublishLock = new();
+    private readonly Dictionary<string, (long Length, DateTime LastWrite)> inputs = new(StringComparer.OrdinalIgnoreCase);
+
+    // Staging can take minutes. Reject stale snapshots if another operation finished in the meantime.
+    public void TrackInput(string path)
+    {
+        var file = new FileInfo(path);
+        inputs.TryAdd(file.FullName, (file.Length, file.LastWriteTimeUtc));
+    }
 
     private string Stage(string destination, bool isPackage = false)
     {
@@ -45,6 +54,38 @@ public sealed class ISACTBankOutput : IDisposable
             throw new IOException($"Save and close the package in other tools before updating its audio: {path}");
     }
 
+    /// <summary>Stage every selected copy of a shared bank's offsets in the same transaction.</summary>
+    public void AddStreamingPackages(string isbPath, IEnumerable<string> packagePaths)
+    {
+        TrackInput(isbPath);
+        var metadata = ISACTHelper.ReadSampleBankMetadata(isbPath);
+        string title = ISACTHelper.SampleBankTitle(metadata);
+        foreach (string path in packagePaths)
+        {
+            EnsurePackageClosed(path);
+            TrackInput(path);
+            using var package = MEPackageHandler.OpenMEPackage(path, forceLoadFromDisk: true);
+            if (package.Game != MEGame.LE1)
+                throw new InvalidDataException($"Expected an LE1 package: {path}");
+
+            bool matched = false;
+            foreach (var export in package.Exports)
+            {
+                if (export.IsDefaultObject || export.ClassName != "BioSoundNodeWaveStreamingData")
+                    continue;
+                var data = export.GetBinaryData<BioSoundNodeWaveStreamingData>();
+                string embeddedTitle = ISACTHelper.SampleBankTitle(data.BankPair.ISBBank);
+                if (!title.Equals(embeddedTitle, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                ISACTHelper.RefreshStreamingDataSampleBank(export, data, metadata);
+                matched = true;
+            }
+            if (!matched)
+                throw new InvalidDataException($"Could not find a streaming-data export for '{title}' in {path}.");
+            AddPackage(package);
+        }
+    }
+
     public void AddPackage(IMEPackage package)
     {
         EnsurePackageClosed(package.FilePath);
@@ -58,6 +99,13 @@ public sealed class ISACTBankOutput : IDisposable
     {
         lock (PublishLock)
         {
+            foreach (var (path, version) in inputs)
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists || version != (file.Length, file.LastWriteTimeUtc))
+                    throw new IOException($"The file changed during the operation. Reload it and try again: {path}");
+            }
+
             foreach (var file in files)
             {
                 if (file.IsPackage)
@@ -102,6 +150,7 @@ public sealed class ISACTBankOutput : IDisposable
             foreach (var file in published)
                 TryDelete(file.Backup);
             files.Clear();
+            inputs.Clear();
         }
     }
 

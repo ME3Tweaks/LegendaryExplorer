@@ -52,37 +52,65 @@ namespace LegendaryExplorerCore.Sound.ISACT
             return null;
         }
 
-        public static string ReadSampleBankTitle(string path)
+        internal static ISACTBank ReadSampleBankMetadata(string path)
         {
             using var stream = File.OpenRead(path);
             var bank = new ISACTBank(stream, deferSampleData: true);
             if (bank.BankType != ISACTBankType.ISB)
                 throw new InvalidDataException("Expected an ISACT sample bank.");
-            return bank.BankChunks.OfType<TitleBankChunk>().SingleOrDefault()?.Value
-                ?? throw new InvalidDataException("The sample bank has no title.");
+            bank.StripSamples();
+            return bank;
         }
 
-        /// <summary>
-        /// Refreshes stripped ISB metadata while preserving the ICB.
-        /// </summary>
+        internal static string SampleBankTitle(ISACTBank bank) =>
+            bank.BankChunks.OfType<TitleBankChunk>().SingleOrDefault()?.Value
+            ?? throw new InvalidDataException("The sample bank has no title.");
+
+        public static string ReadSampleBankTitle(string path) => SampleBankTitle(ReadSampleBankMetadata(path));
+
+        /// <summary>Check the sample identities before reusing a package's embedded content bank.</summary>
+        public static void ValidateStreamingDataSampleBank(ExportEntry export, string isbPath)
+        {
+            var embedded = export.GetBinaryData<BioSoundNodeWaveStreamingData>().BankPair.ISBBank;
+            ValidateSampleIdentities(embedded, ReadSampleBankMetadata(isbPath));
+        }
+
+        private static void ValidateSampleIdentities(ISACTBank embedded, ISACTBank external)
+        {
+            string title = SampleBankTitle(embedded);
+            string externalTitle = SampleBankTitle(external);
+            if (!string.Equals(title, externalTitle, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"The selected export references '{title}', but the ISB is '{externalTitle}'.");
+
+            // Append may introduce new samples. Existing event references must keep their original meaning.
+            var samples = ISACTBankBuilder.IndexObjects(external, "samp");
+            foreach (var (index, original) in ISACTBankBuilder.IndexObjects(embedded, "samp"))
+            {
+                if (!samples.TryGetValue(index, out var current) ||
+                    original.GetChunk("titl") is not TitleBankChunk originalName ||
+                    current.GetChunk("titl") is not TitleBankChunk currentName ||
+                    !string.Equals(originalName.Value, currentName.Value, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Sample {index} in '{title}' differs from the embedded bank. Select the matching ISB revision.");
+            }
+        }
+
+        /// <summary>Refreshes stripped ISB metadata while preserving the ICB.</summary>
         public static void RefreshStreamingDataSampleBank(ExportEntry wsdExport, string isbPath)
         {
             ArgumentNullException.ThrowIfNull(wsdExport);
             if (wsdExport.ClassName != "BioSoundNodeWaveStreamingData")
                 throw new ArgumentException("The export must be BioSoundNodeWaveStreamingData.", nameof(wsdExport));
-            if (!File.Exists(isbPath))
-                throw new FileNotFoundException("ISB path not available.", isbPath);
 
-            ISACTBank externalIsb;
-            using (var stream = File.OpenRead(isbPath))
-                externalIsb = new ISACTBank(stream, deferSampleData: true);
-            if (externalIsb.BankType != ISACTBankType.ISB)
-                throw new InvalidDataException("The selected file is not an ISACT sample bank.");
-            externalIsb.StripSamples();
+            var data = wsdExport.GetBinaryData<BioSoundNodeWaveStreamingData>();
+            RefreshStreamingDataSampleBank(wsdExport, data, ReadSampleBankMetadata(isbPath));
+        }
 
-            var streamingData = wsdExport.GetBinaryData<BioSoundNodeWaveStreamingData>();
-            streamingData.BankPair.ISBBank = externalIsb;
-            wsdExport.WriteBinary(streamingData);
+        internal static void RefreshStreamingDataSampleBank(ExportEntry export, BioSoundNodeWaveStreamingData data,
+            ISACTBank external)
+        {
+            ValidateSampleIdentities(data.BankPair.ISBBank, external);
+            data.BankPair.ISBBank = external;
+            export.WriteBinary(data);
         }
 
         /// <summary>

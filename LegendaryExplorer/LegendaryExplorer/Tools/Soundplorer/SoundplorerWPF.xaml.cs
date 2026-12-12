@@ -891,7 +891,69 @@ namespace LegendaryExplorer.Tools.Soundplorer
             swpd.ShowDialog();
         }
 
-        internal void ReloadLoadedISB() => LoadISB();
+        internal static void ReloadPublishedBanks(params string[] paths)
+        {
+            var published = paths.Where(path => path != null).Select(Path.GetFullPath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var window in Application.Current.Windows.OfType<SoundplorerWPF>())
+            {
+                if (window.LoadedISBFile != null && published.Contains(Path.GetFullPath(window.LoadedISBFile)))
+                {
+                    window.soundPanel.UnloadISACTEntry();
+                    window.LoadISB();
+                }
+            }
+        }
+
+        internal static string[] SelectStreamingPackages(Window owner)
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "Select all LE1 packages that use the ISB",
+                Filter = "Unreal package (*.pcc;*.upk)|*.pcc;*.upk",
+                Multiselect = true,
+                CustomPlaces = AppDirectories.GameCustomPlaces
+            };
+            return picker.ShowDialog(owner) == true ? picker.FileNames : [];
+        }
+
+        private async void RefreshStreamingMetadata_Clicked(object sender, RoutedEventArgs e)
+        {
+            var bank = new OpenFileDialog
+            {
+                Title = "Select the ISB whose sample offsets should be used",
+                Filter = "ISACT sample bank (*.isb)|*.isb",
+                FileName = LoadedISBFile ?? string.Empty,
+                CustomPlaces = AppDirectories.GameCustomPlaces
+            };
+            if (bank.ShowDialog(this) != true)
+                return;
+            string path = bank.FileName;
+            string[] packages = SelectStreamingPackages(this);
+            if (packages.Length == 0)
+                return;
+
+            try
+            {
+                IsBusy = true;
+                BusyText = "Refreshing ISACT streaming metadata";
+                await Task.Run(() =>
+                {
+                    using var output = new ISACTBankOutput();
+                    output.AddStreamingPackages(path, packages);
+                    output.Publish();
+                });
+                MessageBox.Show(this, $"Refreshed {packages.Length} package(s) for {Path.GetFileName(path)}.");
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(this, exception.Message, "ISACT refresh failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
 
         private void BuildISACTBanks_Clicked(object sender, RoutedEventArgs e)
         {
@@ -919,6 +981,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
             IsBusy = true;
             BusyText = "Extracting audio";
             var itemsToExport = new List<object>(BindedItemsList);
+            var failures = new List<string>();
             var exportWorker = new BackgroundWorker();
             exportWorker.DoWork += delegate
             {
@@ -940,8 +1003,14 @@ namespace LegendaryExplorer.Tools.Soundplorer
                         case ISACTFileEntry ife:
                             {
                                 string outfile = Path.Combine(location, Path.GetFileNameWithoutExtension(ife.Entry.TitleInfo.Value) + ".wav");
-                                MemoryStream ms = AudioStreamHelper.GetWaveStreamFromISBEntry(ife.Entry);
-                                File.WriteAllBytes(outfile, ms.ToArray());
+                                try
+                                {
+                                    AudioStreamHelper.ExportISACTWave(ife.Entry, outfile);
+                                }
+                                catch (Exception exception)
+                                {
+                                    failures.Add($"{Path.GetFileName(outfile)}: {exception.Message}");
+                                }
                                 break;
                             }
                         case AFCFileEntry afE:
@@ -953,10 +1022,17 @@ namespace LegendaryExplorer.Tools.Soundplorer
                     }
                 }
             };
-            exportWorker.RunWorkerCompleted += delegate
+            exportWorker.RunWorkerCompleted += (_, result) =>
             {
                 IsBusy = false;
-                MessageBox.Show("Done.");
+                if (result.Error != null)
+                    failures.Add(result.Error.Message);
+                if (failures.Count == 0)
+                    MessageBox.Show("Done.");
+                else
+                    MessageBox.Show($"Extraction encountered {failures.Count} error(s).\n" +
+                        string.Join(Environment.NewLine, failures.Take(10)), "Audio extraction",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
             };
             exportWorker.RunWorkerAsync();
         }
@@ -1074,6 +1150,8 @@ namespace LegendaryExplorer.Tools.Soundplorer
 
         private void ExtractISACTAsWave_Clicked(object sender, RoutedEventArgs e)
         {
+            if (sender is MenuItem { DataContext: ISACTFileEntry item })
+                Soundpanel.ExportISACTWave(item.Entry);
         }
 
         private void SoundplorerWPF_OnLoaded(object sender, RoutedEventArgs e)
