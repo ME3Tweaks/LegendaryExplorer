@@ -402,7 +402,7 @@ public partial class LevelEditor
     private sealed class FileReadOnlyAction(LevelEditor owner, OpenLevelFile file, bool before, bool after) : IFileUndoAction
     {
         public OpenLevelFile File => file;
-        public string Description => after ? $"Make {file.FileName} read-only" : $"Make {file.FileName} writable";
+        public string Description => after ? $"Make {file.HistoryName} read-only" : $"Make {file.HistoryName} writable";
         public IEnumerable<AssetReference> Assets => [];
         public bool IsOrphaned => file.IsDisposed;
         // Every one of the file's actors, drawn or held by the history out of the scene: making it read-only needs them to have nothing to commit, so a

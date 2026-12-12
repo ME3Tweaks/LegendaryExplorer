@@ -42,10 +42,10 @@ public sealed partial class TerrainProxy
         layer.Properties.AddOrReplaceProp(new ObjectProperty(LayerSetupReference(setup), "Setup"));
         layer.Properties.AddOrReplaceProp(new IntProperty(-1, "AlphaMapIndex"));
         layers.Add(layer);
-    }, "Add terrain layer");
+    }, $"Add layer {setup.ObjectName.Instanced}");
 
     /// <summary>Removes layer <paramref name="layer"/> (an index into its Layers). Its alpha map stays, unused, and if it was the normal map's layer, none is</summary>
-    public TerrainLayersAction RemoveLayer(int layer) => EditLayers(layers => layers.RemoveAt(layer), "Remove terrain layer",
+    public TerrainLayersAction RemoveLayer(int layer) => EditLayers(layers => layers.RemoveAt(layer), $"Remove layer {layer}",
         index => index == layer ? -1 : index > layer ? index - 1 : index);
 
     /// <summary>
@@ -57,7 +57,7 @@ public sealed partial class TerrainProxy
         var moved = layers[layer];
         layers.RemoveAt(layer);
         layers.Insert(to, moved);
-    }, "Reorder terrain layers", index => index == layer ? to
+    }, $"Move layer {layer} to {to}", index => index == layer ? to
         : layer < to && index > layer && index <= to ? index - 1
         : to < layer && index >= to && index < layer ? index + 1
         : index);
@@ -67,11 +67,11 @@ public sealed partial class TerrainProxy
     /// <see cref="CreateLayerSetup"/>), which it then weights with
     /// </summary>
     public TerrainLayersAction ChangeLayerSetup(int layer, IEntry setup) =>
-        EditLayers(layers => layers[layer].Properties.AddOrReplaceProp(new ObjectProperty(LayerSetupReference(setup), "Setup")), "Change terrain layer setup");
+        EditLayers(layers => layers[layer].Properties.AddOrReplaceProp(new ObjectProperty(LayerSetupReference(setup), "Setup")), $"Change setup for layer {layer}");
 
     /// <summary>Hides layer <paramref name="layer"/>, which then weights nothing (and takes nothing from those below it), or shows it again</summary>
     public TerrainLayersAction SetLayerHidden(int layer, bool hidden) =>
-        EditLayers(layers => layers[layer].Properties.AddOrReplaceProp(new BoolProperty(hidden, "Hidden")), hidden ? "Hide terrain layer" : "Show terrain layer");
+        EditLayers(layers => layers[layer].Properties.AddOrReplaceProp(new BoolProperty(hidden, "Hidden")), $"{(hidden ? "Hide" : "Show")} layer {layer}");
 
     //moved gives where each layer is after the edit (-1 for one it removes), for NormalMapLayer, an index into Layers, to keep its layer; null if none moves
     private TerrainLayersAction EditLayers(Action<ArrayProperty<StructProperty>> edit, string description, Func<int, int> moved = null)
@@ -89,7 +89,7 @@ public sealed partial class TerrainProxy
             shadingAfter = shadingBefore with { NormalMapLayer = normalMapLayer };
             shading.Restore(shadingAfter);
         }
-        return new TerrainLayersAction(this, before, after, description, shadingBefore, shadingAfter);
+        return new TerrainLayersAction(this, before, after, $"{description} on {HistoryName}", shadingBefore, shadingAfter);
     }
 
     /// <summary>Gives it other Layers (an edit's, or an undo step's), and draws it with them, its weights made here</summary>

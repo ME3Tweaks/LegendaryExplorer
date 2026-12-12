@@ -22,6 +22,9 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     public string FileName => Path.GetFileName(Package.FilePath);
     public string FilePath => Package.FilePath;
 
+    /// <summary>Stable for the lifetime of the file, including steps recorded before another level opens.</summary>
+    internal string HistoryName { get; }
+
     /// <summary>
     /// Whether it's a copied actor's temporary level (<see cref="ActorCapture"/>), which the editor doesn't show: a decal is committed into it without
     /// being projected, and its actor's view is pasted from without being in the scene
@@ -348,6 +351,19 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
         Owner = owner;
         Package = package;
         LevelExport = levelExport;
+        // Keep earlier labels valid. For another copy of the same filename, include enough of
+        // the containing path to distinguish it even when both are in CookedPCConsole folders.
+        HistoryName = FileName;
+        if (owner is null) return;
+        string folder = Path.GetDirectoryName(FilePath);
+        while (!string.IsNullOrEmpty(folder) && owner.OpenFiles.Any(f =>
+                   f.FilePath.EndsWith(Path.DirectorySeparatorChar + HistoryName, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(f.FilePath, HistoryName, StringComparison.OrdinalIgnoreCase)))
+        {
+            string parent = Path.GetDirectoryName(folder);
+            HistoryName = Path.Combine(parent is null ? folder : Path.GetFileName(folder), HistoryName);
+            folder = parent;
+        }
     }
 
     #region IPackageUser

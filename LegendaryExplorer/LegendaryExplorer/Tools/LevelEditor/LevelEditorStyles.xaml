@@ -409,6 +409,10 @@
             </ControlTemplate>
         </Setter.Value></Setter>
     </Style>
+    <!-- HistoryButton's range shading extends across the row, so its item template owns the padding. -->
+    <Style x:Key="HistoryRow" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+        <Setter Property="Padding" Value="0"/>
+    </Style>
     <Style TargetType="GridSplitter"><Setter Property="Background" Value="{StaticResource EditorChrome}"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource EditorAccent}"/></Trigger></Style.Triggers></Style>
     <Style TargetType="Menu"><Setter Property="Background" Value="{StaticResource EditorChrome}"/><Setter Property="Foreground" Value="{StaticResource EditorText}"/></Style>
     <Style TargetType="ContextMenu">

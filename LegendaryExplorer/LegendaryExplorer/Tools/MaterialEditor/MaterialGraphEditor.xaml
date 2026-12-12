@@ -110,12 +110,8 @@
                         </Button>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource EditorIconButton}" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo">
-                            <fa:ImageAwesome Icon="Solid_Undo" Width="14" />
-                        </Button>
-                        <Button Style="{StaticResource EditorIconButton}" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo">
-                            <fa:ImageAwesome Icon="Solid_Redo" Width="14" />
-                        </Button>
+                        <level:HistoryButton x:Name="UndoButton" Command="{Binding UndoCommand}" Descriptions="{Binding UndoDescriptions}"/>
+                        <level:HistoryButton x:Name="RedoButton" Command="{Binding RedoCommand}" Descriptions="{Binding RedoDescriptions}" IsRedo="True"/>
                         <Border Style="{StaticResource EditorToolbarSeparator}" />
                         <StackPanel x:Name="GraphTools" Orientation="Horizontal">
                             <Button Style="{StaticResource EditorIconButton}" Click="Frame_Click" ToolTip="Frame graph (F)" AutomationProperties.Name="Frame graph">

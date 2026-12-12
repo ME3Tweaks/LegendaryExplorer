@@ -434,7 +434,7 @@ public static class ActorCreation
             retained = [.. this.drafts.Select(d => d.RetainForHistory())];
         }
 
-        public string Description => description ?? $"Place {drafts[0].ActorName}";
+        public string Description => description ?? $"Place {drafts[0].HistoryName}";
         public IEnumerable<AssetReference> Assets => [];
         public bool IsOrphaned => drafts.Any(d => d.IsDisposed);
         public IReadOnlyCollection<ActorId> Subjects => [.. drafts.Select(d => d.Id)];

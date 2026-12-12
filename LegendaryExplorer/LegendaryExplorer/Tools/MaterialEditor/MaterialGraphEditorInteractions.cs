@@ -213,7 +213,7 @@ public partial class MaterialGraphEditor
         if (!CanEditGraph) return;
         var before = document.Snapshot();
         var node = document.Add(className, graphLocation);
-        RecordEdit(before, node.Id, affectsShaders: !node.IsComment);
+        RecordEdit(before, $"Add {MaterialGraphNode.ShortName(className)}", node.Id, affectsShaders: !node.IsComment);
         if (node.IsComment) BeginRenaming(node);
     }
 
@@ -513,7 +513,7 @@ public partial class MaterialGraphEditor
         {
             MaterialGraphDocument.Connect(probe.Inputs[0].Input, sourcePin.Owner.Node.Id, sourcePin.Index, sourcePin.Mask, document.Game);
         }
-        RecordEdit(before, created.Id);
+        RecordEdit(before, $"Add {MaterialGraphNode.ShortName(className)}", created.Id);
     }
 
     private IEnumerable<PaletteItem> FilterExpressionItems(string rawQuery, QuickAddSession session)
@@ -621,7 +621,7 @@ public partial class MaterialGraphEditor
         var before = document.Snapshot();
         foreach (var input in targets)
             MaterialGraphDocument.Connect(input, 0, 0, 0);
-        RecordEdit(before);
+        RecordEdit(before, targets.Length == 1 ? "Cut connection" : $"Cut {targets.Length} connections");
     }
 
     private void Canvas_ConnectionSplit(object sender, ConnectionEventArgs e)
@@ -668,7 +668,7 @@ public partial class MaterialGraphEditor
         using var probe = CreateProbeNode(created);
         MaterialGraphDocument.Connect(probe.Inputs[0].Input, wire.From.Owner.Node.Id, wire.From.Index, wire.From.Mask, document.Game);
         MaterialGraphDocument.Connect(wire.To.Input, created.Id, probe.Outputs[0].Index, probe.Outputs[0].Mask, document.Game);
-        RecordEdit(before, created.Id);
+        RecordEdit(before, $"Insert {MaterialGraphNode.ShortName(className)} on wire", created.Id);
     }
 
     private void MoveInputConnection(MaterialGraphPin fromInput, MaterialGraphPin toInput)
@@ -689,7 +689,7 @@ public partial class MaterialGraphEditor
         var before = document.Snapshot();
         MaterialGraphDocument.Connect(fromInput.Input, 0, 0, 0, document.Game);
         MaterialGraphDocument.Connect(toInput.Input, existing.From.Owner.Node.Id, existing.From.Index, existing.From.Mask, document.Game);
-        RecordEdit(before, toInput.Owner.Node.Id);
+        RecordEdit(before, $"Move connection to {PinName(toInput)}", toInput.Owner.Node.Id);
     }
 
     private void Canvas_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -829,7 +829,7 @@ public partial class MaterialGraphEditor
             var before = document.Snapshot();
             MaterialGraphDocument.Connect(wire.To.Input, 0, 0, 0, document.Game);
             MaterialGraphDocument.Connect(target.Input, wire.From.Owner.Node.Id, wire.From.Index, wire.From.Mask, document.Game);
-            RecordEdit(before, target.Owner.Node.Id);
+            RecordEdit(before, $"Reconnect to {PinName(target)}", target.Owner.Node.Id);
         }
         else
         {
@@ -843,7 +843,7 @@ public partial class MaterialGraphEditor
                 return;
             var before = document.Snapshot();
             MaterialGraphDocument.Connect(wire.To.Input, target.Owner.Node.Id, target.Index, target.Mask, document.Game);
-            RecordEdit(before, wire.To.Owner.Node.Id);
+            RecordEdit(before, $"Reconnect {PinName(wire.To)} to {PinName(target)}", wire.To.Owner.Node.Id);
         }
     }
 
@@ -899,7 +899,7 @@ public partial class MaterialGraphEditor
         if (selected.Length == 0 || !Copy(selected, cut: true)) return;
         var before = document.Snapshot();
         document.Remove(selected.Select(n => n.Node));
-        RecordEdit(before, affectsShaders: selected.Any(n => !n.IsComment));
+        RecordEdit(before, $"Cut {DescribeSelection(selected)}", affectsShaders: selected.Any(n => !n.IsComment));
     }
 
     /// <summary>
@@ -945,8 +945,8 @@ public partial class MaterialGraphEditor
             Mouse.OverrideCursor = null;
         }
         if (pasted.Count == 0) return;
-        RecordEdit(before, pasted.Select(n => n.Id), affectsShaders: pasted.Any(n => !n.IsComment));
         string what = Describe(pasted);
+        RecordEdit(before, $"Paste {what}", pasted.Select(n => n.Id), affectsShaders: pasted.Any(n => !n.IsComment));
         Status.Text = issues.Count == 0 ? $"Pasted {what}." : $"Pasted {what}, but:\n{string.Join("\n", issues)}";
     }
 
@@ -971,7 +971,7 @@ public partial class MaterialGraphEditor
         if (!CanEditGraph || before == null) return;
         if (!before.Nodes.Where(n => n.IsComment).Select(n => n.Size)
                 .SequenceEqual(document.Draft.Nodes.Where(n => n.IsComment).Select(n => n.Size)))
-            RecordEdit(before, refresh: false, affectsShaders: false, persisted: true);
+            RecordEdit(before, "Resize comment", refresh: false, affectsShaders: false, persisted: true);
     }
 
     internal void AddCommentFromSelectionArea()
@@ -1010,7 +1010,7 @@ public partial class MaterialGraphEditor
     {
         var before = document.Snapshot();
         var created = document.AddComment(bounds);
-        RecordEdit(before, created.Id, affectsShaders: false);
+        RecordEdit(before, "Add comment", created.Id, affectsShaders: false);
         BeginRenaming(created);
     }
 
@@ -1097,7 +1097,7 @@ public partial class MaterialGraphEditor
             Status.Text = $"{MaterialGraphNode.ShortName(node.Node.ClassName)} can't be converted to {MaterialGraphNode.ShortName(targetClassName)}.";
             return false;
         }
-        RecordEdit(before, converted.Id);
+        RecordEdit(before, $"Convert {node.Title} to {MaterialGraphNode.ShortName(targetClassName)}", converted.Id);
         return true;
     }
 

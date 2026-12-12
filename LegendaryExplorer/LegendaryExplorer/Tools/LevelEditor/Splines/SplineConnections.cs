@@ -79,14 +79,17 @@ public sealed partial class SplineActorProxy
 
     /// <summary>ASplineActor::AddConnectionTo, without flipping an existing connection.</summary>
     public IUndoAction AddConnectionTo(SplineActorProxy target) => !CanConnectTo(target) || IsConnectedTo(target) ? null
-        : EditConnections("Connect spline points", [this, target], () => AddConnection(target));
+        : EditConnections($"Connect {HistoryName} to {target.HistoryName}", [this, target], () => AddConnection(target));
 
     /// <summary>UEditorEngine::SplineConnect: connect the first point to the second, or flip their existing connection.</summary>
     public IUndoAction ConnectOrFlip(SplineActorProxy target)
     {
         if (!CanEditWith(target)) return null;
         if (IsConnectedTo(target) ? !target.CanConnectTo(this) : !CanConnectTo(target)) return null;
-        return EditConnections("Connect or reverse spline", [this, target], () =>
+        bool reverse = IsConnectedTo(target) || target.IsConnectedTo(this);
+        string description = !reverse ? $"Connect {HistoryName} to {target.HistoryName}"
+            : $"Reverse connection between {HistoryName} and {target.HistoryName}";
+        return EditConnections(description, [this, target], () =>
         {
             if (IsConnectedTo(target)) { RemoveConnection(target); target.AddConnection(this); }
             else if (target.IsConnectedTo(this)) { target.RemoveConnection(this); AddConnection(target); }
@@ -98,7 +101,7 @@ public sealed partial class SplineActorProxy
     public IUndoAction BreakConnection(SplineActorProxy target)
     {
         if (!CanEditWith(target) || !IsConnectedTo(target) && !target.IsConnectedTo(this)) return null;
-        return EditConnections("Break spline connection", [this, target], () =>
+        return EditConnections($"Disconnect {HistoryName} from {target.HistoryName}", [this, target], () =>
         {
             if (IsConnectedTo(target)) RemoveConnection(target);
             else target.RemoveConnection(this);
@@ -112,7 +115,7 @@ public sealed partial class SplineActorProxy
         // Never partly edit a network whose other end isn't loaded or writable.
         if (IsReadOnly || linksFrom.Any(i => !LoadedPoints.Any(p => p.Id == i))
             || points.Any(p => p is null || p.IsReadOnly) || points.Count == 1 && connections.Count == 0) return null;
-        return EditConnections("Break all spline connections", points, () =>
+        return EditConnections($"Disconnect all points from {HistoryName}", points, () =>
         {
             foreach (var point in points.Where(p => p != this)) { RemoveConnection(point); point.RemoveConnection(this); }
         });
@@ -125,7 +128,7 @@ public sealed partial class SplineActorProxy
         if (points.Any(p => p.IsReadOnly || p.connections.Any(c => p.FindPoint(c.Target) is null)
             || p.linksFrom.Any(i => !points.Any(n => n.Id == i)))) return null;
         if (points.Any(p => p.connections.Any(c => !p.FindPoint(c.Target).CanConnectTo(p)))) return null;
-        return EditConnections("Reverse whole spline", points, () =>
+        return EditConnections($"Reverse spline through {HistoryName}", points, () =>
         {
             var edges = points.SelectMany(p => p.connections.Select(c => (From: p, To: p.FindPoint(c.Target)))).ToList();
             foreach (var point in points) point.settings = point.settings with { Tangent = -point.settings.Tangent };
@@ -141,7 +144,7 @@ public sealed partial class SplineActorProxy
         if (!CanEditWith(target) || !IsConnectedTo(target) && !target.IsConnectedTo(this)) return null;
         var start = target.IsConnectedTo(this) ? target : this;
         var end = start == this ? target : this;
-        return EditConnections("Straight spline tangents", [start, end], () =>
+        return EditConnections($"Straighten tangents from {start.HistoryName} to {end.HistoryName}", [start, end], () =>
         {
             Vector3 chord = end.Location - start.Location;
             foreach (var point in new[] { start, end })
@@ -164,7 +167,8 @@ public sealed partial class SplineActorProxy
         AssetReference[] values = materials.ToArray();
         if (values.Any(m => m is not null && !IsAsset(m, "MaterialInterface"))) return null;
         if (values.Any(m => m is not null && !deformMaterials.Contains(m) && SplineMeshMaterialProblem(m) is not null)) return null;
-        return EditConnections("Edit spline mesh", [this], () => { deformMesh = mesh; deformMaterials = values; });
+        string description = mesh == deformMesh ? $"Edit spline materials on {HistoryName}" : $"Change spline mesh on {HistoryName}";
+        return EditConnections(description, [this], () => { deformMesh = mesh; deformMaterials = values; });
     }
 
     //only changed ones can be other files' (what was committed, or read from the export, is the package's own)

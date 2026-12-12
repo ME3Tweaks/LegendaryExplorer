@@ -14,7 +14,7 @@
         xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
         xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
         xmlns:fa="http://schemas.fontawesome.com/icons/"
-        Icon="pack://application:,,,/Tools/Icons/16x16/LiveLevelEditor_Icon_16.ico"
+        Icon="pack://application:,,,/LegendaryExplorer;component/Tools/Icons/16x16/LiveLevelEditor_Icon_16.ico"
         DragOver="Window_DragOver" Drop="Window_Drop" AllowDrop="True"
         Loaded="LevelEditor_Loaded" Closing="LevelEditor_Closing" mc:Ignorable="d"
         DataContext="{Binding RelativeSource={RelativeSource Self}}"
@@ -164,8 +164,8 @@
                     <WrapPanel VerticalAlignment="Center">
                         <Button Command="{Binding OpenFileCommand}" ToolTip="Open a level (Ctrl+O)"><StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Regular_FolderOpen" Width="14" Margin="0,0,7,0" Foreground="{StaticResource EditorText}"/><TextBlock Text="Open"/></StackPanel></Button>
                         <Button Command="{Binding SaveAllCommand}" ToolTip="Save all open packages (Ctrl+S)"><StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Regular_Save" Width="14" Margin="0,0,7,0" Foreground="{StaticResource EditorText}"/><TextBlock Text="Save All"/></StackPanel></Button>
-                        <Button Style="{StaticResource EditorIconButton}" x:Name="UndoMenuItem" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo"><fa:ImageAwesome Icon="Solid_Undo" Width="14" Foreground="{StaticResource EditorText}"/></Button>
-                        <Button Style="{StaticResource EditorIconButton}" x:Name="RedoMenuItem" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo"><fa:ImageAwesome Icon="Solid_Redo" Width="14" Foreground="{StaticResource EditorText}"/></Button>
+                        <local:HistoryButton x:Name="UndoButton" Command="{Binding UndoCommand}" Descriptions="{Binding UndoHistory.UndoDescriptions}"/>
+                        <local:HistoryButton x:Name="RedoButton" Command="{Binding RedoCommand}" Descriptions="{Binding UndoHistory.RedoDescriptions}" IsRedo="True"/>
                         <Border Style="{StaticResource EditorToolbarSeparator}"/>
                         <Border Background="{StaticResource EditorInput}" CornerRadius="2" Padding="2">
                             <StackPanel Orientation="Horizontal">
