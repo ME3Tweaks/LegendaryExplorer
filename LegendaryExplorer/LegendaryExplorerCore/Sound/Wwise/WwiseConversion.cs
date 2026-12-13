@@ -12,17 +12,29 @@ using LegendaryExplorerCore.Packages;
 
 namespace LegendaryExplorerCore.Sound.Wwise;
 
-/// <summary>Encodes WAV files with an explicitly supplied game-compatible WwiseCLI installation.</summary>
+/// <summary>Encodes WAV files using the bundled LE encoder or WwiseCLI for original ME3.</summary>
 public static class WwiseConversion
 {
-    /// <summary>Returns WwiseCLI's encoded file bytes without creating output beside the source WAV.</summary>
+    /// <summary>Encodes a mono or stereo WAV for LE2 or LE3 without an installed Wwise authoring tool.</summary>
+    public static Task<byte[]> EncodeAsync(MEGame game, string wavePath, int sampleRate,
+        CancellationToken cancellationToken = default) =>
+        EncodeAsync(game, null, wavePath, sampleRate, cancellationToken);
+
+    /// <summary>Encodes a WAV in memory. Only original ME3 uses cliPath.</summary>
     public static Task<byte[]> EncodeAsync(MEGame game, string cliPath, string wavePath, int sampleRate,
         CancellationToken cancellationToken = default)
     {
         if (!File.Exists(wavePath)) throw new FileNotFoundException("WAV not found.", wavePath);
+        if (game is MEGame.LE2 or MEGame.LE3)
+            return Task.Run(() => WwiseVorbisEncoder.Encode(wavePath, sampleRate, cancellationToken), cancellationToken);
         return ConvertAsync(game, cliPath, [Path.GetFullPath(wavePath)], sampleRate,
             outputs => File.ReadAllBytes(outputs[0]), cancellationToken);
     }
+
+    /// <summary>Converts a WAV or folder of WAVs to LE2/LE3 WEM files.</summary>
+    public static Task<string> ConvertAsync(MEGame game, string fileOrFolder, int sampleRate,
+        string outputDirectory = null, CancellationToken cancellationToken = default) =>
+        ConvertAsync(game, null, fileOrFolder, sampleRate, outputDirectory, cancellationToken);
 
     /// <summary>Converts a WAV file or a folder of WAVs. Returns the output file or folder, respectively.</summary>
     public static Task<string> ConvertAsync(MEGame game, string cliPath, string fileOrFolder, int sampleRate,
@@ -49,7 +61,7 @@ public static class WwiseConversion
         if (game is not (MEGame.LE2 or MEGame.LE3 or MEGame.ME3))
             throw new NotSupportedException($"Wwise encoding is not supported for {game}.");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
-        if (!WwiseVersions.IsCorrectWwiseVersion(game, cliPath))
+        if (game == MEGame.ME3 && !WwiseVersions.IsCorrectWwiseVersion(game, cliPath))
             throw new ArgumentException($"Select WwiseCLI.exe version {WwiseVersions.WwiseFullVersion(game)}.", nameof(cliPath));
         foreach (string input in inputs)
         {
@@ -61,7 +73,23 @@ public static class WwiseConversion
         var temp = Directory.CreateTempSubdirectory("LEX_Wwise_");
         try
         {
-            string template = AudioTools.PathTo("Wwise", $"WwiseTemplateProjectV{WwiseVersions.WwiseVersion(game)}.zip");
+            if (game is MEGame.LE2 or MEGame.LE3)
+            {
+                // Stage the batch before publishing any output, including when a later WAV is invalid.
+                return await Task.Run(() =>
+                {
+                    var files = new string[inputs.Length];
+                    for (int i = 0; i < inputs.Length; i++)
+                    {
+                        files[i] = Path.Combine(temp.FullName, Path.ChangeExtension(Path.GetFileName(inputs[i]), ".wem"));
+                        File.WriteAllBytes(files[i], WwiseVorbisEncoder.Encode(inputs[i], sampleRate, cancellationToken));
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return collect(files);
+                }, cancellationToken).ConfigureAwait(false);
+            }
+
+            string template = AudioTools.PathTo("Wwise", "WwiseTemplateProjectV3773.zip");
             ZipFile.ExtractToDirectory(template, temp.FullName);
             string project = Path.Combine(temp.FullName, "TemplateProject");
             var sources = new XElement("ExternalSourcesList", new XAttribute("SchemaVersion", 1),
@@ -82,9 +110,8 @@ public static class WwiseConversion
                 ArgumentList = { Path.Combine(project, "TemplateProject.wproj"), "-ConvertExternalSources", "Windows" }
             }, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            string extension = game == MEGame.ME3 ? ".ogg" : ".wem";
             var outputs = inputs.Select(file => Path.Combine(project, "OutputFiles",
-                Path.ChangeExtension(Path.GetFileName(file), extension))).ToArray();
+                Path.ChangeExtension(Path.GetFileName(file), ".ogg"))).ToArray();
             foreach (string output in outputs)
                 if (!File.Exists(output) || new FileInfo(output).Length == 0)
                     throw new InvalidDataException($"WwiseCLI did not produce {Path.GetFileName(output)}.");

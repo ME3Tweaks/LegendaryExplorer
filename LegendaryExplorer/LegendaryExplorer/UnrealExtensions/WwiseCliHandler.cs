@@ -28,6 +28,16 @@ namespace LegendaryExplorer.UnrealExtensions
             _ => throw new NotImplementedException($"Wwise GUI path unavailable for {game}")
         };
 
+        /// <summary>Only original ME3 needs a Wwise installation to convert WAV input.</summary>
+        public static bool TryGetEncoderPath(MEGame game, out string cliPath)
+        {
+            cliPath = null;
+            if (game is MEGame.LE2 or MEGame.LE3) return true;
+            if (!CheckWwisePathForGame(game)) return false;
+            cliPath = GetWwiseCliPath(game);
+            return true;
+        }
+
         /// <summary>
         /// Checks the Wwise path from settings for the selected game, and shows the WwisePathDialog if it is incorrect
         /// </summary>

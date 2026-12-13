@@ -94,7 +94,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>TexConverter.dll</TargetPath>
     </ContentWithTargetPath>
-    <ContentWithTargetPath Include="Libraries\Windows\Wwise\*">
+    <ContentWithTargetPath Include="Libraries\Windows\Wwise\*" Exclude="Libraries\Windows\Wwise\WwiseTemplateProjectV7110.zip">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <TargetPath>exec\Wwise\%(Filename)%(Extension)</TargetPath>

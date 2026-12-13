@@ -172,28 +172,6 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 sc.Serialize(ref bkhdUnks[i]);
             }
             
-            //if (Version is 38 || //strangely formatted Wwisebank, unused maybe? We're going to ignore it.
-            //    sc.Game is MEGame.LE2 && Version is 44) //temporary hack. Todo: WwiseBank parsing should be refactored to parse based on Version, not game
-            //{
-            //    if (sc.IsLoading)
-            //    {
-            //        var amountRead = (sc.ms.Position - dataSizePos - 12);
-            //        var amountRemaining = dataSize - amountRead;
-            //        ME2STMGFallback = sc.ms.ReadBytes((int)amountRemaining);
-            //    }
-            //    else
-            //    {
-            //        // Commented out
-            //        //sc.ms.Writer.WriteFromBuffer(ME2STMGFallback);
-            //        //var endPos = sc.ms.Position;
-            //        //sc.ms.JumpTo(dataSizePos);
-            //        //sc.ms.Writer.WriteInt32((int)(endPos - dataSizePos - 12));
-            //        //sc.ms.Writer.WriteInt32((int)(endPos - dataSizePos - 12));
-            //        //sc.ms.JumpTo(endPos);
-            //    }
-            //}
-            //else
-            //{
             if (sc.IsLoading)
             {
                 ReadChunks(sc);
@@ -208,9 +186,11 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 sc.ms.Writer.WriteInt32((int)(endPos - dataSizePos - 12));
                 sc.ms.JumpTo(endPos);
             }
-            //}
         }
 
+        // A handful of LE2 banks still use the original ME2 HIRC layout. Keep those
+        // object bodies opaque: event counts and action payloads differ from modern LE.
+        private bool IsLegacyLE2(MEGame game) => game == MEGame.LE2 && Version == 38;
 
         private void ReadChunks(SerializingContainer sc)
         {
@@ -313,7 +293,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                         int count = sc.ms.ReadInt32();
                         for (int i = 0; i < count; i++)
                         {
-                            var ho = HIRCObject.Create(sc);
+                            var ho = HIRCObject.Create(sc, IsLegacyLE2(sc.Game));
                             HIRCObjects.Add(ho.ID, ho);
                         }
                         break;
@@ -438,7 +418,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 writer.WriteInt32(HIRCObjects.Count);
                 foreach ((uint _, HIRCObject h) in HIRCObjects)
                 {
-                    writer.WriteFromBuffer(h.ToBytes(sc.Game));
+                    writer.WriteFromBuffer(h.ToBytes(IsLegacyLE2(sc.Game) ? MEGame.ME2 : sc.Game));
                 }
 
                 var endPos = sc.ms.Position;
@@ -505,11 +485,15 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             public virtual int DataLength(MEGame game) => unparsed.Length + 4;
             public byte[] unparsed;
 
-            public static HIRCObject Create(SerializingContainer sc)
+            public static HIRCObject Create(SerializingContainer sc) => Create(sc, false);
+
+            internal static HIRCObject Create(SerializingContainer sc, bool legacyLE2)
             {
-                HIRCType type = (HIRCType)((sc.Game is MEGame.ME2) ? (byte)sc.ms.ReadInt32() : sc.ms.ReadByte());
+                HIRCType type = (HIRCType)(legacyLE2 || sc.Game == MEGame.ME2 ? sc.ms.ReadInt32() : sc.ms.ReadByte());
                 int len = sc.ms.ReadInt32();
                 uint id = sc.ms.ReadUInt32();
+                if (legacyLE2)
+                    return new HIRCObject { Type = type, ID = id, unparsed = sc.ms.ReadBytes(len - 4) };
                 return type switch
                 {
                     //TODO: figure out SoundSXFSoundVoice for LE

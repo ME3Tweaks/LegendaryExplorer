@@ -627,7 +627,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
         }
 
         /// <summary>
-        /// Convert files to Wwise-encoded Oggs. Requires Wwise to be installed.
+        /// Convert WAV files to WEM for LE2/LE3 or Wwise Ogg for ME3.
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
@@ -647,11 +647,11 @@ namespace LegendaryExplorer.Tools.Soundplorer
             if (!srod.ShowDialog().Value) return;
 
             var settings = srod.ChosenSettings;
-            if (!WwiseCliHandler.CheckWwisePathForGame(settings.TargetGame)) return;
+            if (!WwiseCliHandler.TryGetEncoderPath(settings.TargetGame, out var cliPath)) return;
             try
             {
-                string convertedFolder = await WwiseConversion.ConvertAsync(settings.TargetGame,
-                    WwiseCliHandler.GetWwiseCliPath(settings.TargetGame), dlg.FileName, settings.TargetSamplerate);
+                string convertedFolder = await WwiseConversion.ConvertAsync(settings.TargetGame, cliPath,
+                    dlg.FileName, settings.TargetSamplerate);
                 MessageBox.Show("Done. Converted files have been placed into:\n" + convertedFolder);
             }
             catch (Exception ex)

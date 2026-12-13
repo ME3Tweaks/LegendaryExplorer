@@ -1302,11 +1302,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             var dialog = new OpenFileDialog { Filter = filter, CustomPlaces = AppDirectories.GameCustomPlaces };
             if (dialog.ShowDialog() != true) return;
             WwiseConversionSettingsPackage settings = null;
+            string cliPath = null;
             if (wem == null || Path.GetExtension(dialog.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
             {
-                if (!WwiseCliHandler.CheckWwisePathForGame(export.Game)) return;
+                if (!WwiseCliHandler.TryGetEncoderPath(export.Game, out cliPath)) return;
                 var options = new SoundReplaceOptionsDialog(Window.GetWindow(this), wem == null && export.Game.IsGame3(),
-                    export.Game, wem == null ? export.GetProperty<NameProperty>("Filename")?.Value.Name : null);
+                    export.Game, wem == null ? export.GetProperty<NameProperty>("Filename")?.Value.Instanced : null);
                 if (options.ShowDialog() != true) return;
                 settings = options.ChosenSettings;
             }
@@ -1319,7 +1320,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             try
             {
                 var encoded = settings == null ? File.ReadAllBytes(dialog.FileName)
-                    : await WwiseConversion.EncodeAsync(export.Game, WwiseCliHandler.GetWwiseCliPath(export.Game),
+                    : await WwiseConversion.EncodeAsync(export.Game, cliPath,
                         dialog.FileName, settings.TargetSamplerate);
                 if (wem == null)
                 {

@@ -11,10 +11,12 @@ namespace LegendaryExplorerCore.Sound.Wwise;
 public class WwiseHelper
 {
     /// <summary>Computes the Wwise short ID (FNV-1 over the lowercase ASCII name).</summary>
-    public static uint GetId(string name)
+    public static uint GetId(string name) => Hash(Encoding.ASCII.GetBytes(name.ToLowerInvariant()));
+
+    internal static uint Hash(ReadOnlySpan<byte> data)
     {
         uint hash = 2166136261;
-        foreach (byte b in Encoding.ASCII.GetBytes(name.ToLowerInvariant()))
+        foreach (byte b in data)
             hash = unchecked(hash * 16777619) ^ b;
         return hash;
     }

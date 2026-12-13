@@ -197,7 +197,7 @@ public static partial class ISACTBankBuilder
             sample.GetChunk("cmpi") is not CompressionInfoBankChunk compression)
             throw new InvalidDataException("Expected an ISACT sample with PCM16 metadata and a data chunk.");
 
-        data.RawData = ISACTVorbis.Encode(readPcm, info.ByteLength, sample.ChannelCount, info.SamplesPerSecond,
+        data.RawData = VorbisCodec.Encode(readPcm, info.ByteLength, sample.ChannelCount, info.SamplesPerSecond,
             quality, cancellationToken);
         compression.CurrentFormat = compression.TargetFormat = CompressionInfoBankChunk.ISACTCompressionFormat.OGGVORBIS;
         compression.TotalSize = data.RawData.Length;
@@ -219,7 +219,7 @@ public static partial class ISACTBankBuilder
         string FileName,
         ulong LineId,
         DialogueGender Gender,
-        ISACTWave.Source Source,
+        WaveSource Source,
         BankChunk PCMData);
 
     // Maps filename cue suffixes to Sound Event stems. Values were derived by comparing sample
@@ -894,7 +894,7 @@ public static partial class ISACTBankBuilder
             };
         }
 
-        var source = ISACTWave.ReadSource(path, normalizeWav);
+        var source = WaveSource.Open(path, normalizeWav);
         if (authoringMode.HasValue && fileName.Length > 127)
             throw new InvalidDataException($"ISACT sample names cannot exceed 127 characters: {fileName}");
         BankChunk data;

@@ -88,7 +88,7 @@
                     <MenuItem Header="Set Wwise executable paths" Click="SetWwisePaths_Clicked"/>
                     <MenuItem Header="Extract all audio from this file" Click="ExtractAllAudio_Clicked" IsEnabled="{Binding AudioFileLoaded, Converter={StaticResource NullEnabledConverter}}"/>
                     <MenuItem Header="Compact a DLC mod AFC" Click="CompactAFC_Clicked"/>
-                    <MenuItem Header="Convert Wave files to Wwise Ogg" Click="ConvertFolderToWwise_Clicked"/>
+                    <MenuItem Header="Convert WAV files to WEM or Wwise Ogg" Click="ConvertFolderToWwise_Clicked"/>
                 </MenuItem>
                 <MenuItem Header="_Options" Padding="4">
                     <MenuItem Name="ReverseEndianDisplayOfIDs_MenuItem" Header="Reverse endianness of displayed ID's" Click="ReverseEndiannessOfIDs_Clicked" IsChecked="{Binding Path=(settings:Settings.Soundplorer_ReverseIDDisplayEndianness), Mode=TwoWay}"/>
@@ -134,19 +134,11 @@
                                 <Run Text="the 64 bit version of Wwise 2010.3.3 (Build 3773)"/>
                             </Hyperlink>
                             <LineBreak/>
-                            LE1: Generating new streaming audio requires external use of 
-                            <Hyperlink NavigateUri="https://1drv.ms/u/s!AorirBfl09VNwVpaGRsKk_wke2UW?e=Dwz2KZ" Foreground="{DynamicResource Theme.Accent}" misc:HyperlinkExtensions.IsExternal="True">
-                                <Run Text="ISACT 1.64"/>
-                            </Hyperlink>
-                            <LineBreak/>
-                            LE2 and LE3: Requires 
-                            <Hyperlink NavigateUri="https://mega.nz/file/4ZlgyCbI#2sNNZWAyApBJNomMAgRXSroAsinsuRmoJ1MRNSr9aCY" Foreground="{DynamicResource Theme.Accent}" misc:HyperlinkExtensions.IsExternal="True">
-                                <Run Text="the 64 bit version of Wwise 2019.1.6 (Build 7110)"/>
-                            </Hyperlink>
+                            LE1, LE2 and LE3 use the built-in audio encoders.
                             </Italic>
                             <LineBreak/>
                             <LineBreak/>
-                            You will need to set the path to each WwiseCLI.exe file from the dialog in the Wwise menu in order to replace audio
+                            For original ME3 WAV conversion, set the WwiseCLI.exe v3773 path in the Wwise menu.
                             <LineBreak/>
                             <LineBreak/>
 

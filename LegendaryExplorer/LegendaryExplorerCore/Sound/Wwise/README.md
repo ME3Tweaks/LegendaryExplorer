@@ -2,7 +2,7 @@
 
 Initialize Core and import `LegendaryExplorerCore.Sound.Wwise`, `LegendaryExplorerCore.Packages` and `LegendaryExplorerCore.Unreal.BinaryConverters`. The examples use exports from an open package. Save the package yourself after editing it.
 
-Raw extraction, metadata, encoded replacement, localization and AFC operations run without the desktop application or a Wwise installation. WAV and Ogg export use the Windows tools deployed with Core under `exec/vgmstream` and `exec/Wwise`. Keep those folders with the assembly. Encoding WAV input requires an installed WwiseCLI.exe, version 2019.1.6.7110 for LE2 and LE3 or 2010.3.3.3773 for ME3. ME2 supports extraction only.
+Raw extraction, metadata, encoded replacement, localization and AFC operations run without the desktop application or a Wwise installation. WAV and Ogg export use the Windows tools deployed with Core under `exec/vgmstream` and `exec/Wwise`. Keep those folders with the assembly. LE2 and LE3 use the bundled Windows x64 Vorbis libraries for WAV encoding. Original ME3 requires WwiseCLI.exe 2010.3.3.3773 for encoding. ME2 supports extraction only.
 
 ## Read a stream or bank
 
@@ -23,10 +23,12 @@ foreach (var (id, data) in bank.EmbeddedFiles)
 
 Use `WwiseAudio.DecodeWave(media)` for an in-memory WAV or `WwiseMedia.GetAudioInfo(media)` for duration and format. A preloaded bank entry contains only the start of a recording. Decoding adjusts a copy of its header for playback. Read the corresponding full stream for the rest of the audio.
 
-## Replace audio
+## Encode and replace audio
+
+For LE2 and LE3, keep `ogg.dll`, `vorbis.dll` and `vorbisenc.dll` beside Core. Supply a mono, stereo or 5.1 WAV containing PCM (8, 16, 24 or 32 bits) or IEEE float (32 or 64 bits). The encoder resamples to 16000, 22050, 24000, 32000, 36000, 44100 or 48000 Hz and writes a complete Wwise Vorbis WEM with a seek table for longer clips. It preserves the channel count. It does not copy WAV loop or cue metadata.
 
 ```csharp
-byte[] encoded = await WwiseConversion.EncodeAsync(streamExport.Game, cliPath, "new.wav", 32000);
+byte[] encoded = await WwiseConversion.EncodeAsync(streamExport.Game, "new.wav", 32000);
 WwiseAudio.ReplaceStream(streamExport, encoded, destinationAfc: "MyMod", updateReferencedEvents: true);
 WwiseAudio.ReplaceEmbedded(bankExport, mediaId, File.ReadAllBytes("replacement.wem"));
 ```
@@ -37,10 +39,16 @@ Event updates use seconds for matching LE3 voice events and milliseconds for ME3
 
 ## Batch operations
 
-- `WwiseConversion.ConvertAsync(game, cliPath, inputPath, sampleRate)` converts one WAV or a folder of WAVs. It returns the output path and defaults to a sibling or child folder named `Converted`.
+- `WwiseConversion.ConvertAsync(game, inputPath, sampleRate)` converts one WAV or a folder of WAVs. It returns the output path and defaults to a sibling or child folder named `Converted`.
 - `WwiseAfc.Scan(path)` enumerates recordings with offsets, sizes and metadata. Call `ReadRaw()` on each result.
 - `WwiseAfc.RelocateBankStreams(bankExport, destinationPath)` replaces the destination AFC with the bank's external recordings and updates local stream references. Shared ranges are copied once.
 - `WwiseLocalization.AddPackage` indexes localized lines for one language. Call `Apply` with a target package and conversation names to repoint matching streams.
 - `WwiseHelper.RefreshEventDurations(package)` refreshes existing Game 3 durations. `WwiseHelper.GetId(name)` calculates a Wwise short ID.
 
-Set `WWISECLI_7110` to the full executable path to run the optional encoder integration test.
+For original ME3 pass the CLI path as the second argument to `EncodeAsync` or `ConvertAsync`. The desktop experiment that exports a bank to an authoring project still requires Wwise 2019.1.6.7110.
+
+## Encoder compatibility
+
+The encoder uses Vorbis quality 4 with an 18 kHz lowpass. The setup packet must match a known profile before Core substitutes the Wwise codebook indices. This check prevents a different libvorbis build from silently producing incompatible media. The audio tests compare allocation sizes, setup hashes and block sizes against Wwise 7110 and verify playback with the bundled decoders.
+
+Set `WWISECLI_7110` to the executable path to also compare the packed setup bytes against a local reference conversion.
