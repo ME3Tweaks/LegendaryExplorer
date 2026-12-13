@@ -644,6 +644,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     case MEGame.LE3:
                         ol.Line = LE3TalkFiles.FindDataById(ol.StrRef);
                         break;
+                    case MEGame.LMP:
+                        ol.Line = LMPTalkFiles.FindDataById(ol.StrRef);
+                        break;
                 }
                 GeneratedDB.GeneratedLines.TryAdd(ol.StrRef.ToString(), ol);
             }
@@ -671,6 +674,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             switchLE1_menu.IsChecked = false;
             switchLE2_menu.IsChecked = false;
             switchLE3_menu.IsChecked = false;
+            switchLMP_menu.IsChecked = false;
             ClearDataBase();
             currentView = 0;
             MeshRendererTab_MeshRenderer.UnloadExport();
@@ -726,6 +730,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 case "LE3":
                     CurrentGame = MEGame.LE3;
                     switchLE3_menu.IsChecked = true;
+                    break;
+                case "LMP":
+                    CurrentGame = MEGame.LMP;
+                    switchLMP_menu.IsChecked = true;
                     break;
             }
 
