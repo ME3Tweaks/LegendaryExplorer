@@ -141,7 +141,7 @@
 			<NoWarn>NU1701</NoWarn> <!-- Package targets .NETFramework,Version=v4.8.1, but works fine on net6.0-windows -->
 		</PackageReference>
 		<PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.135" />
-		<PackageReference Include="MSTest.TestAdapter" Version="4.0.2" />
+		<PackageReference Include="System.Management" Version="10.0.2" />
 		<PackageReference Include="NAudio" Version="2.2.1" />
 		<PackageReference Include="Nodify" Version="7.3.0" />
 		<PackageReference Include="Serilog.Sinks.Debug" Version="3.0.0" />
@@ -158,10 +158,6 @@
 		<PackageReference Include="System.Drawing.Common" Version="10.0.14" />
 		<PackageReference Include="TerraFX.Interop.Windows" Version="10.0.26100.2" />
 		<PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
-		<PackageReference Include="NuGet.CommandLine" Version="7.0.1"> <!-- This is needed for trimming during build -->
-			<PrivateAssets>all</PrivateAssets>
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-		</PackageReference>
 	</ItemGroup>
 
 	<ItemGroup>
@@ -550,40 +546,30 @@
 		</ContentWithTargetPath>
 	</ItemGroup>
 
+	<!-- Restore the linker and its resolution inputs for the target framework independently of the build SDK. -->
 	<PropertyGroup>
-		<!-- Trimming variables -->
-		<CurrentRuntime>$(TargetFramework.Replace('-windows', ''))</CurrentRuntime>
-		<CurrentRuntimeVersion>$(BundledNETCoreAppPackageVersion)</CurrentRuntimeVersion>
-		<CurrentRID>$(NETCoreSdkRuntimeIdentifier)</CurrentRID>
-		<SDKRoot>$(NetCoreRoot)sdk\$(NETCoreSdkVersion)</SDKRoot>
-		<illink>$(SDKRoot)\Sdks\Microsoft.NET.ILLink.Tasks\tools\$(CurrentRuntime)\illink.dll</illink>
-		<NugetSourceRoot>$(UserProfile)\.nuget\packages</NugetSourceRoot>
-		<NETCoreAppPackageName>Microsoft.NETCore.App.Runtime.$(CurrentRID)</NETCoreAppPackageName>
-		<NETCoreAppDir>$(NugetSourceRoot)\$(NETCoreAppPackageName)\$(CurrentRuntimeVersion)\runtimes\$(CurrentRID)\lib\$(CurrentRuntime)</NETCoreAppDir>
-		<WindowsDesktopPackageName>Microsoft.WindowsDesktop.App.Runtime.$(CurrentRID)</WindowsDesktopPackageName>
-		<WindowsDesktopAppDir>$(NugetSourceRoot)\$(WindowsDesktopPackageName)\$(CurrentRuntimeVersion)\runtimes\$(CurrentRID)\lib\$(CurrentRuntime)</WindowsDesktopAppDir>
-		<ILLinkFolderName>trimmed</ILLinkFolderName>
+		<TerraFXLinkerVersion>10.0.13</TerraFXLinkerVersion>
 	</PropertyGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'WinAzureRelease'">
+		<PackageDownload Include="Microsoft.NET.ILLink.Tasks;Microsoft.NETCore.App.Runtime.win-x64;Microsoft.WindowsDesktop.App.Runtime.win-x64" Version="[$(TerraFXLinkerVersion)]" />
+	</ItemGroup>
 
 	<Target Name="PostBuild" AfterTargets="PostBuildEvent">
 		<Message Importance="high" Text="PublishDir=$(PublishDir)" />
 		<Exec Command="xcopy /f /e /y &quot;Resources\exec&quot; &quot;$(OutDir)exec\&quot;" />
-		<!--Space required or it tries to escape the quote-->
-		<!-- Not 100% working. Seems like sqlite has same post build in parallel somehow? -->
-		<!-- Used for stable deployments script -->
-		<!--<Exec Command="powershell -ExecutionPolicy Bypass -File &quot;Build\PostBuildCleanup.ps1&quot; &quot;$(TargetDir) &quot;" />-->
+	</Target>
 
-		<!-- TRIMMING. Currently only trims TerraFX.Interop.Windows. (17mb -> 33kb) Could be expanded in future-->
-		<!-- All errors are ignored because NuGet reports that it doesn't support the package type after installing it. Also, if the trim step fails, the program will still work... No need to make it a blocker.  -->
-		<!-- 1st Step: Install the .NET packages that are required for trimming -->
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease' And !Exists('$(NETCoreAppDir)')" Command="$(PkgNuGet_CommandLine)\tools\NuGet.exe install $(NETCoreAppPackageName) -Version $(CurrentRuntimeVersion) -OutputDirectory $(NugetSourceRoot)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease' And !Exists('$(WindowsDesktopAppDir)')" Command="$(PkgNuGet_CommandLine)\tools\NuGet.exe install $(WindowsDesktopPackageName) -Version $(CurrentRuntimeVersion) -OutputDirectory $(NugetSourceRoot)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<!-- 2nd Step: Trimming with ILLink -->
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease'" Command="dotnet exec &quot;$(illink)&quot; -a &quot;$(TargetPath)&quot; all --trim-mode copy --action copy --action link &quot;TerraFX.Interop.Windows&quot;  -d $(TargetDir) -d $(NETCoreAppDir) -d $(WindowsDesktopAppDir) --skip-unresolved -out &quot;$(TargetDir)$(ILLinkFolderName)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<!-- 3rd Step: Copy trimmed dll to the output directory -->
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease'" Command="xcopy /f /e /y &quot;$(TargetDir)$(ILLinkFolderName)\TerraFX.Interop.Windows.dll&quot; &quot;$(OutDir)\&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<!-- 4th Step: Delete the ILLink output directory -->
-		<RemoveDir Condition="'$(Configuration)' == 'WinAzureRelease'" Directories="$(TargetDir)$(ILLinkFolderName)\" />
+	<!-- Keep the WPF application intact. Only replace the TerraFX interop assembly. -->
+	<Target Name="TrimTerraFX" AfterTargets="Build" Condition="'$(Configuration)' == 'WinAzureRelease'">
+		<PropertyGroup>
+			<LinkerPath>$(NuGetPackageRoot)\microsoft.net.illink.tasks\$(TerraFXLinkerVersion)\tools\net\illink.dll</LinkerPath>
+			<CoreRuntimePath>$(NuGetPackageRoot)\microsoft.netcore.app.runtime.win-x64\$(TerraFXLinkerVersion)\runtimes\win-x64\lib\net10.0</CoreRuntimePath>
+			<DesktopRuntimePath>$(NuGetPackageRoot)\microsoft.windowsdesktop.app.runtime.win-x64\$(TerraFXLinkerVersion)\runtimes\win-x64\lib\net10.0</DesktopRuntimePath>
+			<LinkerOutput>$(IntermediateOutputPath)trimmed</LinkerOutput>
+		</PropertyGroup>
+		<Exec Command="dotnet exec &quot;$(LinkerPath)&quot; -a &quot;$(TargetPath)&quot; all --action copy --action link TerraFX.Interop.Windows --singlewarn -d &quot;$(TargetDir).&quot; -d &quot;$(CoreRuntimePath)&quot; -d &quot;$(DesktopRuntimePath)&quot; -out &quot;$(LinkerOutput)&quot;" />
+		<Copy SourceFiles="$(LinkerOutput)\TerraFX.Interop.Windows.dll" DestinationFolder="$(TargetDir)" />
+		<RemoveDir Directories="$(LinkerOutput)" />
 	</Target>
 	<!-- BuildSwarmBridge defines SwarmBridgeFiles, and runs here too when the publish skipped the build (publish -no-build) -->
 	<Target Name="PostPublish" AfterTargets="Publish" DependsOnTargets="BuildSwarmBridge">
