@@ -44,7 +44,7 @@
                 In the File menu, "Load Related Levels" will show you all the files LEX thinks are part of the same level, allowing you to open as many of them as you please.
                 The heuristic is not perfect, so you may also open additional files with "Add Files".
                 More files loaded at once will give you a more complete view of the level, but too many will tank performance.
-                Individual files may be set to read-only in the World Outliner, to help ensure you only edit the file(s) you intend.
+                Each file tab and World Outliner file header lets you show or hide the file, lock it against edits, save it, or close it.
             </TextBlock>
             <TextBlock Style="{StaticResource HelpBody}">
                 The other core concept of Level Editor, which makes it different from the other LEX tools you may be used to, is the distinction between committed and uncommitted changes.
@@ -96,7 +96,8 @@
                 In the World Outliner, when sorting by Groups, you may toggle the visibility of actors in each group on or off. Note that some groups are hidden by default!
                 Also hidden by default are any actors that are marked hidden in their properties.
                 To show these actors, you must toggle hidden actors visible in the viewport toolbar's Show menu.
-                Irrespective of their group visibility or hidden status, actors will always be visible while selected.
+                The eye on a file tab or file header hides that file and its preview lights without unloading it or changing group settings.
+                Selected actors stay visible even when their file, group, or properties hide them.
             </TextBlock>
 
             <TextBlock Style="{StaticResource HelpHeading}" Text="Actor Transform"/>

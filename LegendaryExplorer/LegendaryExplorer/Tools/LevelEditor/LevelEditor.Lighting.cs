@@ -341,6 +341,7 @@ public partial class LevelEditor
     };
 
     private bool LightDiagnosticsStale;
+    internal void InvalidateLightingDiagnostics() => LightDiagnosticsStale = true;
 
     /// <summary>
     /// A level's bake occluders that the preview has no shadow geometry for. Whether it has BSP, and which actors are terrains, come from the level's own

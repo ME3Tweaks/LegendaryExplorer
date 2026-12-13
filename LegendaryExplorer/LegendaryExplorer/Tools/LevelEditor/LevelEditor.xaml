@@ -32,27 +32,41 @@
             <sharedUi:BindingProxy x:Key="bindingProxy" Data="{Binding}"/>
             <local:OutlinerGroupStateConverter x:Key="OutlinerGroupStateConverter"/>
             <Style TargetType="fa:ImageAwesome"><Setter Property="Foreground" Value="{StaticResource EditorText}"/></Style>
+            <DataTemplate x:Key="VisibilityIcon">
+                <Grid Width="13" Height="13">
+                    <fa:ImageAwesome Icon="Regular_Eye" Foreground="{StaticResource EditorText}" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <fa:ImageAwesome Icon="Regular_EyeSlash" Foreground="{StaticResource EditorMuted}" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="LevelFileControls">
+                <StackPanel Orientation="Horizontal">
+                    <ToggleButton Padding="4" Style="{StaticResource EditorButtonBase}" ContentTemplate="{StaticResource VisibilityIcon}"
+                                  IsChecked="{Binding IsVisible, Mode=TwoWay}" ToolTip="Show or hide this file in the viewport"
+                                  AutomationProperties.Name="{Binding FileName, StringFormat='Show {0} in viewport'}"/>
+                    <ToggleButton Padding="4" IsEnabled="{Binding CanChangeReadOnly}" IsChecked="{Binding IsReadOnly, Mode=TwoWay}" AutomationProperties.Name="Read-only package">
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton" BasedOn="{StaticResource EditorButtonBase}">
+                                <Setter Property="ToolTip" Value="Read-only: prevent actor edits"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CanChangeReadOnly}" Value="False"><Setter Property="ToolTip" Value="Read-only is unavailable while the file has new or deleted actors to commit"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Data.IsMaterialEditing, Source={StaticResource bindingProxy}}" Value="True"><Setter Property="ToolTip" Value="Every file is read-only while the Material Editor is open"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToggleButton.Style>
+                        <Grid Width="11" Height="12">
+                            <fa:ImageAwesome Icon="Solid_Lock" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}}" Foreground="{StaticResource EditorText}"/>
+                            <fa:ImageAwesome Icon="Solid_LockOpen" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}" Foreground="{StaticResource EditorText}"/>
+                        </Grid>
+                    </ToggleButton>
+                    <Button Command="{Binding Data.SaveSingleFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" Style="{StaticResource EditorCompactButton}" ToolTip="Save this package" AutomationProperties.Name="Save package"><fa:ImageAwesome Icon="Regular_Save" Width="11" Foreground="{StaticResource EditorText}"/></Button>
+                    <Button Command="{Binding Data.CloseFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" Style="{StaticResource EditorCompactButton}" ToolTip="Close this package" AutomationProperties.Name="Close package"><fa:ImageAwesome Icon="Solid_Times" Width="10" Foreground="{StaticResource EditorText}"/></Button>
+                </StackPanel>
+            </DataTemplate>
             <DataTemplate x:Key="OutlinerLevelHeader">
                 <Border Background="{StaticResource EditorChrome}" Padding="6,4" Margin="0,3,0,1">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Border IsEnabled="{Binding Name.CanChangeReadOnly}">
-                            <ToggleButton Padding="4" IsEnabled="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}}" IsChecked="{Binding Name.IsReadOnly, Mode=TwoWay}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Read-only package">
-                                <ToggleButton.Style>
-                                    <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-                                        <Setter Property="ToolTip" Value="Read-only: prevent actor edits"/>
-                                        <Style.Triggers><DataTrigger Binding="{Binding Name.CanChangeReadOnly}" Value="False"><Setter Property="ToolTip" Value="Read-only is unavailable while the file has new or deleted actors to commit"/></DataTrigger><DataTrigger Binding="{Binding Data.IsMaterialEditing, Source={StaticResource bindingProxy}}" Value="True"><Setter Property="ToolTip" Value="Every file is read-only while the Material Editor is open"/></DataTrigger></Style.Triggers>
-                                    </Style>
-                                </ToggleButton.Style>
-                                <Grid Width="11" Height="12">
-                                    <fa:ImageAwesome Icon="Solid_Lock" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}}" Foreground="{StaticResource EditorText}"/>
-                                    <fa:ImageAwesome Icon="Solid_LockOpen" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}" Foreground="{StaticResource EditorText}"/>
-                                </Grid>
-                            </ToggleButton>
-                            </Border>
-                            <Button Command="{Binding Data.SaveSingleFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding Name}" Style="{StaticResource EditorCompactButton}" ToolTip="Save this package" AutomationProperties.Name="Save package"><fa:ImageAwesome Icon="Regular_Save" Width="11" Foreground="{StaticResource EditorText}"/></Button>
-                            <Button Command="{Binding Data.CloseFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding Name}" Style="{StaticResource EditorCompactButton}" ToolTip="Close this package" AutomationProperties.Name="Close package"><fa:ImageAwesome Icon="Solid_Times" Width="10" Foreground="{StaticResource EditorText}"/></Button>
-                        </StackPanel>
+                        <ContentPresenter DockPanel.Dock="Right" Content="{Binding Name}" ContentTemplate="{StaticResource LevelFileControls}"
+                                          Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}"/>
                         <TextBlock Text="{Binding Name.FileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name.FilePath}" VerticalAlignment="Center" FontSize="11"/>
                     </DockPanel>
                 </Border>
@@ -62,12 +76,8 @@
                     <DockPanel>
                         <ToggleButton DockPanel.Dock="Right" Padding="4,0" Margin="6,0,0,0" Style="{StaticResource EditorButtonBase}"
                                       IsChecked="{Binding DataContext.Category.IsVisible, RelativeSource={RelativeSource AncestorType=Expander}, Mode=TwoWay}"
-                                      AutomationProperties.Name="{Binding Name, StringFormat='Show {0} in viewport'}" ToolTip="Show or hide this category in the viewport">
-                            <Grid Width="13" Height="13">
-                                <fa:ImageAwesome Icon="Regular_Eye" Foreground="{StaticResource EditorText}" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                <fa:ImageAwesome Icon="Regular_EyeSlash" Foreground="{StaticResource EditorMuted}" Visibility="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
-                            </Grid>
-                        </ToggleButton>
+                                      ContentTemplate="{StaticResource VisibilityIcon}"
+                                      AutomationProperties.Name="{Binding Name, StringFormat='Show {0} in viewport'}" ToolTip="Show or hide this category in the viewport"/>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding ItemCount}" Foreground="{StaticResource EditorMuted}" Margin="8,0,0,0"/>
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                     </DockPanel>
@@ -148,13 +158,16 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding FilePath}" Padding="12,6" Margin="0,0,3,0" Background="{StaticResource EditorPanel}">
-                            <StackPanel Orientation="Horizontal">
-                                <fa:ImageAwesome Icon="Regular_File" Width="12" Margin="0,0,8,0" Foreground="{StaticResource EditorText}"/>
-                                <TextBlock Text="{Binding FileName}"/>
-                                <TextBlock Text=" •" Foreground="{StaticResource EditorDirty}" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                            </StackPanel>
-                        </Button>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,3,0" Background="{StaticResource EditorPanel}">
+                            <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding FilePath}" Padding="8,6">
+                                <StackPanel Orientation="Horizontal">
+                                    <fa:ImageAwesome Icon="Regular_File" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}"/>
+                                    <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                    <TextBlock Text=" •" Foreground="{StaticResource EditorDirty}" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </StackPanel>
+                            </Button>
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource LevelFileControls}" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

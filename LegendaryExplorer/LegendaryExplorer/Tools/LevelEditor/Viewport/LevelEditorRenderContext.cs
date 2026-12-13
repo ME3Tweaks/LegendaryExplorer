@@ -393,6 +393,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     {
         if (!actor.HasSpatialRepresentation) return false;
         if (IsActorSelected(actor)) return true;
+        if (actor.OwningFile?.IsVisible == false) return false;
         if (actor is DecalActorProxy)
             return GetCategoryState("Effects helpers").IsVisible || GetCategoryState("Decals").IsVisible;
         //helpers are shown by category, whatever bHidden says (plain spline points are editor-only)
