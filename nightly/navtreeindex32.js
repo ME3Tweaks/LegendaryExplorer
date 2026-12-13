@@ -1,5 +1,7 @@
 var NAVTREEINDEX32 =
 {
+"class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_inventory.html#a75f197356e3a19b87dbbe25fdd92ea18":[1,0,1,15,1,1,9],
+"class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_inventory.html#a75f197356e3a19b87dbbe25fdd92ea18":[2,0,0,15,1,1,9],
 "class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_inventory.html#a76b7700c7ffa1c079cf78f2bd0983759":[1,0,1,15,1,1,2],
 "class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_inventory.html#a76b7700c7ffa1c079cf78f2bd0983759":[2,0,0,15,1,1,2],
 "class_legendary_explorer_core_1_1_packages_1_1_net_indexing_1_1_linker_inventory.html#a994f848001fa6e82b2c84f6cc51bddee":[1,0,1,15,1,1,6],
@@ -247,7 +249,5 @@ var NAVTREEINDEX32 =
 "class_legendary_explorer_core_1_1_packages_1_1_package_resynthesizer.html#a71193618e995f25f9836bb69c8552889":[1,0,1,15,23,1],
 "class_legendary_explorer_core_1_1_packages_1_1_package_resynthesizer.html#a71193618e995f25f9836bb69c8552889":[2,0,0,15,23,1],
 "class_legendary_explorer_core_1_1_packages_1_1_package_resynthesizer.html#a9fb711097d540332158a3765beb21170":[1,0,1,15,23,0],
-"class_legendary_explorer_core_1_1_packages_1_1_package_resynthesizer.html#a9fb711097d540332158a3765beb21170":[2,0,0,15,23,0],
-"class_legendary_explorer_core_1_1_packages_1_1_package_saver.html":[1,0,1,15,24],
-"class_legendary_explorer_core_1_1_packages_1_1_package_saver.html":[2,0,0,15,24]
+"class_legendary_explorer_core_1_1_packages_1_1_package_resynthesizer.html#a9fb711097d540332158a3765beb21170":[2,0,0,15,23,0]
 };

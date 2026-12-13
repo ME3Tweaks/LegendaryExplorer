@@ -1,5 +1,7 @@
 var NAVTREEINDEX40 =
 {
+"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ab8189a7bf1e970008ef18c151aa061ec":[1,0,1,19,9,79],
+"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ab8189a7bf1e970008ef18c151aa061ec":[2,0,0,19,9,79],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#abf970ca63a2df798986662a9b087bf9c":[1,0,1,19,9,75],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#abf970ca63a2df798986662a9b087bf9c":[2,0,0,19,9,75],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ac2f4728528d6ff85e42648f3ba21235b":[1,0,1,19,9,46],
@@ -247,7 +249,5 @@ var NAVTREEINDEX40 =
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#ab27842681d5a31fba14c2873690f9e78":[1,0,1,19,9,7,0],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#ab27842681d5a31fba14c2873690f9e78":[2,0,0,19,9,7,0],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#ae73a58e3f449ee453c1874a193202f81":[1,0,1,19,9,7,1],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#ae73a58e3f449ee453c1874a193202f81":[2,0,0,19,9,7,1],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#afce66331eb0b2b7b2903cb0435cae2d4":[1,0,1,19,9,7,2],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#afce66331eb0b2b7b2903cb0435cae2d4":[2,0,0,19,9,7,2]
+"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_shader_permutation_comparison.html#ae73a58e3f449ee453c1874a193202f81":[2,0,0,19,9,7,1]
 };

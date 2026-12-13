@@ -658,7 +658,9 @@ var hierarchy =
       [ "LegendaryExplorerCore.Gammtek.ComponentModel.BindableBase", "class_legendary_explorer_core_1_1_gammtek_1_1_component_model_1_1_bindable_base.html", null ],
       [ "LegendaryExplorerCore.Gammtek.Dynamic.ElasticObject", "class_legendary_explorer_core_1_1_gammtek_1_1_dynamic_1_1_elastic_object.html", null ],
       [ "LegendaryExplorerCore.LegendaryExplorerCoreLibSettings", "class_legendary_explorer_core_1_1_legendary_explorer_core_lib_settings.html", null ],
-      [ "LegendaryExplorerCore.Misc.EntryStringPair", "class_legendary_explorer_core_1_1_misc_1_1_entry_string_pair.html", null ],
+      [ "LegendaryExplorerCore.Misc.EntryStringPair", "class_legendary_explorer_core_1_1_misc_1_1_entry_string_pair.html", [
+        [ "LegendaryExplorerCore.Packages.CloningImportingAndRelinking.Relinker.IncompatiblePropertiesWarning", "class_legendary_explorer_core_1_1_packages_1_1_cloning_importing_and_relinking_1_1_relinker_1_1_incompatible_properties_warning.html", null ]
+      ] ],
       [ "LegendaryExplorerCore.Misc.MemoryAnalyzerObject", "class_legendary_explorer_core_1_1_misc_1_1_memory_analyzer_object.html", null ],
       [ "LegendaryExplorerCore.Packages.IEntry", "interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html", [
         [ "LegendaryExplorerCore.Packages.ExportEntry", "class_legendary_explorer_core_1_1_packages_1_1_export_entry.html", null ],

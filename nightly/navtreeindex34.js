@@ -1,5 +1,7 @@
 var NAVTREEINDEX34 =
 {
+"class_legendary_explorer_core_1_1_packages_1_1_unreal_package_file.html#aafce81723cd9128588c8ae10dbfddeef":[1,0,1,15,31,59],
+"class_legendary_explorer_core_1_1_packages_1_1_unreal_package_file.html#aafce81723cd9128588c8ae10dbfddeef":[2,0,0,15,31,59],
 "class_legendary_explorer_core_1_1_packages_1_1_unreal_package_file.html#ab18d26d3917542ba7a95fc8ebcad718f":[1,0,1,15,31,77],
 "class_legendary_explorer_core_1_1_packages_1_1_unreal_package_file.html#ab18d26d3917542ba7a95fc8ebcad718f":[2,0,0,15,31,77],
 "class_legendary_explorer_core_1_1_packages_1_1_unreal_package_file.html#ab19cea8b557fcc0f46446f7fc837279f":[1,0,1,15,31,92],
@@ -247,7 +249,5 @@ var NAVTREEINDEX34 =
 "class_legendary_explorer_core_1_1_plot_database_1_1_mod_plot_container.html#aedcfab52968b2c61401b01d4863c0e2d":[1,0,1,17,3,11],
 "class_legendary_explorer_core_1_1_plot_database_1_1_mod_plot_container.html#aedcfab52968b2c61401b01d4863c0e2d":[2,0,0,17,3,11],
 "class_legendary_explorer_core_1_1_plot_database_1_1_mod_plot_container.html#af3aaa20ba077707d78e7b26368faabd9":[1,0,1,17,3,12],
-"class_legendary_explorer_core_1_1_plot_database_1_1_mod_plot_container.html#af3aaa20ba077707d78e7b26368faabd9":[2,0,0,17,3,12],
-"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html":[1,0,1,17,4],
-"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html":[2,0,0,17,4]
+"class_legendary_explorer_core_1_1_plot_database_1_1_mod_plot_container.html#af3aaa20ba077707d78e7b26368faabd9":[2,0,0,17,3,12]
 };

@@ -1,5 +1,7 @@
 var NAVTREEINDEX71 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#a93b9176a83802ffec2afd66bf2f5cf04":[1,0,1,25,2,8,19],
+"class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#a93b9176a83802ffec2afd66bf2f5cf04":[2,0,0,25,2,8,19],
 "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#a9a0203ac8f60fed798497abba42ccb31":[1,0,1,25,2,8,27],
 "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#a9a0203ac8f60fed798497abba42ccb31":[2,0,0,25,2,8,27],
 "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture2_d.html#a9d31582b32d9f7921b77cb4652176aca":[1,0,1,25,2,8,30],
@@ -247,7 +249,5 @@ var NAVTREEINDEX71 =
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a4f63d5369610ef55ab4552ac4f9298f5":[1,0,1,25,16,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a4f63d5369610ef55ab4552ac4f9298f5":[2,0,0,25,16,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5854cd165da9a5bf8918595494faca49":[1,0,1,25,16,7],
-"class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5854cd165da9a5bf8918595494faca49":[2,0,0,25,16,7],
-"class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5ee34f6c2898bf9f9d4e7d3fbd162c48":[1,0,1,25,16,3],
-"class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5ee34f6c2898bf9f9d4e7d3fbd162c48":[2,0,0,25,16,3]
+"class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5854cd165da9a5bf8918595494faca49":[2,0,0,25,16,7]
 };
