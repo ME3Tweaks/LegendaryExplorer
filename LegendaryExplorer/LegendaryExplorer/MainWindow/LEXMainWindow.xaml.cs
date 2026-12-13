@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using LegendaryExplorer.Misc.AppSettings;
+using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorer.Startup;
 using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore;
@@ -179,12 +180,37 @@ public partial class LEXMainWindow : Window
             return;
         }
         selectedCategory.IsChecked = false;
+        var results = SearchTools(ToolSet.Items, query, out var exactMatch);
+        MainToolPanel.SetTools(results, "Search results", exactMatch);
+    }
+
+    /// <summary>
+    /// Keep the toolset's any-word fuzzy search. Enter launches the selected result, so a
+    /// complete tool name takes precedence over alphabetically earlier matches such as "Editor".
+    /// </summary>
+    internal static List<Tool> SearchTools(IEnumerable<Tool> tools, string query, out Tool exactMatch)
+    {
         string[] words = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        // A tool qualifies if any query word matches a tag or part of its name.
-        var results = ToolSet.Items.Where(tool =>
-            tool.open != null && words.Any(word => tool.tags.FuzzyMatch(word) ||
-                tool.name.ToLowerInvariant().Split(' ').FuzzyMatch(word)));
-        MainToolPanel.SetTools(results, "Search results");
+        string fullName = string.Join(' ', words);
+        var results = new List<Tool>();
+        exactMatch = null;
+        foreach (var tool in tools)
+        {
+            if (tool.open == null)
+                continue;
+
+            if (string.Equals(tool.name, fullName, StringComparison.OrdinalIgnoreCase))
+            {
+                exactMatch = tool;
+                results.Add(tool);
+                continue;
+            }
+
+            var nameWords = tool.name.ToLowerInvariant().Split(' ');
+            if (words.Any(word => tool.tags.FuzzyMatch(word) || nameWords.FuzzyMatch(word)))
+                results.Add(tool);
+        }
+        return results;
     }
 
     private void FavoritesChanged(object sender, EventArgs e)
@@ -259,30 +285,9 @@ public partial class LEXMainWindow : Window
         }
 
         closingSubWindows = true;
-        IsAllowedToClose = true;
         try
         {
-            // WPF closes owned windows with their owner without raising their Closing events.
-            var windows = Application.Current.Windows.OfType<Window>()
-                .Where(window => window != this)
-                .OrderByDescending(OwnerDepth)
-                .ToArray();
-            foreach (var window in windows)
-            {
-                if (!Application.Current.Windows.OfType<Window>().Contains(window))
-                    continue;
-
-                // A close handler can open a new owned window after the snapshot was taken.
-                if (window.OwnedWindows.Count == 0)
-                    window.Close();
-
-                // Some editors cancel locally without setting the shared flag.
-                if (!IsAllowedToClose || Application.Current.Windows.OfType<Window>().Contains(window))
-                    break;
-            }
-
-            // Keep the launcher open if a window vetoed closure or appeared during teardown.
-            IsAllowedToClose = IsAllowedToClose && !Application.Current.Windows.OfType<Window>().Any(window => window != this);
+            IsAllowedToClose = TryCloseToolWindows(() => Application.Current.Windows.OfType<Window>().Where(w => w != this));
             e.Cancel = !IsAllowedToClose;
         }
         finally
@@ -291,6 +296,33 @@ public partial class LEXMainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Ask editors to close before their owners so they can cancel. A persistent tool window
+    /// such as Terrain Editor hides on Close and is disposed by its owner after the user confirms.
+    /// Recheck the open windows because closing one can close others or open a new dialog.
+    /// </summary>
+    internal static bool TryCloseToolWindows(Func<IEnumerable<Window>> openWindows)
+    {
+        IsAllowedToClose = true;
+        var windows = openWindows().OrderByDescending(OwnerDepth).ToArray();
+        foreach (var window in windows)
+        {
+            if (!openWindows().Contains(window) || (window is ICloseWithOwner && window.Owner != null))
+                continue;
+
+            // An editor opened during shutdown has not had a chance to veto its owner's close.
+            if (window.OwnedWindows.OfType<Window>().Any(child => child is not ICloseWithOwner))
+                return false;
+
+            window.Close();
+            if (!IsAllowedToClose || openWindows().Contains(window))
+                return false;
+        }
+
+        return !openWindows().Any();
+    }
+
+    /// <summary>WPF skips a child's Closing event when its owner closes first.</summary>
     private static int OwnerDepth(Window window)
     {
         int depth = 0;
@@ -310,5 +342,6 @@ public partial class LEXMainWindow : Window
         if (!closingSubWindows)
             Close();
     }
+
     private void MinimizeCommand_Executed(object sender, ExecutedRoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
 }

@@ -34,6 +34,10 @@ public partial class ToolPanel : ToolListControl
     public bool SupportsTouch { get; } = Tablet.TabletDevices.Cast<TabletDevice>().Any(device => device.Type == TabletDeviceType.Touch);
     private int TotalRows => (tools.Count + Columns - 1) / Columns;
     private int LastFirstRow => Math.Max(0, TotalRows - VisibleRows);
+    private Tool KeyboardTarget =>
+        TileGrid.IsKeyboardFocusWithin && Keyboard.FocusedElement is FrameworkElement { DataContext: Tool focused }
+            ? focused
+            : SelectedTool;
 
     public ToolPanel()
     {
@@ -58,6 +62,10 @@ public partial class ToolPanel : ToolListControl
         return false;
     }
 
+    /// <summary>
+    /// Rebuild the grid and reveal the preferred tool. Removing a favorite keeps its neighbor
+    /// selected and preserves the current scroll position if the new selection is still visible.
+    /// </summary>
     private void ApplyTools(IEnumerable<Tool> source, string heading, Tool preferred, int fallbackIndex, int previousRow)
     {
         SetToolList(source);
@@ -102,9 +110,9 @@ public partial class ToolPanel : ToolListControl
             _ => "No tools in this category."
         };
         TileGrid.Height = TotalRows * RowStride;
-        Tool selected = preferred != null && tiles.ContainsKey(preferred)
-            ? preferred
-            : tools.Count == 0 ? null : tools[Math.Clamp(fallbackIndex, 0, tools.Count - 1)];
+        Tool selected = preferred;
+        if (preferred == null || !tiles.ContainsKey(preferred))
+            selected = tools.Count == 0 ? null : tools[Math.Clamp(fallbackIndex, 0, tools.Count - 1)];
         SetSelectedTool(selected, true);
         int selectedRow = selected == null ? 0 : tools.IndexOf(selected) / Columns;
         ScrollToRow(Math.Clamp(previousRow, selectedRow - VisibleRows + 1, selectedRow));
@@ -129,7 +137,8 @@ public partial class ToolPanel : ToolListControl
         }
         if (tools.Count == 0) return false;
 
-        int index = Math.Clamp(tools.IndexOf(SelectedTool) + delta, 0, tools.Count - 1);
+        // Moving the pointer can preview a different tool while a keyboard button still has focus.
+        int index = Math.Clamp(tools.IndexOf(KeyboardTarget) + delta, 0, tools.Count - 1);
         int row = index / Columns;
         if (row < firstRow) ScrollToRow(row);
         else if (row >= firstRow + VisibleRows) ScrollToRow(row - VisibleRows + 1);
@@ -157,7 +166,8 @@ public partial class ToolPanel : ToolListControl
         if (focusStar && tile.Template.FindName("StarButton", tile) is ToggleButton star) star.Focus();
     }
 
-    private void Tile_MouseEnter(object sender, MouseEventArgs e)
+    // Replacing results under a stationary pointer must not override the keyboard selection.
+    private void Tile_MouseMove(object sender, MouseEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: Tool tool } && tiles.ContainsKey(tool))
             SetSelectedTool(tool);
@@ -203,6 +213,29 @@ public partial class ToolPanel : ToolListControl
         UpdatePager();
     }
 
+    /// <summary>
+    /// Scrolling with the wheel, thumb or touch can move the active tool off screen.
+    /// Keep Enter and the detail panel on a visible tool, in the same column where possible.
+    /// </summary>
+    private void KeepSelectionVisible()
+    {
+        if (tools.Count == 0) return;
+        bool inTiles = TileGrid.IsKeyboardFocusWithin;
+        var active = KeyboardTarget;
+        int index = tools.IndexOf(active);
+        int target = VisibleToolIndex(index, firstRow, VisibleRows, tools.Count);
+        SetSelectedTool(tools[target]);
+        if (inTiles && index != target)
+            FocusSelectedTile(Keyboard.FocusedElement is ToggleButton);
+    }
+
+    /// <summary>Clamp to a visible row and account for missing columns in the final row.</summary>
+    internal static int VisibleToolIndex(int index, int firstRow, int visibleRows, int toolCount)
+    {
+        int row = Math.Clamp(index / Columns, firstRow, firstRow + visibleRows - 1);
+        return Math.Min(row * Columns + index % Columns, toolCount - 1);
+    }
+
     private void UpdatePager()
     {
         bool pages = TotalRows > VisibleRows;
@@ -230,6 +263,7 @@ public partial class ToolPanel : ToolListControl
         if (firstRow == row) return;
         firstRow = row;
         UpdatePager();
+        KeepSelectionVisible();
     }
 
     private void Shelf_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -237,22 +271,35 @@ public partial class ToolPanel : ToolListControl
         if (e.Delta == 0 || LastFirstRow == 0) return;
         int steps = Math.Max(1, Math.Abs(e.Delta) / Mouse.MouseWheelDeltaForOneLine);
         ScrollToRow(firstRow - Math.Sign(e.Delta) * steps);
+        KeepSelectionVisible();
         e.Handled = true;
     }
 
     private void PositionBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (!updatingPositionBar) ScrollToRow((int)Math.Round(e.NewValue));
+        if (updatingPositionBar) return;
+        ScrollToRow((int)Math.Round(e.NewValue));
+        KeepSelectionVisible();
     }
 
     private bool MovePage(int direction, bool focus)
     {
-        int row = Math.Clamp(firstRow + direction * VisibleRows, 0, LastFirstRow);
+        int row = PageStart(firstRow, direction, VisibleRows, LastFirstRow);
         if (row == firstRow) return false;
         ScrollToRow(row);
         SetSelectedTool(tools[row * Columns]);
         if (focus) FocusSelectedTile();
         return true;
+    }
+
+    /// <summary>
+    /// Pages start at multiples of the viewport height. The last page backs up to fill the grid,
+    /// so Previous must return to the preceding boundary instead of subtracting a full page.
+    /// </summary>
+    internal static int PageStart(int firstRow, int direction, int visibleRows, int lastFirstRow)
+    {
+        int page = direction > 0 ? firstRow / visibleRows + 1 : Math.Max(0, firstRow - 1) / visibleRows;
+        return Math.Min(page * visibleRows, lastFirstRow);
     }
 
     private void PreviousPage_Click(object sender, RoutedEventArgs e) => MovePage(-1, false);

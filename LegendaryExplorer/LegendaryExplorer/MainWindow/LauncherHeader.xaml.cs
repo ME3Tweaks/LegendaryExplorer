@@ -12,7 +12,8 @@ namespace LegendaryExplorer.MainWindow
         public LauncherHeader()
         {
             InitializeComponent();
-            // Crop the transparent padding so the logo fits the header.
+            // Both source PNGs use the same 1584 x 707 wordmark area, offset vertically
+            // by four source pixels between the regular and Nightly exports.
 #if NIGHTLY || AZURE
             const string file = "Legendary_Explorer_Graphic2_Nightly.png";
             const int top = 49;

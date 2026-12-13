@@ -10,7 +10,7 @@
                                  xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
                                  mc:Ignorable="d"
                                  DataContext="{Binding RelativeSource={RelativeSource Self}}"
-                                 Icon="pack://application:,,,/Tools/Icons/16x16/ClassHeirarchy_Icon_16.ico" Title="Window1" Height="450" Width="800">
+                                 Icon="pack://application:,,,/Tools/Icons/16x16/ClassHierarchy_Icon_16.ico" Title="Window1" Height="450" Width="800">
     <Window.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
     </Window.Resources>

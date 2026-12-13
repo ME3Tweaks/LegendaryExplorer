@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using LegendaryExplorer.MainWindow;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.SharedUI.Controls;
 using LegendaryExplorer.Tools.PackageEditor;
@@ -44,6 +45,9 @@ public class Tool : DependencyObject
 {
     public string name { get; set; }
     public ImageSource icon { get; set; }
+    /// <summary>Artwork in Resources/Images/LauncherIcons. Tools without a tile image use their existing icon.</summary>
+    internal string LauncherIcon { get; init; }
+    internal Color LauncherAccent { get; init; } = Colors.Gray;
     public Action open { get; set; }
     public List<string> tags;
     public string category { get; set; }
@@ -86,6 +90,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "AutoTOC",
+            LauncherAccent = Color.FromRgb(0, 255, 212),
             type = typeof(Tools.AutoTOC.AutoTOCWindow),
             icon = Application.Current.FindResource("iconAutoTOC") as ImageSource,
             open = () =>
@@ -114,6 +119,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "File Hex Analyzer",
+            LauncherAccent = Colors.Blue,
             type = typeof(FileHexViewer),
             icon = Application.Current.FindResource("iconFileHexAnalyzer") as ImageSource,
             open = () =>
@@ -142,6 +148,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "SFAR Explorer",
+            LauncherAccent = Colors.Red,
             type = typeof(Tools.SFARExplorer.SFARExplorerWindow),
             icon = Application.Current.FindResource("iconSFARExplorer") as ImageSource,
             open = () =>
@@ -170,6 +177,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Pathfinding Network Editor",
+            LauncherAccent = Color.FromRgb(0, 128, 255),
             type = typeof(PathfindingNetworkEditorWindow),
             icon = Application.Current.FindResource("iconPathfindingEditor") as ImageSource,
             open = () =>
@@ -187,6 +195,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Animation Viewer",
+            LauncherIcon = "animation-viewer.png",
+            LauncherAccent = LauncherToolArtwork.Animation,
             type = typeof(Tools.AnimationViewer.AnimationViewerWindow),
             icon = Application.Current.FindResource("iconAnimViewer") as ImageSource,
             open = () =>
@@ -210,6 +220,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Asset Viewer",
+            LauncherAccent = Colors.Red,
             type = typeof(AssetViewerWindow),
             icon = Application.Current.FindResource("iconAssetViewer") as ImageSource,
             open = () =>
@@ -238,6 +249,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Object Instance Database Viewer",
+            LauncherAccent = Color.FromRgb(255, 85, 0),
             type = typeof(Tools.ObjectInstanceViewer.ObjectInstanceDBViewerWindow),
             icon = Application.Current.FindResource("iconObjectDBViewer") as ImageSource,
             open = () =>
@@ -254,6 +266,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Class Hierarchy Viewer",
+            LauncherIcon = "class-hierarchy-viewer.png",
+            LauncherAccent = LauncherToolArtwork.Plot,
             type = typeof(Tools.ClassViewer.ClassViewerWindow),
             icon = Application.Current.FindResource("iconClassViewer") as ImageSource,
             open = () =>
@@ -273,6 +287,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Live Level Editor",
+            LauncherIcon = "live-level-editor.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(Tools.LiveLevelEditor.LELiveLevelEditorWindow),
             icon = Application.Current.FindResource("iconLiveLevelEditor") as ImageSource,
             open = () =>
@@ -314,6 +330,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Script Debugger",
+            LauncherIcon = "script-debugger.png",
+            LauncherAccent = LauncherToolArtwork.Plot,
             type = typeof(ScriptDebuggerWindow),
             icon = Application.Current.FindResource("iconScriptDebugger") as ImageSource,
             open = () =>
@@ -340,6 +358,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "AFC Compactor",
+            LauncherIcon = "afc-compactor.png",
+            LauncherAccent = LauncherToolArtwork.Audio,
             type = typeof(AFCCompactorWindow),
             icon = Application.Current.FindResource("iconAFCCompactor") as ImageSource,
             open = () =>
@@ -367,6 +387,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Audio Localizer",
+            LauncherIcon = "audio-localizer.png",
+            LauncherAccent = LauncherToolArtwork.Audio,
             type = typeof(Tools.AudioLocalizer.AudioLocalizerWindow),
             icon = Application.Current.FindResource("iconAudioLocalizer") as ImageSource,
             open = () =>
@@ -394,6 +416,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Coalesced Compiler",
+            LauncherIcon = "coalesced-compiler.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             type = typeof(Tools.CoalescedCompiler.CoalescedCompilerWindow),
             icon = Application.Current.FindResource("iconCoalescedCompiler") as ImageSource,
             open = () =>
@@ -408,6 +432,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "DLC Unpacker",
+            LauncherIcon = "dlc-unpacker.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             type = typeof(Tools.DLCUnpacker.DLCUnpackerWindow),
             icon = Application.Current.FindResource("iconDLCUnpacker") as ImageSource,
             open = () =>
@@ -428,6 +454,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Hex Converter",
+            LauncherIcon = "hex-converter.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             icon = Application.Current.FindResource("iconHexConverter") as ImageSource,
             open = () =>
             {
@@ -447,6 +475,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Interp Editor",
+            LauncherIcon = "interp-editor.png",
+            LauncherAccent = LauncherToolArtwork.Animation,
             type = typeof(InterpEditorWindow),
             icon = Application.Current.FindResource("iconInterpEditor") as ImageSource,
             open = () =>
@@ -461,6 +491,7 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "LEX Custom Files Manager",
+            LauncherAccent = Colors.Red,
             type = typeof(Tools.CustomFilesManager.CustomFilesManagerWindow),
             icon = Application.Current.FindResource("iconLexCustomFileManager") as ImageSource,
             open = () =>
@@ -475,6 +506,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Mesh Explorer",
+            LauncherIcon = "mesh-explorer.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(MeshplorerWindow),
             icon = Application.Current.FindResource("iconMeshplorer") as ImageSource,
             open = () =>
@@ -488,6 +521,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Material Editor",
+            LauncherIcon = "material-graph-editor.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(Tools.MaterialEditor.MaterialEditorWindow),
             icon = Application.Current.FindResource("iconMaterialEditor") as ImageSource,
             open = () =>
@@ -501,6 +536,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Animation Importer/Exporter",
+            LauncherIcon = "animation-importer-exporter.png",
+            LauncherAccent = LauncherToolArtwork.Animation,
             type = typeof(AnimationImporterExporterWindow),
             icon = Application.Current.FindResource("iconAnimationImporter") as ImageSource,
             open = () =>
@@ -514,6 +551,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "TLK Editor",
+            LauncherIcon = "tlk-editor.png",
+            LauncherAccent = LauncherToolArtwork.Text,
             type = typeof(TLKEditorExportLoader),
             icon = Application.Current.FindResource("iconTLKEditor") as ImageSource,
             open = () =>
@@ -533,6 +572,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Package Dumper",
+            LauncherIcon = "package-dumper.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             type = typeof(Tools.PackageDumper.PackageDumperWindow),
             icon = Application.Current.FindResource("iconPackageDumper") as ImageSource,
             open = () =>
@@ -547,6 +588,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Dialogue Dumper",
+            LauncherIcon = "dialogue-dumper.png",
+            LauncherAccent = LauncherToolArtwork.Text,
             type = typeof(Tools.DialogueDumper.DialogueDumperWindow),
             icon = Application.Current.FindResource("iconDialogueDumper") as ImageSource,
             open = () =>
@@ -561,6 +604,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Asset Database",
+            LauncherIcon = "asset-database.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             type = typeof(AssetDatabaseWindow),
             icon = Application.Current.FindResource("iconAssetDatabase") as ImageSource,
             open = () =>
@@ -574,6 +619,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "TFC Compactor",
+            LauncherIcon = "tfc-compactor.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(TFCCompactorWindow),
             icon = Application.Current.FindResource("iconTFCCompactor") as ImageSource,
             open = () =>
@@ -591,6 +638,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Conditionals Editor",
+            LauncherIcon = "conditionals-editor.png",
+            LauncherAccent = LauncherToolArtwork.Plot,
             type = typeof(ConditionalsEditorWindow),
             icon = Application.Current.FindResource("iconConditionalsEditor") as ImageSource,
             open = () =>
@@ -604,6 +653,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Dialogue Editor",
+            LauncherIcon = "dialogue-editor.png",
+            LauncherAccent = LauncherToolArtwork.Text,
             type = typeof(DialogueEditor.DialogueEditorWindow),
             icon = Application.Current.FindResource("iconDialogueEditor") as ImageSource,
             open = () =>
@@ -618,6 +669,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "FaceFX Editor",
+            LauncherIcon = "facefx-editor.png",
+            LauncherAccent = LauncherToolArtwork.Animation,
             type = typeof(FaceFXEditorWindow),
             icon = Application.Current.FindResource("iconFaceFXEditor") as ImageSource,
             open = () =>
@@ -632,6 +685,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Mount Editor",
+            LauncherIcon = "mount-editor.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             type = typeof(MountEditorWindow),
             icon = Application.Current.FindResource("iconMountEditor") as ImageSource,
             open = () =>
@@ -646,6 +701,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "TLK Manager",
+            LauncherIcon = "tlk-manager.png",
+            LauncherAccent = LauncherToolArtwork.Text,
             type = typeof(TLKManagerWPF),
             icon = Application.Current.FindResource("iconTLKManager") as ImageSource,
             open = () =>
@@ -660,6 +717,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Package Editor",
+            LauncherIcon = "package-editor.png",
+            LauncherAccent = LauncherToolArtwork.Packages,
             type = typeof(PackageEditorWindow),
             icon = Application.Current.FindResource("iconPackageEditor") as ImageSource,
             open = () =>
@@ -674,6 +733,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Pathfinding Editor",
+            LauncherIcon = "pathfinding-editor.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(PathfindingEditorWindow),
             icon = Application.Current.FindResource("iconPathfindingEditor") as ImageSource,
             open = () =>
@@ -687,6 +748,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Plot Editor",
+            LauncherIcon = "plot-editor.png",
+            LauncherAccent = LauncherToolArtwork.Plot,
             type = typeof(Tools.PlotEditor.PlotEditorWindow),
             icon = Application.Current.FindResource("iconPlotEditor") as ImageSource,
             open = () =>
@@ -701,6 +764,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Plot Database",
+            LauncherIcon = "plot-database.png",
+            LauncherAccent = LauncherToolArtwork.Plot,
             type = typeof(PlotManagerWindow),
             icon = Application.Current.FindResource("iconPlotDatabase") as ImageSource,
             open = () =>
@@ -715,6 +780,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Sequence Editor",
+            LauncherIcon = "sequence-editor.png",
+            LauncherAccent = LauncherToolArtwork.Plot,
             type = typeof(SequenceEditorWPF),
             icon = Application.Current.FindResource("iconSequenceEditor") as ImageSource,
             open = () =>
@@ -728,6 +795,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Texture Studio",
+            LauncherIcon = "texture-studio.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(Tools.TextureStudio.TextureStudioWindow),
             icon = Application.Current.FindResource("iconTextureStudio") as ImageSource,
             open = () =>
@@ -741,6 +810,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Sound Explorer",
+            LauncherIcon = "sound-explorer.png",
+            LauncherAccent = LauncherToolArtwork.Audio,
             type = typeof(SoundplorerWPF),
             icon = Application.Current.FindResource("iconSoundplorer") as ImageSource,
             open = () =>
@@ -754,6 +825,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Wwise Graph Editor",
+            LauncherIcon = "wwise-graph-editor.png",
+            LauncherAccent = LauncherToolArtwork.Audio,
             type = typeof(WwiseEditorWindow),
             icon = Application.Current.FindResource("iconWwiseGraphEditor") as ImageSource,
             open = () =>
@@ -768,6 +841,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Level Editor",
+            LauncherIcon = "level-editor.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(LevelEditor),
             icon = Application.Current.FindResource("iconLevelEditor") as ImageSource,
             open = () =>
@@ -781,6 +856,8 @@ public static class ToolSet
         set.Add(new Tool
         {
             name = "Lightmass Baker",
+            LauncherIcon = "lightmass-baker.png",
+            LauncherAccent = LauncherToolArtwork.World,
             type = typeof(Tools.LightmassBaker.LightmassBakerWindow),
             icon = Application.Current.FindResource("iconLightmassBaker") as ImageSource,
             open = () =>

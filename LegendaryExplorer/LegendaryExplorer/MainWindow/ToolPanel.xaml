@@ -67,7 +67,7 @@
         </Style>
         <ControlTemplate x:Key="ToolTile" TargetType="ContentControl">
             <Grid x:Name="Tile" Background="#15181D" SizeChanged="Tile_SizeChanged"
-                  MouseEnter="Tile_MouseEnter" GotKeyboardFocus="Tile_GotKeyboardFocus">
+                  MouseMove="Tile_MouseMove" GotKeyboardFocus="Tile_GotKeyboardFocus">
                 <Border x:Name="Starfield" Background="{TemplateBinding Background}"
                         RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False">
                     <Border.Effect>
