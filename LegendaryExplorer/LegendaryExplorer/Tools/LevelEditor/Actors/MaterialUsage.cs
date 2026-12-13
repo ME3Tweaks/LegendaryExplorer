@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -97,7 +98,10 @@ public static class MaterialUsage
            ?? EffectiveLightingProperties.ClassDefaultProperty<EnumProperty>(baseMaterial, "LightingModel", cache))?.Value.Name == "MLM_Unlit"
         : null;
 
-    /// <summary>The material, resolved, and the base material it's an instance of (through every parent), or why they can't be found</summary>
+    /// <summary>
+    /// The material, resolved, and the base material it's an instance of (through every parent), or why they can't be found. An LE3 effects user
+    /// (<see cref="EffectsMaterialUser"/>) in the chain is read through its base material, which its multiplexor draws with no effect on
+    /// </summary>
     private static string BaseMaterial(IEntry material, PackageCache cache, out ExportEntry resolved, out ExportEntry baseMaterial)
     {
         resolved = baseMaterial = null;
@@ -107,14 +111,17 @@ public static class MaterialUsage
         {
             var export = EffectiveLightingProperties.Resolve(entry, cache);
             if (export is null) return $"{name}'s base material couldn't be found ({entry.InstancedFullPath}), so it can't be checked.";
-            resolved ??= export;
             if (export.IsA("Material"))
             {
+                resolved ??= export;
                 baseMaterial = export;
                 return null;
             }
-            if (!export.IsA("MaterialInstance")) return $"{name} isn't a material.";
-            entry = export.GetProperty<ObjectProperty>("Parent")?.ResolveToEntry(export.FileRef);
+            bool user = EffectsMaterialUser.Is(export);
+            if (!user && !export.IsA("MaterialInstance"))
+                return resolved is null ? $"{name} isn't a material." : $"{name}'s parent, {export.ObjectName.Instanced}, isn't a material.";
+            resolved ??= export;
+            entry = export.GetProperty<ObjectProperty>(user ? "m_pBaseMaterial" : "Parent")?.ResolveToEntry(export.FileRef);
         }
         return name is null ? "It isn't a material." : $"{name} has no base material, or its parents loop.";
     }
