@@ -11,6 +11,7 @@ using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.Tools.ConditionalsEditor;
 using LegendaryExplorer.Tools.FaceFXEditor;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorer.Tools.Meshplorer;
 using LegendaryExplorer.Tools.MountEditor;
 using LegendaryExplorer.Tools.PackageEditor;
@@ -58,6 +59,9 @@ namespace LegendaryExplorer.Startup
                     case "SoundExplorer":
                     case "Soundplorer":
                         OpenTool<SoundplorerWPF>(s => s.LoadFile(file.FullName));
+                        break;
+                    case "MaterialEditor":
+                        OpenTool<MaterialEditorWindow>(m => m.LoadFile(file.FullName));
                         break;
                     default:
                         switch(file.Extension.ToLower())
@@ -122,6 +126,9 @@ namespace LegendaryExplorer.Startup
                     case "MeshExplorer":
                     case "Meshplorer":
                         OpenTool<MeshplorerWindow>();
+                        break;
+                    case "MaterialEditor":
+                        OpenTool<MaterialEditorWindow>();
                         break;
                     case "FaceFXEditor":
                         OpenTool<FaceFXEditorWindow>();

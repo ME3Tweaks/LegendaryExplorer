@@ -323,7 +323,7 @@ public static class BinaryNodeFactory
         int pos = (int)bin.Position;
         int strLen = bin.ReadInt32();
         string str;
-        if (game is MEGame.ME3 or MEGame.LE3)
+        if (game.IsGame3())
         {
             strLen *= -2;
             str = bin.BaseStream.ReadStringUnicodeNull(strLen);

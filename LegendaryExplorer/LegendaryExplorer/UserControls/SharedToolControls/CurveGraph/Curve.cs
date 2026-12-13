@@ -124,7 +124,8 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
             SaveChanges?.Invoke();
         }
 
-        public void AddPoint(CurvePoint newPoint, LinkedListNode<CurvePoint> relTo, bool before = true)
+        /// <param name="notify">Whether to tell its owner (ListModified) and save: not for a point its owner adds to match another curve's</param>
+        public void AddPoint(CurvePoint newPoint, LinkedListNode<CurvePoint> relTo, bool before = true, bool notify = true)
         {
             newPoint.Curve = this;
             newPoint.PropertyChanged += Point_PropertyChanged;
@@ -141,6 +142,7 @@ namespace LegendaryExplorer.UserControls.SharedToolControls.Curves
             {
                 addedNode = CurvePoints.AddAfter(relTo, newPoint);
             }
+            if (!notify) return;
             ListModified?.Invoke(this, (added: true, index: CurvePoints.IndexOf(addedNode)));
             SaveChanges?.Invoke();
         }

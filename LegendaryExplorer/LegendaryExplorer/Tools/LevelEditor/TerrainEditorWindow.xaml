@@ -1,0 +1,631 @@
+<bases:TrackingNotifyPropertyChangedWindowBase x:Class="LegendaryExplorer.Tools.LevelEditor.TerrainEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
+        xmlns:local="clr-namespace:LegendaryExplorer.Tools.LevelEditor"
+        xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
+        xmlns:sharedUi="clr-namespace:LegendaryExplorer.SharedUI"
+        xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
+        xmlns:fa="http://schemas.fontawesome.com/icons/"
+        Title="Terrain Editor" Width="1040" Height="740" MinWidth="960" MinHeight="540"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+        FontFamily="Segoe UI" FontSize="12" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <converters:BoolEnabledConverter x:Key="BoolEnabledConverter"/>
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
+            <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+            <sharedUi:BindingProxy x:Key="bindingProxy" Data="{Binding}"/>
+            <!-- A group of related controls -->
+            <Style x:Key="Group" TargetType="Border">
+                <Setter Property="BorderBrush" Value="#3E3E3E"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="4"/>
+                <Setter Property="Background" Value="#282828"/>
+                <Setter Property="Padding" Value="12,10"/>
+            </Style>
+            <Style x:Key="GroupTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="{StaticResource EditorMuted}"/>
+                <Setter Property="Margin" Value="0,0,0,8"/>
+            </Style>
+            <Style x:Key="Note" TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="Foreground" Value="{StaticResource EditorMuted}"/>
+            </Style>
+            <Style x:Key="Warning" TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="Foreground" Value="#E0A040"/>
+            </Style>
+            <Style x:Key="Tag" TargetType="Border">
+                <Setter Property="BorderBrush" Value="#6A6A6A"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="2"/>
+                <Setter Property="Padding" Value="4,0"/>
+                <Setter Property="Margin" Value="4,0,0,0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <!-- A tool's button: highlighted while it's the one in use -->
+            <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="8,6"/>
+                <Setter Property="ToolTip" Value="Click, then drag on a terrain"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                        <Setter Property="Background" Value="{StaticResource EditorAccent}"/>
+                        <Setter Property="ToolTip" Value="In use: drag on a terrain. Click here or press Esc to stop"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!-- A list's small icon button, in its header -->
+            <Style x:Key="SmallIconButton" TargetType="Button" BasedOn="{StaticResource EditorIconButton}">
+                <Setter Property="MinWidth" Value="22"/>
+                <Setter Property="Height" Value="22"/>
+                <Setter Property="Padding" Value="5,0"/>
+                <Setter Property="Margin" Value="2,0,0,0"/>
+            </Style>
+            <!-- The brush's sizes, shared by sculpting and painting -->
+            <ControlTemplate x:Key="BrushFields" TargetType="Control">
+                <WrapPanel>
+                    <TextBlock Text="Radius" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="Full strength radius"/>
+                    <xctk:SingleUpDown Value="{Binding SculptRadius}" Minimum="0" DefaultValue="512" DisplayDefaultValueOnEmptyText="True" Increment="64" FormatString="F0" Width="80" AutomationProperties.Name="Brush radius"/>
+                    <TextBlock Text="Falloff" VerticalAlignment="Center" Margin="14,0,6,0" ToolTip="Additional radius over which the strength decreases. 0 for a sharp-edged brush."/>
+                    <xctk:SingleUpDown Value="{Binding SculptFalloff}" Minimum="0" DefaultValue="512" DisplayDefaultValueOnEmptyText="True" Increment="64" FormatString="F0" Width="80" AutomationProperties.Name="Brush falloff"/>
+                    <TextBlock Text="Strength" VerticalAlignment="Center" Margin="14,0,6,0" ToolTip="Intensity of effect. Raise / lower moves the brush's centre ten times this many units a second"/>
+                    <xctk:SingleUpDown Value="{Binding SculptStrength}" Minimum="0" DefaultValue="100" DisplayDefaultValueOnEmptyText="True" Increment="10" FormatString="F0" Width="70" AutomationProperties.Name="Brush strength"/>
+                </WrapPanel>
+            </ControlTemplate>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Window.InputBindings>
+        <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}"/>
+        <KeyBinding Key="Y" Modifiers="Control" Command="{Binding RedoCommand}"/>
+    </Window.InputBindings>
+    <DockPanel IsEnabled="{Binding HasAnyFileOpen, Converter={StaticResource BoolEnabledConverter}}">
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,1,0,0" Padding="12,6">
+            <Grid>
+                <TextBlock Text="No tool in use. Choose one in the Sculpt or Paint tabs to edit the terrain in the viewport." Foreground="{StaticResource EditorMuted}"
+                           Visibility="{Binding SculptStatus, Converter={StaticResource NullVisibilityConverter}, ConverterParameter=Reversed}"/>
+                <TextBlock Text="{Binding SculptStatus}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SculptStatus}"
+                           Visibility="{Binding SculptStatus, Converter={StaticResource NullVisibilityConverter}}"/>
+            </Grid>
+        </Border>
+        <Grid>
+            <TabControl x:Name="Tabs" Style="{StaticResource EditorDockTabs}" ItemContainerStyle="{StaticResource EditorDockTab}" SelectionChanged="Tabs_SelectionChanged">
+                <!-- ================================ Manage ================================ -->
+                <TabItem Header="Manage">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource EditorPanel}">
+                        <Grid Margin="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="300"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Group}" VerticalAlignment="Top">
+                                <StackPanel>
+                                    <TextBlock Text="Terrain Actors" Style="{StaticResource GroupTitle}"/>
+                                    <ListBox ItemsSource="{Binding TerrainChoices}" SelectedItem="{Binding SelectedTerrainActor}" MinHeight="80" MaxHeight="260"
+                                             AutomationProperties.Name="Terrains">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="2,3">
+                                                    <TextBlock Text="{Binding DisplayText}" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding OwningFile.FileName}" Style="{StaticResource Note}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Command="{Binding FocusSelectedCommand}" Margin="0,0,6,0" IsEnabled="{Binding IsTerrainSelected, Converter={StaticResource BoolEnabledConverter}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <fa:ImageAwesome Icon="Solid_Expand" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}"/>
+                                                <TextBlock Text="Frame in viewport"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Grid.Column="2" Text="Choose a terrain to edit it." Style="{StaticResource Note}" FontSize="12"
+                                       Visibility="{Binding IsTerrainSelected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
+                            <StackPanel Grid.Column="2" DataContext="{Binding SelectedTerrain}" Visibility="{Binding Converter={StaticResource NullVisibilityConverter}}">
+                                <TextBlock Text="{Binding EditRefusal}" Visibility="{Binding EditRefusal, Converter={StaticResource NullVisibilityConverter}}" Style="{StaticResource Warning}" Margin="0,0,0,10"/>
+                                <WrapPanel>
+                                    <Border Style="{StaticResource Group}" Width="320" Margin="0,0,12,12" VerticalAlignment="Top">
+                                        <StackPanel IsEnabled="{Binding IsEditable, Converter={StaticResource BoolEnabledConverter}}">
+                                            <TextBlock Text="Shading" Style="{StaticResource GroupTitle}"/>
+                                            <CheckBox Content="Specular" IsChecked="{Binding EnableSpecular}" ToolTip="If unchecked, specular lighting is disabled for the terrain"/>
+                                            <TextBlock Text="NormalMapLayer" Margin="0,10,0,4"/>
+                                            <ComboBox ItemsSource="{Binding NormalMapChoices}" DisplayMemberPath="Label" SelectedValuePath="Index" SelectedValue="{Binding NormalMapLayer}"/>
+                                            <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0"
+                                                       Text="If set, this layer's normal map will be used for the whole terrain. UE3 documentation describes this as a 'hack', so it's probably best to leave at None."/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource Group}" Width="320" Margin="0,0,12,12" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <TextBlock Text="Lighting" Style="{StaticResource GroupTitle}"/>
+                                            <TextBlock Text="Changed since the last bake" FontWeight="SemiBold" Foreground="{StaticResource EditorDirty}"
+                                                       Visibility="{Binding ChangedSinceBake, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,8" Visibility="{Binding ChangedSinceBake, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                       Text="This terrain has been edited since its lighting was last baked."/>
+                                            <TextBlock Text="Unchanged since the last bake." Style="{StaticResource Note}" Margin="0,0,0,8"
+                                                       Visibility="{Binding ChangedSinceBake, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
+                                            <Button Content="Bake lighting…" HorizontalAlignment="Left" Command="{Binding Data.BakeSelectedActorsCommand, Source={StaticResource bindingProxy}}"
+                                                    ToolTip="Open the lighting baker scoped to bake lighting solely for this terrain. In most instances you will probably wish to bake the whole level."/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource Group}" Width="320" Margin="0,0,12,12" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <TextBlock Text="Size" Style="{StaticResource GroupTitle}"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="22"/>
+                                                    <RowDefinition Height="22"/>
+                                                    <RowDefinition Height="22"/>
+                                                    <RowDefinition Height="22"/>
+                                                    <RowDefinition Height="22"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="Patches" Foreground="{StaticResource EditorMuted}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding PatchesText}"/>
+                                                <TextBlock Grid.Row="1" Text="Size" Foreground="{StaticResource EditorMuted}"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SizeText}"/>
+                                                <TextBlock Grid.Row="2" Text="Tessellation" Foreground="{StaticResource EditorMuted}"/>
+                                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding TessellationText}"/>
+                                                <TextBlock Grid.Row="3" Text="Layers" Foreground="{StaticResource EditorMuted}"/>
+                                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding LayerCount}"/>
+                                                <TextBlock Grid.Row="4" Text="Terrain materials" Foreground="{StaticResource EditorMuted}"/>
+                                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding WeightedCount}"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ================================ Sculpt ================================ -->
+                <TabItem x:Name="SculptTab" Header="Sculpt">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource EditorPanel}">
+                        <WrapPanel Margin="12">
+                            <Border Style="{StaticResource Group}" Width="360" Margin="0,0,12,12" VerticalAlignment="Top">
+                                <StackPanel>
+                                    <TextBlock Text="Tool" Style="{StaticResource GroupTitle}"/>
+                                    <ItemsControl ItemsSource="{Binding SculptOptions}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource ToolButton}" Margin="0,0,0,4" Command="{Binding Data.ToggleSculptCommand, Source={StaticResource bindingProxy}}"
+                                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat='Sculpt: {0}'}">
+                                                    <DockPanel>
+                                                        <fa:ImageAwesome DockPanel.Dock="Left" Icon="{Binding Icon}" Width="13" Height="13" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{StaticResource EditorText}"/>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding Description}" Style="{StaticResource Note}" Margin="0,2,0,0"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Group}" Width="560" Margin="0,0,12,12" VerticalAlignment="Top">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Brush" Style="{StaticResource GroupTitle}"/>
+                                        <TextBlock Text="shared with Paint" Style="{StaticResource Note}" Margin="8,0,0,8"/>
+                                    </StackPanel>
+                                    <DockPanel>
+                                        <!-- Its shape: full strength out to the radius (the inner circle), fading to nothing across the falloff; for Holes, a square of
+                                             whole patches out to the radius -->
+                                        <Grid DockPanel.Dock="Left" Width="140" Height="140" Margin="0,0,18,0" VerticalAlignment="Center">
+                                            <Grid Visibility="{Binding IsHolesBrush, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}">
+                                                <Ellipse Fill="{StaticResource EditorInput}" Stroke="#6A6A6A" StrokeDashArray="4 4"/>
+                                                <Ellipse Fill="#23466A" Stroke="#4A90CF" StrokeThickness="1.5" RenderTransformOrigin="0.5,0.5">
+                                                    <Ellipse.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding SculptBrushRadiusScale}" ScaleY="{Binding SculptBrushRadiusScale}"/>
+                                                    </Ellipse.RenderTransform>
+                                                </Ellipse>
+                                                <Line X1="70" Y1="70" X2="140" Y2="70" Stroke="{StaticResource EditorMuted}" StrokeThickness="1.2" StrokeDashArray="3 3"/>
+                                                <Rectangle Width="70" Height="1.5" Margin="70,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{StaticResource EditorText}"
+                                                           RenderTransformOrigin="0,0.5">
+                                                    <Rectangle.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding SculptBrushRadiusScale}"/>
+                                                    </Rectangle.RenderTransform>
+                                                </Rectangle>
+                                                <TextBlock Text="radius" FontSize="10" Foreground="{StaticResource EditorText}" Margin="76,54,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                                <TextBlock Text="falloff" FontSize="10" Foreground="{StaticResource EditorMuted}" Margin="0,74,6,0" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                                            </Grid>
+                                            <Grid Visibility="{Binding IsHolesBrush, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <Rectangle Fill="#23466A" Stroke="#4A90CF" StrokeThickness="1.5"/>
+                                                <Path Data="M46.67,0 V140 M93.33,0 V140 M0,46.67 H140 M0,93.33 H140" Stroke="#4A90CF" StrokeThickness="1" StrokeDashArray="3 3" Opacity="0.6"/>
+                                                <Rectangle Width="70" Height="1.5" Margin="70,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{StaticResource EditorText}"/>
+                                                <TextBlock Text="radius" FontSize="10" Foreground="{StaticResource EditorText}" Margin="76,54,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                                <TextBlock Text="whole patches" FontSize="10" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,6" HorizontalAlignment="Center" VerticalAlignment="Bottom"/>
+                                            </Grid>
+                                        </Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="58"/>
+                                                    <ColumnDefinition/>
+                                                    <ColumnDefinition Width="78"/>
+                                                    <ColumnDefinition Width="34"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="28"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="Radius" VerticalAlignment="Center"/>
+                                                <Slider Grid.Column="1" Minimum="0" Maximum="4096" SmallChange="16" LargeChange="256" Value="{Binding SculptRadius}" Margin="0,0,8,0" AutomationProperties.Name="Brush radius slider"/>
+                                                <xctk:SingleUpDown Grid.Column="2" Value="{Binding SculptRadius}" Minimum="0" DefaultValue="512" DisplayDefaultValueOnEmptyText="True" Increment="64" FormatString="F0" VerticalAlignment="Center" AutomationProperties.Name="Brush radius"/>
+                                                <TextBlock Grid.Column="3" Text="units" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,0,0,4" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                            <Setter Property="Text" Value="Full strength out to here."/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsHolesBrush}" Value="True">
+                                                                    <Setter Property="Text" Value="Holes cuts or fills every patch this reaches, rounded out to whole patches."/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                            <!-- (Holes has neither: it sets whole patches at once) -->
+                                            <Grid IsEnabled="{Binding IsHolesBrush, Converter={StaticResource BoolEnabledConverter}, ConverterParameter=Not}">
+                                                <Grid.Style>
+                                                    <Style TargetType="Grid">
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsEnabled" Value="False">
+                                                                <Setter Property="Opacity" Value="0.45"/>
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Grid.Style>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="58"/>
+                                                    <ColumnDefinition/>
+                                                    <ColumnDefinition Width="78"/>
+                                                    <ColumnDefinition Width="34"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="28"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="28"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="Falloff" VerticalAlignment="Center"/>
+                                                <Slider Grid.Column="1" Minimum="0" Maximum="4096" SmallChange="16" LargeChange="256" Value="{Binding SculptFalloff}" Margin="0,0,8,0"/>
+                                                <xctk:SingleUpDown Grid.Column="2" Value="{Binding SculptFalloff}" Minimum="0" DefaultValue="512" DisplayDefaultValueOnEmptyText="True" Increment="64" FormatString="F0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="3" Text="units" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Text="Fades to nothing this far past the radius." Style="{StaticResource Note}" Margin="0,0,0,4"/>
+                                                <TextBlock Grid.Row="2" Text="Strength" VerticalAlignment="Center"/>
+                                                <Slider Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1000" SmallChange="5" LargeChange="50" Value="{Binding SculptStrength}" Margin="0,0,8,0" AutomationProperties.Name="Brush strength slider"/>
+                                                <xctk:SingleUpDown Grid.Row="2" Grid.Column="2" Value="{Binding SculptStrength}" Minimum="0" DefaultValue="100" DisplayDefaultValueOnEmptyText="True" Increment="10" FormatString="F0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Text="Raise / lower moves the centre about ten times this many units a second." Style="{StaticResource Note}" TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ================================ Paint ================================ -->
+                <TabItem x:Name="PaintTab" Header="Paint">
+                    <DockPanel Background="{StaticResource EditorPanel}">
+                        <Border DockPanel.Dock="Top" Style="{StaticResource Group}" Margin="12,12,12,0" Padding="10,8">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" DataContext="{Binding PaintOption}" Style="{StaticResource ToolButton}" Padding="14,5"
+                                        Command="{Binding Data.ToggleSculptCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}"
+                                        AutomationProperties.Name="Paint the selected layer">
+                                    <StackPanel Orientation="Horizontal">
+                                        <fa:ImageAwesome Icon="Solid_PaintBrush" Width="13" Margin="0,0,8,0" Foreground="{StaticResource EditorText}"/>
+                                        <TextBlock Text="Paint the selected layer" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock DockPanel.Dock="Left" Text="Shift + drag erases" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock Text="Brush" Style="{StaticResource GroupTitle}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <Control Template="{StaticResource BrushFields}" Focusable="False" IsTabStop="False" VerticalAlignment="Center"/>
+                                    <TextBlock Text="shared with Sculpt" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Grid Margin="12">
+                            <TextBlock Text="Choose a terrain in the Manage tab, or select one in the viewport." Style="{StaticResource Note}" FontSize="12"
+                                       Visibility="{Binding IsTerrainSelected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
+                            <Grid DataContext="{Binding SelectedTerrain}" Visibility="{Binding Converter={StaticResource NullVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="300"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="340"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*" MinWidth="260"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Layers, the selected one's setup, and the setup's filtered materials -->
+                                <Border Style="{StaticResource Group}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*" MinHeight="88"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*" MinHeight="70"/>
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="AddLayerButton" Style="{StaticResource SmallIconButton}" Click="AddLayer_Click" AutomationProperties.Name="Add layer"
+                                                        ToolTip="Add a layer on top of the others, with one of the file's layer setups or a new one. Nothing of it shows until it's painted">
+                                                    <StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Solid_Plus" Width="10" Foreground="{StaticResource EditorText}"/><fa:ImageAwesome Icon="Solid_CaretDown" Width="7" Margin="3,0,0,0" Foreground="{StaticResource EditorText}"/></StackPanel>
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu ItemsSource="{Binding LayerSetupChoices}">
+                                                            <ContextMenu.ItemContainerStyle>
+                                                                <Style TargetType="MenuItem">
+                                                                    <Setter Property="Header" Value="{Binding Label}"/>
+                                                                    <Setter Property="Tag" Value="Add"/>
+                                                                    <EventSetter Event="Click" Handler="TerrainLayerEdit_Click"/>
+                                                                </Style>
+                                                            </ContextMenu.ItemContainerStyle>
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                </Button>
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Up" Click="TerrainLayerEdit_Click" 
+                                                        ToolTip="Move the selected layer up.">
+                                                    <fa:ImageAwesome Icon="Solid_ArrowUp" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Down" Click="TerrainLayerEdit_Click"
+                                                        ToolTip="Move the selected layer down.">
+                                                    <fa:ImageAwesome Icon="Solid_ArrowDown" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Remove" Click="TerrainLayerEdit_Click"
+                                                        ToolTip="Remove the selected layer from the terrain.">
+                                                    <fa:ImageAwesome Icon="Solid_TrashAlt" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                            </StackPanel>
+                                            <TextBlock DockPanel.Dock="Left" Text="LAYERS" Style="{StaticResource GroupTitle}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="upper covers lower" Style="{StaticResource Note}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <ListBox Grid.Row="1" ItemsSource="{Binding LayerItems}" SelectedItem="{Binding SelectedLayerItem}"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Left" Style="{StaticResource SmallIconButton}" Margin="0,0,6,0" Tag="Hide" Click="TerrainLayerEdit_Click"
+                                                                ToolTip="Hide or show the layer.">
+                                                            <fa:ImageAwesome Width="12" Foreground="{StaticResource EditorText}">
+                                                                <fa:ImageAwesome.Style>
+                                                                    <Style TargetType="fa:ImageAwesome">
+                                                                        <Setter Property="Icon" Value="Regular_Eye"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsHidden}" Value="True"><Setter Property="Icon" Value="Regular_EyeSlash"/><Setter Property="Opacity" Value="0.6"/></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </fa:ImageAwesome.Style>
+                                                            </fa:ImageAwesome>
+                                                        </Button>
+                                                        <Border DockPanel.Dock="Right" Style="{StaticResource Tag}" Visibility="{Binding IsBase, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <TextBlock Text="base" FontSize="10" Foreground="{StaticResource EditorMuted}"/>
+                                                        </Border>
+                                                        <Border DockPanel.Dock="Right" Style="{StaticResource Tag}" Visibility="{Binding IsNormalMapLayer, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                ToolTip="The whole terrain is drawn with this layer's normal map (set in the Manage tab)">
+                                                            <TextBlock Text="N" FontSize="10" FontWeight="SemiBold"/>
+                                                        </Border>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <StackPanel.Style>
+                                                                <Style TargetType="StackPanel">
+                                                                    <Style.Triggers><DataTrigger Binding="{Binding IsHidden}" Value="True"><Setter Property="Opacity" Value="0.55"/></DataTrigger></Style.Triggers>
+                                                                </Style>
+                                                            </StackPanel.Style>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding SetupName}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+
+                                        <!-- The selected layer -->
+                                        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="28"/></Grid.RowDefinitions>
+                                                <TextBlock Text="Name" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding SelectedLayerItem.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Row="1" Text="Setup" VerticalAlignment="Center" ToolTip="The TerrainLayerSetup is just a collection of filtered materials"/>
+                                                <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding LayerSetupChoices}" DisplayMemberPath="Label" VerticalAlignment="Center"
+                                                          SelectedItem="{Binding SelectedLayerSetupChoice, Mode=OneWay}" SelectionChanged="TerrainLayerSetup_Changed"/>
+                                            </Grid>
+                                            <TextBlock Text="{Binding SetupUsage}" Visibility="{Binding SetupUsage, Converter={StaticResource NullVisibilityConverter}}"
+                                                       Style="{StaticResource Warning}" Margin="0,6,0,0"/>
+                                            <TextBlock Text="{Binding SetupRefusal}" Visibility="{Binding SetupRefusal, Converter={StaticResource NullVisibilityConverter}}"
+                                                       Style="{StaticResource Note}" Margin="0,6,0,0"/>
+                                            <Border Height="1" Background="#3E3E3E" Margin="0,10,0,8"/>
+                                        </StackPanel>
+
+                                        <!-- Its setup's filtered materials -->
+                                        <DockPanel Grid.Row="3" Margin="0,0,0,6">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsEnabled="{Binding IsSetupEditable, Converter={StaticResource BoolEnabledConverter}}">
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Add" Click="TerrainFilteredMaterialEdit_Click" AutomationProperties.Name="Add filtered material"
+                                                        ToolTip="Add a filtered material after the selected one">
+                                                    <fa:ImageAwesome Icon="Solid_Plus" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Up" Click="TerrainFilteredMaterialEdit_Click" AutomationProperties.Name="Move filtered material up"
+                                                        ToolTip="Move the filtered material up">
+                                                    <fa:ImageAwesome Icon="Solid_ArrowUp" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Down" Click="TerrainFilteredMaterialEdit_Click" AutomationProperties.Name="Move filtered material down"
+                                                        ToolTip="Move the filtered material down">
+                                                    <fa:ImageAwesome Icon="Solid_ArrowDown" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                                <Button Style="{StaticResource SmallIconButton}" Tag="Remove" Click="TerrainFilteredMaterialEdit_Click" AutomationProperties.Name="Remove filtered material"
+                                                        ToolTip="Remove the filtered material from the setup">
+                                                    <fa:ImageAwesome Icon="Solid_TrashAlt" Width="10" Foreground="{StaticResource EditorText}"/>
+                                                </Button>
+                                            </StackPanel>
+                                            <TextBlock Text="Filtered Materials" Style="{StaticResource GroupTitle}" Margin="0" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <ListBox Grid.Row="4" ItemsSource="{Binding FilteredMaterials}" SelectedItem="{Binding SelectedFilteredMaterial}" AutomationProperties.Name="Filtered materials"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel Margin="2,1">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </Border>
+
+                                <!-- The selected filtered material -->
+                                <Border Grid.Column="2" Style="{StaticResource Group}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock Text="Filtered Material" Style="{StaticResource GroupTitle}"/>
+                                            <TextBlock Text="Select a filtered material." Style="{StaticResource Note}"
+                                                       Visibility="{Binding SelectedFilteredMaterial, Converter={StaticResource NullVisibilityConverter}, ConverterParameter=Reversed}"/>
+                                            <StackPanel DataContext="{Binding SelectedFilteredMaterial}" Visibility="{Binding Converter={StaticResource NullVisibilityConverter}}"
+                                                        IsEnabled="{Binding IsEditable, Converter={StaticResource BoolEnabledConverter}}">
+                                                <TextBlock Text="Terrain material" Margin="0,0,0,4"/>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Content="New…" Click="NewTerrainMaterial_Click" Margin="6,0,0,0"
+                                                            ToolTip="Make a new terrain material for it, at a name and package you choose"/>
+                                                    <ComboBox ItemsSource="{Binding Data.SelectedTerrain.TerrainMaterialChoices, Source={StaticResource bindingProxy}}" DisplayMemberPath="Label"
+                                                              SelectedItem="{Binding TerrainMaterial}" AutomationProperties.Name="Filtered material's terrain material"/>
+                                                </DockPanel>
+                                                <Grid Margin="0,10,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="90"/>
+                                                        <ColumnDefinition Width="100"/>
+                                                        <ColumnDefinition/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Alpha" VerticalAlignment="Center"/>
+                                                    <xctk:SingleUpDown Grid.Column="1" Value="{Binding Alpha}" Increment="0.05" Minimum="0" Maximum="1" FormatString="0.###" AutomationProperties.Name="Alpha"/>
+                                                </Grid>
+                                                <Border Height="1" Background="#3E3E3E" Margin="0,10"/>
+                                                <CheckBox IsChecked="{Binding UseNoise}" AutomationProperties.Name="Use noise">
+                                                    <TextBlock><Run Text="Noise" FontWeight="SemiBold"/><Run Text="  breaks up where it's drawn" Foreground="{StaticResource EditorMuted}" FontSize="11"/></TextBlock>
+                                                </CheckBox>
+                                                <Grid Margin="22,6,0,0" IsEnabled="{Binding UseNoise, Converter={StaticResource BoolEnabledConverter}}">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition Width="100"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="28"/></Grid.RowDefinitions>
+                                                    <TextBlock Text="Scale" VerticalAlignment="Center"/>
+                                                    <xctk:SingleUpDown Grid.Column="1" Value="{Binding NoiseScale}" Increment="1" FormatString="0.###" VerticalAlignment="Center" AutomationProperties.Name="Noise scale"/>
+                                                    <TextBlock Grid.Column="2" Text="size of the noise" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                    <TextBlock Grid.Row="1" Text="Percent" VerticalAlignment="Center"/>
+                                                    <xctk:SingleUpDown Grid.Row="1" Grid.Column="1" Value="{Binding NoisePercent}" Increment="0.05" FormatString="0.###" VerticalAlignment="Center" AutomationProperties.Name="Noise percent"/>
+                                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="0 to 1" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                </Grid>
+                                                <Border Height="1" Background="#3E3E3E" Margin="0,10"/>
+                                                <TextBlock><Run Text="Limits" FontWeight="SemiBold"/></TextBlock>
+                                                <Grid Margin="0,6,0,2">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="1" Text="Base" Style="{StaticResource Note}" Margin="2,0"/>
+                                                    <TextBlock Grid.Column="2" Text="Noise scale" Style="{StaticResource Note}" Margin="2,0"/>
+                                                    <TextBlock Grid.Column="3" Text="Noise amount" Style="{StaticResource Note}" Margin="2,0"/>
+                                                </Grid>
+                                                <ItemsControl ItemsSource="{Binding Limits}" Focusable="False">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Height="28">
+                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                                <CheckBox Content="{Binding Label}" IsChecked="{Binding Enabled}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Label}"/>
+                                                                <xctk:SingleUpDown Grid.Column="1" Value="{Binding Base}" FormatString="0.###" Margin="2,0" VerticalAlignment="Center"
+                                                                                   IsEnabled="{Binding Enabled, Converter={StaticResource BoolEnabledConverter}}"/>
+                                                                <xctk:SingleUpDown Grid.Column="2" Value="{Binding NoiseScale}" FormatString="0.###" Margin="2,0" VerticalAlignment="Center"
+                                                                                   IsEnabled="{Binding Enabled, Converter={StaticResource BoolEnabledConverter}}"/>
+                                                                <xctk:SingleUpDown Grid.Column="3" Value="{Binding NoiseAmount}" FormatString="0.###" Margin="2,0" VerticalAlignment="Center"
+                                                                                   IsEnabled="{Binding Enabled, Converter={StaticResource BoolEnabledConverter}}"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Slopes run from 0 (flat) to 1 (vertical). A limit's noise wobbles its edge."/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Border>
+
+                                <!-- Its terrain material -->
+                                <Border Grid.Column="4" Style="{StaticResource Group}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock Text="TERRAIN MATERIAL" Style="{StaticResource GroupTitle}"/>
+                                            <TextBlock Text="The selected filtered material draws no terrain material." Style="{StaticResource Note}"
+                                                       Visibility="{Binding SelectedTerrainMaterial, Converter={StaticResource NullVisibilityConverter}, ConverterParameter=Reversed}"/>
+                                            <StackPanel DataContext="{Binding SelectedTerrainMaterial}" Visibility="{Binding Converter={StaticResource NullVisibilityConverter}}">
+                                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Usage}" Visibility="{Binding Usage, Converter={StaticResource NullVisibilityConverter}}" Style="{StaticResource Warning}" Margin="0,6,0,0"/>
+                                                <TextBlock Text="{Binding EditRefusal}" Visibility="{Binding EditRefusal, Converter={StaticResource NullVisibilityConverter}}" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+                                                <TextBlock Text="Material" Style="{StaticResource EditorSectionLabel}"/>
+                                                <TextBlock Text="{Binding MaterialName}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding MaterialWarning}" Visibility="{Binding MaterialWarning, Converter={StaticResource NullVisibilityConverter}}" Style="{StaticResource Warning}" Margin="0,4,0,0"/>
+                                                <WrapPanel Margin="0,6,0,0" IsEnabled="{Binding IsEditable, Converter={StaticResource BoolEnabledConverter}}">
+                                                    <Button Content="Choose…" Click="TerrainLayerMaterial_Click" Margin="0,0,4,4" ToolTip="Choose its material: the level's, or another file's, which a commit copies in"/>
+                                                    <Button Content="Edit…" Tag="Edit" Click="TerrainLayerMaterialTool_Click" Margin="0,0,4,4"
+                                                            ToolTip="Edit its material in the Material Editor. The terrain is drawn with the edit as it's made. A stock material's edits are saved as a copy, which it then uses."/>
+                                                    <Button Content="New…" Tag="New" Click="TerrainLayerMaterialTool_Click" Margin="0,0,4,4" ToolTip="Make a new material for it in the Material Editor"/>
+                                                    <Button Content="New instance…" Tag="Instance" Click="TerrainLayerMaterialTool_Click" Margin="0,0,4,4"
+                                                            ToolTip="Make a MaterialInstance, (terrain ignores an instance's static parameters)"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="Mapping" Style="{StaticResource EditorSectionLabel}"/>
+                                                <Grid IsEnabled="{Binding IsEditable, Converter={StaticResource BoolEnabledConverter}}">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="120"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="30"/><RowDefinition Height="30"/><RowDefinition Height="30"/><RowDefinition Height="30"/></Grid.RowDefinitions>
+                                                    <TextBlock Text="Projection" VerticalAlignment="Center" ToolTip="MappingType: the plane its material is projected along (Auto is XY)"/>
+                                                    <ComboBox Grid.Column="1" ItemsSource="{x:Static local:TerrainMaterialRow.MappingTypes}" SelectedItem="{Binding MappingType}" VerticalAlignment="Center"
+                                                              AutomationProperties.Name="Mapping type"/>
+                                                    <TextBlock Grid.Row="1" Text="Scale" VerticalAlignment="Center" ToolTip="MappingScale"/>
+                                                    <xctk:SingleUpDown Grid.Row="1" Grid.Column="1" Value="{Binding MappingScale}" Increment="0.5" FormatString="F3" VerticalAlignment="Center" AutomationProperties.Name="Mapping scale"/>
+                                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="quads per repeat" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                    <TextBlock Grid.Row="2" Text="Rotation" VerticalAlignment="Center" ToolTip="MappingRotation"/>
+                                                    <xctk:SingleUpDown Grid.Row="2" Grid.Column="1" Value="{Binding MappingRotation}" Increment="5" FormatString="F2" VerticalAlignment="Center" AutomationProperties.Name="Mapping rotation"/>
+                                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="degrees" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                    <TextBlock Grid.Row="3" Text="Pan U" VerticalAlignment="Center" ToolTip="MappingPanU"/>
+                                                    <xctk:SingleUpDown Grid.Row="3" Grid.Column="1" Value="{Binding MappingPanU}" Increment="0.05" FormatString="F3" VerticalAlignment="Center" AutomationProperties.Name="Mapping pan U"/>
+                                                    <TextBlock Grid.Row="4" Text="Pan V" VerticalAlignment="Center" ToolTip="MappingPanV"/>
+                                                    <xctk:SingleUpDown Grid.Row="4" Grid.Column="1" Value="{Binding MappingPanV}" Increment="0.05" FormatString="F3" VerticalAlignment="Center" AutomationProperties.Name="Mapping pan V"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding MappingWarning}" Visibility="{Binding MappingWarning, Converter={StaticResource NullVisibilityConverter}}" Style="{StaticResource Warning}" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+            <!-- The terrain, beside the tabs -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0">
+                <TextBlock Text="Terrain" VerticalAlignment="Center" Foreground="{StaticResource EditorMuted}" Margin="0,0,8,0"/>
+                <ComboBox Width="260" ItemsSource="{Binding TerrainChoices}" SelectedItem="{Binding SelectedTerrainActor}" DropDownOpened="TerrainChoices_DropDownOpened"
+                          AutomationProperties.Name="Terrain">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding DisplayText, Mode=OneWay}"/><Run Text=" — " Foreground="{StaticResource EditorMuted}"/><Run Text="{Binding OwningFile.FileName, Mode=OneWay}" Foreground="{StaticResource EditorMuted}"/></TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</bases:TrackingNotifyPropertyChangedWindowBase>

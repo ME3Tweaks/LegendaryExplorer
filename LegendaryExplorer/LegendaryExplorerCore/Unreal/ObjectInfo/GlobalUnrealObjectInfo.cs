@@ -32,6 +32,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => LE1UnrealObjectInfo.IsImmutableStruct(structType),
                 MEGame.LE2 => LE2UnrealObjectInfo.IsImmutableStruct(structType),
                 MEGame.LE3 => LE3UnrealObjectInfo.IsImmutableStruct(structType),
+                MEGame.LMP => LMPUnrealObjectInfo.IsImmutableStruct(structType),
                 MEGame.UDK => UDKUnrealObjectInfo.IsImmutableStruct(structType),
                 _ => false,
             };
@@ -61,6 +62,14 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
         }
         public static bool IsA(this ClassInfo info, string baseClass, MEGame game, Dictionary<string, ClassInfo> customClassInfos = null) => IsA(info.ClassName, baseClass, game, customClassInfos);
         public static bool IsA(this IEntry entry, string baseClass, Dictionary<string, ClassInfo> customClassInfos = null) => IsA(entry.ClassName, baseClass, entry.Game, customClassInfos, ((entry as ExportEntry)?.Class as ExportEntry)?.SuperClassName);
+        /// <summary>
+        /// Base classes for types that can't go in the class database. See the note on Class in <see cref="AddIntrinsicClasses"/>.
+        /// </summary>
+        private static readonly Dictionary<string, string> IntrinsicBaseClasses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Class"] = "State"
+        };
+
         public static bool IsA(string className, string baseClass, MEGame game, Dictionary<string, ClassInfo> customClassInfos = null, string knownSuperClass = null)
         {
             if (className == baseClass) return true;
@@ -81,6 +90,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 else if (classes.TryGetValue(className, out info))
                 {
                     className = info.baseClass;
+                }
+                else if (IntrinsicBaseClasses.TryGetValue(className, out string intrinsicBase))
+                {
+                    className = intrinsicBase;
                 }
                 else if (knownSuperClass != null && classes.TryGetValue(knownSuperClass, out info))
                 {
@@ -151,8 +164,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 case MEGame.LE1: return LE1UnrealObjectInfo.IsAKnownGameSpecificNativeClass(fullPathName);
                 case MEGame.LE2: return LE2UnrealObjectInfo.IsAKnownGameSpecificNativeClass(fullPathName);
                 case MEGame.LE3: return LE3UnrealObjectInfo.IsAKnownGameSpecificNativeClass(fullPathName);
+                case MEGame.LMP: return LMPUnrealObjectInfo.IsAKnownGameSpecificNativeClass(fullPathName);
                 default: return false;
-            };
+            }
+            ;
         }
 
         /// <summary>
@@ -247,35 +262,14 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             {
                 try
                 {
+                    // (none without the game's path, which is where the packages declaring classes are)
+                    if (MEDirectories.GetBioGamePath(game) == null) return null;
                     PropertyCollection props = new();
                     while (info != null && info.ClassName != notIncludingClass)
                     {
-                        Stream loadStream = null;
-                        string filepathTL = Path.Combine(MEDirectories.GetBioGamePath(game), info.pccPath);
-                        if (File.Exists(info.pccPath))
+                        using IMEPackage importPcc = OpenClassPackage(game, info);
+                        if (importPcc != null)
                         {
-                            loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(info.pccPath);
-                        }
-                        else if (info.pccPath == Me3ExplorerCustomNativeAdditionsName)
-                        {
-                            loadStream = LegendaryExplorerCoreUtilities.GetCustomAppResourceStream(game);
-                        }
-                        else if (File.Exists(filepathTL))
-                        {
-                            loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
-                        }
-
-                        if (game == MEGame.ME1 && !File.Exists(filepathTL))
-                        {
-                            filepathTL = Path.Combine(ME1Directory.DefaultGamePath, info.pccPath); //for files from ME1 DLC
-                            if (File.Exists(filepathTL))
-                            {
-                                loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
-                            }
-                        }
-                        if (loadStream != null)
-                        {
-                            using IMEPackage importPcc = MEPackageHandler.OpenMEPackageFromStream(loadStream);
                             ExportEntry classExport = importPcc.GetUExport(info.exportIndex);
                             var classBin = ObjectBinary.From<UClass>(classExport);
                             ExportEntry defaults = importPcc.GetUExport(classBin.Defaults);
@@ -299,6 +293,124 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 }
             }
             return null;
+        }
+
+        /// <summary>What the engine's editor edits on a class, read from the packages declaring it and its base classes: see <see cref="GetEditableClassInfo"/></summary>
+        /// <param name="Properties">
+        /// Those the editor shows (declared var(), so <see cref="UnrealFlags.EPropertyFlags.Editable"/>), with the category each is declared in: the base
+        /// classes' first, each class's in the order its compiler linked them, which groups them by type
+        /// </param>
+        /// <param name="Defaults">The class's defaults, a class's own over its base classes', with their references into the declaring packages' tables</param>
+        /// <param name="DefaultReferences">The objects the defaults reference, by property: each one's instanced full path and class, or null for None</param>
+        /// <param name="StructFields">The editable fields of the struct types of the editable properties, by struct type, as <paramref name="Properties"/></param>
+        public sealed record EditableClassInfo(
+            IReadOnlyList<(NameReference Name, string Category)> Properties,
+            PropertyCollection Defaults,
+            IReadOnlyDictionary<NameReference, (string Path, string ClassName)?> DefaultReferences,
+            IReadOnlyDictionary<string, IReadOnlyList<(NameReference Name, string Category)>> StructFields);
+
+        /// <summary>
+        /// Reads what the engine's editor edits on <paramref name="className"/> and its base classes, stopping at <paramref name="notIncludingClass"/>,
+        /// opening each package declaring them once for this read. Null when a class or struct isn't in the game's database, or its package isn't found
+        /// </summary>
+        public static EditableClassInfo GetEditableClassInfo(MEGame game, string className, string notIncludingClass = null)
+        {
+            using var packages = new ClassPackages(game);
+            var defaults = new PropertyCollection();
+            var references = new Dictionary<NameReference, (string Path, string ClassName)?>();
+            var properties = EditableProperties(packages, GetClasses(game), className, notIncludingClass, (package, classExport) =>
+            {
+                foreach (var property in package.GetUExport(ObjectBinary.From<UClass>(classExport).Defaults).GetProperties())
+                {
+                    if (!defaults.ContainsNamedProp(property.Name, property.StaticArrayIndex)) defaults.Add(property);
+                    if (property is ObjectProperty reference)
+                        references.TryAdd(reference.Name, reference.ResolveToEntry(package) is { } entry ? (entry.InstancedFullPath, entry.ClassName) : null);
+                }
+            });
+            if (properties == null) return null;
+            var fields = new Dictionary<string, IReadOnlyList<(NameReference, string)>>();
+            foreach (string structType in properties.Select(p => p.StructType).OfType<string>().Distinct())
+            {
+                if (EditableProperties(packages, GetStructs(game), structType, null, null) is not { } structFields) return null;
+                fields.Add(structType, [..structFields.Select(f => (f.Name, f.Category))]);
+            }
+            return new([..properties.Select(p => (p.Name, p.Category))], defaults, references, fields);
+        }
+
+        //the editable properties declared by a class or struct and its bases, the bases' first, with each struct property's struct type; each class's
+        //export is also given to readClass. Null when one isn't in the table or its package isn't found
+        private static List<(NameReference Name, string Category, string StructType)> EditableProperties(ClassPackages packages,
+            Dictionary<string, ClassInfo> table, string name, string notIncludingClass, Action<IMEPackage, ExportEntry> readClass)
+        {
+            var chain = new List<List<(NameReference, string, string)>>();
+            // (the database gives a root class or struct the base class Class)
+            for (; name != notIncludingClass && name != "Class"; name = table[name].baseClass)
+            {
+                if (name == null || !table.TryGetValue(name, out ClassInfo info) || packages.For(info) is not { } package) return null;
+                ExportEntry export = package.GetUExport(info.exportIndex);
+                readClass?.Invoke(package, export);
+                var declared = new List<(NameReference, string, string)>();
+                var visited = new HashSet<int>();
+                for (int child = ((UStruct)ObjectBinary.From(export)).Children; child > 0 && visited.Add(child);)
+                {
+                    if (ObjectBinary.From(package.GetUExport(child)) is not UField field) break;
+                    if (field is UProperty property && property.PropertyFlags.Has(UnrealFlags.EPropertyFlags.Editable))
+                        declared.Add((property.Export.ObjectName, property.Category.Instanced,
+                            property is UStructProperty structProperty ? package.GetEntry(structProperty.Struct)?.ObjectName.Instanced : null));
+                    child = field.Next;
+                }
+                chain.Add(declared);
+            }
+            return chain.AsEnumerable().Reverse().SelectMany(declared => declared).ToList();
+        }
+
+        //the packages declaring the classes of one walk up a class chain, each opened once
+        private sealed class ClassPackages(MEGame game) : IDisposable
+        {
+            private readonly Dictionary<string, IMEPackage> opened = new(StringComparer.OrdinalIgnoreCase);
+
+            //null when it isn't found
+            public IMEPackage For(ClassInfo info)
+            {
+                if (!opened.TryGetValue(info.pccPath, out IMEPackage package))
+                    opened.Add(info.pccPath, package = OpenClassPackage(game, info));
+                return package;
+            }
+
+            public void Dispose()
+            {
+                foreach (IMEPackage package in opened.Values) package?.Dispose();
+            }
+        }
+
+        //null when it isn't found
+        private static IMEPackage OpenClassPackage(MEGame game, ClassInfo info)
+        {
+            Stream loadStream = null;
+            // (no path while the game isn't installed or configured)
+            string filepathTL = MEDirectories.GetBioGamePath(game) is { } bioGame ? Path.Combine(bioGame, info.pccPath) : null;
+            if (File.Exists(info.pccPath))
+            {
+                loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(info.pccPath);
+            }
+            else if (info.pccPath == Me3ExplorerCustomNativeAdditionsName)
+            {
+                loadStream = LegendaryExplorerCoreUtilities.GetCustomAppResourceStream(game);
+            }
+            else if (File.Exists(filepathTL))
+            {
+                loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
+            }
+
+            if (game == MEGame.ME1 && !File.Exists(filepathTL) && ME1Directory.DefaultGamePath != null)
+            {
+                filepathTL = Path.Combine(ME1Directory.DefaultGamePath, info.pccPath); //for files from ME1 DLC
+                if (File.Exists(filepathTL))
+                {
+                    loadStream = MEPackageHandler.ReadAllFileBytesIntoMemoryStream(filepathTL);
+                }
+            }
+            return loadStream == null ? null : MEPackageHandler.OpenMEPackageFromStream(loadStream);
         }
 
         /// <summary>
@@ -433,6 +545,9 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 case MEGame.LE3:
                     p = LE3UnrealObjectInfo.getPropertyInfo(containingClassOrStructName, propname, inStruct, nonVanillaClassInfo, containingExport: containingExport);
                     break;
+                case MEGame.LMP:
+                    p = LMPUnrealObjectInfo.getPropertyInfo(containingClassOrStructName, propname, inStruct, nonVanillaClassInfo, containingExport: containingExport);
+                    break;
             }
             if (p == null)
             {
@@ -462,6 +577,9 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                     case MEGame.LE3:
                         p = LE3UnrealObjectInfo.getPropertyInfo(containingClassOrStructName, propname, inStruct);
                         break;
+                    case MEGame.LMP:
+                        p = LMPUnrealObjectInfo.getPropertyInfo(containingClassOrStructName, propname, inStruct);
+                        break;
                 }
             }
             return p;
@@ -486,6 +604,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => stripTransients ? LE1UnrealObjectInfo.defaultStructValuesLE1 : DefaultStructValuesWithTransientsLE1,
                 MEGame.LE2 => stripTransients ? LE2UnrealObjectInfo.defaultStructValuesLE2 : DefaultStructValuesWithTransientsLE2,
                 MEGame.LE3 => stripTransients ? LE3UnrealObjectInfo.defaultStructValuesLE3 : DefaultStructValuesWithTransientsLE3,
+                MEGame.LMP => stripTransients ? LMPUnrealObjectInfo.defaultStructValuesLMP : DefaultStructValuesWithTransientsLMP,
                 MEGame.UDK => stripTransients ? UDKUnrealObjectInfo.defaultStructValuesUDK : DefaultStructValuesWithTransientsUDK,
                 _ => throw new ArgumentOutOfRangeException(nameof(game), game, null)
             };
@@ -501,8 +620,9 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
                 try
                 {
-                    PropertyCollection props = new();
-                    var infoStack = new Stack<ClassInfo>();
+                    PropertyCollection props = [];
+                    //apply from most to least derived, so that the most derived values override.
+                    var structDefaults = new List<List<Property>>();
                     while (info is not null)
                     {
                         foreach ((NameReference propName, PropertyInfo propInfo) in info.properties)
@@ -546,12 +666,12 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                             if (importPcc != null)
                             {
                                 // Use this one
-                                readDefaultProps(importPcc, props, packageCache: packageCache);
+                                readDefaultProps(importPcc, structDefaults, packageCache: packageCache);
                             }
                         }
                         else if (filepath != null && MEPackageHandler.TryGetPackageFromCache(filepath, out importPcc))
                         {
-                            readDefaultProps(importPcc, props, packageCache: packageCache);
+                            readDefaultProps(importPcc, structDefaults, packageCache: packageCache);
                         }
                         else if (File.Exists(info.pccPath))
                         {
@@ -568,6 +688,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                                 MEGame.LE1 => "GAMERESOURCES_LE1",
                                 MEGame.LE2 => "GAMERESOURCES_LE2",
                                 MEGame.LE3 => "GAMERESOURCES_LE3",
+                                // Not supported for LMP
                                 _ => throw new ArgumentOutOfRangeException(nameof(game), game, null)
                             };
                             loadStream = LegendaryExplorerCoreUtilities.LoadFileFromCompressedResource(
@@ -589,12 +710,19 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
 
                             importPcc = MEPackageHandler.OpenMEPackageFromStream(loadStream, filepath,
                                 useSharedPackageCache: true);
-                            readDefaultProps(importPcc, props, packageCache);
+                            readDefaultProps(importPcc, structDefaults, packageCache);
                         }
 
                         structs.TryGetValue(info.baseClass, out info);
                     }
 
+                    for (int i = structDefaults.Count - 1; i >= 0; i--)
+                    {
+                        foreach (var prop in structDefaults[i])
+                        {
+                            props.TryReplaceProp(prop);
+                        }
+                    }
                     props.Add(new NoneProperty());
 
 
@@ -641,17 +769,10 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             }
             return null;
 
-            void readDefaultProps(IMEPackage impPackage, PropertyCollection defaultProps, PackageCache packageCache)
+            void readDefaultProps(IMEPackage impPackage, List<List<Property>> levels, PackageCache packageCache)
             {
                 var exportToRead = impPackage.GetUExport(info.exportIndex);
-                foreach (var prop in exportToRead.GetBinaryData<UScriptStruct>(packageCache).Defaults)
-                {
-                    if (prop is NoneProperty)
-                    {
-                        continue;
-                    }
-                    defaultProps.TryReplaceProp(prop);
-                }
+                levels.Add(exportToRead.GetBinaryData<UScriptStruct>(packageCache).Defaults.Where(prop => prop is not NoneProperty).ToList());
             }
         }
 
@@ -661,6 +782,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
         private static readonly ConcurrentDictionary<string, PropertyCollection> DefaultStructValuesWithTransientsLE1 = new();
         private static readonly ConcurrentDictionary<string, PropertyCollection> DefaultStructValuesWithTransientsLE2 = new();
         private static readonly ConcurrentDictionary<string, PropertyCollection> DefaultStructValuesWithTransientsLE3 = new();
+        private static readonly ConcurrentDictionary<string, PropertyCollection> DefaultStructValuesWithTransientsLMP = new();
         private static readonly ConcurrentDictionary<string, PropertyCollection> DefaultStructValuesWithTransientsUDK = new();
 
         public static UMultiMap<NameReference, PropertyInfo> GetAllProperties(MEGame game, string typeName)
@@ -702,6 +824,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => LE1UnrealObjectInfo.ObjectInfo.Classes,
                 MEGame.LE2 => LE2UnrealObjectInfo.ObjectInfo.Classes,
                 MEGame.LE3 => LE3UnrealObjectInfo.ObjectInfo.Classes,
+                MEGame.LMP => LMPUnrealObjectInfo.ObjectInfo.Classes,
                 MEGame.UDK => UDKUnrealObjectInfo.ObjectInfo.Classes,
                 _ => null
             };
@@ -717,6 +840,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => LE1UnrealObjectInfo.ObjectInfo.Structs,
                 MEGame.LE2 => LE2UnrealObjectInfo.ObjectInfo.Structs,
                 MEGame.LE3 => LE3UnrealObjectInfo.ObjectInfo.Structs,
+                MEGame.LMP => LMPUnrealObjectInfo.ObjectInfo.Structs,
                 MEGame.UDK => UDKUnrealObjectInfo.ObjectInfo.Structs,
                 _ => null
             };
@@ -732,6 +856,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => LE1UnrealObjectInfo.ObjectInfo.Enums,
                 MEGame.LE2 => LE2UnrealObjectInfo.ObjectInfo.Enums,
                 MEGame.LE3 => LE3UnrealObjectInfo.ObjectInfo.Enums,
+                MEGame.LMP => LMPUnrealObjectInfo.ObjectInfo.Enums,
                 MEGame.UDK => UDKUnrealObjectInfo.ObjectInfo.Enums,
                 _ => null
             };
@@ -747,6 +872,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => LE1UnrealObjectInfo.ObjectInfo.SequenceObjects,
                 MEGame.LE2 => LE2UnrealObjectInfo.ObjectInfo.SequenceObjects,
                 MEGame.LE3 => LE3UnrealObjectInfo.ObjectInfo.SequenceObjects,
+                MEGame.LMP => LMPUnrealObjectInfo.ObjectInfo.SequenceObjects,
                 MEGame.UDK => UDKUnrealObjectInfo.ObjectInfo.SequenceObjects,
                 _ => null
             };
@@ -779,6 +905,7 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 MEGame.LE1 => LE1UnrealObjectInfo.generateClassInfo(export, isStruct),
                 MEGame.LE2 => LE2UnrealObjectInfo.generateClassInfo(export, isStruct),
                 MEGame.LE3 => LE3UnrealObjectInfo.generateClassInfo(export, isStruct),
+                MEGame.LMP => LMPUnrealObjectInfo.generateClassInfo(export, isStruct), 
                 _ => null
             };
         }
@@ -936,7 +1063,12 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                             if (type is not null)
                             {
                                 bool transient = Enums.Has(uProperty.PropertyFlags, UnrealFlags.EPropertyFlags.Transient);
-                                info.properties.Add(childExport.ObjectName.Instanced, new PropertyInfo((PropertyType)type, reference, transient, uProperty.ArraySize));
+                                // Key by the NameReference itself, not its Instanced string: the implicit
+                                // string -> NameReference conversion doesn't split "_N" suffixes, so
+                                // "Unnamed_1" would become ("Unnamed_1", 0) and never match the ("Unnamed", 2)
+                                // that real property tags carry - RemoveIncompatibleProperties then strips
+                                // every numbered member (e.g. LightingChannels.Unnamed_1) on cross-game ports.
+                                info.properties.Add(childExport.ObjectName, new PropertyInfo((PropertyType)type, reference, transient, uProperty.ArraySize));
                             }
                             break;
                     }
@@ -1185,7 +1317,9 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             AddCore("Function", "Struct");
             AddCore("Enum", "Field");
             AddCore("Const", "Field");
-            //AddCore("Class", "State"); Causes infinite loop
+            // UClass : UState is correct, but adding it here causes an infinite loop in getPropertyInfo.
+            // IsA special casses Class, which doesn't effect property lookup.
+            //AddCore("Class", "State");
 
             AddCore("Property", "Field");
             AddCore("ByteProperty", "Property");
@@ -1203,6 +1337,11 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             AddCore("StructProperty", "Property");
             AddCore("DelegateProperty", "Property");
             AddCore("StringRefProperty", "Property");
+
+            if (game is not MEGame.UDK)
+            {
+                AddCore("BioMask4Property", "ByteProperty");
+            }
 
             if (game.IsLEGame())
             {

@@ -34,6 +34,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using LegendaryExplorerCore.Sound.Wwise;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -2282,7 +2283,7 @@ import java.util.*;"
                     string testShaderText = null;
                     if (decompile)
                     {
-                        testShaderText = HLSLDecompiler.DecompileShader(shader.ShaderByteCode, false).Trim();
+                        testShaderText = LegendaryExplorerCore.Shaders.HLSLDecompiler.DecompileShader(shader.ShaderByteCode, false).Trim();
                     }
                     else
                     {
@@ -2805,10 +2806,7 @@ import java.util.*;"
                             if (export.ObjectNameString.Split(',') is string[] { Length: > 1 } parts && languagePrefixes.Contains(parts[0]) && parts[1] == tag)
                             {
                                 string fileName = Path.Combine(outFolder, $"{export.ObjectNameString}.wav");
-                                using var fs = new FileStream(fileName, FileMode.Create);
-                                Stream wavStream = export.GetBinaryData<WwiseStream>().CreateWaveStream();
-                                wavStream.SeekBegin();
-                                wavStream.CopyTo(fs);
+                                WwiseAudio.ExportWave(export.GetBinaryData<WwiseStream>().ReadRaw(), fileName);
                             }
                         }
                     }

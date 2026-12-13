@@ -188,20 +188,10 @@ namespace Xceed.Wpf.Toolkit
     {
       if( !HandleNullSpin() )
       {
-        // if UpdateValueOnEnterKey is true, 
-        // Sync Value on Text only when Enter Key is pressed.
-        if( this.UpdateValueOnEnterKey )
-        {
-          var currentValue = this.ConvertTextToValue( this.TextBox.Text );
-          var result = this.IncrementValue( currentValue.Value, Increment.Value );
-          var newValue = this.CoerceValueMinMax( result );
-          this.TextBox.Text = newValue.Value.ToString( this.FormatString, this.CultureInfo );
-        }
-        else
-        {
-          var result = this.IncrementValue( Value.Value, Increment.Value );
-          this.Value = this.CoerceValueMinMax( result );
-        }
+        // A spin sets the value. UpdateValueOnEnterKey holds what's typed until Enter is pressed, but a spin isn't typing: it spins from what's
+        // typed, and sets that
+        var current = this.UpdateValueOnEnterKey ? this.ConvertTextToValue( this.TextBox.Text ) : Value;
+        this.Value = this.CoerceValueMinMax( this.IncrementValue( current.Value, Increment.Value ) );
       }
     }
 
@@ -209,20 +199,10 @@ namespace Xceed.Wpf.Toolkit
     {
       if( !HandleNullSpin() )
       {
-        // if UpdateValueOnEnterKey is true, 
-        // Sync Value on Text only when Enter Key is pressed.
-        if( this.UpdateValueOnEnterKey )
-        {
-          var currentValue = this.ConvertTextToValue( this.TextBox.Text );
-          var result = this.DecrementValue( currentValue.Value, Increment.Value );
-          var newValue = this.CoerceValueMinMax( result );
-          this.TextBox.Text = newValue.Value.ToString( this.FormatString, this.CultureInfo );
-        }
-        else
-        {
-          var result = this.DecrementValue( Value.Value, Increment.Value );
-          this.Value = this.CoerceValueMinMax( result );
-        }
+        // A spin sets the value. UpdateValueOnEnterKey holds what's typed until Enter is pressed, but a spin isn't typing: it spins from what's
+        // typed, and sets that
+        var current = this.UpdateValueOnEnterKey ? this.ConvertTextToValue( this.TextBox.Text ) : Value;
+        this.Value = this.CoerceValueMinMax( this.DecrementValue( current.Value, Increment.Value ) );
       }
     }
 

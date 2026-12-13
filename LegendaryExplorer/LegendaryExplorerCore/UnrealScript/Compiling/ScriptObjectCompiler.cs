@@ -10,12 +10,15 @@ using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.Collections;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using LegendaryExplorerCore.UnrealScript.Language.Tree;
+using LegendaryExplorerCore.UnrealScript.Language.Util;
 using static LegendaryExplorerCore.Unreal.UnrealFlags;
 
 namespace LegendaryExplorerCore.UnrealScript.Compiling
 {
     public static class ScriptObjectCompiler
     {
+        private static readonly EPropertyFlags KnownPropertyFlags = Enum.GetValues<EPropertyFlags>().Aggregate((flags, next) => flags | next);
+
         public static void Compile(ASTNode node, IMEPackage pcc, IEntry parent, UnrealScriptOptionsPackage usop, UField existingObject = null)
         {
             switch (node)
@@ -33,7 +36,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                     if (existingObject is null or UConst)
                     {
                         var uConst = (UConst)existingObject;
-                        CompileConst(constAST, parent, ref uConst);
+                        CompileConst(constAST, parent, ref uConst, usop);
                         uConst.Export.WriteBinary(uConst);
                         return;
                     }
@@ -42,7 +45,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                     if (existingObject is null or UEnum)
                     {
                         var uEnum = (UEnum)existingObject;
-                        CompileEnum(enumAST, parent, ref uEnum);
+                        CompileEnum(enumAST, parent, ref uEnum, usop);
                         uEnum.Export.WriteBinary(uEnum);
                         return;
                     }
@@ -100,7 +103,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             ExportEntry classExport;
             if (refClassObj is null)
             {
-                classExport = CreateNewExport(pcc, className, "Class", parent, UClass.Create(), useTrash: false);
+                classExport = CreateNewExport(pcc, className, "Class", parent, usop, UClass.Create(), useTrash: false);
                 refClassObj = classExport.GetBinaryData<UClass>();
                 classExport.ObjectFlags = EObjectFlags.Public | EObjectFlags.LoadForClient | EObjectFlags.LoadForServer | EObjectFlags.LoadForEdit | EObjectFlags.Standalone;
             }
@@ -115,7 +118,10 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             classObj.LabelTableOffset = ushort.MaxValue;
             classObj.ClassConfigName = NameReference.FromInstancedString(classAST.ConfigName);
 
-            classObj.ClassFlags = classAST.Flags;
+            // Cooking can strip native declarations while leaving their class traits in the package.
+            EClassFlags nativeTraits = classAST.IsNative ? classObj.ClassFlags &
+                (EClassFlags.HasComponents | EClassFlags.Localized | EClassFlags.Config) : 0;
+            classObj.ClassFlags = classAST.Flags | nativeTraits;
             if (classAST.Parent is Class parentClass)
             {
                 //loop in case we are compiling multiple classes at once and our direct parent has not inherited flags yet
@@ -142,7 +148,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             {
                 foreach (Function func in curClass.Functions)
                 {
-                    if (func.IsDefined && Enum.TryParse(func.Name, true, out EProbeFunctions enumVal))
+                    if ((func.IsDefined || func.IsNative) && Enum.TryParse(func.Name, true, out EProbeFunctions enumVal))
                     {
                         classObj.ProbeMask |= enumVal;
                     }
@@ -171,6 +177,14 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                 CaseInsensitiveDictionary<UState> existingStates)
                 = GetClassMembers(classObj);
 
+            // 10/16/2026 - Mgamerz - Recompiling a native class can cause offsets to shift 
+            // which will crash the game, so keep them stable across compile
+            var originalPropertyOrder = new Dictionary<int, int>();
+            foreach (UProperty existingProperty in GetMembers<UProperty>(classObj))
+            {
+                originalPropertyOrder.TryAdd(existingProperty.Export.UIndex, originalPropertyOrder.Count);
+            }
+
             //Stub out all the child exports, and trash existing ones that don't get re-used
 
             var completions = new List<Action<UnrealScriptOptionsPackage>>();
@@ -186,13 +200,13 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                     case Const @const:
                         existingConsts.Remove(@const.Name, out UConst uConst);
                         childrenHaveBeenAdded |= uConst is null;
-                        CompileConst(@const, classExport, ref uConst);
+                        CompileConst(@const, classExport, ref uConst, usop);
                         compiledConsts.Add(uConst);
                         break;
                     case Enumeration enumeration:
                         existingEnums.Remove(enumeration.Name, out UEnum uEnum);
                         childrenHaveBeenAdded |= uEnum is null;
-                        CompileEnum(enumeration, classExport, ref uEnum);
+                        CompileEnum(enumeration, classExport, ref uEnum, usop);
                         compiledEnums.Add(uEnum);
                         break;
                     case Struct @struct:
@@ -223,6 +237,12 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                         uProperty = null;
                     }
                 }
+                if (uProperty is UMapProperty)
+                {
+                    compiledProperties.Add(property.Name, uProperty);
+                    continue;
+                }
+                if (property.IsSynthetic) continue;
                 childrenHaveBeenAdded |= uProperty is null;
                 completions.Add(CreatePropertyStub(property, classExport, ref uProperty, usop));
                 compiledProperties.Add(property.Name, uProperty);
@@ -322,16 +342,16 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
 
             return FinishClassCompilation;
 
-            void FinishClassCompilation(UnrealScriptOptionsPackage usop2)
+            void FinishClassCompilation(UnrealScriptOptionsPackage usop)
             {
-                IEntry superClass = classAST.Parent is Class super ? CompilerUtils.ResolveClass(super, pcc, usop2) : null;
+                IEntry superClass = classAST.Parent is Class super ? CompilerUtils.ResolveClass(super, pcc, usop) : null;
                 classExport.SuperClass = superClass;
                 classObj.SuperClass = superClass?.UIndex ?? 0;
-                classObj.OuterClass = classAST.OuterClass is Class outerClass ? CompilerUtils.ResolveClass(outerClass, pcc, usop2).UIndex : 0;
+                classObj.OuterClass = classAST.OuterClass is Class outerClass ? CompilerUtils.ResolveClass(outerClass, pcc, usop).UIndex : 0;
 
                 if (pcc.Game.IsGame3())
                 {
-                    classObj.VirtualFunctionTable = classAST.VirtualFunctionTable.Select(func => CompilerUtils.ResolveFunction(func, pcc, usop2).UIndex).ToArray();
+                    classObj.VirtualFunctionTable = classAST.VirtualFunctionTable.Select(func => CompilerUtils.ResolveFunction(func, pcc, usop).UIndex).ToArray();
                 }
 
                 if (classAST.ReplicationBlock.Statements.Count is 0)
@@ -342,16 +362,20 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                 else
                 {
                     //must occur before the property stubs finish compiling so that replication offsets can be set
-                    ByteCodeCompilerVisitor.Compile(classAST, classObj, usop2);
+                    ByteCodeCompilerVisitor.Compile(classAST, classObj, usop);
                 }
 
                 //finish compiling all the stubs
                 foreach (Action<UnrealScriptOptionsPackage> completion in completions)
                 {
-                    completion(usop2);
+                    completion(usop);
                 }
 
-                IEnumerable<UField> allChildren = compiledProperties.Values.Cast<UField>().Concat(compiledFunctions).Concat(compiledStates).Concat(compiledStructs).Concat(compiledEnums).Concat(compiledConsts);
+                // 10/16/2026 - Mgamerz - Recompiling a native class can cause offsets to shift 
+                // which will crash the game, so keep them stable across compile
+                // Put new properties after the original native ones.
+                IEnumerable<UProperty> orderedProperties = compiledProperties.Values.OrderBy(prop => originalPropertyOrder.TryGetValue(prop.Export.UIndex, out int index) ? index : int.MaxValue);
+                IEnumerable<UField> allChildren = orderedProperties.Cast<UField>().Concat(compiledFunctions).Concat(compiledStates).Concat(compiledStructs).Concat(compiledEnums).Concat(compiledConsts);
                 if (childrenHaveBeenAdded || childrenHaveBeenTrashed)
                 {
                     classObj.Children = 0;
@@ -412,13 +436,13 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                         }
                         vfTablePropertyUIndex = vfTableProperty.Export.UIndex;
                     }
-                    classObj.Interfaces.Add(new UClass.ImplementedInterface(CompilerUtils.ResolveClass(interfaceClass, pcc, usop2).UIndex, vfTablePropertyUIndex));
+                    classObj.Interfaces.Add(new UClass.ImplementedInterface(CompilerUtils.ResolveClass(interfaceClass, pcc, usop).UIndex, vfTablePropertyUIndex));
                 }
 
                 classObj.DLLBindName = "None";
 
                 var defaultsExport = pcc.GetEntry(classObj.Defaults) as ExportEntry;
-                ScriptPropertiesCompiler.CompileDefault__Object(classAST.DefaultProperties, classExport, ref defaultsExport, usop2);
+                ScriptPropertiesCompiler.CompileDefault__Object(classAST.DefaultProperties, classExport, ref defaultsExport, usop);
                 classObj.Defaults = defaultsExport.UIndex;
 
                 //classObj.ComponentNameToDefaultObjectMap.Clear();
@@ -449,7 +473,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             ExportEntry stateExport;
             if (refStateObj is null)
             {
-                stateExport = CreateNewExport(parent.FileRef, stateName, "State", parent, UState.Create());
+                stateExport = CreateNewExport(parent.FileRef, stateName, "State", parent, usop, UState.Create());
                 refStateObj = stateExport.GetBinaryData<UState>();
             }
             else
@@ -626,7 +650,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             string friendlyName = funcAST.FriendlyName ?? functionName;
             if (refFuncObj is null)
             {
-                funcExport = CreateNewExport(parent.FileRef, functionName, "Function", parent, new UFunction { ScriptBytes = [], FriendlyName = friendlyName });
+                funcExport = CreateNewExport(parent.FileRef, functionName, "Function", parent, usop, new UFunction { ScriptBytes = [], FriendlyName = friendlyName });
                 refFuncObj = funcExport.GetBinaryData<UFunction>();
             }
             else
@@ -638,6 +662,8 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                 }
             }
             UFunction funcObj = refFuncObj;
+            int previousSuper = funcObj.SuperClass;
+            bool wasDeclaration = (funcObj.FunctionFlags & (EFunctionFlags.Defined | EFunctionFlags.Native)) == 0;
 
             funcObj.FriendlyName = friendlyName;
             funcObj.FunctionFlags = funcAST.Flags;
@@ -685,7 +711,19 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             void FinishFunctionCompilation(UnrealScriptOptionsPackage usop2)
             {
                 IEntry super = null;
-                if (funcAST.SuperFunction is not null)
+                // Cooking loses the distinction between an ignores entry and an explicit
+                // empty state declaration. Preserve a class-scope binding when it is still
+                // in the valid override chain. Defined and new functions use normal lookup.
+                if (wasDeclaration && !funcAST.IsDefined && !funcAST.IsNative && funcAST.Outer is State && previousSuper != 0)
+                {
+                    for (Function candidate = NodeUtils.GetContainingClass(funcAST).LookupFunction(funcAST.Name);
+                         candidate is not null; candidate = candidate.SuperFunction)
+                    {
+                        IEntry entry = CompilerUtils.ResolveFunction(candidate, parent.FileRef, usop2);
+                        if (entry.UIndex == previousSuper) { super = entry; break; }
+                    }
+                }
+                if (super is null && funcAST.SuperFunction is not null)
                 {
                     super = CompilerUtils.ResolveFunction(funcAST.SuperFunction, parent.FileRef, usop2);
                 }
@@ -729,7 +767,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             ExportEntry structExport;
             if (refStructObj is null)
             {
-                structExport = CreateNewExport(parent.FileRef, structName, "ScriptStruct", parent, UScriptStruct.Create());
+                structExport = CreateNewExport(parent.FileRef, structName, "ScriptStruct", parent, usop, UScriptStruct.Create());
                 refStructObj = structExport.GetBinaryData<UScriptStruct>();
             }
             else
@@ -737,7 +775,13 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                 structExport = refStructObj.Export;
                 structExport.ObjectName = structName;
             }
-            refStructObj.StructFlags = structAST.Flags;
+            // Native struct layouts can contain members absent from cooked script reflection.
+            const ScriptStructFlags knownStructFlags = ScriptStructFlags.Native | ScriptStructFlags.Export |
+                ScriptStructFlags.HasComponents | ScriptStructFlags.Transient | ScriptStructFlags.Atomic |
+                ScriptStructFlags.Immutable | ScriptStructFlags.StrictConfig | ScriptStructFlags.ImmutableWhenCooked |
+                ScriptStructFlags.AtomicWhenCooked | ScriptStructFlags.RequiresInit;
+            refStructObj.StructFlags = structAST.Flags | (refStructObj.StructFlags & ~knownStructFlags) |
+                (structAST.IsNative ? refStructObj.StructFlags & ScriptStructFlags.HasComponents : 0);
             UScriptStruct structObj = refStructObj;
 
             (CaseInsensitiveDictionary<UScriptStruct> existingSubStructs, CaseInsensitiveDictionary<UProperty> existingProps) = GetMembers<UScriptStruct, UProperty>(structObj);
@@ -759,6 +803,11 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             foreach (VariableDeclaration member in structAST.VariableDeclarations)
             {
                 existingProps.Remove(member.Name, out UProperty current);
+                if (current is UMapProperty)
+                {
+                    properties.Add(current);
+                    continue;
+                }
                 if (current is not null && !current.Export.ClassName.CaseInsensitiveEquals(ByteCodeCompilerVisitor.PropertyTypeName(member.VarType)))
                 {
                     EntryPruner.TrashEntryAndDescendants(current.Export);
@@ -814,6 +863,14 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                 {
                     var baseDefaults = structAST.MakeBaseProps(pcc, usop2, false);
                     structObj.Defaults = fullDefaults.Diff(baseDefaults);
+                    // Newly declared struct members serialize their full value. Inherited
+                    // members serialize only their overrides, including nested struct deltas.
+                    foreach (StructProperty delta in structObj.Defaults.OfType<StructProperty>())
+                    {
+                        if (!delta.IsImmutable && !structAST.VariableDeclarations.Any(v => v.Name.CaseInsensitiveEquals(delta.Name.Name)) &&
+                            baseDefaults.GetProp<StructProperty>(delta.Name, delta.StaticArrayIndex) is { } baseline)
+                            delta.Properties = delta.Properties.Diff(baseline.Properties, structDiff: true);
+                    }
                 }
             }
         }
@@ -858,7 +915,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                     _ => throw new ArgumentOutOfRangeException(nameof(className), className, "")
                 };
                 tmp.Category = "None";
-                refPropObj = (UProperty)ObjectBinary.From(CreateNewExport(parent.FileRef, propName, className, parent, tmp));
+                refPropObj = (UProperty)ObjectBinary.From(CreateNewExport(parent.FileRef, propName, className, parent, usop, tmp));
             }
             else
             {
@@ -870,7 +927,15 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             UProperty propObj = refPropObj;
 
             propObj.ArraySize = varDeclAST.ArrayLength;
-            propObj.PropertyFlags = varDeclAST.Flags;
+            EPropertyFlags retainedFlags = propObj.PropertyFlags & ~KnownPropertyFlags;
+            // Native structs may have a constructor chain for members stripped by cooking.
+            if (varType is Struct { IsNative: true } nativeStruct && propObj is UStructProperty previousStruct &&
+                previousStruct.Struct == CompilerUtils.ResolveStruct(nativeStruct, pcc, usop).UIndex)
+                retainedFlags |= propObj.PropertyFlags & EPropertyFlags.NeedCtorLink;
+            propObj.PropertyFlags = varDeclAST.Flags | retainedFlags;
+            if (varType is DynamicArrayType { ElementType: Class { IsComponent: true } })
+                propObj.PropertyFlags |= EPropertyFlags.EditInline;
+            if (propObj is UComponentProperty) propObj.PropertyFlags |= EPropertyFlags.EditInline;
             propObj.Category = NameReference.FromInstancedString(varDeclAST.Category);
 
             return FinishPropertyCompilation;
@@ -923,7 +988,7 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                         CompileProperty(new VariableDeclaration(elementType, dynArrType.ElementPropertyFlags, propName), uArrayProperty.Export, ref child, usop2);
                         //propogate certain flags to inner prop
                         child.PropertyFlags |= uArrayProperty.PropertyFlags & (EPropertyFlags.ExportObject | EPropertyFlags.EditInline | EPropertyFlags.EditInlineUse | EPropertyFlags.Localized
-                                                                               | EPropertyFlags.Component | EPropertyFlags.Config | EPropertyFlags.EditConst | EPropertyFlags.AlwaysInit
+                                                                               | EPropertyFlags.Component | EPropertyFlags.Config | EPropertyFlags.EditConst
                                                                                | EPropertyFlags.Deprecated | EPropertyFlags.SerializeText | EPropertyFlags.CrossLevel);
                         child.Export.WriteBinary(child);
                         uArrayProperty.ElementType = child.Export.UIndex;
@@ -954,13 +1019,13 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             }
         }
 
-        private static void CompileEnum(Enumeration enumAST, IEntry parent, ref UEnum enumObj)
+        private static void CompileEnum(Enumeration enumAST, IEntry parent, ref UEnum enumObj, UnrealScriptOptionsPackage usop)
         {
             var enumName = NameReference.FromInstancedString(enumAST.Name);
             ExportEntry enumExport;
             if (enumObj is null)
             {
-                enumExport = CreateNewExport(parent.FileRef, enumName, "Enum", parent, UEnum.Create());
+                enumExport = CreateNewExport(parent.FileRef, enumName, "Enum", parent, usop, UEnum.Create());
                 enumObj = enumExport.GetBinaryData<UEnum>();
             }
             else
@@ -969,17 +1034,19 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
                 enumExport.ObjectName = enumName;
             }
             var values = enumAST.Values.Select(ev => NameReference.FromInstancedString(ev.Name)).ToList();
-            values.Add(enumAST.GenerateMaxName());
+            //preserve existing max names, as they do not always follow the general pattern.
+            values.Add(enumObj.Names is { Length: > 0 } && enumObj.Names.Length == values.Count + 1 &&
+                       enumObj.Names.Take(values.Count).SequenceEqual(values) ? enumObj.Names[^1] : enumAST.GenerateMaxName());
             enumObj.Names = values.ToArray();
         }
 
-        private static void CompileConst(Const constAST, IEntry parent, ref UConst constObj)
+        private static void CompileConst(Const constAST, IEntry parent, ref UConst constObj, UnrealScriptOptionsPackage usop)
         {
             var constName = NameReference.FromInstancedString(constAST.Name);
             ExportEntry constExport;
             if (constObj is null)
             {
-                constExport = CreateNewExport(parent.FileRef, constName, "Const", parent, UConst.Create());
+                constExport = CreateNewExport(parent.FileRef, constName, "Const", parent, usop, UConst.Create());
                 constObj = constExport.GetBinaryData<UConst>();
             }
             else
@@ -1124,9 +1191,9 @@ namespace LegendaryExplorerCore.UnrealScript.Compiling
             return (constMembers, enumMembers, structMembers, propMembers, funcMembers, stateMembers);
         }
 
-        private static ExportEntry CreateNewExport(IMEPackage pcc, NameReference name, string className, IEntry parent, UField binary = null, IEntry super = null, bool useTrash = true)
+        private static ExportEntry CreateNewExport(IMEPackage pcc, NameReference name, string className, IEntry parent, UnrealScriptOptionsPackage usop, UField binary = null, IEntry super = null, bool useTrash = true)
         {
-            IEntry classEntry = className.CaseInsensitiveEquals("Class") ? null : EntryImporter.EnsureClassIsInFile(pcc, className, new RelinkerOptionsPackage());
+            IEntry classEntry = className.CaseInsensitiveEquals("Class") ? null : EntryImporter.EnsureClassIsInFile(pcc, className, new RelinkerOptionsPackage() { GamePathOverride = usop?.GamePathOverride}, gamePathOverride: usop?.GamePathOverride);
 
             //reuse trash exports
             if (useTrash && pcc.TryGetTrash(out ExportEntry trashExport))

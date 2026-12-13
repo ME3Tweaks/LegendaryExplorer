@@ -65,6 +65,11 @@
   <setting name="PathfindingNetworkEditor_RotationArrowMinZoom" type="double" defaultvalue="1.0"
            category="Pathfinding Network Editor" friendlyName="Rotation Arrow Min Zoom (show rotation arrows above this zoom level)"/>
 
+  <!-- Level Editor specific settings -->
+  <setting name="LevelEditor_CameraSpeed" type="int" defaultvalue="500"/>
+  <setting name="LevelEditor_GamepadBindings" type="Dictionary&lt;string, string&gt;" defaultvalue="new Dictionary&lt;string, string&gt;()"/>
+  <setting name="LevelEditor_ShowSelectionOutline" type="bool" defaultvalue="false"/>
+
   <!-- AssetDB specific settings-->
   <setting name="AssetDB_DefaultGame" type="string" defaultvalue=""/>
   <setting name="AssetDBGame" type="string" defaultvalue="LE3"/>
@@ -91,8 +96,6 @@
            friendlyName="Properties: Display advanced info"/>
   <setting name="Interpreter_Colorize" type="bool" defaultvalue="true" category="Export Loaders"
            friendlyName="Properties: Colorize properties"/>
-  <setting name="Interpreter_ShowLinearColorWheel" type="bool" defaultvalue="false" category="Export Loaders"
-           friendlyName="Properties: Show LinearColor picker"/>
   
   <setting name="Soundpanel_LoopAudio" type="bool" defaultvalue="false"/>
 
@@ -109,6 +112,8 @@
   <setting name="Global_PropertyParsing_ParseUnknownArrayTypeAsObject" type="bool" defaultvalue="false" settingsbridgename="ParseUnknownArrayTypesAsObject"/>
   <setting name="Global_Analytics_Enabled" type="bool" defaultvalue="true" category="General"
            friendlyName="Enable Analytics"/>
+  <setting name="Global_DarkModeEnabled" type="bool" defaultvalue="false" category="General"
+           friendlyName="Enable Dark Theme"/>
   <setting name="Global_ME1Directory" type="string" defaultvalue="" settingsbridgename="ME1Directory" category="General" isDirectorySelect="true"
            friendlyName="Mass Effect 1 (Original Trilogy) Directory"/>
   <setting name="Global_ME2Directory" type="string" defaultvalue="" settingsbridgename="ME2Directory" category="General" isDirectorySelect="true"

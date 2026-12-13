@@ -201,12 +201,56 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters.Shaders
         public FShaderParameter ScreenDoorFadeSettings2;
         public FShaderResourceParameter ScreenDoorNoiseTexture;
         //should these be calculated instead of stored?
-        private int UniformPixelScalarShaderParameters_IsValid; //unk in LE1/LE2
-        private int UniformPixelVectorShaderParameters_IsValid; //scalar and vector valid for LE1/LE2
-        private int LE1LE2unkInt;
+        private int UniformPixelScalarShaderParameters_IsValid;
+        private int UniformPixelVectorShaderParameters_IsValid;
+        private int UniformPixelVectorShaderParametersStartIndex; //LE1/LE2 only: index of first vector param in combined uniform array, or -1 if none
 
         // Appears to be BioWare specific as it is behind licensee check
         public FShaderParameter WrapLightingParameters;
+
+        /// <summary>Cached contiguous-register checks. Loading preserves the serialized values.</summary>
+        public readonly bool HasContiguousPixelScalarParameters => UniformPixelScalarShaderParameters_IsValid != 0;
+        public readonly bool HasContiguousPixelVectorParameters => UniformPixelVectorShaderParameters_IsValid != 0;
+        /// <summary>LE1/LE2 index of the first vector entry in the combined serialized uniform parameter array, or -1 if none.</summary>
+        public readonly int LE1LE2UniformPixelVectorStartIndex => UniformPixelVectorShaderParametersStartIndex;
+
+        /// <summary>
+        /// Rebuilds the LE3 validity flags for newly bound parameters.
+        /// </summary>
+        public void RecomputeLE3UniformParameterValidity() => RecomputeUniformParameterValidity(MEGame.LE3);
+
+        /// <summary>
+        /// Rebuilds the cached uniform-parameter validity flags (and LE1/LE2 vector start index) for newly bound parameters.
+        /// Accepts empty arrays, otherwise requires consecutive expression indices and contiguous registers in one buffer
+        /// (16-byte packed scalar vectors in LE3; 4-byte unpacked scalars in LE1/LE2). Must not run implicitly while loading.
+        /// </summary>
+        public void RecomputeUniformParameterValidity(MEGame game)
+        {
+            int scalarStride = game is MEGame.LE1 or MEGame.LE2 ? 4 : 16;
+            UniformPixelScalarShaderParameters_IsValid = IsContiguous(UniformPixelScalarShaderParameters, scalarStride) ? 1 : 0;
+            UniformPixelVectorShaderParameters_IsValid = IsContiguous(UniformPixelVectorShaderParameters, 16) ? 1 : 0;
+            if (game is MEGame.LE1 or MEGame.LE2)
+            {
+                UniformPixelVectorShaderParametersStartIndex = UniformPixelVectorShaderParameters is { Length: > 0 }
+                    ? UniformPixelScalarShaderParameters?.Length ?? 0
+                    : -1;
+            }
+
+            static bool IsContiguous(TUniformParameter<FShaderParameter>[] parameters, int stepBytes)
+            {
+                if (parameters == null || parameters.Length == 0) return true;
+                var first = parameters[0];
+                for (int i = 0; i < parameters.Length; i++)
+                {
+                    var current = parameters[i];
+                    if (current.Param.NumBytes != stepBytes || current.Param.BufferIndex != first.Param.BufferIndex ||
+                        (long)current.Index != (long)first.Index + i ||
+                        current.Param.BaseIndex != (long)first.Param.BaseIndex + (long)stepBytes * i) return false;
+                }
+                return true;
+            }
+        }
+
         public void Serialize(SerializingContainer sc)
         {
             sc.SerializeUnmanaged(ref CameraWorldPosition);
@@ -242,8 +286,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters.Shaders
             sc.Serialize(ref UniformPixelVectorShaderParameters_IsValid);
             if (sc.Game is MEGame.LE1 or MEGame.LE2)
             {
-                //Todo: figure out how to compute this if coming from LE3
-                sc.Serialize(ref LE1LE2unkInt);
+                sc.Serialize(ref UniformPixelVectorShaderParametersStartIndex);
             }
             sc.SerializeUnmanaged(ref WrapLightingParameters);
         }
@@ -255,7 +298,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
     {
         public void SerializeUniformParameters<TParam>(ref TUniformParameter<TParam>[] params1, byte param1TypeId, ref TUniformParameter<TParam>[] params2, byte param2TypeId) where TParam : unmanaged
         {
-            if (Game is MEGame.LE3)
+            if (Game.IsLEGame3())
             {
                 Serialize(ref params1, SerializeUnmanaged);
                 Serialize(ref params2, SerializeUnmanaged);

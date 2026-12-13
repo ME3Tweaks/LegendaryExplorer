@@ -2,6 +2,7 @@
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.AppSettings;
+using LegendaryExplorer.Misc.Themes;
 using LegendaryExplorer.Packages;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
@@ -113,6 +114,8 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
             graphEditor.BackColor = GraphEditorBackColor;
             graphEditor.Camera.MouseDown += backMouseDown_Handler;
             graphEditor.Camera.MouseUp += back_MouseUp;
+            toolBoxExpander.Background = ToolboxExpanderBrush;
+            ThemeManager.ThemeChanged += SequenceEditorWPF_ThemeChanged;
 
             graphEditor.Click += graphEditor_Click;
             graphEditor.DragDrop += SequenceEditor_DragDrop;
@@ -155,10 +158,12 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
             SequenceEditorExperimentsM.InstallSequencePrefab(sourceExp, SelectedSequence);
         }
 
-        public SequenceEditorWPF(ExportEntry export) : this()
+        /// <param name="onFocused">Called with whether <paramref name="export"/> could be shown, once its package is loaded. Not called if it couldn't be, which is said</param>
+        public SequenceEditorWPF(ExportEntry export, Action<bool> onFocused = null) : this()
         {
             PackageQueuedForLoad = export.FileRef;
             ExportQueuedForFocusing = export;
+            QueuedFocusResult = onFocused;
         }
 
         public SequenceEditorWPF(IMEPackage package) : this()
@@ -1570,6 +1575,7 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
             {
                 if (FindResource("backContextMenu") is ContextMenu contextMenu)
                 {
+                    contextMenu.PlacementTarget = this;
                     contextMenu.IsOpen = true;
                 }
             }
@@ -1673,8 +1679,15 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
         private IMEPackage PackageQueuedForLoad;
         private string FileQueuedForLoad;
         private ExportEntry ExportQueuedForFocusing;
+        private Action<bool> QueuedFocusResult;
         private bool AllowWindowRefocus = true;
-        private static readonly Color GraphEditorBackColor = Color.FromArgb(167, 167, 167);
+        private static readonly Color LightGraphEditorBackColor = Color.FromArgb(167, 167, 167);
+        private static readonly Color DarkGraphEditorBackColor = Color.FromArgb(120, 120, 120);
+        private static Color GraphEditorBackColor => ThemeManager.IsDarkMode ? DarkGraphEditorBackColor : LightGraphEditorBackColor;
+
+        private static readonly System.Windows.Media.SolidColorBrush LightToolboxExpanderBrush = System.Windows.Media.Brushes.Orange;
+        private static readonly System.Windows.Media.SolidColorBrush DarkToolboxExpanderBrush = new(System.Windows.Media.Color.FromRgb(0xB3, 0x6B, 0x00));
+        private static System.Windows.Media.SolidColorBrush ToolboxExpanderBrush => ThemeManager.IsDarkMode ? DarkToolboxExpanderBrush : LightToolboxExpanderBrush;
 
         private void saveView(bool toFile = true)
         {
@@ -2060,6 +2073,7 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
                     }
                 }
 
+                contextMenu.PlacementTarget = this;
                 contextMenu.IsOpen = true;
                 graphEditor.DisableDragging();
             }
@@ -2242,10 +2256,19 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
             }
         }
 
+        private void SequenceEditorWPF_ThemeChanged(object sender, EventArgs e)
+        {
+            graphEditor.BackColor = GraphEditorBackColor;
+            graphEditor.Refresh();
+            toolBoxExpander.Background = ToolboxExpanderBrush;
+        }
+
         private void SequenceEditorWPF_Closing(object sender, CancelEventArgs e)
         {
             if (e.Cancel)
                 return;
+
+            ThemeManager.ThemeChanged -= SequenceEditorWPF_ThemeChanged;
 
             if (AutoSaveView_MenuItem.IsChecked)
                 saveView();
@@ -2558,8 +2581,11 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
 
                     if (ExportQueuedForFocusing != null)
                     {
-                        GoToExport(ExportQueuedForFocusing);
+                        bool shown = GoToExport(ExportQueuedForFocusing);
                         ExportQueuedForFocusing = null;
+                        //(a package that couldn't be loaded has been said to)
+                        if (Pcc is not null) QueuedFocusResult?.Invoke(shown);
+                        QueuedFocusResult = null;
                     }
 
                     Activate();
@@ -2586,33 +2612,37 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
             }
         }
 
-        private void GoToExport(ExportEntry expToNavigateTo, bool goIntoSequences = true)
+        /// <summary>Shows an export: a sequence, or an object in the sequence that lists it</summary>
+        /// <returns>Whether it's shown, which it can't be if no loaded sequence lists it. Before the window's loaded, it's queued to be, and this is true</returns>
+        public bool GoToExport(ExportEntry expToNavigateTo, bool goIntoSequences = true)
         {
             if (!IsLoaded)
             {
                 // Do not try to navigate if UI has not finished loading
                 ExportQueuedForFocusing = expToNavigateTo;
-                return;
+                return true;
             }
 
             if (goIntoSequences && expToNavigateTo.ClassName is "SequenceReference" or "Sequence")
             {
                 if (expToNavigateTo.ClassName == "SequenceReference")
                 {
-                    var sequenceprop = expToNavigateTo.GetProperty<ObjectProperty>("oSequenceReference");
-                    if (sequenceprop != null)
+                    // (one that refers to an import has nothing in this package to show)
+                    if (expToNavigateTo.GetProperty<ObjectProperty>("oSequenceReference") is not { } sequenceprop
+                        || Pcc?.GetEntry(sequenceprop.Value) is not ExportEntry referenced)
                     {
-                        expToNavigateTo = Pcc?.GetUExport(sequenceprop.Value);
+                        return false;
                     }
-                    else
-                    {
-                        return;
-                    }
+                    expToNavigateTo = referenced;
                 }
 
-                SelectedItem = TreeViewRootNodes.SelectMany(node => node.FlattenTree())
-                    .FirstOrDefault(node => node.UIndex == expToNavigateTo.UIndex);
-                return;
+                // (one that isn't in the tree leaves what's shown as it is)
+                if (TreeViewRootNodes.SelectMany(node => node.FlattenTree()).FirstOrDefault(node => node.UIndex == expToNavigateTo.UIndex) is not { } node)
+                {
+                    return false;
+                }
+                SelectedItem = node;
+                return true;
             }
             else
             {
@@ -2624,15 +2654,12 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
                     ExportEntry sequence = exp;
                     if (sequence.ClassName == "SequenceReference")
                     {
-                        var sequenceprop = sequence.GetProperty<ObjectProperty>("oSequenceReference");
-                        if (sequenceprop != null)
+                        if (sequence.GetProperty<ObjectProperty>("oSequenceReference") is not { } sequenceprop
+                            || Pcc.GetEntry(sequenceprop.Value) is not ExportEntry referenced)
                         {
-                            sequence = Pcc.GetUExport(sequenceprop.Value);
+                            continue;
                         }
-                        else
-                        {
-                            return;
-                        }
+                        sequence = referenced;
                     }
 
                     // Enumerate the objects in the sequence to see if what we are looking for is in this sequence
@@ -2640,14 +2667,17 @@ namespace LegendaryExplorer.Tools.Sequence_Editor
                     if (seqObjs != null && seqObjs.Any(objProp => objProp.Value == expToNavigateTo.UIndex))
                     {
                         //This is our sequence
-                        var nodes = TreeViewRootNodes.SelectMany(node => node.FlattenTree())
-                            .ToList(); // This is to debug selection failures
-                        SelectedItem = nodes.First(node => node.UIndex == sequence.UIndex);
+                        if (TreeViewRootNodes.SelectMany(node => node.FlattenTree()).FirstOrDefault(node => node.UIndex == sequence.UIndex) is not { } sequenceNode)
+                        {
+                            return false;
+                        }
+                        SelectedItem = sequenceNode;
                         CurrentObjects_ListBox.SelectedItem =
                             CurrentObjects.FirstOrDefault(x => x.Export == expToNavigateTo);
-                        break;
+                        return CurrentObjects_ListBox.SelectedItem is not null;
                     }
                 }
+                return false;
             }
         }
 

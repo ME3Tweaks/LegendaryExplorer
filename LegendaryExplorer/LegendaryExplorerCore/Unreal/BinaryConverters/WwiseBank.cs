@@ -11,12 +11,28 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
     {
         public uint Unk1; //Game2
         public uint Unk2; //Game2
-        public byte[] BnkFile; // Raw Bank file
-        
-        public uint Id => Bank.BKHD.SoundBankId;
-        public uint Version => Bank.BKHD.BankGeneratorVersion;
-        
-        public Wwiser Bank { get; set; }
+        public byte[] BnkFile = [];
+
+        private Wwiser bank;
+
+        // Keep the original bytes available for raw extraction and unmodified package saves.
+        public Wwiser Bank
+        {
+            get
+            {
+                if (bank == null && BnkFile.Length > 0)
+                {
+                    using var stream = new MemoryStream(BnkFile, writable: false);
+                    bank = WwiseBankParser.Deserialize(stream);
+                }
+                return bank;
+            }
+            set => bank = value;
+        }
+
+        public uint Id => Bank?.BKHD.SoundBankId ?? 0;
+        public uint Version => Bank?.BKHD.BankGeneratorVersion ?? 0;
+        public bool IsLegacyLE2(MEGame game) => game == MEGame.LE2 && Version == 38;
 
         protected override void Serialize(SerializingContainer sc)
         {
@@ -34,42 +50,18 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                     return; //not sure what's going on here
                 }
             }
-            
-            sc.SerializeConstInt(0); // bulk data flags
-            var dataSizePos = sc.ms.Position; // come back to write size at the end
-            sc.ms.BaseStream.Position += sizeof(int) * 3;
-            var dataStartPos = sc.ms.Position;
-            if (sc.IsLoading)
+
+            if (sc.IsSaving && bank != null && !IsLegacyLE2(sc.Game))
             {
-                sc.ms.JumpTo(dataSizePos);
-                var dataSize = sc.ms.ReadUInt32();
-                sc.ms.JumpTo(dataStartPos);
-                
-                if (dataSize > 0)
-                {
-                    Bank = WwiseBankParser.Deserialize(sc.ms.BaseStream);
-                }
+                using var stream = new MemoryStream();
+                WwiseBankParser.Serialize(bank, stream);
+                BnkFile = stream.ToArray();
             }
-            if (sc.IsSaving)
-            {
-                if(Bank is not null) WwiseBankParser.Serialize(Bank, sc.ms.BaseStream);
-                
-                var size = sc.ms.Position - dataStartPos;
-                sc.ms.JumpTo(dataSizePos);
-                sc.ms.Writer.WriteInt32((int)size);
-                sc.ms.Writer.WriteInt32((int)size);
-                sc.SerializeFileOffset();
-            }
+            sc.SerializeBulkData(ref BnkFile);
         }
-        
-        public static WwiseBank Create()
-        {
-            return new()
-            {
-                BnkFile = []
-            };
-        }
-        
+
+        public static WwiseBank Create() => new();
+
         /// <summary>
         /// Utility method: Writes the raw bytes of a bank to an export's binary.
         /// </summary>

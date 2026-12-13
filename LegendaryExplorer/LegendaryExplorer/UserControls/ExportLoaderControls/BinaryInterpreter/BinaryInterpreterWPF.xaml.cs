@@ -329,6 +329,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             "BioCreatureSoundSet",
             "BioDynamicAnimSet",
             "BioGestureRuntimeData",
+            "BioMaterialInstanceConstant",
             "BioMorphFace",
             "BioOutcomeMap",
             "BioPawn",
@@ -348,6 +349,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             "Const",
             "CookedBulkDataInfoContainer",
             "CoverMeshComponent",
+            "BioDecalComponent",
             "DecalComponent",
             "DecalMaterial",
             "DelegateProperty",
@@ -704,6 +706,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                             subNodes.AddRange(StartMaterialScan(data, ref binarystart));
                             break;
                         case "MaterialInstanceConstant":
+                        case "BioMaterialInstanceConstant":
                         case "MaterialInstanceTimeVarying":
                             subNodes.AddRange(StartMaterialInstanceScan(data, ref binarystart));
                             break;
@@ -815,6 +818,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         case "CookedBulkDataInfoContainer":
                             subNodes.AddRange(StartCookedBulkDataInfoContainerScan(data, ref binarystart));
                             break;
+                        case "BioDecalComponent":
                         case "DecalComponent":
                             subNodes.AddRange(StartDecalComponentScan(data, ref binarystart));
                             break;
@@ -847,6 +851,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                             break;
                         case "BioPersistentCookerData":
                             subNodes.AddRange(StartBioPersistentCookerDataScan(data, ref binarystart));
+                            break;
+                        case "BioInert":
+                            subNodes.AddRange(StartBioInertScan(data, ref binarystart));
                             break;
                         default:
                             if (!CurrentLoadedExport.HasStack)
@@ -955,6 +962,30 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 BinaryInterpreter_Hexbox.SelectionStart = v;
                 BinaryInterpreter_Hexbox.SelectionLength = 1;
             }
+        }
+
+        /// <summary>
+        /// Selects (and scrolls to) the node for the item at <paramref name="index"/> under the currently loaded
+        /// WwiseBank's top-level "HIRC" chunk, if this export is a WwiseBank and one is loaded. Used by WwiseEditor
+        /// to jump straight to a specific HIRC object's full field breakdown from the graph.
+        /// </summary>
+        public bool TrySelectHIRCItem(int index)
+        {
+            if (index < 0)
+            {
+                return false;
+            }
+
+            BinInterpNode hircChunkNode = TreeViewItems.OfType<BinInterpNode>().FirstOrDefault(n => n.Header?.Contains("HIRC:") == true);
+            if (hircChunkNode is not { Items: [BinInterpNode itemsNode, ..] } || index >= itemsNode.Items.Count
+                || itemsNode.Items[index] is not BinInterpNode target)
+            {
+                return false;
+            }
+
+            target.IsProgramaticallySelecting = true;
+            target.IsSelected = true;
+            return true;
         }
 
         public override void UnloadExport()

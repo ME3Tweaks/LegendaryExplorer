@@ -1,14 +1,3 @@
-﻿using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Numerics;
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Packages;
@@ -16,6 +5,7 @@ using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.Tools.WwiseEditor;
 using LegendaryExplorerCore;
 using LegendaryExplorerCore.Audio;
+using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Gammtek.Extensions.Collections.Generic;
 using LegendaryExplorerCore.Helpers;
@@ -35,14 +25,24 @@ using LegendaryExplorerCore.UnrealScript;
 using LegendaryExplorer.UserControls.ExportLoaderControls.ScriptEditor.IDE;
 using LegendaryExplorerCore.UnrealScript.Analysis.Visitors;
 using LegendaryExplorerCore.UnrealScript.Language.Tree;
-using LegendaryExplorer.Tools.AssetViewer;
+using System.IO;
+using System.Windows;
+using System.Text;
+using System.Linq;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Numerics;
+using System.Threading;
+using System.Collections.Concurrent;
 using LegendaryExplorer.UserControls.ExportLoaderControls;
+using LegendaryExplorerCore.UDK;
+using LegendaryExplorer.SharedUI.Controls;
+using LegendaryExplorerCore.Shaders;
 using LegendaryExplorerCore.Gammtek.Extensions;
 using LegendaryExplorerCore.Pathing;
-using LegendaryExplorerCore.Shaders;
-using LegendaryExplorerCore.UDK;
-using LegendaryExplorerCore.UnrealScript.Documentation;
-using LegendaryExplorer.SharedUI.Controls;
+using LegendaryExplorer.Tools.AssetViewer;
 using LegendaryExplorerCore.Diagnostics;
 
 //using ImageMagick;
@@ -54,6 +54,41 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
     /// </summary>
     public static class PackageEditorExperimentsM
     {
+        public static void ExternalizeBankAudio(PackageEditorWindow pe)
+        {
+            if (pe.Pcc == null || !pe.TryGetSelectedExport(out var bankExport) || bankExport.ClassName != "WwiseBank")
+            {
+                MessageBox.Show("Select a WwiseBank export first.");
+                return;
+            }
+
+            var saveDialog = new SaveFileDialog
+            {
+                Title = "Choose new AFC destination",
+                Filter = "AFC files|*.afc",
+                DefaultExt = ".afc",
+                AddExtension = true,
+                OverwritePrompt = true,
+                FileName = $"{bankExport.ObjectName.Name}.afc",
+                InitialDirectory = Path.GetDirectoryName(pe.Pcc.FilePath),
+                CustomPlaces = AppDirectories.GameCustomPlaces
+            };
+            if (saveDialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            try
+            {
+                var (streams, events) = WwiseAfc.RelocateBankStreams(bankExport, saveDialog.FileName);
+                MessageBox.Show($"Externalized {streams} WwiseStreams from {events} WwiseEvents to {Path.GetFileName(saveDialog.FileName)}.");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "AFC relocation failed");
+            }
+        }
+
         public static void GenerateBlankDocuDBs()
         {
 #if DEBUG
@@ -789,69 +824,7 @@ return;
             }
         }
 
-        public static void SetAllWwiseEventDurations(IMEPackage Pcc)
-        {
-            var wwevents = Pcc.Exports.Where(x => x.ClassName == "WwiseEvent").ToList();
-            foreach (var wwevent in wwevents)
-            {
-                var eventbin = wwevent.GetBinaryData<WwiseEvent>();
-                if (!eventbin.Links.IsEmpty() && !eventbin.Links[0].WwiseStreams.IsEmpty())
-                {
-                    var wwstream = Pcc.GetUExport(eventbin.Links[0].WwiseStreams[0]);
-                    if (eventbin.Links[0].WwiseStreams.Count > 1 &&
-                        wwevent.ObjectNameString.Length ==
-                        16) //must be standard VO_123456_m_Play wwiseevent name format
-                    {
-                        var tlkref = wwevent.ObjectNameString.Remove(9).Remove(0, 3);
-                        var genderref = wwevent.ObjectNameString.ToLower().Remove(11).Remove(0, 10);
-                        foreach (var stream in eventbin.Links[0].WwiseStreams)
-                        {
-                            var potentialStream = Pcc.GetUExport(stream);
-                            if (potentialStream.ObjectNameString.Contains(tlkref))
-                            {
-                                if (potentialStream.ObjectNameString.Contains("player",
-                                        StringComparison.OrdinalIgnoreCase))
-                                {
-                                    if (!potentialStream.ObjectNameString.Contains($"_{genderref}_",
-                                            StringComparison.OrdinalIgnoreCase))
-                                        continue;
-                                }
-
-                                wwstream = potentialStream;
-                                break;
-                            }
-                        }
-                    }
-
-                    var streambin = wwstream?.GetBinaryData<WwiseStream>() ?? null;
-                    if (streambin != null)
-                    {
-                        var duration = streambin.GetAudioInfo()?.GetLength();
-                        switch (Pcc.Game)
-                        {
-                            case MEGame.ME3:
-                                var durtnMS = wwevent.GetProperty<FloatProperty>("DurationMilliseconds");
-                                if (durtnMS != null && duration != null)
-                                {
-                                    durtnMS.Value = (float)duration.Value.TotalMilliseconds;
-                                    wwevent.WriteProperty(durtnMS);
-                                }
-
-                                break;
-                            case MEGame.LE3:
-                                var durtnSec = wwevent.GetProperty<FloatProperty>("DurationSeconds");
-                                if (durtnSec != null && duration != null)
-                                {
-                                    durtnSec.Value = (float)duration.Value.TotalSeconds;
-                                    wwevent.WriteProperty(durtnSec);
-                                }
-
-                                break;
-                        }
-                    }
-                }
-            }
-        }
+        public static void SetAllWwiseEventDurations(IMEPackage package) => WwiseHelper.RefreshEventDurations(package);
 
         public static void FindAllME3PowerCustomActions()
         {
@@ -1721,6 +1694,32 @@ return;
                 JsonConvert.SerializeObject(le1VertexMap));
         }
 
+        /// <summary>
+        /// Regenerates the lower mips of the selected Texture2D from its top mip, even if it only has 1 mip
+        /// (Texture2D.Replace() will not generate mips for a single-mip texture on its own).
+        /// </summary>
+        /// <param name="options">How to filter the mips; null is the historical box filter.</param>
+        public static void GenerateMipsForSelectedTexture(PackageEditorWindow pe, MipGenerationOptions options = null)
+        {
+            if (pe.Pcc == null || !pe.TryGetSelectedExport(out var texExport) || !texExport.IsTexture())
+            {
+                MessageBox.Show("Select a Texture2D export first.");
+                return;
+            }
+
+            try
+            {
+                var tex = new Texture2D(texExport);
+                int oldMipCount = tex.Mips.Count;
+                tex.GenerateMips(options: options);
+                MessageBox.Show($"Generated mips for {texExport.InstancedFullPath}.\nMip count: {oldMipCount} -> {new Texture2D(texExport).Mips.Count}");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error generating mips: {ex.Message}");
+            }
+        }
+
         public static void ShowTextureFormats(PackageEditorWindow pe)
         {
             List<string> texFormats = [];
@@ -2208,6 +2207,77 @@ defaultproperties
             }
         }
 
+        /// <summary>
+        /// Scans all exports in the package, determines which would resolve if they were imports, and converts those to imports.
+        /// An export is only converted if all of its export descendants are also convertible, so no export is left parented under a converted import.
+        /// </summary>
+        public static void ConvertAllImportableExportsToImports(PackageEditorWindow pe)
+        {
+            if (pe.Pcc == null)
+                return;
+
+            var pcc = pe.Pcc;
+            pe.SetBusy("Scanning exports for importability...");
+            Task.Run(() =>
+            {
+                var cache = new PackageCache();
+                var exports = pcc.Exports.Where(x => !x.IsTrash()).ToList();
+                var resolvable = new HashSet<ExportEntry>();
+                int done = 0;
+                foreach (var exp in exports)
+                {
+                    pe.BusyText = $"Scanning exports for importability [{++done}/{exports.Count}]";
+                    var testImport = new ImportEntry(exp, exp.idxLink, pcc);
+                    var resolved = EntryImporter.ResolveImport(testImport, cache, unsafeLoad: true);
+                    if (resolved != null
+                        && resolved.ClassName == exp.ClassName
+                        && !resolved.FileRef.FilePath.Equals(pcc.FilePath, StringComparison.InvariantCultureIgnoreCase)) // Don't resolve against ourself
+                    {
+                        resolvable.Add(exp);
+                    }
+                }
+
+                // An export can only be converted if every export below it can also be converted
+                var childExports = exports.Where(x => x.idxLink > 0).ToLookup(x => x.idxLink);
+                var canConvertMemo = new Dictionary<ExportEntry, bool>();
+                bool canConvert(ExportEntry exp)
+                {
+                    if (canConvertMemo.TryGetValue(exp, out var result))
+                        return result;
+                    result = resolvable.Contains(exp) && childExports[exp.UIndex].All(canConvert);
+                    canConvertMemo[exp] = result;
+                    return result;
+                }
+
+                return exports.Where(canConvert).ToList();
+            }).ContinueWithOnUIThread(prevTask =>
+            {
+                pe.IsBusy = false;
+                if (prevTask.Exception != null)
+                {
+                    MessageBox.Show(pe, $"Error scanning exports: {prevTask.Exception.FlattenException()}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                var toConvert = prevTask.Result;
+                if (toConvert.Count == 0)
+                {
+                    MessageBox.Show(pe, "No exports in this package would resolve as imports.", "Nothing to convert");
+                    return;
+                }
+
+                var proceed = MessageBox.Show(pe, $"{toConvert.Count} export(s) would resolve as imports. Convert them all to imports?\n\nThis modifies the package and cannot be undone except by reloading it.",
+                    "Convert exports to imports", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (proceed != MessageBoxResult.Yes)
+                    return;
+
+                var converted = toConvert.Select(x => x.InstancedFullPath).ToList();
+                EntryImporter.ConvertExportsToImports(toConvert);
+
+                new ListDialog(converted, "Converted exports", $"Converted {converted.Count} export(s) to imports.", pe).Show();
+            });
+        }
+
         private static Dictionary<string, IMEPackage> TestPatchPackageMap = null;
 
         public static ExportEntry GetTestPatchClass(string className)
@@ -2421,8 +2491,71 @@ defaultproperties
             }
         }
 
+        private static void GreenScreenLevel()
+        {
+            var inputFolder = @"S:\SteamLibrary\steamapps\common\Mass Effect Legendary Edition\Game\LMP\BioGame\DLC\DLC_MOD_PMR3\CookedPCConsole\Levels\BioP_MPArmaxBlasteroid";
+            string[] inputFiles = [
+                @"BioD_CitSim_Blasteroid.pcc",
+            ];
+
+
+
+
+            foreach (var f in inputFiles)
+            {
+                var filePath = Path.Combine(inputFolder, f);
+                using var package = MEPackageHandler.OpenMEPackage(filePath);
+
+
+
+                foreach (var exp in package.Exports)
+                {
+                    if (exp.ClassName == "Material")
+                    {
+                        ObjectBinary.EditBinary<Material>(exp, bin =>
+                        {
+                            bin.SM3MaterialResource.ID = Guid.NewGuid();
+                        });
+                    }
+
+                    if (exp.IsA("MaterialInstance") && exp.GetProperty<BoolProperty>("bHasStaticPermutationResource")?.Value == true)
+                    {
+                        exp.RemoveProperty("bHasStaticPermutationResource");
+                        exp.WriteBinary([]);
+                        exp.WriteProperty(new ObjectProperty(0, "Parent"));
+                    }
+
+                    if (exp.ClassName == "StaticMeshComponent")
+                    {
+                        var smc = ObjectBinary.From<StaticMeshComponent>(exp);
+                        foreach (var lod in smc.LODData)
+                        {
+                            lod.LightMap = new LightMap(); // This means no lightmap.
+                        }
+                        exp.WriteBinary(smc);
+                    }
+                }
+
+                package.Save();
+            }
+        }
+
         public static void MScanner(PackageEditorWindow pe)
         {
+            {
+                CaseInsensitiveConcurrentDictionary<int> values = new();
+                foreach (var f in MELoadedFiles.GetFilesLoadedInGame(MEGame.LE3))
+                {
+                    using var pack = MEPackageHandler.UnsafePartialLoad(f.Value, _ => false);
+                    foreach (var c in pack.Exports.Where(x => x.ClassName.Contains("Wwise")))
+                    {
+                        values[c.ObjectName] = 0;
+                    }
+                }
+
+                File.WriteAllLines(@"C:\users\public\wwisenames.txt", values.Keys);
+                return;
+            }
             if (pe.TryGetSelectedExport(out var sExp))
             {
                 var outDir = @"Redacted";
@@ -2462,86 +2595,35 @@ defaultproperties
                 var outdirO = Directory.CreateDirectory(Path.Combine(outdir, "ME3")).FullName;
                 var outdirL = Directory.CreateDirectory(Path.Combine(outdir, "LE3")).FullName;
 
-                UnrealScriptOptionsPackage usopOT = new UnrealScriptOptionsPackage()
+                pe.IsBusy = true;
+                CaseInsensitiveDictionary<int> values = new();
+                Task.Run(() =>
                 {
-                    Cache = otPC,
-                };
-                UnrealScriptOptionsPackage usopLE = new UnrealScriptOptionsPackage()
-                {
-                    Cache = otLE,
-                };
-                var flOT = new FileLib(packageO);
-                var flLE = new FileLib(packageL);
-                flOT.Initialize(usopOT);
-                flLE.Initialize(usopLE);
-
-                foreach (var cls in packageL.Exports.Where(x => x.IsClass))
-                {
-                    Debug.WriteLine($"Decompiling {cls.ObjectName}");
-                    // LE
-                    var outFilePathLE = Path.Combine(outdirL, cls.ObjectName + ".uc");
-                    (_, string functionTextLE) = UnrealScriptCompiler.DecompileExport(cls, flLE, usopLE);
-                    File.WriteAllText(outFilePathLE, functionTextLE);
-
-                    // OT
-                    FileLib flOTToUse = flOT;
-                    ExportEntry me3Class = packageO.FindExport(cls.InstancedFullPath);
-                    var testPatchVer = GetTestPatchClass(cls.ObjectName);
-                    if (testPatchVer != null)
+                    var loadedFiles = MELoadedFiles.GetFilesLoadedInGame(MEGame.LE3);
+                    int done = 0;
+                    foreach (var v in loadedFiles)
                     {
-                        me3Class = testPatchVer;
-                        flOTToUse = new FileLib(me3Class.FileRef);
-                        flOTToUse.Initialize(usopOT);
-                    }
-
-                    if (me3Class != null)
-                    {
-                        var outFilePathOT = Path.Combine(outdirO, me3Class.ObjectName + ".uc");
-                        (_, string functionTextOT) = UnrealScriptCompiler.DecompileExport(me3Class, flOTToUse, usopOT);
-                        File.WriteAllText(outFilePathOT, functionTextOT);
-                    }
-                }
-            }
-
-
-
-            /*
-            // Convert to import
-            if (pe.TryGetSelectedExport(out var exp2))
-            {
-                var referencingEntries = exp2.GetEntriesThatReferenceThisOne();
-                if (referencingEntries.Any())
-                {
-                    // Create a temporary import
-                    var convertedItem = new ImportEntry(exp2.FileRef, exp2.Parent, new NameReference(exp2.ObjectName.Name + "_TMP", exp2.ObjectName.Number))
-                    {
-                        ClassName = exp2.ClassName,
-                        PackageFile = "Core", // Do a better lookup for this - it's possible to find where class of class is stored.
-                                              // This works for LEX merges (import finds existing export in package)
-                                              // but will not work in game if it gets turned into an actual import for use
-                    };
-                    exp2.FileRef.AddImport((ImportEntry)convertedItem);
-
-                    foreach (var f in referencingEntries)
-                    {
-                        // Make a new map for every iteration since this technically could add some items... somehow...
-                        var objectMap = new ListenableDictionary<IEntry, IEntry>();
-                        objectMap.Add(exp2, convertedItem); // Convert references to import
-                        objectMap.Add(f.Key, f.Key); // Force this to relink on itself.
-                        RelinkerOptionsPackage rop = new RelinkerOptionsPackage()
+                        pe.BusyText = $"Inventorying materials [{done++}/{loadedFiles.Count}]";
+                        using var p = MEPackageHandler.UnsafePartialLoad(v.Value, x => x.IsA("Material"));
+                        foreach (var t in p.Exports.Where(x => !x.IsDefaultObject && x.IsA("Material")))
                         {
-                            CrossPackageMap = objectMap
-                        };
-                        Relinker.RelinkAll(rop);
+                            var bin = ObjectBinary.From<Material>(t);
+                            if (bin.SM3MaterialResource.unk1 != 0)
+                            {
+                                values[t.MemoryFullPath] = bin.SM3MaterialResource.unk1;
+                            }
+                        }
                     }
 
-                    // Cleanup temporary stuff
-                    convertedItem.ObjectName = exp2.ObjectName;
-                    EntryPruner.TrashEntries(exp2.FileRef, new[] { exp2 });
-                }
-            }*/
+                    foreach (var v in values)
+                    {
+                        Debug.WriteLine($"{v.Key}\t\t{v.Value}");
+                    }
+                    pe.IsBusy = false;
+                });
 
-            return;
+                return;
+            }
 
             // This is to just let me re-use variables. Sometimes I use this old code
 #if FALSE
@@ -4623,6 +4705,30 @@ defaultproperties
         {
             var hosted = new ExportLoaderHostedWindow(loader);
             hosted.Show();
+        }
+
+        internal static void ViewTerrainMaterials(ExportEntry exp)
+        {
+            if (exp.ClassName != "Terrain")
+            {
+                return;
+            }
+
+            var terrain = ObjectBinary.From<Terrain>(exp);
+            if (terrain.CachedTerrainMaterials is not { Length: > 0 })
+            {
+                MessageBox.Show("No cached terrain materials found on this export.", "View Terrain Materials");
+                return;
+            }
+
+            var firstMaterialId = terrain.CachedTerrainMaterials[0].ID;
+            var loader = new ShaderExportLoader { AutoLoad = true };
+            var hosted = new ExportLoaderHostedWindow(loader)
+            {
+                Title = $"Shader Viewer - Terrain {exp.UIndex} {exp.InstancedFullPath} - {exp.FileRef.FilePath}"
+            };
+            hosted.Show();
+            loader.LoadByMaterialId(firstMaterialId, exp.FileRef);
         }
 
         internal static void TestTLKSystem(PackageEditorWindow packageEditorWindow)

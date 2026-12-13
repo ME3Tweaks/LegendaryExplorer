@@ -1,6 +1,3 @@
-Exit code: 0
-Wall time: 0.2 seconds
-Output:
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,10 +13,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls;
 
 public partial class BinaryInterpreterWPF
 {
-Exit code: 0
-Wall time: 0.4 seconds
-Output:
-/// <summary>
+        /// <summary>
         /// Reads the common header for FaceFX archives.
         /// </summary>
         private (int sdkVersion, List<string> names) ReadFaceFXHeader(EndianReader bin, List<ITreeItem> subnodes)
@@ -574,5 +568,16 @@ Output:
                 subnodes.Add(new BinInterpNode { Header = $"Error reading binary data: {ex}" });
             }
             return subnodes;
+        }
+
+        private static BinInterpNode MakeFxQuatNode(EndianReader bin, string name)
+        {
+            var node = new BinInterpNode(bin.Position, $"{name}: (W: {bin.ReadFloat()}, X: {bin.ReadFloat()}, Y: {bin.ReadFloat()}, Z: {bin.ReadFloat()})") { Length = 16 };
+            bin.Position -= 16;
+            node.Items.Add(MakeFloatNode(bin, "W"));
+            node.Items.Add(MakeFloatNode(bin, "X"));
+            node.Items.Add(MakeFloatNode(bin, "Y"));
+            node.Items.Add(MakeFloatNode(bin, "Z"));
+            return node;
         }
 }

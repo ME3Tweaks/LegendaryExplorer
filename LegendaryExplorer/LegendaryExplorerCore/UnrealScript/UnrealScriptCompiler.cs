@@ -280,13 +280,20 @@ namespace LegendaryExplorerCore.UnrealScript
         /// <returns>A message log containing any errors or warnings from compilation.</returns>
         public static MessageLog CompileT3D(string src, IMEPackage pcc, IEntry parentEntry, UnrealScriptOptionsPackage usop)
         {
+            using var lib = new FileLib(pcc);
+            return CompileT3D(src, pcc, parentEntry, usop, lib);
+        }
+
+        // Bulk imports into graph-only packages share one initialized library of game classes.
+        internal static MessageLog CompileT3D(string src, IMEPackage pcc, IEntry parentEntry,
+            UnrealScriptOptionsPackage usop, FileLib lib)
+        {
             var log = new MessageLog();
             TokenStream tokens = Lexer.Lex(src, log);
             if (log.HasLexErrors)
             {
                 return log;
             }
-            var lib = new FileLib(pcc);
             if (!lib.Initialize(usop))
             {
                 return lib.InitializationLog;
@@ -954,18 +961,8 @@ namespace LegendaryExplorerCore.UnrealScript
                 throw new Exception("Cannot compile the root Object class!");
             }
             vfTableChanged = false;
-            //get the old version of this class, if it exists
-            if (lib.ReadonlySymbolTable.TryGetType(cls.Name, out Class existingClass))
-            {
-                foreach (Struct existingNativeStruct in existingClass.TypeDeclarations.OfType<Struct>().Where(s => s.IsNative))
-                {
-                    if (cls.TypeDeclarations.FirstOrDefault(t => t.Name == existingNativeStruct.Name) is Struct newStruct
-                        && !existingNativeStruct.IsNativeCompatibleWith(newStruct, pcc.Game, usop))
-                    {
-                        log.LogError($"Cannot modify native struct: {existingNativeStruct.Name}", newStruct.StartPos, newStruct.EndPos);
-                    }
-                }
-            }
+            lib.ReadonlySymbolTable.TryGetType(cls.Name, out Class existingClass);
+            RetainNativeStructTraits(cls, existingClass);
             log.Filter = cls;
             SymbolTable symbols = lib.CreateSymbolTableWithClass(cls, log, usop);
             log.Filter = null;
@@ -973,9 +970,37 @@ namespace LegendaryExplorerCore.UnrealScript
             {
                 return null;
             }
+            if (existingClass is not null)
+            {
+                if (!usop.AllowNativeStructEdits)
+                {
+                    foreach (Struct existingNativeStruct in existingClass.TypeDeclarations.OfType<Struct>().Where(s => s.IsNative))
+                    {
+                        if (cls.TypeDeclarations.FirstOrDefault(t => t.Name == existingNativeStruct.Name) is Struct newStruct
+                            && !existingNativeStruct.IsNativeCompatibleWith(newStruct, pcc.Game, usop))
+                        {
+                            log.LogError($"Cannot modify native struct: {existingNativeStruct.Name}", newStruct.StartPos, newStruct.EndPos);
+                        }
+                    }
+                }
+            }
+            if (log.HasErrors) return null;
             CompileNewClassASTInternal(pcc, cls, log, symbols, existingClass, ref vfTableChanged, usop);
 
             return cls;
+        }
+
+        internal static void RetainNativeStructTraits(ObjectType updated, ObjectType existing)
+        {
+            if (existing is null) return;
+            foreach (Struct next in updated.TypeDeclarations.OfType<Struct>())
+            {
+                if (existing.TypeDeclarations.OfType<Struct>().FirstOrDefault(s => s.Name.CaseInsensitiveEquals(next.Name)) is not { } previous) continue;
+                // Native members may be absent from cooked reflection; native layouts are checked separately.
+                if (next.IsNative && previous.IsNative)
+                    next.Flags |= previous.Flags & UnrealFlags.ScriptStructFlags.HasComponents;
+                RetainNativeStructTraits(next, previous);
+            }
         }
 
         private static void CompileNewClassASTInternal(IMEPackage pcc, Class cls, MessageLog log, SymbolTable symbols, Class existingClass, ref bool vfTableChanged, UnrealScriptOptionsPackage usop)

@@ -278,7 +278,7 @@ public static class ToolSet
             open = () =>
             {
                 var gameStr = InputComboBoxWPF.GetValue(null, "Choose game you want to use Live Level Editor with.", "Live Level Editor game selector",
-                                          ["LE3", "LE2", "LE1", "ME3", "ME2"], "LE3", getDefaultValueFunc: GameController.GetRunningMEGameStrDelegate([MEGame.ME2, MEGame.ME3, MEGame.LE1, MEGame.LE2, MEGame.LE3]));
+                                          ["LMP", "LE3", "LE2", "LE1", "ME3", "ME2"], "LE3", getDefaultValueFunc: GameController.GetRunningMEGameStrDelegate([MEGame.ME2, MEGame.ME3, MEGame.LE1, MEGame.LE2, MEGame.LE3]));
 
                 if (Enum.TryParse(gameStr, out MEGame game))
                 {
@@ -484,6 +484,19 @@ public static class ToolSet
             tags = ["developer", "mesh", "meshplorer"],
             category = "Meshes + Textures",
             description = "Mesh Explorer loads and displays all meshes within a file. The tool skins most meshes with its associated texture. This tool works with all three games."
+        });
+        set.Add(new Tool
+        {
+            name = "Material Editor",
+            type = typeof(Tools.MaterialEditor.MaterialEditorWindow),
+            icon = Application.Current.FindResource("iconMaterialEditor") as ImageSource,
+            open = () =>
+            {
+                (new Tools.MaterialEditor.MaterialEditorWindow()).Show();
+            },
+            tags = ["developer", "material", "shader", "graph", "expression", "decal", "le1", "le2", "le3", "lmp"],
+            category = "Meshes + Textures",
+            description = "Material Editor lists the materials in a Legendary Edition package and edits their expression graphs, with a live preview. It compiles the edited material's shaders into the package.",
         });
         set.Add(new Tool
         {
@@ -762,7 +775,20 @@ public static class ToolSet
             },
             tags = ["user", "developer", "me1", "me2", "me3"],
             category = "Core Editors",
-            description = "Level Editor is a minimalist level editor, capable only of displaying and editing the positions, rotations, and scale of Actors.",
+            description = "Level Editor can display and edit Legendary Edition level files.",
+        });
+        set.Add(new Tool
+        {
+            name = "Lightmass Baker",
+            type = typeof(Tools.LightmassBaker.LightmassBakerWindow),
+            icon = Application.Current.FindResource("iconLightmassBaker") as ImageSource,
+            open = () =>
+            {
+                (new Tools.LightmassBaker.LightmassBakerWindow()).Show();
+            },
+            tags = ["user", "developer", "me1", "me2", "me3", "lightmap", "lighting", "lightmass", "bake", "shadow"],
+            category = "Meshes + Textures",
+            description = "Lightmass Baker rebuilds static lighting for LE1, LE2 and LE3, preserving existing lightmap types and supporting shadow-only meshes. Requires UDK-2015-02.",
         });
         #endregion
 

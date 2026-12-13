@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using LegendaryExplorer.Audio;
+using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
@@ -44,28 +44,13 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             var soundbank = await WwiseUtility.Instance.CreateObjectAtPathAsync(export.ObjectName, WwiseObject.ObjectType.SoundBank, "\\Soundbanks\\Default Work Unit");
 
             // Now we inspect the WwiseBank
-            var bank = ObjectBinary.From<WwiseBank>(export);
-            List<EmbeddedWEMFile> wems = new List<EmbeddedWEMFile>();
-            foreach (var ef in bank.Bank.EmbeddedFiles)
+            var bank = ObjectBinary.From<WwiseBank>(export).Bank;
+            foreach (var file in bank?.EmbeddedFiles ?? [])
             {
-                var wem = new EmbeddedWEMFile(ef.Data, "", export, ef.Id);
-                wems.Add(wem);
-            }
-
-            foreach (var wem in wems)
-            {
-                // Right now we don't support preloading - that probably has to be done in 
-                // wwise settings.
-                if (!wem.HasBeenFixed)
+                if (WwiseMedia.IsRiff(file.Data) && !WwiseMedia.IsPreload(file.Data))
                 {
-                    string basePath = $"{Path.GetTempPath()}ME3EXP_SOUND_{Guid.NewGuid()}";
-                    var outpath = basePath + ".wem";
-                    File.WriteAllBytes(outpath, wem.WemData);
-                    var audioStream = AudioStreamHelper.ConvertRIFFToWaveVGMStream(outpath); //use vgmstream
-                    File.Delete(outpath);
-
-                    var wavFile = Path.Combine(Path.GetTempPath(), $"{export.ObjectName.Name}_{wem.Id:X8}.wav");
-                    audioStream.WriteToFile(wavFile);
+                    var wavFile = Path.Combine(Path.GetTempPath(), $"{export.ObjectName.Name}_{file.Id:X8}.wav");
+                    WwiseAudio.ExportWave(file.Data, wavFile);
 
                     // Import to the default location
                     var addeSound = await WwiseUtility.Instance.ImportSoundAsync(wavFile);

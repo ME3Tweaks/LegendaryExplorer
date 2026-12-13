@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net10.0-windows</TargetFramework>
@@ -7,7 +7,7 @@
 		<UseWindowsForms>true</UseWindowsForms>
 		<Platforms>x64</Platforms>
 		<ApplicationIcon>Resources\Images\LEX_icon.ico</ApplicationIcon>
-		<Configurations>WinDebug;WinRelease;WinAzureRelease;WinAzureTest</Configurations>
+		<Configurations>Debug;Release;WinAzureRelease;WinAzureTest</Configurations>
 		<DebugSymbols>true</DebugSymbols>
 		<RunPostBuildEvent>Always</RunPostBuildEvent>
 		<PreserveCompilationContext>false</PreserveCompilationContext>
@@ -18,34 +18,42 @@
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(Configuration)'=='WinDebug'">
+	<PropertyGroup Condition="'$(Configuration)'=='Debug'">
 		<DebugType>pdbonly</DebugType>
-		<DefineConstants>TRACE;DEBUG;WINDOWS</DefineConstants>
+		<DefineConstants>TRACE;DEBUG</DefineConstants>
 		<XamlDebuggingInformation>True</XamlDebuggingInformation>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(Configuration)'=='WinRelease'">
+	<PropertyGroup Condition="'$(Configuration)'=='Release'">
 		<DebugType>embedded</DebugType>
 		<Optimize>true</Optimize>
-		<DefineConstants>WINDOWS;RELEASE</DefineConstants>
+		<DefineConstants>RELEASE</DefineConstants>
 	</PropertyGroup>
 
 	<!-- Nightly release from Azure-->
 	<PropertyGroup Condition="'$(Configuration)'=='WinAzureRelease'">
 		<DebugType>embedded</DebugType>
 		<Optimize>true</Optimize>
-		<DefineConstants>WINDOWS;NIGHTLY</DefineConstants>
+		<DefineConstants>NIGHTLY</DefineConstants>
 	</PropertyGroup>
 
 	<!-- Azure flags allow special code to make tests work on azure since game won't exist there. It should never be used locally -->
 	<PropertyGroup Condition="'$(Configuration)'=='WinAzureTest'">
 		<DebugType>embedded</DebugType>
-		<DefineConstants>WINDOWS;AZURE</DefineConstants>
+		<DefineConstants>AZURE</DefineConstants>
+	</PropertyGroup>
+
+	<!-- D3D11 validation is expensive even in Debug builds. Opt in when diagnosing graphics issues:
+	     dotnet build -c WinDebug -p:EnableD3D11DebugLayer=true -->
+	<PropertyGroup Condition="'$(EnableD3D11DebugLayer)' == 'true'">
+		<DefineConstants>$(DefineConstants);D3D11_DEBUG</DefineConstants>
 	</PropertyGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="LegendaryExplorer.Tests" />
 		<None Remove="Resources\HLSL.xshd" />
 		<None Remove="Resources\Images\bink.jpg" />
+		<None Remove="Resources\Images\MaterialPreviewBackdrop.jpg" />
 		<None Remove="Resources\Images\GameIcons\UDK_48.ico" />
 		<Compile Remove="Resources\exec\**" />
 		<Compile Remove="Resources\FileAssocIcons\**" />
@@ -65,13 +73,11 @@
 		<Page Remove="Tools\PlotEditor\SFXGame\biodefine\**" />
 		<Page Remove="UserControls\SharedToolControls\DirectX\**" />
 		<None Remove="Resources\Images\LEX_Splash_Nightly.png" />
-		<None Remove="Resources\StandardShader.hlsl" />
 		<None Remove="Tools\PackageEditor\ExportIcons\icon_texturecube.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_bool.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_cnd.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_float.png" />
 		<None Remove="Tools\PlotDatabase\PlotTypeIcons\icon_int.png" />
-		<None Remove="Tools\LevelEditor\Scene3D\StandardShader.hlsl" />
 		<Page Update="Tools\AssetViewer\AssetViewerWindow.xaml">
 			<XamlRuntime>$(DefaultXamlRuntime)</XamlRuntime>
 		</Page>
@@ -99,7 +105,6 @@
 		<Resource Include="Tools\PlotDatabase\PlotTypeIcons\icon_bool.png" />
 		<!-- Kismet font being an EmbeddedResource instead of a Resource like the other fonts is intentional, do not change it!-->
 		<EmbeddedResource Include="Resources\Fonts\KismetFont.ttf" />
-		<EmbeddedResource Include="Resources\StandardShader.hlsl" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\SharedProjects\Be.Windows.Forms.HexBox\Be.Windows.Forms.HexBox.csproj" />
@@ -118,6 +123,7 @@
 		<PackageReference Include="BinaryPack" Version="1.0.3" />
 		<PackageReference Include="CliWrap" Version="3.8.2" />
 		<PackageReference Include="ClosedXML" Version="0.104.2" />
+		<PackageReference Include="DarkNet" Version="2.3.0" />
 		<PackageReference Include="FontAwesome5" Version="2.1.11" />
 		<PackageReference Include="gong-wpf-dragdrop" Version="4.0.0" />
 		<PackageReference Include="Gu.Wpf.DataGrid2D" Version="0.2.4" />
@@ -134,8 +140,9 @@
 			<NoWarn>NU1701</NoWarn> <!-- Package targets .NETFramework,Version=v4.8.1, but works fine on net6.0-windows -->
 		</PackageReference>
 		<PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.135" />
-		<PackageReference Include="MSTest.TestAdapter" Version="4.0.2" />
+		<PackageReference Include="System.Management" Version="10.0.2" />
 		<PackageReference Include="NAudio" Version="2.2.1" />
+		<PackageReference Include="Nodify" Version="7.3.0" />
 		<PackageReference Include="Serilog.Sinks.Debug" Version="3.0.0" />
 		<PackageReference Include="SharpDX" Version="4.2.0" />
 		<PackageReference Include="SharpDX.D3DCompiler" Version="4.2.0" />
@@ -147,13 +154,9 @@
 		<PackageReference Include="SharpDX.DXGI" Version="4.2.0" />
 		<PackageReference Include="SharpDX.Mathematics" Version="4.2.0" />
 		<PackageReference Include="System.CommandLine" Version="2.0.0-beta1.20071.2" />
-		<PackageReference Include="System.Drawing.Common" Version="10.0.2" />
+		<PackageReference Include="System.Drawing.Common" Version="10.0.14" />
 		<PackageReference Include="TerraFX.Interop.Windows" Version="10.0.26100.2" />
 		<PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
-		<PackageReference Include="NuGet.CommandLine" Version="7.0.1"> <!-- This is needed for trimming during build -->
-			<PrivateAssets>all</PrivateAssets>
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-		</PackageReference>
 	</ItemGroup>
 
 	<ItemGroup>
@@ -201,6 +204,7 @@
 		<EmbeddedResource Include="Resources\TextureShader.hlsl" />
 		<EmbeddedResource Include="Resources\LevelEditorShader.hlsl" />
 		<EmbeddedResource Include="Resources\HLSL.xshd" />
+		<EmbeddedResource Include="Resources\Images\MaterialPreviewBackdrop.jpg" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -522,26 +526,14 @@
 	</ItemGroup>
 
 	<Target Name="Date" BeforeTargets="BeforeBuild">
-		<WriteLinesToFile File="$(ProjectDir)BuildInfo.cs" Lines="/*generated by csproj on build. Do not edit*/namespace LegendaryExplorer{public partial class App{const long CompileTime=$([System.DateTime]::UtcNow.Ticks)%3B}}" Overwrite="true" />
+		<!-- Debug builds only write the stamp if missing, so an unchanged tree stays up to date -->
+		<WriteLinesToFile Condition="'$(Configuration)' != 'Debug' Or !Exists('$(ProjectDir)BuildInfo.cs')" File="$(ProjectDir)BuildInfo.cs" Lines="/*generated by csproj on build. Do not edit*/namespace LegendaryExplorer{public partial class App{const long CompileTime=$([System.DateTime]::UtcNow.Ticks)%3B}}" Overwrite="true" />
 		<ItemGroup>
 			<Compile Include="$(ProjectDir)BuildInfo.cs" />
 		</ItemGroup>
 	</Target>
 
 	<ItemGroup>
-		<!--These are for encoding ogg - used by ISACTHelper.dll -->
-		<ContentWithTargetPath Include="Libraries\ogg.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>ogg.dll</TargetPath>
-		</ContentWithTargetPath>
-		<ContentWithTargetPath Include="Libraries\vorbis.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>vorbis.dll</TargetPath>
-		</ContentWithTargetPath>
-		<ContentWithTargetPath Include="Libraries\vorbisenc.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>vorbisenc.dll</TargetPath>
-		</ContentWithTargetPath>
 		<ContentWithTargetPath Include="Libraries\HLSLDecompiler.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<TargetPath>HLSLDecompiler.dll</TargetPath>
@@ -553,44 +545,56 @@
 		</ContentWithTargetPath>
 	</ItemGroup>
 
+	<!-- Restore the linker and its resolution inputs for the target framework independently of the build SDK. -->
 	<PropertyGroup>
-		<!-- Trimming variables -->
-		<CurrentRuntime>$(TargetFramework.Replace('-windows', ''))</CurrentRuntime>
-		<CurrentRuntimeVersion>$(BundledNETCoreAppPackageVersion)</CurrentRuntimeVersion>
-		<CurrentRID>$(NETCoreSdkRuntimeIdentifier)</CurrentRID>
-		<SDKRoot>$(NetCoreRoot)sdk\$(NETCoreSdkVersion)</SDKRoot>
-		<illink>$(SDKRoot)\Sdks\Microsoft.NET.ILLink.Tasks\tools\$(CurrentRuntime)\illink.dll</illink>
-		<NugetSourceRoot>$(UserProfile)\.nuget\packages</NugetSourceRoot>
-		<NETCoreAppPackageName>Microsoft.NETCore.App.Runtime.$(CurrentRID)</NETCoreAppPackageName>
-		<NETCoreAppDir>$(NugetSourceRoot)\$(NETCoreAppPackageName)\$(CurrentRuntimeVersion)\runtimes\$(CurrentRID)\lib\$(CurrentRuntime)</NETCoreAppDir>
-		<WindowsDesktopPackageName>Microsoft.WindowsDesktop.App.Runtime.$(CurrentRID)</WindowsDesktopPackageName>
-		<WindowsDesktopAppDir>$(NugetSourceRoot)\$(WindowsDesktopPackageName)\$(CurrentRuntimeVersion)\runtimes\$(CurrentRID)\lib\$(CurrentRuntime)</WindowsDesktopAppDir>
-		<ILLinkFolderName>trimmed</ILLinkFolderName>
+		<TerraFXLinkerVersion>10.0.13</TerraFXLinkerVersion>
 	</PropertyGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'WinAzureRelease'">
+		<PackageDownload Include="Microsoft.NET.ILLink.Tasks;Microsoft.NETCore.App.Runtime.win-x64;Microsoft.WindowsDesktop.App.Runtime.win-x64" Version="[$(TerraFXLinkerVersion)]" />
+	</ItemGroup>
 
 	<Target Name="PostBuild" AfterTargets="PostBuildEvent">
 		<Message Importance="high" Text="PublishDir=$(PublishDir)" />
 		<Exec Command="xcopy /f /e /y &quot;Resources\exec&quot; &quot;$(OutDir)exec\&quot;" />
-		<!--Space required or it tries to escape the quote-->
-		<!-- Not 100% working. Seems like sqlite has same post build in parallel somehow? -->
-		<!-- Used for stable deployments script -->
-		<!--<Exec Command="powershell -ExecutionPolicy Bypass -File &quot;Build\PostBuildCleanup.ps1&quot; &quot;$(TargetDir) &quot;" />-->
-
-		<!-- TRIMMING. Currently only trims TerraFX.Interop.Windows. (17mb -> 33kb) Could be expanded in future-->
-		<!-- All errors are ignored because NuGet reports that it doesn't support the package type after installing it. Also, if the trim step fails, the program will still work... No need to make it a blocker.  -->
-		<!-- 1st Step: Install the .NET packages that are required for trimming -->
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease' And !Exists('$(NETCoreAppDir)')" Command="$(PkgNuGet_CommandLine)\tools\NuGet.exe install $(NETCoreAppPackageName) -Version $(CurrentRuntimeVersion) -OutputDirectory $(NugetSourceRoot)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease' And !Exists('$(WindowsDesktopAppDir)')" Command="$(PkgNuGet_CommandLine)\tools\NuGet.exe install $(WindowsDesktopPackageName) -Version $(CurrentRuntimeVersion) -OutputDirectory $(NugetSourceRoot)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<!-- 2nd Step: Trimming with ILLink -->
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease'" Command="dotnet exec &quot;$(illink)&quot; -a &quot;$(TargetPath)&quot; all --trim-mode copy --action copy --action link &quot;TerraFX.Interop.Windows&quot;  -d $(TargetDir) -d $(NETCoreAppDir) -d $(WindowsDesktopAppDir) --skip-unresolved -out &quot;$(TargetDir)$(ILLinkFolderName)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<!-- 3rd Step: Copy trimmed dll to the output directory -->
-		<Exec Condition="'$(Configuration)' == 'WinAzureRelease'" Command="xcopy /f /e /y &quot;$(TargetDir)$(ILLinkFolderName)\TerraFX.Interop.Windows.dll&quot; &quot;$(OutDir)\&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
-		<!-- 4th Step: Delete the ILLink output directory -->
-		<RemoveDir Condition="'$(Configuration)' == 'WinAzureRelease'" Directories="$(TargetDir)$(ILLinkFolderName)\" />
 	</Target>
-	<Target Name="PostPublish" AfterTargets="Publish">
+
+	<!-- Keep the WPF application intact. Only replace the TerraFX interop assembly. -->
+	<Target Name="TrimTerraFX" AfterTargets="Build" Condition="'$(Configuration)' == 'WinAzureRelease'">
+		<PropertyGroup>
+			<LinkerPath>$(NuGetPackageRoot)\microsoft.net.illink.tasks\$(TerraFXLinkerVersion)\tools\net\illink.dll</LinkerPath>
+			<CoreRuntimePath>$(NuGetPackageRoot)\microsoft.netcore.app.runtime.win-x64\$(TerraFXLinkerVersion)\runtimes\win-x64\lib\net10.0</CoreRuntimePath>
+			<DesktopRuntimePath>$(NuGetPackageRoot)\microsoft.windowsdesktop.app.runtime.win-x64\$(TerraFXLinkerVersion)\runtimes\win-x64\lib\net10.0</DesktopRuntimePath>
+			<LinkerOutput>$(IntermediateOutputPath)trimmed</LinkerOutput>
+		</PropertyGroup>
+		<Exec Command="dotnet exec &quot;$(LinkerPath)&quot; -a &quot;$(TargetPath)&quot; all --action copy --action link TerraFX.Interop.Windows --singlewarn -d &quot;$(TargetDir).&quot; -d &quot;$(CoreRuntimePath)&quot; -d &quot;$(DesktopRuntimePath)&quot; -out &quot;$(LinkerOutput)&quot;" />
+		<Copy SourceFiles="$(LinkerOutput)\TerraFX.Interop.Windows.dll" DestinationFolder="$(TargetDir)" />
+		<RemoveDir Directories="$(LinkerOutput)" />
+	</Target>
+	<!-- BuildSwarmBridge defines SwarmBridgeFiles, and runs here too when the publish skipped the build (publish -no-build) -->
+	<Target Name="PostPublish" AfterTargets="Publish" DependsOnTargets="BuildSwarmBridge">
 		<Message Importance="high" Text="Copying exec to publish directory $(PublishDir)exec" />
 		<Exec Command="xcopy /f /e /y &quot;Resources\exec&quot; &quot;$(PublishDir)exec\&quot;" />
+		<Copy SourceFiles="@(SwarmBridgeFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+	</Target>
+
+	<!-- The Lightmass bake talks to UnrealSwarm through LEX.SwarmBridge.exe, a .NET Framework process (Swarm's API is .NET Remoting).
+	     It's built separately (a different target framework) and copied next to LEX. The protocol code is shared. -->
+	<PropertyGroup>
+		<SwarmBridgeProject>$(MSBuildProjectDirectory)\..\LEX.SwarmBridge\LEX.SwarmBridge.csproj</SwarmBridgeProject>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Include="..\LEX.SwarmBridge\SwarmProtocol.cs" Link="Lightmaps\Lightmass\SwarmProtocol.cs" />
+	</ItemGroup>
+	<Target Name="BuildSwarmBridge" AfterTargets="Build">
+		<MSBuild Condition="!Exists('$(MSBuildProjectDirectory)\..\LEX.SwarmBridge\obj\project.assets.json')" Projects="$(SwarmBridgeProject)" Targets="Restore" Properties="Configuration=Release;Platform=x64;_SwarmBridgeRestore=true" />
+		<MSBuild Projects="$(SwarmBridgeProject)" Targets="Build" Properties="Configuration=Release;Platform=x64">
+			<Output TaskParameter="TargetOutputs" ItemName="SwarmBridgeExe" />
+		</MSBuild>
+		<ItemGroup>
+			<SwarmBridgeFiles Include="@(SwarmBridgeExe)" />
+			<SwarmBridgeFiles Include="@(SwarmBridgeExe->'%(FullPath).config')" />
+		</ItemGroup>
+		<Copy SourceFiles="@(SwarmBridgeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
 	</Target>
 </Project>
 

@@ -66,6 +66,13 @@ HRESULT Dispose() {
 }
 
 HRESULT ConvertTexture(const TextureBuffer* inputBuffer, TextureBuffer* outputBuffer) {
+	return ConvertTextureWithOptions(inputBuffer, outputBuffer, TextureConvertOption_None);
+}
+
+HRESULT ConvertTextureWithOptions(const TextureBuffer* inputBuffer, TextureBuffer* outputBuffer, uint32_t options) {
+	if ((options & ~static_cast<uint32_t>(TextureConvertOption_UniformWeighting)) != 0) {
+		return E_INVALIDARG;
+	}
 
 	HRESULT hr = S_OK;
 	DirectX::Image sourceImage = { inputBuffer->Width, inputBuffer->Height, inputBuffer->Format, 0, 0, inputBuffer->PixelData };
@@ -90,7 +97,7 @@ HRESULT ConvertTexture(const TextureBuffer* inputBuffer, TextureBuffer* outputBu
 			}
 
 			// Recompress to output buffer
-			hr = ConvertTexture(&decompressedBuffer, outputBuffer);
+			hr = ConvertTextureWithOptions(&decompressedBuffer, outputBuffer, options);
 		}
 		else {
 			// Decompression
@@ -119,7 +126,12 @@ HRESULT ConvertTexture(const TextureBuffer* inputBuffer, TextureBuffer* outputBu
 				hr = DirectX::Compress(D3DDevice, sourceImage, outputBuffer->Format, DirectX::TEX_COMPRESS_FLAGS::TEX_COMPRESS_DEFAULT, 1.0f, *outputBuffer->_ScratchImage);
 			}
 			else {
-				hr = DirectX::Compress(sourceImage, outputBuffer->Format, DirectX::TEX_COMPRESS_FLAGS::TEX_COMPRESS_PARALLEL, 1.0f, *outputBuffer->_ScratchImage);
+				// TEX_COMPRESS_UNIFORM only affects BC1-BC3, which otherwise weight their error by luminance
+				auto flags = DirectX::TEX_COMPRESS_FLAGS::TEX_COMPRESS_PARALLEL;
+				if (options & TextureConvertOption_UniformWeighting) {
+					flags |= DirectX::TEX_COMPRESS_FLAGS::TEX_COMPRESS_UNIFORM;
+				}
+				hr = DirectX::Compress(sourceImage, outputBuffer->Format, flags, 1.0f, *outputBuffer->_ScratchImage);
 			}
 		}
 		else {
@@ -362,4 +374,54 @@ HRESULT FreePixelData(TextureBuffer* textureBuffer) {
 	textureBuffer->PixelDataLength = 0;
 
 	return S_OK;
+}
+// Explicit texture import exceptions. The original LoadTexture/LoadTextureFromMemory exports above are unchanged.
+static HRESULT FinishOverrideLoad(HRESULT hr, TextureBuffer* decoded, TextureBuffer* output) {
+
+	if (FAILED(hr)) {
+		FreePixelData(decoded);
+		return hr;
+	}
+	const auto& metadata = decoded->_ScratchImage->GetMetadata();
+	decoded->PixelData = decoded->_ScratchImage->GetPixels();
+	decoded->PixelDataLength = decoded->_ScratchImage->GetPixelsSize();
+	decoded->Width = static_cast<uint32_t>(metadata.width);
+	decoded->Height = static_cast<uint32_t>(metadata.height);
+	decoded->Format = metadata.format;
+	if (output->Format == DXGI_FORMAT_UNKNOWN || output->Format == decoded->Format) {
+		*output = *decoded;
+		return S_OK;
+	}
+	hr = ConvertTexture(decoded, output);
+	FreePixelData(decoded);
+	return hr;
+}
+
+HRESULT LoadTextureWithOverrides(const char* filename, TextureBuffer* output, uint32_t overrides) {
+	if ((overrides & ~static_cast<uint32_t>(TextureLoadOverride_PreserveAllZeroTgaAlpha)) != 0 || filename == nullptr || output == nullptr || output->PixelData != nullptr) {
+		return E_INVALIDARG;
+	}
+	const char* extension = FindExtension(filename);
+	if (overrides == 0 || extension == nullptr || strcasecmp(extension, EXTENSION_TGA) != 0) {
+		return LoadTexture(filename, output);
+	}
+	TextureBuffer decoded = {};
+	decoded._ScratchImage = new DirectX::ScratchImage();
+	HRESULT hr = DirectX::LoadFromTGAFile(StringConverter.from_bytes(filename).c_str(),
+		DirectX::TGA_FLAGS_ALLOW_ALL_ZERO_ALPHA, nullptr, *decoded._ScratchImage);
+	return FinishOverrideLoad(hr, &decoded, output);
+}
+
+HRESULT LoadTextureFromMemoryWithOverrides(const void* input, size_t length, int imageType, TextureBuffer* output, uint32_t overrides) {
+	if ((overrides & ~static_cast<uint32_t>(TextureLoadOverride_PreserveAllZeroTgaAlpha)) != 0 || input == nullptr || output == nullptr || output->PixelData != nullptr) {
+		return E_INVALIDARG;
+	}
+	if (overrides == 0 || imageType != 3) {
+		return LoadTextureFromMemory(input, length, imageType, output);
+	}
+	TextureBuffer decoded = {};
+	decoded._ScratchImage = new DirectX::ScratchImage();
+	HRESULT hr = DirectX::LoadFromTGAMemory(input, length,
+		DirectX::TGA_FLAGS_ALLOW_ALL_ZERO_ALPHA, nullptr, *decoded._ScratchImage);
+	return FinishOverrideLoad(hr, &decoded, output);
 }

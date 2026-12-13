@@ -45,7 +45,7 @@ public class WwiseBankScans
     {
         var node = MakeUInt32Node(bin, nodeName, out var id);
         var item = new WwiseItem(id, refName, bin.Position - 4);
-        WwiseIdMap[id] = item;
+        WwiseIdMap.TryAdd(id, item);
         return node;
     }
 
@@ -560,15 +560,21 @@ public class WwiseBankScans
                         l.Items.Add(new BinInterpNode(bin.Position - 1, $"RtpcType: {Enum.GetName((RtpcTypeInner)rtpcType)}") { Length = 1 });
                     }
                     if (version <= 56) l.Items.Add(MakeFloatNode(bin, "CrossfadingRtpcDefaultValue"));
-                    root.Items.Add(MakeArrayNode(bin, "AssociatedChildren", j => MakeArrayNode(bin, $"Child {j} Curves", k =>
+                    l.Items.Add(MakeArrayNode(bin, "AssociatedChildren", j =>
                     {
-                        var gItem = new BinInterpNode(bin.Position, "");
-                        gItem.Items.Add(MakeFloatNode(bin, "From", out float from));
-                        gItem.Items.Add(MakeFloatNode(bin, "To", out float to));
-                        gItem.Items.Add(MakeUInt32EnumNode<CurveInterpolation>(bin, "CurveInterpolation"));
-                        gItem.Header += $"{k}: {from} to {to}";
-                        return gItem;
-                    })));
+                        var child = new BinInterpNode(bin.Position, $"Child {j}");
+                        child.Items.Add(MakeWwiseIdRefNode(bin, "ChildId"));
+                        child.Items.Add(MakeArrayNode(bin, "Curves", k =>
+                        {
+                            var gItem = new BinInterpNode(bin.Position, "");
+                            gItem.Items.Add(MakeFloatNode(bin, "From", out float from));
+                            gItem.Items.Add(MakeFloatNode(bin, "To", out float to));
+                            gItem.Items.Add(MakeUInt32EnumNode<CurveInterpolation>(bin, "CurveInterpolation"));
+                            gItem.Header += $"{k}: {from} to {to}";
+                            return gItem;
+                        }));
+                        return child;
+                    }));
                     return l;
                 }));
                 break;
@@ -1228,7 +1234,7 @@ public class WwiseBankScans
             if (version <= 48)
             {
                 rtpc.Items.Add(MakeWwiseIdRefNode(bin, "PluginId"));
-                rtpc.Items.Add(MakeByteNode(bin, "IsRendered"));
+                rtpc.Items.Add(MakeBoolByteNode(bin, "IsRendered"));
             }
             rtpc.Items.Add(MakeWwiseIdRefNode(bin, "RTPCId"));
 

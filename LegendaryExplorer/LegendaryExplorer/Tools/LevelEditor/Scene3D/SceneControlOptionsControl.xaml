@@ -26,7 +26,7 @@
         <CheckBox Content="Alpha channel" IsChecked="{Binding ShowAlphaChannel}" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center"/>
         <CheckBox Content="Alpha as black" IsChecked="{Binding SetAlphaToBlack}" Grid.Row="2" Grid.Column="0" VerticalAlignment="Center"/>
         <TextBlock Text="Background color:" Grid.Column="0" Grid.Row="3" VerticalAlignment="Center"/>
-        <xctk:ColorPicker Name="Background_ColorPicker" UsingAlphaChannel="False" SelectedColor="{Binding BackgroundColor}" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="1"/>
+        <xctk:ColorPicker Kind="Byte" Name="Background_ColorPicker" UsingAlphaChannel="False" SelectedColor="{Binding BackgroundColor}" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="1"/>
 
     </Grid>
 </misc:NotifyPropertyChangedControlBase>

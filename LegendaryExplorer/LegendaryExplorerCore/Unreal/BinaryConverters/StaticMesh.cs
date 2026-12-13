@@ -12,13 +12,15 @@ using UIndex = System.Int32;
 
 namespace LegendaryExplorerCore.Unreal.BinaryConverters
 {
-    public class StaticMesh : ObjectBinary
+    public partial class StaticMesh : ObjectBinary
     {
         public BoxSphereBounds Bounds;
+        [UIndexRef("RB_BodySetup")]
         public UIndex BodySetup;
         public kDOPTree kDOPTreeME1ME2;
         public kDOPTreeCompact kDOPTreeME3UDKLE;
         public int InternalVersion;
+        [UIndexRefContainer]
         public StaticMeshRenderData[] LODModels;
         public uint unk2; //ME1
         public uint unk3; //ME1
@@ -77,6 +79,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                         break;
                     case MEGame.ME3:
                     case MEGame.LE3:
+                    case MEGame.LMP:
                     case MEGame.LE2:
                     case MEGame.UDK:
                         InternalVersion = 18;
@@ -287,9 +290,10 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
 
     #endregion
 
-    public class StaticMeshRenderData
+    public partial class StaticMeshRenderData
     {
         public StaticMeshTriangle[] RawTriangles; //BulkData
+        [UIndexRefContainer]
         public StaticMeshElement[] Elements;
         public PositionVertexBuffer PositionVertexBuffer;
         public StaticMeshVertexBuffer VertexBuffer;
@@ -321,8 +325,9 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
         public bool bOverrideTangentBasis; //ME3/UDK
     }
 
-    public class StaticMeshElement
+    public partial class StaticMeshElement
     {
+        [UIndexRef("MaterialInterface")]
         public UIndex Material;
         public bool EnableCollision;
         public bool OldEnableCollision;
@@ -663,7 +668,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 Serialize(ref data.ColorVertexBuffer);
             }
 
-            if (Game < MEGame.UDK)
+            if (Game.IsMEGame())
             {
                 Serialize(ref data.ShadowExtrusionVertexBuffer);
             }

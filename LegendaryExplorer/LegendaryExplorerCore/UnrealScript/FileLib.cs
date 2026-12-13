@@ -176,6 +176,7 @@ namespace LegendaryExplorerCore.UnrealScript
             MEGame.ME3 => ["Core.pcc", "Engine.pcc", "GameFramework.pcc", "GFxUI.pcc", "WwiseAudio.pcc", "SFXOnlineFoundation.pcc", "SFXGame.pcc"],
             MEGame.ME2 => ["Core.pcc", "Engine.pcc", "GameFramework.pcc", "GFxUI.pcc", "WwiseAudio.pcc", "SFXOnlineFoundation.pcc", "PlotManagerMap.pcc", "SFXGame.pcc", "Startup_INT.pcc"],
             MEGame.ME1 => ["Core.u", "Engine.u", "GameFramework.u", "PlotManagerMap.u", "BIOC_Base.u"],
+            MEGame.LMP => ["Core.pcc", "Engine.pcc", "GameFramework.pcc", "GFxUI.pcc", "WwiseAudio.pcc", "SFXOnlineFoundation.pcc", "SFXGame.pcc", "BIOP_MP_COMMON.pcc"],
             MEGame.LE3 => ["Core.pcc", "Engine.pcc", "GameFramework.pcc", "GFxUI.pcc", "WwiseAudio.pcc", "SFXOnlineFoundation.pcc", "SFXGame.pcc"],
             MEGame.LE2 => ["Core.pcc", "Engine.pcc", "GFxUI.pcc", "WwiseAudio.pcc", "SFXOnlineFoundation.pcc", "PlotManagerMap.pcc", "SFXGame.pcc", "Startup_INT.pcc"],
             MEGame.LE1 => ["Core.pcc", "Engine.pcc", "GFxUI.pcc", "PlotManagerMap.pcc", "SFXOnlineFoundation.pcc", "SFXGame.pcc", "SFXStrategicAI.pcc", "SFXGameContent_Powers.pcc"],
@@ -232,29 +233,36 @@ namespace LegendaryExplorerCore.UnrealScript
                 {
                     baseFileNames = baseFileNames.Concat(Pcc.LECLTagData.ImportHintFiles).ToArray();
                 }
-
-                foreach (string fileName in baseFileNames)
+                if (!isBaseFile && baseFileNames.Length > 0 && usop.BaseFilesFileLib is { IsInitialized: true } baseFilesLib && baseFilesLib.Pcc.Game == Pcc.Game
+                    && baseFilesLib.Pcc.FilePath.EndsWith(baseFileNames[^1], StringComparison.OrdinalIgnoreCase))
                 {
-                    if (usop.CustomFileResolver != null && usop.CustomFileResolver.Invoke(fileName, usop.Cache) != null)
+                    _baseSymbols = baseFilesLib.GetSymbolTable();
+                }
+                else
+                {
+                    foreach (string fileName in baseFileNames)
                     {
-                        // Custom resolution, given a cache, will be relatively fast on a second invocation
-                        if (!ResolveAllClassesInPackage(usop.CustomFileResolver.Invoke(fileName, usop.Cache), ref _baseSymbols, InitializationLog, usop))
+                        if (usop.CustomFileResolver != null && usop.CustomFileResolver.Invoke(fileName, usop.Cache) != null)
                         {
+                            // Custom resolution, given a cache, will be relatively fast on a second invocation
+                            if (!ResolveAllClassesInPackage(usop.CustomFileResolver.Invoke(fileName, usop.Cache), ref _baseSymbols, InitializationLog, usop))
+                            {
+                                return false;
+                            }
+                        }
+                        else if (gameFiles.TryGetValue(fileName, out var path) && File.Exists(path))
+                        {
+                            IMEPackage pcc = usop.Cache.GetCachedPackage(path, true);
+                            if (!ResolveAllClassesInPackage(pcc, ref _baseSymbols, InitializationLog, usop))
+                            {
+                                return false;
+                            }
+                        }
+                        else
+                        {
+                            InitializationLog.LogError($"Could not find required base file: {fileName}");
                             return false;
                         }
-                    }
-                    else if (gameFiles.TryGetValue(fileName, out var path) && File.Exists(path))
-                    {
-                        IMEPackage pcc = usop.Cache.GetCachedPackage(path, true);
-                        if (!ResolveAllClassesInPackage(pcc, ref _baseSymbols, InitializationLog, usop))
-                        {
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        InitializationLog.LogError($"Could not find required base file: {fileName}");
-                        return false;
                     }
                 }
                 if (!isBaseFile)
@@ -297,7 +305,15 @@ namespace LegendaryExplorerCore.UnrealScript
                     }
                     foreach (string fileName in Enumerable.Reverse(associatedFiles))
                     {
-                        if (gameFiles.TryGetValue(fileName, out string path) && File.Exists(path))
+                        if (usop.CustomFileResolver != null && usop.CustomFileResolver.Invoke(fileName, usop.Cache) != null)
+                        {
+                            // Custom resolution, given a cache, will be relatively fast on a second invocation
+                            if (!ResolveAllClassesInPackage(usop.CustomFileResolver.Invoke(fileName, usop.Cache), ref _baseSymbols, InitializationLog, usop))
+                            {
+                                return false;
+                            }
+                        }
+                        else if (gameFiles.TryGetValue(fileName, out string path) && File.Exists(path))
                         {
                             IMEPackage pcc = usop.Cache.GetCachedPackage(path, true);
                             if (!ResolveAllClassesInPackage(pcc, ref _baseSymbols, InitializationLog, usop))
@@ -343,6 +359,8 @@ namespace LegendaryExplorerCore.UnrealScript
         {
             lock (_initializationLock)
             {
+                // Do not expose a partially rebuilt symbol table to the decompiler.
+                _isInitialized = false;
                 objBinCache.Clear();
                 _symbols = _baseSymbols?.Clone();
                 if (ResolveAllClassesInPackage(Pcc, ref _symbols, InitializationLog, usop))
@@ -495,7 +513,7 @@ namespace LegendaryExplorerCore.UnrealScript
                     }
                 }
                 LECLog.Debug($"{fileName}: Finished parse.");
-                var validator = new ClassValidationVisitor(log, symbols, ValidationPass.ClassRegistration, usop);
+                var validator = new ClassValidationVisitor(log, symbols, ValidationPass.ClassRegistration, usop, allowNonUniqueConsts: true);
                 foreach (ValidationPass validationPass in Enums.GetValues<ValidationPass>())
                 {
                     foreach ((Class cls, string scriptText) in classes)

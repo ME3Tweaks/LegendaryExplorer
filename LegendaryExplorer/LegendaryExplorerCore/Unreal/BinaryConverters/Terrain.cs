@@ -7,13 +7,16 @@ using UIndex = System.Int32;
 
 namespace LegendaryExplorerCore.Unreal.BinaryConverters
 {
-    public class Terrain : ObjectBinary
+    public partial class Terrain : ObjectBinary
     {
         public ushort[] Heights;
         public TerrainInfoFlags[] InfoData;
         public AlphaMap[] AlphaMaps;
+        [UIndexRef("TerrainWeightMapTexture")]
         public UIndex[] WeightedTextureMaps;
+        [UIndexRefContainer]
         public TerrainMaterialResource[] CachedTerrainMaterials;
+        [UIndexRefContainer]
         public TerrainMaterialResource[] CachedTerrainMaterials2;//not ME1, UDK
         public byte[] CachedDisplacements;//not ME1 and not UDK
         public float MaxCollisionDisplacement;//not ME1 and not UDK
@@ -66,7 +69,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             {
                 for (int i = 0; i < CachedTerrainMaterials2.Length; i++)
                 {
-                    CachedTerrainMaterials[i].ForEachUIndex(game, action, $"CachedTerrainMaterials2[{i}].");
+                    CachedTerrainMaterials2[i].ForEachUIndex(game, action, $"CachedTerrainMaterials2[{i}].");
                 }
             }
         }
@@ -106,8 +109,9 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
         public byte[] Data;
     }
 
-    public class TerrainMaterialResource : MaterialResource
+    public partial class TerrainMaterialResource : MaterialResource
     {
+        [UIndexRef("Terrain")]
         public UIndex Terrain;
         public TerrainMaterialMask Mask;
         public Guid[] MaterialIds;
@@ -159,11 +163,6 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 mres = new TerrainMaterialResource();
             }
 
-            // Original code serializes it as MaterialResource
-            //MaterialResource materialResource = mres;
-            //Serialize(ref materialResource);
-
-
             Serialize(ref mres.CompileErrors, Serialize);
             Serialize(ref mres.TextureDependencyLengthMap, Serialize, Serialize);
             Serialize(ref mres.MaxTextureDependencyLength);
@@ -171,7 +170,10 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             Serialize(ref mres.NumUserTexCoords);
             if (Game >= MEGame.ME3)
             {
-                Serialize(ref mres.UniformExpressionTextures, Serialize);
+                // FTerrainMaterialResource serializes this inherited base field through the same
+                // UObject-reference path as FMaterialResource. For purposes of reading ShaderClient
+                // data it must use SerializeObjectRef or it won't read properly.
+                Serialize(ref mres.UniformExpressionTextures, SerializeObjectRef);
             }
             else
             {
@@ -194,7 +196,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 Serialize(ref mres.bUsesMaterialVertexPositionOffset);
                 if (Game == MEGame.ME3 || Game.IsLEGame())
                 {
-                    Serialize(ref mres.unkBool1);
+                    Serialize(ref mres.bUsesVertexColor);
                 }
             }
             Serialize(ref mres.UsingTransforms);
@@ -234,7 +236,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             }
 
             // Extra data on terrain material
-            Serialize(ref mres.Terrain);
+            SerializeObjectRef(ref mres.Terrain); // Must be object ref as it may come from packageless
             Serialize(ref mres.Mask);
             Serialize(ref mres.MaterialIds, Serialize);
             if (Game >= MEGame.ME3)

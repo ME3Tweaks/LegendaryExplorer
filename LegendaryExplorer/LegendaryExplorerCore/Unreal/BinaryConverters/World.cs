@@ -7,13 +7,17 @@ using UIndex = System.Int32;
 
 namespace LegendaryExplorerCore.Unreal.BinaryConverters
 {
-    public sealed class World : ObjectBinary
+    public sealed partial class World : ObjectBinary
     {
-        private UIndex PersistentLevel;
-        private UIndex PersistentFaceFXAnimSet; //ME3/LE
-        private Fixed4<LevelViewportInfo> EditorViews;
-        private UIndex DecalManager; //ME1/LE1
+        [UIndexRef("Level")]
+        public UIndex PersistentLevel;
+        [UIndexRef("FaceFXAnimSet")]
+        public UIndex PersistentFaceFXAnimSet; //ME3/LE
+        public Fixed4<LevelViewportInfo> EditorViews;
+        [UIndexRef("DecalManager")]
+        public UIndex DecalManager; //ME1/LE1
         private float unkFloat; //UDK
+        [UIndexRef("Object")]
         public UIndex[] ExtraReferencedObjects;
 
         protected override void Serialize(SerializingContainer sc)

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -25,7 +26,6 @@ using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.Win32;
 using Microsoft.WindowsAPICodePack.Dialogs;
-using Newtonsoft.Json;
 using SharpDX.D3DCompiler;
 
 namespace LegendaryExplorer.UserControls.ExportLoaderControls
@@ -108,7 +108,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public void LoadCommands()
         {
-            CreateShadersCopyCommand = new GenericCommand(CreateShadersCopy, CanCreateShadersCopy);
             SearchForShaderCommand = new GenericCommand(SearchForShader, ShadersAreLoaded);
             ExportShaderMapCommand = new GenericCommand(ExportMapShaders, ShadersAreLoaded);
             ReplaceShaderCommand = new GenericCommand(ReplaceShader, CanCreateShadersCopy);
@@ -181,7 +180,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             {
                 foreach (var shader in msm.Shaders)
                 {
-                    var testShaderText = HLSLDecompiler.DecompileShader(shader.Bytecode, false).Trim();
+                    var testShaderText = LegendaryExplorerCore.Shaders.HLSLDecompiler.DecompileShader(shader.Bytecode, false).Trim();
                     if (shaderText.Equals(testShaderText, StringComparison.Ordinal))
                     {
                         SelectedItem = shader;
@@ -193,34 +192,48 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 }
             }
 
-            var crc = shaderText.HashCrc32();
-            var refHashes = JsonConvert.DeserializeObject<Dictionary<uint, Guid>>(File.ReadAllText(Path.Combine(AppDirectories.ExecFolder, "LE3RefShaderHashes.json")));
-            if (refHashes.TryGetValue(crc, out var guid))
+            try
             {
-                MessageBox.Show($"Found shader in ref cache. Guid: {guid}");
-                return;
+                using var hashes = File.OpenRead(Path.Combine(AppDirectories.ExecFolder, "LE3RefShaderHashes.bin"));
+                var guid = FindReferenceShader(hashes, shaderText.HashCrc32());
+                MessageBox.Show(guid.HasValue
+                    ? $"Found shader in ref cache. Guid: {guid}"
+                    : "No shader found with matching decompilation.");
             }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                MessageBox.Show($"Could not read the LE3 reference shader hashes. {ex.Message}");
+            }
+        }
 
-            //var refCacheF = Path.Combine(LE3Directory.CookedPCPath, "RefShaderCache-PC-D3D-SM5.upk");
-            //var refCacheP = MEPackageHandler.OpenMEPackage(refCacheF);
-            //var refCache = ObjectBinary.From<ShaderCache>(refCacheP.Exports.First());
-            //Dictionary<uint, Guid> shaderHashToGuid = new Dictionary<uint, Guid>();
-            //foreach (var s in refCache.Shaders)
-            //{
-            //    var testShaderText = HLSLDecompiler.DecompileShader(s.Value.ShaderByteCode, false).Trim();
-            //    var hash = testShaderText.HashCrc32();
-            //    shaderHashToGuid[hash] = s.Key;
-            //    //if (shaderText == testShaderText)
-            //    //{
-            //    //    MessageBox.Show($"Found shader in ref cache. {s.Value.ShaderType} {s.Key}");
-            //    //    return;
-            //    //}
-            //}
+        // LE3RefShaderHashes.bin contains a little-endian uint count followed by records sorted by
+        // unsigned CRC32. Each record is a little-endian uint and 16 bytes in Guid.ToByteArray() order.
+        internal static Guid? FindReferenceShader(Stream hashes, uint crc)
+        {
+            const int recordSize = sizeof(uint) + 16;
+            Span<byte> record = stackalloc byte[recordSize];
+            hashes.Position = 0;
+            hashes.ReadExactly(record[..sizeof(uint)]);
+            long count = BinaryPrimitives.ReadUInt32LittleEndian(record);
+            if (hashes.Length != sizeof(uint) + count * recordSize)
+                throw new InvalidDataException("Invalid shader hash table length.");
 
-            //var shaderMap = JsonConvert.SerializeObject(shaderHashToGuid);
-            //File.WriteAllText(@"C:\users\public\shaderMap.json", shaderMap);
-
-            MessageBox.Show($"No shader found with matching decompilation.");
+            long low = 0;
+            long high = count - 1;
+            while (low <= high)
+            {
+                long mid = (low + high) / 2;
+                hashes.Position = sizeof(uint) + mid * recordSize;
+                hashes.ReadExactly(record);
+                uint key = BinaryPrimitives.ReadUInt32LittleEndian(record);
+                if (key == crc)
+                    return new Guid(record[sizeof(uint)..]);
+                if (key < crc)
+                    low = mid + 1;
+                else
+                    high = mid - 1;
+            }
+            return null;
         }
 
         public ObservableCollectionExtended<TreeViewMeshShaderMap> MeshShaderMaps { get; } = [];
@@ -242,7 +255,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
         }
 
-        public IEnumerable<TreeViewMeshShaderMap> GetMeshShaderMaps(MaterialShaderMap msm, ShaderCache localShaderCache = null)
+        public IEnumerable<TreeViewMeshShaderMap> GetMeshShaderMaps(MaterialShaderMap msm, ShaderCache localShaderCache = null, MEGame? game = null)
         {
             var result = new List<TreeViewMeshShaderMap>();
             bool isFirst = true;
@@ -256,7 +269,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     {
                         Id = shaderReference.Id,
                         ShaderType = shaderReference.ShaderType,
-                        Game = Pcc.Game,
+                        Game = game ?? Pcc.Game,
                         Parent = tvmsm,
                     };
                     if (localShaderCache != null && localShaderCache.Shaders.TryGetValue(shaderReference.Id, out Shader shader))
@@ -273,6 +286,65 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Loads shaders for a terrain material directly by its cached material ID Guid.
+        /// </summary>
+        public void LoadByMaterialId(Guid materialId, IMEPackage pcc)
+        {
+            ForceHideRecents = true;
+            OnDemand_Panel.Visibility = Visibility.Collapsed;
+            LoadedContent_Panel.Visibility = Visibility.Visible;
+            IsBusy = true;
+            BusyText = "Loading Shaders";
+
+
+            var sps = (StaticParameterSet)materialId;
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (pcc.Exports.FirstOrDefault(exp => exp.ClassName == "ShaderCache") is { } seekFreeShaderCacheExport)
+                    {
+                        var seekFreeShaderCache = ObjectBinary.From<ShaderCache>(seekFreeShaderCacheExport);
+                        if (seekFreeShaderCache.MaterialShaderMaps.TryGetValue(sps, out MaterialShaderMap msm))
+                        {
+                            string topInfoText =
+                                $"Shaders in #{seekFreeShaderCacheExport.UIndex} SeekFreeShaderCache (Index {seekFreeShaderCache.MaterialShaderMaps.IndexOf(new(sps, msm))})";
+                            return (GetMeshShaderMaps(msm, seekFreeShaderCache, game: pcc.Game), topInfoText);
+                        }
+                    }
+
+                    if (!RefShaderCacheReader.IsShaderOffsetsDictInitialized(pcc.Game))
+                    {
+                        BusyText = "Calculating Shader offsets\n(May take ~15s)";
+                    }
+
+                    MaterialShaderMap msmFromGlobalCache = RefShaderCacheReader.GetMaterialShaderMap(pcc.Game, sps, out int fileOffset);
+                    if (msmFromGlobalCache != null)
+                    {
+                        var topInfoText = $"Shaders in {RefShaderCacheReader.ShaderCacheName(pcc.Game)} at 0x{fileOffset:X8}";
+                        return (GetMeshShaderMaps(msmFromGlobalCache, game: pcc.Game), topInfoText);
+                    }
+                }
+                catch (Exception)
+                {
+                    //
+                }
+
+                return (null, "MaterialShaderMap not found!");
+            }).ContinueWithOnUIThread(prevTask =>
+            {
+                MeshShaderMaps.ClearEx();
+                (IEnumerable<TreeViewMeshShaderMap> treeviewItems, string topInfoText) = prevTask.Result;
+                TopInfoText = topInfoText;
+                if (treeviewItems != null)
+                {
+                    MeshShaderMaps.AddRange(treeviewItems);
+                }
+                IsBusy = false;
+            });
         }
 
         public override void UnloadExport()
@@ -440,34 +512,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private bool CanCreateShadersCopy() => CurrentLoadedExport?.ClassName == "Material" && !IsBusy &&
                                                LoadedContent_Panel.Visibility == Visibility.Visible;
-
-        private void CreateShadersCopy()
-        {
-            IsBusy = true;
-            BusyText = "Copying Shaders";
-            Task.Run(() =>
-            {
-                var newGuid = ShaderCacheManipulator.CopyRefShadersToLocal(CurrentLoadedExport, true);
-                if (newGuid == null)
-                    throw new Exception("Material Shader Map has disappeared!");
-                return newGuid.Value;
-            }).ContinueWithOnUIThread(prevTask =>
-            {
-                if (prevTask.Exception is AggregateException aggregateException)
-                {
-                    new ExceptionHandlerDialog(aggregateException).ShowDialog();
-                    IsBusy = false;
-                    return;
-                }
-
-                LoadShaders();
-                MessageBox.Show(Window.GetWindow(this),
-                    "This material now has its own unique shaders in the local SeekFreeShaderCache." +
-                    "Porting this material to another package will bring the shaders along to that package's shader cache.\n\n" +
-                    "You should change this material's name, so it will not conflict with other instances that use its original shaders.");
-            });
-        }
-
 
         private void ReplaceShader()
         {
@@ -972,7 +1016,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                     if (Game.IsLEGame())
                     {
-                        return dissasembledShader = HLSLDecompiler.DecompileShader(Bytecode, true);
+                        return dissasembledShader = LegendaryExplorerCore.Shaders.HLSLDecompiler.DecompileShader(Bytecode, true);
                     }
                     else
                     {

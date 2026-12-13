@@ -137,6 +137,20 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             _classes.Clear();
             _sequenceObjects.Clear();
         }
+
+        internal void prepareForBuild()
+        {
+            Reset();
+            IsLoaded = true;
+        }
+
+        protected void AddMaterialEditorSupport()
+        {
+            _classes["Material"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("EditorComments", new PropertyInfo(PropertyType.ArrayProperty, "MaterialExpressionComment")));
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("Desc", new PropertyInfo(PropertyType.StrProperty)));
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("MaterialExpressionEditorX", new PropertyInfo(PropertyType.IntProperty)));
+            _classes["MaterialExpression"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("MaterialExpressionEditorY", new PropertyInfo(PropertyType.IntProperty)));
+        }
     }
 
     public class ME1ObjectInfo : GameObjectInfo
@@ -1372,6 +1386,8 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
             _classes["SequenceObject"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("ObjName", new PropertyInfo(PropertyType.StrProperty))); // Useful for readability
             _classes["SequenceFrame"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("SizeX", new PropertyInfo(PropertyType.IntProperty))); // Useful for organization
             _classes["SequenceFrame"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("SizeY", new PropertyInfo(PropertyType.IntProperty))); // Useful for organization
+
+            AddMaterialEditorSupport();
         }
 
     }
@@ -1433,6 +1449,8 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                     new KeyValuePair<NameReference, PropertyInfo>("LODMaxRange", new PropertyInfo(PropertyType.FloatProperty)),
                 }
             };
+
+            AddMaterialEditorSupport();
         }
     }
 
@@ -1944,10 +1962,92 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                 }
             };
 
-            // Useful additions
-            _classes["Material"].properties.Add(new KeyValuePair<NameReference, PropertyInfo>("EditorComments", new PropertyInfo(PropertyType.ArrayProperty, "MaterialExpressionComment"))); // Useful for metadata
+            AddMaterialEditorSupport();
         }
     }
+
+    public class LMPObjectInfo : GameObjectInfo
+    {
+        public override MEGame Game => MEGame.LMP;
+
+        protected override void AddCustomAndNativeClasses()
+        {
+            GlobalUnrealObjectInfo.AddIntrinsicClasses(_classes, Game);
+
+            _classes["LightMapTexture2D"] = new ClassInfo
+            {
+                baseClass = "Texture2D",
+                pccPath = @"CookedPCConsole\Engine.pcc"
+            };
+
+            _classes["StaticMesh"] = new ClassInfo
+            {
+                baseClass = "Object",
+                pccPath = @"CookedPCConsole\Engine.pcc",
+                properties =
+                {
+                    new KeyValuePair<NameReference, PropertyInfo>("UseSimpleRigidBodyCollision",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("UseSimpleLineCollision",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("UseSimpleBoxCollision",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("bUsedForInstancing",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("ForceDoubleSidedShadowVolumes",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("UseFullPrecisionUVs",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("BodySetup",
+                        new PropertyInfo(PropertyType.ObjectProperty, "RB_BodySetup")),
+                    new KeyValuePair<NameReference, PropertyInfo>("LODDistanceRatio",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("LODMaxRange",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("LightMapCoordinateIndex",
+                        new PropertyInfo(PropertyType.IntProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("LightMapResolution",
+                        new PropertyInfo(PropertyType.IntProperty)),
+                }
+            };
+
+            _classes["FracturedStaticMesh"] = new ClassInfo
+            {
+                baseClass = "StaticMesh",
+                pccPath = @"CookedPCConsole\Engine.pcc",
+                properties =
+                {
+                    new KeyValuePair<NameReference, PropertyInfo>("LoseChunkOutsideMaterial",
+                        new PropertyInfo(PropertyType.ObjectProperty, "MaterialInterface")),
+                    new KeyValuePair<NameReference, PropertyInfo>("bSpawnPhysicsChunks",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("bCompositeChunksExplodeOnImpact",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("ExplosionVelScale",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("FragmentMinHealth",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("FragmentDestroyEffects",
+                        new PropertyInfo(PropertyType.ArrayProperty, "ParticleSystem")),
+                    new KeyValuePair<NameReference, PropertyInfo>("FragmentMaxHealth",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("bAlwaysBreakOffIsolatedIslands",
+                        new PropertyInfo(PropertyType.BoolProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("DynamicOutsideMaterial",
+                        new PropertyInfo(PropertyType.ObjectProperty, "MaterialInterface")),
+                    new KeyValuePair<NameReference, PropertyInfo>("ChunkLinVel",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("ChunkAngVel",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("ChunkLinHorizontalScale",
+                        new PropertyInfo(PropertyType.FloatProperty)),
+                }
+            };
+
+            AddMaterialEditorSupport();
+        }
+    }
+
 
     public class UDKObjectInfo : GameObjectInfo
     {

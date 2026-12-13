@@ -16,7 +16,42 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 {
     public partial class BinaryInterpreterWPF
     {
-+private List<ITreeItem> StartBioPersistentCookerDataScan(byte[] data, ref int binarystart)
+        private IEnumerable<ITreeItem> StartBioInertScan(byte[] data, ref int binarystart)
+        {
+            var subnodes = new List<ITreeItem>();
+            try
+            {
+                var bin = new EndianReader(new MemoryStream(data)) { Endian = CurrentLoadedExport.FileRef.Endian };
+                bin.JumpTo(binarystart);
+
+                int count = bin.ReadInt32();
+                subnodes.Add(new BinInterpNode(bin.Position - 4, $"NameEntryGuidPairs count: {count}"));
+                for (int i = 0; i < count; i++)
+                {
+                    BinInterpNode node = new BinInterpNode(bin.Position, $"NameEntryGuidPair {i}")
+                    {
+                        IsExpanded = true
+                    };
+                    node.Items.Add(MakeNameNode(bin, "Name", Pcc));
+                    if (Pcc.Game == MEGame.LE1)
+                    {
+                        node.Items.Add(MakeEntryNode(bin, "Entry", Pcc));
+                    }
+                    node.Items.Add(MakeGuidNode(bin, "GUID"));
+                    subnodes.Add(node);
+                }
+
+                binarystart = (int)bin.Position;
+            }
+            catch (Exception ex)
+            {
+                subnodes.Add(new BinInterpNode { Header = $"Error reading binary data: {ex}" });
+            }
+
+            return subnodes;
+        }
+
+        private List<ITreeItem> StartBioPersistentCookerDataScan(byte[] data, ref int binarystart)
         {
             // 6/30/26 - verified against LE3 only
 
@@ -37,12 +72,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList.Items.Add(MakeStringNode(bin, $"[{i}] string"));
+                    unkList.Items.Add(MakeStringNode(bin, $"[{i}] string", Pcc.Game));
                     unkList.Items.Add(MakeInt32Node(bin, $"[{i}] unk1"));
                     unkList.Items.Add(MakeInt32Node(bin, $"[{i}] unk2"));
                     unkList.Items.Add(MakeInt32Node(bin, $"[{i}] unk3"));
                     unkList.Items.Add(MakeInt32Node(bin, $"[{i}] unk4"));
-                    unkList.Items.Add(MakeNameNode(bin, $"[{i}] name"));
+                    unkList.Items.Add(MakeNameNode(bin, $"[{i}] name", Pcc));
                 }
 
                 var unkList1 = MakeInt32Node(bin, "unk list 1 count", out count);
@@ -50,7 +85,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList1.Items.Add(MakeStringNode(bin, $"[{i}] string"));
+                    unkList1.Items.Add(MakeStringNode(bin, $"[{i}] string", Pcc.Game));
                     unkList1.Items.Add(MakeInt32Node(bin, $"[{i}] unk"));
                     unkList1.Items.Add(MakeInt32Node(bin, $"[{i}] unk"));
                 }
@@ -64,7 +99,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 subnodes.Add(filepathList);
                 for (int i = 0; i < count; i++)
                 {
-                    filepathList.Items.Add(MakeStringNode(bin, $"[{i}] string"));
+                    filepathList.Items.Add(MakeStringNode(bin, $"[{i}] string", Pcc.Game));
                     filepathList.Items.Add(MakeInt32Node(bin, $"[{i}] unk"));
                 }
 
@@ -73,9 +108,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    texAndWavMap.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    texAndWavMap.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                     texAndWavMap.Items.Add(MakeGuidNode(bin, $"[{i}]"));
-                    texAndWavMap.Items.Add(MakeNameNode(bin, $"[{i}]"));
+                    texAndWavMap.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
                     texAndWavMap.Items.Add(MakeInt32Node(bin, $"[{i}]"));
                     texAndWavMap.Items.Add(MakeInt32Node(bin, $"[{i}]"));
                 }
@@ -84,12 +119,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList2.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList2.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                     var subList = MakeInt32Node(bin, $"[{i}] sublist count", out int subCount);
                     unkList2.Items.Add(subList);
                     for (int j = 0; j < subCount; j++)
                     {
-                        subList.Items.Add(MakeStringNode(bin, $"[{j}]"));
+                        subList.Items.Add(MakeStringNode(bin, $"[{j}]", Pcc.Game));
                     }
                     unkList2.Items.Add(MakeInt32Node(bin, $"[{i}] unk"));
                     unkList2.Items.Add(MakeInt32Node(bin, $"[{i}] unk"));
@@ -105,7 +140,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 subnodes.Add(unkList5);
                 for (int i = 0; i < count; i++)
                 {
-                    unkList5.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList5.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                 }
 
                 var unkList6 = MakeInt32Node(bin, "unk list 6 count", out count);
@@ -113,7 +148,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList6.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList6.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                     unkList6.Items.Add(MakeInt32Node(bin, $"[{i}]"));
                 }
 
@@ -122,8 +157,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList3.Items.Add(MakeNameNode(bin, $"[{i}]"));
-                    unkList3.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList3.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
+                    unkList3.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                 }
 
                 var unkList4 = MakeInt32Node(bin, "unk list 4 count", out count);
@@ -131,8 +166,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList4.Items.Add(MakeNameNode(bin, $"[{i}]"));
-                    unkList4.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList4.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
+                    unkList4.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                 }
 
                 var unkList7 = MakeInt32Node(bin, "unk list 7 count", out count);
@@ -140,8 +175,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList7.Items.Add(MakeNameNode(bin, $"[{i}]"));
-                    unkList7.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList7.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
+                    unkList7.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                 }
 
                 var unkList8 = MakeInt32Node(bin, "unk list 8 count", out count);
@@ -149,7 +184,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    unkList8.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                    unkList8.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                     unkList8.Items.Add(MakeInt32Node(bin, $"[{i}]"));
                 }
 
@@ -163,7 +198,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                     for (int i = 0; i < count; i++)
                     {
-                        unkList9.Items.Add(MakeStringNode(bin, $"[{i}]"));
+                        unkList9.Items.Add(MakeStringNode(bin, $"[{i}]", Pcc.Game));
                         unkList9.Items.Add(MakeInt32Node(bin, $"[{i}]"));
                     }
                 }
@@ -173,8 +208,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    fileToLevelMap.Items.Add(MakeNameNode(bin, $"[{i}] name1"));
-                    fileToLevelMap.Items.Add(MakeNameNode(bin, $"[{i}] name2"));
+                    fileToLevelMap.Items.Add(MakeNameNode(bin, $"[{i}] name1", Pcc));
+                    fileToLevelMap.Items.Add(MakeNameNode(bin, $"[{i}] name2", Pcc));
                 }
 
                 BinInterpNode fileToSomethingMap = MakeInt32Node(bin, "FilenameTo??Map? count", out count);
@@ -182,7 +217,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    fileToSomethingMap.Items.Add(MakeNameNode(bin, $"[{i}] name"));
+                    fileToSomethingMap.Items.Add(MakeNameNode(bin, $"[{i}] name", Pcc));
                     fileToSomethingMap.Items.Add(MakeInt16Node(bin, $"[{i}] unk1"));
                     fileToSomethingMap.Items.Add(MakeInt16Node(bin, $"[{i}] unk2"));
                     fileToSomethingMap.Items.Add(MakeInt16Node(bin, $"[{i}] unk3"));
@@ -194,14 +229,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    levelList.Items.Add(MakeNameNode(bin, $"[{i}]"));
+                    levelList.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
                 }
 
                 BinInterpNode tfcList = MakeInt32Node(bin, "tfc list? count", out count);
                 subnodes.Add(tfcList);
                 for (int i = 0; i < count; i++)
                 {
-                    tfcList.Items.Add(MakeNameNode(bin, $"[{i}]"));
+                    tfcList.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
                     tfcList.Items.Add(MakeGuidNode(bin, $"[{i}]"));
                 }
 
@@ -210,12 +245,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 for (int i = 0; i < count; i++)
                 {
-                    wwiseList.Items.Add(MakeNameNode(bin, $"[{i}]"));
+                    wwiseList.Items.Add(MakeNameNode(bin, $"[{i}]", Pcc));
                     var subList = MakeInt32Node(bin, $"[{i}] sublist count", out int subCount);
                     wwiseList.Items.Add(subList);
                     for (int j = 0; j < subCount; j++)
                     {
-                        subList.Items.Add(MakeNameNode(bin, $"[{j}]"));
+                        subList.Items.Add(MakeNameNode(bin, $"[{j}]", Pcc));
                         subList.Items.Add(MakeGuidNode(bin, $"[{j}]"));
                         subList.Items.Add(MakeInt32Node(bin, $"[{j}]"));
                     }
@@ -225,16 +260,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 subnodes.Add(animMap);
                 for (int i = 0; i < count; i++)
                 {
-                    animMap.Items.Add(MakeNameNode(bin, $"[{i}] name"));
-                    animMap.Items.Add(MakeStringNode(bin, $"[{i}] string"));
+                    animMap.Items.Add(MakeNameNode(bin, $"[{i}] name", Pcc));
+                    animMap.Items.Add(MakeStringNode(bin, $"[{i}] string", Pcc.Game));
                 }
 
                 BinInterpNode animMap2 = MakeInt32Node(bin, "animation map? count", out count);
                 subnodes.Add(animMap2);
                 for (int i = 0; i < count; i++)
                 {
-                    animMap2.Items.Add(MakeNameNode(bin, $"[{i}] name"));
-                    animMap2.Items.Add(MakeStringNode(bin, $"[{i}] string"));
+                    animMap2.Items.Add(MakeNameNode(bin, $"[{i}] name", Pcc));
+                    animMap2.Items.Add(MakeStringNode(bin, $"[{i}] string", Pcc.Game));
                 }
             }
             catch (Exception ex)
@@ -680,7 +715,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     Items = ReadList(portalNodesCount, i => MakeInt32Node(bin, $"{i}"))
                 });
 
-                if (Pcc.Game < MEGame.UDK)
+                if (Pcc.Game < MEGame.UDK || Pcc.Game.IsGame3()) // Covers LMP
                 {
                     subnodes.Add(MakeInt32Node(bin, "FMeshEdge Size"));
                     int legacyedgesCount = bin.ReadInt32();
@@ -1523,7 +1558,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     subnodes.Add(MakeEntryNode(bin, "PylonListStart", Pcc));
                     subnodes.Add(MakeEntryNode(bin, "PylonListEnd", Pcc));
                 }
-                if (Pcc.Game is MEGame.ME3 or MEGame.LE3 or MEGame.UDK)
+                if (Pcc.Game.IsGame3() || Pcc.Game == MEGame.UDK)
                 {
                     int guidToIntMapCount;
                     subnodes.Add(new BinInterpNode(bin.Position, $"CrossLevelCoverGuidRefs: ({guidToIntMapCount = bin.ReadInt32()})")
