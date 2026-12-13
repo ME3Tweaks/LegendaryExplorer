@@ -15,11 +15,17 @@ public static class WwiseMedia
     public static AudioInfo GetAudioInfo(byte[] media) => GetAudioInfo(new MemoryStream(media, false));
 
     /// <summary>Reads a WEM at the current position. Returns null for incomplete or invalid headers.</summary>
-    public static AudioInfo GetAudioInfo(Stream input)
+    public static AudioInfo GetAudioInfo(Stream input) => GetAudioInfo(input, requireComplete: false);
+
+    internal static AudioInfo GetAudioInfo(Stream input, bool requireComplete)
     {
         try
         {
-            return ReadHeader(input, out _, out _);
+            long available = input.Length - input.Position;
+            var info = ReadHeader(input, out long start, out long size);
+            if (requireComplete && (size > available || info.AudioDataSize == 0 || start + info.AudioDataSize > size))
+                return null;
+            return info;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or OverflowException)
         {
@@ -112,7 +118,7 @@ public static class WwiseMedia
 
     internal static byte[] PrepareReplacement(MEGame game, byte[] media, out AudioInfo info)
     {
-        if (game is not (MEGame.LE2 or MEGame.LE3 or MEGame.ME3))
+        if (!WwiseAudio.SupportsReplacement(game))
             throw new NotSupportedException($"Wwise replacement is not supported for {game}.");
         using var stream = new MemoryStream(media, false);
         info = ReadHeader(stream, out long start, out long size);

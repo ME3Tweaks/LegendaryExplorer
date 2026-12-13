@@ -23,6 +23,8 @@ foreach (var (id, data) in bank.EmbeddedFiles)
 
 Use `WwiseAudio.DecodeWave(media)` for an in-memory WAV or `WwiseMedia.GetAudioInfo(media)` for duration and format. A preloaded bank entry contains only the start of a recording. Decoding adjusts a copy of its header for playback. Read the corresponding full stream for the rest of the audio.
 
+Ogg export preserves the compressed packets for mono and stereo. Wwise and standard Vorbis use different speaker orders for 5.1. For six channels, Core decodes the recording, reorders the speakers and re-encodes at Vorbis quality 8. Use raw WEM extraction to retain the original compressed data, or WAV export to avoid another lossy encode.
+
 ## Encode and replace audio
 
 For LE2 and LE3, keep `ogg.dll`, `vorbis.dll` and `vorbisenc.dll` beside Core. Supply a mono, stereo or 5.1 WAV containing PCM (8, 16, 24 or 32 bits) or IEEE float (32 or 64 bits). The encoder resamples to 16000, 22050, 24000, 32000, 36000, 44100 or 48000 Hz and writes a complete Wwise Vorbis WEM with a seek table for longer clips. It preserves the channel count. It does not copy WAV loop or cue metadata.
@@ -35,12 +37,15 @@ WwiseAudio.ReplaceEmbedded(bankExport, mediaId, File.ReadAllBytes("replacement.w
 
 Use game-compatible encoded input. Embedded streams stay embedded. External writes append immediately, leaving existing AFC bytes intact. A new AFC name creates the file beside the package. You can also pass a full AFC path. Omitting the destination appends to the resolved source AFC, which may be in the game installation. The package stores only the AFC name, so deploy that file with the edited package.
 
-Event updates use seconds for matching LE3 voice events and milliseconds for ME3 events. LE2 leaves event durations alone. Bank replacement changes only the selected embedded recording. It does not replace a separate streamed recording with the same ID. Use `WwiseAudio.ReplaceHierarchy` to commit a sequence of edited HIRC objects.
+When creating a local AFC with the same name as an existing shared source, Core first copies the complete source to preserve offsets for untouched recordings. Allow enough disk space for the copy and replacements. To store only the new recordings, pass a distinct AFC name to `ReplaceStream`.
+
+Event updates use seconds for matching LE3 voice events and milliseconds for ME3 events. LE2 leaves event durations alone. Bank replacement changes only the selected embedded recording. It does not replace a separate streamed recording with the same ID. Use `WwiseAudio.ReplaceHierarchy` to commit a sequence of edited HIRC objects. Legacy LE2 banks (version 38) are read-only. Playback and extraction remain available.
 
 ## Batch operations
 
 - `WwiseConversion.ConvertAsync(game, inputPath, sampleRate)` converts one WAV or a folder of WAVs. It returns the output path and defaults to a sibling or child folder named `Converted`.
-- `WwiseAfc.Scan(path)` enumerates recordings with offsets, sizes and metadata. Call `ReadRaw()` on each result.
+- `WwiseAudio.ReplaceStreamsFromFolder(package, folder)` matches WEM filenames to the full stream name including the instance suffix. For example, `LineA.wem` and `LineA_1.wem` target separate streams. Embedded recordings stay embedded. External recordings append to their individual AFCs beside the package, preserving numbered filenames. Deploy these AFCs with the package.
+- `WwiseAfc.Scan(path)` enumerates complete recordings with offsets, sizes and metadata. Call `ReadRaw()` on each result. For Vorbis recordings, pass `CodebookGame` to `DecodeOgg`. If it is `MEGame.Unknown`, supply the source game explicitly. LE2 and LE3 share codebooks.
 - `WwiseAfc.RelocateBankStreams(bankExport, destinationPath)` replaces the destination AFC with the bank's external recordings and updates local stream references. Shared ranges are copied once.
 - `WwiseLocalization.AddPackage` indexes localized lines for one language. Call `Apply` with a target package and conversation names to repoint matching streams.
 - `WwiseHelper.RefreshEventDurations(package)` refreshes existing Game 3 durations. `WwiseHelper.GetId(name)` calculates a Wwise short ID.

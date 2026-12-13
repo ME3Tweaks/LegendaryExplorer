@@ -26,7 +26,7 @@ internal static unsafe class VorbisCodec
         CancellationToken cancellationToken, IPacketWriter writer = null, double? lowpassKHz = null)
     {
         EnsureSupported();
-        if ((channels is not (1 or 2) && !(writer != null && channels == 6)) || length <= 0 || length % (channels * sizeof(short)) != 0 || rate <= 0)
+        if (channels is not (1 or 2 or 6) || length <= 0 || length % (channels * sizeof(short)) != 0 || rate <= 0)
             throw new InvalidDataException("Expected complete PCM16 frames with a supported channel count.");
         if (!float.IsFinite(quality) || quality is < 0 or > 1)
             throw new ArgumentOutOfRangeException(nameof(quality));
@@ -43,14 +43,15 @@ internal static unsafe class VorbisCodec
         vorbis_info_init(&info);
         try
         {
-            if (lowpassKHz is double cutoff)
+            if (lowpassKHz.HasValue || channels == 6)
             {
                 const int SetLowpass = 0x21; // OV_ECTL_LOWPASS_SET
                 Check(vorbis_encode_setup_vbr(&info, channels, rate, quality));
-                Check(vorbis_encode_ctl(&info, SetLowpass, &cutoff));
+                if (lowpassKHz is double cutoff)
+                    Check(vorbis_encode_ctl(&info, SetLowpass, &cutoff));
                 if (channels == 6)
                 {
-                    // Wwise 5.1 uses six independent channels with the mono codebooks.
+                    // Keep Wwise's six independent channels, including full-band LFE content.
                     const int SetCoupling = 0x41; // OV_ECTL_COUPLING_SET
                     int coupling = 0;
                     Check(vorbis_encode_ctl(&info, SetCoupling, &coupling));
@@ -79,6 +80,9 @@ internal static unsafe class VorbisCodec
             }
 
             const int framesPerBlock = 4096;
+            // WAV/Wwise: L R C LFE Ls Rs. Standard Vorbis: L C R Ls Rs LFE.
+            ReadOnlySpan<int> vorbis51 = [0, 2, 1, 4, 5, 3];
+            bool surroundOgg = channels == 6 && writer == null;
             Span<short> samples = stackalloc short[framesPerBlock * channels];
             int remaining = length / (channels * sizeof(short));
             bool finished = false;
@@ -94,8 +98,9 @@ internal static unsafe class VorbisCodec
                     for (int channel = 0; channel < channels; channel++)
                     {
                         float* buffer = buffers[channel];
+                        int sourceChannel = surroundOgg ? vorbis51[channel] : channel;
                         for (int i = 0; i < frames; i++)
-                            buffer[i] = samples[i * channels + channel] / 32768f;
+                            buffer[i] = samples[i * channels + sourceChannel] / 32768f;
                     }
                     remaining -= frames;
                 }
@@ -111,7 +116,8 @@ internal static unsafe class VorbisCodec
                         if (writer == null)
                         {
                             Check(ogg_stream_packetin(&stream, &packet));
-                            finished |= WritePages(&stream, result, flush: false);
+                            // Give very short surround exports a start granule before the final page.
+                            finished |= WritePages(&stream, result, flush: surroundOgg && packet.Number == 3);
                         }
                         else
                         {
@@ -200,6 +206,91 @@ internal static unsafe class VorbisCodec
     [DllImport("ogg")] private static extern int ogg_stream_pageout(OggStream* stream, Page* page);
     [DllImport("ogg")] private static extern int ogg_page_eos(Page* page);
 
+    private static void LoadOgg(Sync* sync, ReadOnlySpan<byte> data)
+    {
+        Check(ogg_sync_init(sync));
+        byte* buffer = ogg_sync_buffer(sync, data.Length);
+        if (buffer == null) throw new InvalidDataException("Could not allocate Ogg input buffer.");
+        data.CopyTo(new Span<byte>(buffer, data.Length));
+        Check(ogg_sync_wrote(sync, data.Length));
+    }
+
+    // ww2ogg reconstructs the Vorbis packets, but WEMs without per-packet timestamps
+    // produce zero granules. Remux the packets without decoding or recompressing them.
+    internal static void RestoreOggTiming(MemoryStream ogg, uint sampleCount)
+    {
+        EnsureSupported();
+        Info info = default;
+        Comment comments = default;
+        Sync sync = default;
+        OggStream input = default, output = default;
+        Page page;
+        Packet packet;
+        vorbis_info_init(&info);
+        try
+        {
+            vorbis_comment_init(&comments);
+            LoadOgg(&sync, ogg.GetBuffer().AsSpan(0, checked((int)ogg.Length)));
+            ogg.SetLength(0);
+            int headers = 0, previousBlock = 0;
+            long frames = 0;
+            bool first = true;
+            while (Check(ogg_sync_pageout(&sync, &page)) != 0)
+            {
+                if (first)
+                {
+                    int serial = ogg_page_serialno(&page);
+                    Check(ogg_stream_init(&input, serial));
+                    Check(ogg_stream_init(&output, serial));
+                    first = false;
+                }
+                Check(ogg_stream_pagein(&input, &page));
+                while (Check(ogg_stream_packetout(&input, &packet)) != 0)
+                {
+                    bool flush;
+                    if (headers < 3)
+                    {
+                        Check(vorbis_synthesis_headerin(&info, &comments, &packet));
+                        packet.GranulePosition = 0;
+                        flush = ++headers == 3;
+                    }
+                    else
+                    {
+                        int block = Check(vorbis_packet_blocksize(&info, &packet));
+                        // The first packet only primes the overlap window. Give it its own
+                        // page so short recordings also have a known start before the EOS trim.
+                        flush = previousBlock == 0;
+                        if (previousBlock != 0) frames += (previousBlock + block) / 4;
+                        previousBlock = block;
+                        if (sampleCount > 0 && frames >= sampleCount)
+                        {
+                            frames = sampleCount;
+                            packet.EndOfStream = 1;
+                        }
+                        packet.GranulePosition = frames;
+                    }
+                    Check(ogg_stream_packetin(&output, &packet));
+                    if (WritePages(&output, ogg, flush))
+                    {
+                        if (frames == 0 || (sampleCount > 0 && frames != sampleCount))
+                            throw new InvalidDataException("Incomplete Wwise Vorbis recording.");
+                        ogg.Position = 0;
+                        return;
+                    }
+                }
+            }
+            throw new InvalidDataException("Incomplete Ogg stream from ww2ogg.");
+        }
+        finally
+        {
+            ogg_stream_clear(&output);
+            ogg_stream_clear(&input);
+            ogg_sync_clear(&sync);
+            vorbis_comment_clear(&comments);
+            vorbis_info_clear(&info);
+        }
+    }
+
     internal static void DecodeOgg(byte[] data, int channels, int rate, int pcmLength, Stream pcm)
     {
         EnsureSupported();
@@ -219,11 +310,7 @@ internal static unsafe class VorbisCodec
         try
         {
             vorbis_comment_init(&comments);
-            Check(ogg_sync_init(&sync));
-            byte* buffer = ogg_sync_buffer(&sync, data.Length);
-            if (buffer == null) throw new InvalidDataException("Could not allocate Ogg input buffer.");
-            data.CopyTo(new Span<byte>(buffer, data.Length));
-            Check(ogg_sync_wrote(&sync, data.Length));
+            LoadOgg(&sync, data);
             bool first = true;
             while (Check(ogg_sync_pageout(&sync, &page)) != 0)
             {
@@ -296,6 +383,7 @@ internal static unsafe class VorbisCodec
     [DllImport("ogg")] private static extern int ogg_stream_pagein(OggStream* stream, Page* page);
     [DllImport("ogg")] private static extern int ogg_stream_packetout(OggStream* stream, Packet* packet);
     [DllImport("vorbis")] private static extern int vorbis_synthesis_headerin(Info* info, Comment* comments, Packet* packet);
+    [DllImport("vorbis")] private static extern int vorbis_packet_blocksize(Info* info, Packet* packet);
     [DllImport("vorbis")] private static extern int vorbis_synthesis_init(Dsp* dsp, Info* info);
     [DllImport("vorbis")] private static extern int vorbis_synthesis(Block* block, Packet* packet);
     [DllImport("vorbis")] private static extern int vorbis_synthesis_blockin(Dsp* dsp, Block* block);

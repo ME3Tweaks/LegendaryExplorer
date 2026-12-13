@@ -322,25 +322,19 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
 
         public static void ReplaceAllWems(PackageEditorWindow pew)
         {
-            var streams = pew.Pcc.Exports.Where(e => e.ClassName == "WwiseStream");
-
+            if (pew.Pcc == null || !WwiseAudio.SupportsReplacement(pew.Pcc.Game))
+            {
+                MessageBox.Show("Wwise replacement requires an ME3, LE2 or LE3 package.");
+                return;
+            }
             var dlg = new CommonOpenFileDialog("Select folder containing converted files") { IsFolderPicker = true };
             if (dlg.ShowDialog(pew) != CommonFileDialogResult.Ok) { return; }
 
-            string[] filesToConvert = Directory.GetFiles(dlg.FileName, "*.wem");
-
-            var destinationAfcFile = streams.FirstOrDefault()?.GetProperty<NameProperty>("Filename")?.Value.Name;
             pew.IsBusy = true;
             pew.BusyText = "Replacing WwiseStreams";
             try
             {
-                foreach (var stream in streams)
-                {
-                    var wemFile = filesToConvert.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f)
-                        .Equals(stream.ObjectNameString, StringComparison.OrdinalIgnoreCase));
-                    if (wemFile != null)
-                        WwiseAudio.ReplaceStream(stream, File.ReadAllBytes(wemFile), destinationAfcFile);
-                }
+                WwiseAudio.ReplaceStreamsFromFolder(pew.Pcc, dlg.FileName);
             }
             catch (Exception ex)
             {

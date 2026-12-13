@@ -124,6 +124,8 @@ namespace LegendaryExplorer.Tools.Soundplorer
     public class SoundplorerExport : NotifyPropertyChangedBase
     {
         public ExportEntry Export { get; set; }
+        public bool CanReplaceStream => Export is { ClassName: "WwiseStream", IsDefaultObject: false } &&
+                                        WwiseAudio.SupportsReplacement(Export.Game);
 
         private bool _needsLoading;
         public bool NeedsLoading

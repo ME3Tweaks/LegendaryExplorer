@@ -198,7 +198,7 @@
                     </ListBox>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="HIRCs" IsEnabled="{Binding CurrentLoadedExport, Converter={StaticResource EntryTypeBooleanConverter}, ConverterParameter=WwiseBank}">
+            <TabItem Header="HIRCs" IsEnabled="{Binding CanEditBank}">
                 <DockPanel LastChildFill="True">
                     <StatusBar Height="23" DockPanel.Dock="Bottom" Width="Auto">
                         <StatusBarItem>

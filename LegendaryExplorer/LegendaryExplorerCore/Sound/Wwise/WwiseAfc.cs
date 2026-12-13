@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using LegendaryExplorerCore.Audio;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -10,7 +11,7 @@ using LegendaryExplorerCore.Unreal.BinaryConverters;
 
 namespace LegendaryExplorerCore.Sound.Wwise;
 
-/// <summary>One recording in an audio file cache. LE2 and LE3 use the same Vorbis codebooks.</summary>
+/// <summary>One AFC recording. LE2 and LE3 share codebooks. Unknown means the caller must choose for Ogg export.</summary>
 public sealed record WwiseAfcEntry(string Path, int Offset, int Size, MEGame CodebookGame, AudioInfo Info)
 {
     public byte[] ReadRaw() => WwiseAudio.ReadAfc(Path, Offset, Size);
@@ -22,7 +23,7 @@ public static class WwiseAfc
     public static IEnumerable<WwiseAfcEntry> Scan(string path, Action<int> progress = null)
     {
         using var file = File.OpenRead(path);
-        var header = new byte[40];
+        var header = new byte[44];
         int lastPercent = -1;
         while (file.Position <= file.Length - header.Length)
         {
@@ -35,20 +36,35 @@ public static class WwiseAfc
             file.Position = offset + 1L;
             if (!WwiseMedia.IsRiff(header) || !header.AsSpan(8).StartsWith("WAVEfmt "u8)) continue;
             bool big = header[3] == 'X';
-            uint ReadSize(int index) => big ? BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(index))
+            uint ReadUInt32(int index) => big ? BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(index))
                 : BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(index));
-            long size = 8L + ReadSize(4);
+            long size = 8L + ReadUInt32(4);
             if (size < header.Length || size > int.MaxValue || offset + size > file.Length) continue;
             file.Position = offset;
-            var info = WwiseMedia.GetAudioInfo(file);
-            if (info != null)
+            var info = WwiseMedia.GetAudioInfo(file, requireComplete: true);
+            if (info == null)
             {
-                var game = ReadSize(16) == 0x28 ? MEGame.ME2 :
-                    header[38] == 0 && header[39] == 0 ? MEGame.LE3 : MEGame.ME3;
-                yield return new WwiseAfcEntry(path, offset, (int)size, game, info);
+                file.Position = offset + 1L;
+                continue;
             }
+            var game = IdentifyCodebooks(ReadUInt32(16), ReadUInt32(40), info);
+            yield return new WwiseAfcEntry(path, offset, (int)size, game, info);
             file.Position = offset + size;
         }
+    }
+
+    private static MEGame IdentifyCodebooks(uint formatSize, uint layout, AudioInfo info)
+    {
+        if (info.CodecID != 0xFFFF) return MEGame.Unknown;
+        if (formatSize == 0x28) return MEGame.ME2;
+        if (formatSize != 0x42) return MEGame.Unknown;
+
+        // ME3 stores a plain speaker mask, even when the field at 0x26 is zero.
+        // LE stores AkChannelConfig: channel count, configuration type, then speaker mask.
+        if ((layout & 0xFF) == info.Channels && (layout & 0xF00) == 0x100 &&
+            BitOperations.PopCount(layout >> 12) == info.Channels)
+            return MEGame.LE3;
+        return BitOperations.PopCount(layout) == info.Channels ? MEGame.ME3 : MEGame.Unknown;
     }
 
     /// <summary>Copies the bank's external recordings to a new AFC, sharing identical ranges, and repoints local exports.</summary>

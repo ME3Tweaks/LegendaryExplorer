@@ -13,6 +13,8 @@ namespace LegendaryExplorerCore.Sound.Wwise;
 /// <summary>Extracts and edits Wwise media. Package edits are in memory, AFC appends are immediate.</summary>
 public static class WwiseAudio
 {
+    public static bool SupportsReplacement(MEGame game) => game is MEGame.ME3 or MEGame.LE2 or MEGame.LE3;
+
     /// <summary>Reads a complete stream from the package or its AFC. An explicit path bypasses game file discovery.</summary>
     public static byte[] ReadRaw(this WwiseStream stream, string afcPath = null)
     {
@@ -41,10 +43,31 @@ public static class WwiseAudio
     public static void ExportWave(byte[] media, string destination) =>
         AudioTools.Decode(".wem", file => file.Write(WwiseMedia.ForPlayback(media)), path => File.Copy(path, destination, true));
 
-    /// <summary>Repackages Wwise Vorbis as a standard Ogg stream using the game's codebooks.</summary>
+    /// <summary>Exports Wwise Vorbis as Ogg. 5.1 requires re-encoding to change speaker order.</summary>
     public static MemoryStream DecodeOgg(byte[] media, MEGame game)
     {
+        if (game is not (MEGame.ME2 or MEGame.ME3 or MEGame.LE2 or MEGame.LE3))
+            throw new ArgumentException("Select the source game for Vorbis codebooks.", nameof(game));
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Bundled ww2ogg requires Windows.");
+        var info = WwiseMedia.GetAudioInfo(media);
+        if (info?.CodecID != 0xFFFF)
+            throw new InvalidDataException("Expected Wwise Vorbis audio.");
+        if (info.Channels == 6)
+        {
+            // A packet remux cannot change the speaker order. Read the decoded WAV in
+            // blocks so long music tracks do not require a second full PCM copy in memory.
+            byte[] encoded = null;
+            AudioTools.Decode(".wem", file => file.Write(WwiseMedia.ForPlayback(media)), path =>
+            {
+                var wave = WaveSource.Open(path, normalize: false, allowSurround: true);
+                if (wave.Channels != 6 || wave.Rate != info.SampleRate)
+                    throw new InvalidDataException("Unexpected decoded Wwise surround format.");
+                using var pcm = File.OpenRead(path);
+                pcm.Position = wave.Offset;
+                encoded = VorbisCodec.Encode(pcm.ReadExactly, wave.Length, wave.Channels, wave.Rate, 0.8f, default);
+            });
+            return new MemoryStream(encoded, writable: false);
+        }
         var temp = Directory.CreateTempSubdirectory("LEX_Ogg_");
         try
         {
@@ -69,7 +92,9 @@ public static class WwiseAudio
             AudioTools.RunAsync(start, output, timeout.Token).GetAwaiter().GetResult();
             if (!output.GetBuffer().AsSpan(0, (int)output.Length).StartsWith("OggS"u8))
                 throw new InvalidDataException("ww2ogg did not produce an Ogg stream.");
-            output.Position = 0;
+            // A bank prefetch declares the duration of the full recording, not the available packets.
+            uint frames = WwiseMedia.IsPreload(media) ? 0 : info.SampleCount;
+            VorbisCodec.RestoreOggTiming(output, frames);
             return output;
         }
         finally
@@ -105,6 +130,15 @@ public static class WwiseAudio
             }
 
             string path = ResolveDestination(stream, destinationAfc);
+            // An empty local namesake would shadow the entire shared AFC, including
+            // recordings whose exports still point at their original byte ranges.
+            if (!File.Exists(path) && string.Equals(Path.GetFileNameWithoutExtension(path), stream.Filename,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                string source = stream.GetPathToAFC();
+                if (!string.IsNullOrEmpty(source))
+                    CopySharedAfc(source, path, media.Length);
+            }
             using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
             if (file.Length + media.Length > int.MaxValue)
                 throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
@@ -130,6 +164,50 @@ public static class WwiseAudio
         }
     }
 
+    private static void CopySharedAfc(string source, string destination, int appendSize)
+    {
+        using var input = File.OpenRead(source);
+        if (input.Length + appendSize > int.MaxValue)
+            throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
+
+        // Publish only a complete copy so a failed copy cannot hide the source.
+        string temp = destination + "." + Guid.NewGuid() + ".tmp";
+        try
+        {
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                input.CopyTo(output);
+            File.Move(temp, destination);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    /// <summary>Matches instanced stream names to WEMs and keeps external writes beside the package.</summary>
+    public static void ReplaceStreamsFromFolder(IMEPackage package, string folder)
+    {
+        if (!SupportsReplacement(package.Game))
+            throw new NotSupportedException($"Wwise replacement is not supported for {package.Game}.");
+        var files = Directory.EnumerateFiles(folder, "*.wem")
+            .ToDictionary(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
+        foreach (var export in package.Exports)
+        {
+            if (export.ClassName != "WwiseStream" || export.IsDefaultObject ||
+                !files.TryGetValue(export.ObjectName.Instanced, out string file)) continue;
+
+            string name = export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+            string destination = null;
+            if (name != null)
+            {
+                if (string.IsNullOrWhiteSpace(name) || Path.GetFileName(name) != name)
+                    throw new InvalidDataException($"Invalid AFC name for {export.InstancedFullPath}.");
+                destination = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package.FilePath)), name + ".afc");
+            }
+            ReplaceStream(export, File.ReadAllBytes(file), destination);
+        }
+    }
+
     private static string ResolveDestination(WwiseStream stream, string destination)
     {
         if (string.IsNullOrEmpty(destination))
@@ -151,20 +229,22 @@ public static class WwiseAudio
 
     internal static void SetAfcReference(ExportEntry export, WwiseStream stream, string name, int offset, int size)
     {
+        bool sameFile = stream.Filename == name;
         stream.Filename = name;
         stream.EmbeddedData = null;
         stream.DataOffset = offset;
         stream.DataSize = size;
-        export.WritePropertyAndBinary(new NameProperty(name, "Filename"), stream);
+        if (sameFile)
+            export.WriteBinary(stream); // Preserve the original numbered FName.
+        else
+            export.WritePropertyAndBinary(new NameProperty(name, "Filename"), stream);
     }
 
     /// <summary>Replaces one embedded WEM by ID while retaining the order and original bytes of other entries.</summary>
     public static WwiseBankParsed ReplaceEmbedded(ExportEntry export, uint mediaId, byte[] encoded)
     {
-        if (export.ClassName != "WwiseBank" || export.IsDefaultObject)
-            throw new ArgumentException("Expected a WwiseBank export.", nameof(export));
+        var bank = GetEditableBank(export);
         byte[] media = WwiseMedia.PrepareReplacement(export.Game, encoded, out _);
-        var bank = export.GetBinaryData<WwiseBankParsed>();
         if (bank.EmbeddedFiles.Count(pair => pair.Key == mediaId) != 1)
             throw new InvalidDataException($"Expected exactly one embedded WEM with ID 0x{mediaId:X8}.");
         bank.EmbeddedFiles = new(bank.EmbeddedFiles.Select(pair => pair.Key == mediaId
@@ -175,11 +255,19 @@ public static class WwiseAudio
     /// <summary>Commits an ordered set of HIRC objects without replacing the current embedded media.</summary>
     public static WwiseBankParsed ReplaceHierarchy(ExportEntry export, IEnumerable<WwiseBankParsed.HIRCObject> objects)
     {
+        var bank = GetEditableBank(export);
+        bank.HIRCObjects = new(objects.Select(obj => KeyValuePair.Create(obj.ID, obj)));
+        return WriteBank(export, bank);
+    }
+
+    private static WwiseBankParsed GetEditableBank(ExportEntry export)
+    {
         if (export.ClassName != "WwiseBank" || export.IsDefaultObject)
             throw new ArgumentException("Expected a WwiseBank export.", nameof(export));
         var bank = export.GetBinaryData<WwiseBankParsed>();
-        bank.HIRCObjects = new(objects.Select(obj => KeyValuePair.Create(obj.ID, obj)));
-        return WriteBank(export, bank);
+        if (bank.IsLegacyLE2(export.Game))
+            throw new NotSupportedException("Legacy LE2 soundbanks (version 38) are read-only.");
+        return bank;
     }
 
     private static WwiseBankParsed WriteBank(ExportEntry export, WwiseBankParsed bank)

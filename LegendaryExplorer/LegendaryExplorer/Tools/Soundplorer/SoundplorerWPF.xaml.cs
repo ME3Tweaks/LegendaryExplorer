@@ -466,7 +466,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
                     foreach ((uint id, byte[] data) in bank.EmbeddedFiles)
                     {
                         if (!WwiseMedia.IsRiff(data)) continue;
-                        string path = Path.Combine(location, $"{spExport.Export.ObjectName}_0x{id:X8}.wav");
+                        string path = Path.Combine(location, $"{spExport.Export.ObjectName.Instanced}_0x{id:X8}.wav");
                         try
                         {
                             WwiseAudio.ExportWave(data, path);
@@ -495,7 +495,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
             SaveFileDialog d = new()
             {
                 Filter = "WwiseBank|*.bnk",
-                FileName = spExport.Export.ObjectName + ".bnk",
+                FileName = spExport.Export.ObjectName.Instanced + ".bnk",
                 Title = "Select save location for bank file"
             };
             bool? res = d.ShowDialog();
@@ -518,13 +518,25 @@ namespace LegendaryExplorer.Tools.Soundplorer
         private void ExportRecording(string format)
         {
             var item = SoundExports_ListBox.SelectedItem;
-            string name = item switch
+            var (name, game) = item switch
             {
-                SoundplorerExport { Export.ClassName: "WwiseStream" } sp => sp.Export.ObjectName.ToString(),
-                AFCFileEntry entry => $"{Path.GetFileNameWithoutExtension(entry.AFCPath)}_{entry.Offset}",
-                _ => null
+                SoundplorerExport { Export.ClassName: "WwiseStream" } sp => (sp.Export.ObjectName.Instanced, sp.Export.Game),
+                AFCFileEntry entry => ($"{Path.GetFileNameWithoutExtension(entry.AFCPath)}_{entry.Offset}", entry.Entry.CodebookGame),
+                _ => (null, MEGame.Unknown)
             };
             if (name == null) return;
+            if (format == "ogg" && item is AFCFileEntry { Entry.Info.CodecID: not 0xFFFF })
+            {
+                MessageBox.Show("Only Vorbis recordings can be exported as Ogg. Choose WAV for this recording.");
+                return;
+            }
+            if (format == "ogg" && game == MEGame.Unknown)
+            {
+                string choice = InputComboBoxDialog.GetValue(this, "Select the source game for this recording.",
+                    "Unknown Vorbis codebooks", new[] { "ME2", "ME3", "LE2 / LE3" });
+                if (string.IsNullOrEmpty(choice)) return;
+                game = choice switch { "ME2" => MEGame.ME2, "ME3" => MEGame.ME3, _ => MEGame.LE3 };
+            }
             var dialog = new SaveFileDialog
             {
                 Filter = format switch
@@ -538,10 +550,10 @@ namespace LegendaryExplorer.Tools.Soundplorer
             if (dialog.ShowDialog() != true) return;
             try
             {
-                var (media, game) = item switch
+                var media = item switch
                 {
-                    SoundplorerExport sp => (sp.Export.GetBinaryData<WwiseStream>().ReadRaw(), sp.Export.Game),
-                    AFCFileEntry afc => (afc.Entry.ReadRaw(), afc.Entry.CodebookGame),
+                    SoundplorerExport sp => sp.Export.GetBinaryData<WwiseStream>().ReadRaw(),
+                    AFCFileEntry afc => afc.Entry.ReadRaw(),
                     _ => throw new InvalidOperationException()
                 };
                 switch (format)
@@ -566,44 +578,26 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
-        private void CloneAndReplace_Clicked(object sender, RoutedEventArgs e)
-        {
-            if (SoundExports_ListBox.SelectedItem is SoundplorerExport)
-            {
-                CloneAndReplace(false);
-            }
-        }
+        private void CloneAndReplace_Clicked(object sender, RoutedEventArgs e) => CloneAndReplace(false);
 
         private async void CloneAndReplace(bool fromWave)
         {
+            if (SoundExports_ListBox.SelectedItem is not SoundplorerExport { CanReplaceStream: true } spExport) return;
             string result = PromptDialog.Prompt(this, "Enter a new object name for the cloned item.", "Cloned export name");
-            if (result != null)
-            {
-                SoundplorerExport spExport = (SoundplorerExport)SoundExports_ListBox.SelectedItem;
-                if (spExport != null && spExport.Export.ClassName == "WwiseStream")
-                {
-                    ExportEntry clone = EntryCloner.CloneEntry(spExport.Export);
-                    clone.ObjectName = result;
-                    var newExport = new SoundplorerExport(clone);
-                    BindedItemsList.Add(newExport);
-                    var reloadList = new List<SoundplorerExport> { newExport };
-                    SoundExports_ListBox.ScrollIntoView(newExport);
-                    SoundExports_ListBox.UpdateLayout();
-                    if (SoundExports_ListBox.ItemContainerGenerator.ContainerFromItem(newExport) is ListBoxItem item)
-                    {
-                        item.Focus();
-                    }
-                    if (!fromWave)
-                    {
-                        soundPanel.ReplaceAudioFromWwiseEncodedFile(forcedExport: clone);
-                    }
-                    else
-                    {
-                        await soundPanel.ReplaceAudioFromWave(forcedExport: clone);
-                    }
-                    LoadObjects(reloadList);
-                }
-            }
+            if (result == null) return;
+            ExportEntry clone = EntryCloner.CloneEntry(spExport.Export);
+            clone.ObjectName = result;
+            var newExport = new SoundplorerExport(clone);
+            BindedItemsList.Add(newExport);
+            SoundExports_ListBox.ScrollIntoView(newExport);
+            SoundExports_ListBox.UpdateLayout();
+            if (SoundExports_ListBox.ItemContainerGenerator.ContainerFromItem(newExport) is ListBoxItem item)
+                item.Focus();
+            if (fromWave)
+                await soundPanel.ReplaceAudioFromWave(forcedExport: clone);
+            else
+                soundPanel.ReplaceAudioFromWwiseEncodedFile(forcedExport: clone);
+            LoadObjects([newExport]);
         }
 
         private void ReplaceAudio_Clicked(object sender, RoutedEventArgs e)
@@ -647,9 +641,9 @@ namespace LegendaryExplorer.Tools.Soundplorer
             if (!srod.ShowDialog().Value) return;
 
             var settings = srod.ChosenSettings;
-            if (!WwiseCliHandler.TryGetEncoderPath(settings.TargetGame, out var cliPath)) return;
             try
             {
+                if (!WwiseCliHandler.TryGetEncoderPath(settings.TargetGame, out var cliPath)) return;
                 string convertedFolder = await WwiseConversion.ConvertAsync(settings.TargetGame, cliPath,
                     dlg.FileName, settings.TargetSamplerate);
                 MessageBox.Show("Done. Converted files have been placed into:\n" + convertedFolder);
@@ -777,7 +771,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
                     {
                         case SoundplorerExport sp when sp.Export.ClassName == "WwiseStream":
                             {
-                                string outfile = Path.Combine(location, sp.Export.ObjectName + ".wav");
+                                string outfile = Path.Combine(location, sp.Export.ObjectName.Instanced + ".wav");
                                 ExportRecordingToWave(outfile, () => sp.Export.GetBinaryData<WwiseStream>().ReadRaw());
                                 break;
                             }
@@ -831,14 +825,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
-        private void CloneAndReplaceFromWav_Clicked(object sender, RoutedEventArgs e)
-        {
-            SoundplorerExport spExport = (SoundplorerExport)SoundExports_ListBox.SelectedItem;
-            if (spExport != null)
-            {
-                CloneAndReplace(true);
-            }
-        }
+        private void CloneAndReplaceFromWav_Clicked(object sender, RoutedEventArgs e) => CloneAndReplace(true);
 
         private void SoundExportItem_KeyDown(object sender, KeyEventArgs e)
         {

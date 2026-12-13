@@ -190,7 +190,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
 
         // A handful of LE2 banks still use the original ME2 HIRC layout. Keep those
         // object bodies opaque: event counts and action payloads differ from modern LE.
-        private bool IsLegacyLE2(MEGame game) => game == MEGame.LE2 && Version == 38;
+        public bool IsLegacyLE2(MEGame game) => game == MEGame.LE2 && Version == 38;
 
         private void ReadChunks(SerializingContainer sc)
         {

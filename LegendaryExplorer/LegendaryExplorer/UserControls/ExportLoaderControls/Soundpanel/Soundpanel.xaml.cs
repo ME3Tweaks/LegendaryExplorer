@@ -67,6 +67,12 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public ISACTListBankChunk CurrentLoadedISACTEntry { get; private set; }
         public AFCFileEntry CurrentLoadedAFCFileEntry { get; private set; }
         public WwiseBankParsed CurrentLoadedWwisebank { get; private set; }
+        private bool canEditBank;
+        public bool CanEditBank
+        {
+            get => canEditBank;
+            private set => SetProperty(ref canEditBank, value);
+        }
 
         /// <summary>
         /// The cached stream source is used to determine if we should unload the current vorbis stream
@@ -354,7 +360,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             PlayHIRCCommand = new RelayCommand(PlayHIRC, CanPlayHIRC);
         }
 
-        private bool CanCommitBankToFile() => HasPendingHIRCChanges;
+        private bool CanCommitBankToFile() => CanEditBank && HasPendingHIRCChanges;
 
         private void CommitBankToFile()
         {
@@ -375,6 +381,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 var selectedWem = refreshingBank ? ExportInfoListBox.SelectedItem as EmbeddedWEMFile : null;
                 ExportInformationList.ClearEx();
                 CurrentLoadedWwisebank = null;
+                CanEditBank = false;
                 StopPlaying();
                 if (exportEntry.ClassName == "WwiseStream")
                 {
@@ -470,7 +477,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     var wb = CurrentLoadedWwisebank = exportEntry.GetBinaryData<WwiseBankParsed>();
                     ExportInformationList.Add($"#{exportEntry.UIndex} {exportEntry.ClassName} : {exportEntry.ObjectName.Instanced} (Bank ID 0x{wb.ID:X8})");
 
-                    if (!refreshingBank || !HasPendingHIRCChanges)
+                    CanEditBank = !wb.IsLegacyLE2(exportEntry.Game);
+                    if (!CanEditBank)
+                    {
+                        ExportInformationList.Add("Legacy LE2 soundbank (version 38) is read-only.");
+                        SoundPanel_TabsControl.SelectedItem = SoundPanel_PlayerTab;
+                        HIRCObjects.Clear();
+                    }
+                    else if (!refreshingBank || !HasPendingHIRCChanges)
                     {
                         HIRCObjects.Clear();
                         HIRCObjects.AddRange(wb.HIRCObjects.Values.Select((ho, i) => new HIRCDisplayObject(i, ho, exportEntry.Game)));
@@ -567,6 +581,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             //_audioPlayer.Dispose();
             //infoTextBox.Text = "Select an export";
             waveformImage.Source = null;
+            CanEditBank = false;
             CurrentLoadedExport = null;
         }
 
@@ -1098,7 +1113,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             {
                 Filter = "Wave PCM File|*.wav",
                 FileName = afc != null ? $"{Path.GetFileNameWithoutExtension(afc.AFCPath)}_{afc.Offset}.wav"
-                    : wem != null ? $"{export.ObjectName}_0x{wem.Id:X8}.wav" : $"{export.ObjectName}.wav"
+                    : wem != null ? $"{export.ObjectName.Instanced}_0x{wem.Id:X8}.wav" : $"{export.ObjectName.Instanced}.wav"
             };
             if (dialog.ShowDialog() != true) return;
             try
@@ -1150,14 +1165,13 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             if (CurrentLoadedExport.IsDefaultObject) return false;
             if (CurrentLoadedExport.ClassName == "WwiseStream")
             {
-                return CurrentLoadedExport.FileRef.Game is MEGame.ME3 or MEGame.LE2 or MEGame.LE3;
+                return WwiseAudio.SupportsReplacement(CurrentLoadedExport.Game);
             }
 
             if (CurrentLoadedExport.ClassName == "WwiseBank")
             {
-                object currentWEMItem = ExportInfoListBox.SelectedItem;
-                bool result = currentWEMItem != null && currentWEMItem is EmbeddedWEMFile && CurrentLoadedExport.FileRef.Game is MEGame.ME3 or MEGame.LE2 or MEGame.LE3;
-                return result;
+                return CanEditBank && ExportInfoListBox.SelectedItem is EmbeddedWEMFile &&
+                       WwiseAudio.SupportsReplacement(CurrentLoadedExport.Game);
             }
 
             if (Settings.PackageEditor_ShowExperiments && CurrentLoadedExport.ClassName == "SoundNodeWave")
@@ -1295,30 +1309,32 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public async Task ReplaceAudioFromWave(ExportEntry forcedExport = null)
         {
             var export = forcedExport ?? CurrentLoadedExport;
+            if (export == null || export.IsDefaultObject || !WwiseAudio.SupportsReplacement(export.Game)) return;
+            if (export.ClassName == "WwiseBank" && !CanEditBank) return;
             var wem = export.ClassName == "WwiseBank" ? ExportInfoListBox.SelectedItem as EmbeddedWEMFile : null;
             if (wem == null && export.ClassName != "WwiseStream") return;
             string filter = "Wave PCM|*.wav";
             if (wem != null) filter += export.Game == MEGame.ME3 ? "|Wwise Encoded Ogg|*.ogg" : "|Wwise WEM|*.wem";
             var dialog = new OpenFileDialog { Filter = filter, CustomPlaces = AppDirectories.GameCustomPlaces };
             if (dialog.ShowDialog() != true) return;
-            WwiseConversionSettingsPackage settings = null;
-            string cliPath = null;
-            if (wem == null || Path.GetExtension(dialog.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!WwiseCliHandler.TryGetEncoderPath(export.Game, out cliPath)) return;
-                var options = new SoundReplaceOptionsDialog(Window.GetWindow(this), wem == null && export.Game.IsGame3(),
-                    export.Game, wem == null ? export.GetProperty<NameProperty>("Filename")?.Value.Instanced : null);
-                if (options.ShowDialog() != true) return;
-                settings = options.ChosenSettings;
-            }
-            StopPlaying();
-            if (HostingControl != null)
-            {
-                HostingControl.BusyText = "Converting and replacing audio";
-                HostingControl.IsBusy = true;
-            }
             try
             {
+                WwiseConversionSettingsPackage settings = null;
+                string cliPath = null;
+                if (wem == null || Path.GetExtension(dialog.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!WwiseCliHandler.TryGetEncoderPath(export.Game, out cliPath)) return;
+                    var options = new SoundReplaceOptionsDialog(Window.GetWindow(this), wem == null && export.Game.IsGame3(),
+                        export.Game, wem == null ? export.GetProperty<NameProperty>("Filename")?.Value.Instanced : null);
+                    if (options.ShowDialog() != true) return;
+                    settings = options.ChosenSettings;
+                }
+                StopPlaying();
+                if (HostingControl != null)
+                {
+                    HostingControl.BusyText = "Converting and replacing audio";
+                    HostingControl.IsBusy = true;
+                }
                 var encoded = settings == null ? File.ReadAllBytes(dialog.FileName)
                     : await WwiseConversion.EncodeAsync(export.Game, cliPath,
                         dialog.FileName, settings.TargetSamplerate);
@@ -1356,7 +1372,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public void ReplaceAudioFromWwiseEncodedFile(ExportEntry forcedExport = null)
         {
             var export = forcedExport ?? CurrentLoadedExport;
-            if (export?.ClassName != "WwiseStream") return;
+            if (export?.ClassName != "WwiseStream" || export.IsDefaultObject || !WwiseAudio.SupportsReplacement(export.Game)) return;
             var dialog = new OpenFileDialog
             {
                 Filter = export.Game == MEGame.ME3 ? "Wwise Encoded Ogg|*.ogg" : "Wwise Wem File|*.wem",
@@ -1445,7 +1461,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public event Action<uint> HIRCObjectSelected;
 
-        private bool CanSaveHIRCHex() => HIRCHexChanged;
+        private bool CanSaveHIRCHex() => CanEditBank && HIRCHexChanged;
 
         private void SaveHIRCHex()
         {
@@ -1761,7 +1777,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void CloneHIRCObject(object sender, RoutedEventArgs e)
         {
-            if (HIRC_ListBox.SelectedItem is HIRCDisplayObject h)
+            if (CanEditBank && HIRC_ListBox.SelectedItem is HIRCDisplayObject h)
             {
                 WwiseBankParsed.HIRCObject clone = CreateHircObjectFromHex(h.Data).Clone();
                 HIRCObjects.Add(new HIRCDisplayObject(HIRCObjects.Count, clone, Pcc.Game)

@@ -33,7 +33,7 @@ namespace LegendaryExplorer.UnrealExtensions
         {
             cliPath = null;
             if (game is MEGame.LE2 or MEGame.LE3) return true;
-            if (!CheckWwisePathForGame(game)) return false;
+            if (game != MEGame.ME3 || !CheckWwisePathForGame(game)) return false;
             cliPath = GetWwiseCliPath(game);
             return true;
         }
