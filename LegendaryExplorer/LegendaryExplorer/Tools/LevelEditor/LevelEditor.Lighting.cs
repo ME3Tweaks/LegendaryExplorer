@@ -233,15 +233,15 @@ public partial class LevelEditor
         if (!_isApplyingUndoRedo && !RenderContext.LightGizmo.IsDragging && _preEditLightSettings is { } before && before != light.Settings
             && selectedActor is not null)
         {
-            UndoHistory.Push(new LightSettingsAction(light, before, light.Settings, selectedActor.ActorName));
+            UndoHistory.Push(new LightSettingsAction(light, before, light.Settings));
         }
         _preEditLightSettings = light.Settings;
     }
 
     private void OnLightGizmoDragComplete(ILightProxy light, LightSettings before, LightSettings after)
     {
-        if (light is not ActorProxy actor) return;
-        UndoHistory.Push(new LightSettingsAction(light.Light, before, after, actor.ActorName));
+        if (light is not ActorProxy) return;
+        UndoHistory.Push(new LightSettingsAction(light.Light, before, after));
         _preEditLightSettings = after;
         LightDiagnosticsStale = true;
     }

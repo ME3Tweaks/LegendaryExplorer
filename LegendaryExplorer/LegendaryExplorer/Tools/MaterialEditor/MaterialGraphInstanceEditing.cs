@@ -68,7 +68,7 @@ public partial class MaterialGraphEditor
             PickAsset = PickTexture,
             RegisterAsset = asset => asset.Entry?.FileRef == destination ? asset.Entry.UIndex : openedDocument.RegisterAsset(asset, destination),
             Package = destination,
-            Edit = (_, mutation, _) =>
+            Edit = (_, mutation, _, _) =>
             {
                 if (disposed || opening || document != openedDocument || parameter.IsReadOnly) return;
                 var before = document.Snapshot();
@@ -88,7 +88,7 @@ public partial class MaterialGraphEditor
                 row.IsOverride = true;
                 row.RefreshAppearance();
                 if (row.Curve != null) RefreshCurveTimelineLength();
-                RecordEdit(before, refresh: false, affectsShaders: document.Draft.InstanceStaticsChanged);
+                RecordEdit(before, $"Edit parameter {parameter.Name}", refresh: false, affectsShaders: document.Draft.InstanceStaticsChanged);
             }
         };
         row = new InstanceParameterRow(parameter, context, curveHost);
@@ -231,7 +231,7 @@ public partial class MaterialGraphEditor
         foreach (var parameter in array.Where(p => p.GetProp<NameProperty>("ParameterName")?.Value == row.Parameter.Name).ToArray())
             array.Remove(parameter);
         if (row.Parameter.IsStatic) document.Draft.InstanceStaticsChanged = true;
-        RecordEdit(before, affectsShaders: document.Draft.InstanceStaticsChanged);
+        RecordEdit(before, $"Reset parameter {row.Parameter.Name}", affectsShaders: document.Draft.InstanceStaticsChanged);
     }
 
     // For an instance below an effects user: what the user is previewed as (EffectsVariants' choice), the instance whose Parent is the user (the opened one

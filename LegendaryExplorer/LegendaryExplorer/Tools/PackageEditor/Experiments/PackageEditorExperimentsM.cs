@@ -5,6 +5,7 @@ using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.Tools.WwiseEditor;
 using LegendaryExplorerCore;
 using LegendaryExplorerCore.Audio;
+using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Gammtek.Extensions.Collections.Generic;
 using LegendaryExplorerCore.Helpers;
@@ -61,49 +62,6 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
                 return;
             }
 
-            var referencedEvents = pe.Pcc.Exports
-                .Where(x => x.ClassName == "WwiseEvent" && ReferencesSelectedBank(x))
-                .ToList();
-            if (referencedEvents.Count == 0)
-            {
-                MessageBox.Show("No WwiseEvents reference the selected bank.");
-                return;
-            }
-
-            var referencedStreams = new List<(ExportEntry StreamExport, WwiseStream StreamBinary, string SourceAfcPath)>();
-            var seenStreams = new HashSet<int>();
-            foreach (var wwiseEvent in referencedEvents)
-            {
-                foreach (var streamExport in EnumerateReferencedStreams(wwiseEvent))
-                {
-                    if (!seenStreams.Add(streamExport.UIndex))
-                    {
-                        continue;
-                    }
-
-                    var streamBinary = ObjectBinary.From<WwiseStream>(streamExport);
-                    if (streamBinary.IsPCCStored || string.IsNullOrWhiteSpace(streamBinary.Filename) || streamBinary.DataSize <= 0)
-                    {
-                        continue;
-                    }
-
-                    var sourceAfcPath = streamBinary.GetPathToAFC();
-                    if (string.IsNullOrWhiteSpace(sourceAfcPath) || !File.Exists(sourceAfcPath))
-                    {
-                        MessageBox.Show($"Could not find source AFC '{streamBinary.Filename}.afc' for {streamExport.InstancedFullPath}.");
-                        return;
-                    }
-
-                    referencedStreams.Add((streamExport, streamBinary, sourceAfcPath));
-                }
-            }
-
-            if (referencedStreams.Count == 0)
-            {
-                MessageBox.Show("No external WwiseStreams were found for the selected bank.");
-                return;
-            }
-
             var saveDialog = new SaveFileDialog
             {
                 Title = "Choose new AFC destination",
@@ -120,102 +78,15 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
                 return;
             }
 
-            var destinationAfcPath = saveDialog.FileName;
-            var destinationAfcName = Path.GetFileNameWithoutExtension(destinationAfcPath);
-            if (string.IsNullOrWhiteSpace(destinationAfcName))
+            try
             {
-                MessageBox.Show("The selected AFC file name is invalid.");
-                return;
+                var (streams, events) = WwiseAfc.RelocateBankStreams(bankExport, saveDialog.FileName);
+                MessageBox.Show($"Externalized {streams} WwiseStreams from {events} WwiseEvents to {Path.GetFileName(saveDialog.FileName)}.");
             }
-
-            var normalizedDestinationPath = NormalizePath(destinationAfcPath);
-            if (referencedStreams.Any(x => NormalizePath(x.SourceAfcPath) == normalizedDestinationPath))
+            catch (Exception ex)
             {
-                MessageBox.Show("The destination AFC must be different from the source AFC files.");
-                return;
+                MessageBox.Show(ex.Message, "AFC relocation failed");
             }
-
-            var relocationMap = new Dictionary<(string SourceAfcPath, int DataOffset, int DataSize), int>();
-            using (var destinationStream = new FileStream(destinationAfcPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                foreach (var referencedStream in referencedStreams)
-                {
-                    var relocationKey = (NormalizePath(referencedStream.SourceAfcPath), referencedStream.StreamBinary.DataOffset, referencedStream.StreamBinary.DataSize);
-                    if (!relocationMap.TryGetValue(relocationKey, out var newOffset))
-                    {
-                        using var sourceAudio = ExternalFileHelper.ReadExternalData(referencedStream.SourceAfcPath, referencedStream.StreamBinary.DataOffset, referencedStream.StreamBinary.DataSize);
-                        if (sourceAudio == null)
-                        {
-                            MessageBox.Show($"Could not read source AFC data for {referencedStream.StreamExport.InstancedFullPath}.");
-                            return;
-                        }
-
-                        newOffset = checked((int)destinationStream.Position);
-                        sourceAudio.CopyTo(destinationStream);
-                        relocationMap[relocationKey] = newOffset;
-                    }
-
-                    referencedStream.StreamBinary.Filename = destinationAfcName;
-                    referencedStream.StreamBinary.DataOffset = newOffset;
-                    referencedStream.StreamExport.WriteProperty(new NameProperty(destinationAfcName, "Filename"));
-                    referencedStream.StreamExport.WriteBinary(referencedStream.StreamBinary);
-                }
-            }
-
-            MessageBox.Show($"Externalized {referencedStreams.Count} WwiseStreams from {referencedEvents.Count} WwiseEvents to {Path.GetFileName(destinationAfcPath)}.");
-
-            bool ReferencesSelectedBank(ExportEntry wwiseEvent)
-            {
-                StructProperty relationships;
-                if (wwiseEvent.Game.IsGame3())
-                {
-                    relationships = wwiseEvent.GetProperty<StructProperty>("Relationships");
-                }
-                else
-                {
-                    var references = wwiseEvent.GetProperty<ArrayProperty<StructProperty>>("References");
-                    relationships = references is { Count: > 0 } ? references[0].GetProp<StructProperty>("Relationships") : null;
-                }
-
-                return relationships?.GetProp<ObjectProperty>("Bank")?.Value == bankExport.UIndex;
-            }
-
-            IEnumerable<ExportEntry> EnumerateReferencedStreams(ExportEntry wwiseEvent)
-            {
-                if (wwiseEvent.Game.IsGame3())
-                {
-                    var eventBinary = ObjectBinary.From<WwiseEvent>(wwiseEvent);
-                    if (eventBinary.Links is { Count: > 0 })
-                    {
-                        foreach (var streamUIndex in eventBinary.Links[0].WwiseStreams)
-                        {
-                            if (pe.Pcc.IsUExport(streamUIndex) && pe.Pcc.GetUExport(streamUIndex) is { ClassName: "WwiseStream" } streamExport)
-                            {
-                                yield return streamExport;
-                            }
-                        }
-                    }
-
-                    yield break;
-                }
-
-                var references = wwiseEvent.GetProperty<ArrayProperty<StructProperty>>("References");
-                var relationships = references is { Count: > 0 } ? references[0].GetProp<StructProperty>("Relationships") : null;
-                if (relationships?.GetProp<ArrayProperty<ObjectProperty>>("Streams") is not { } streamsProp)
-                {
-                    yield break;
-                }
-
-                foreach (var streamReference in streamsProp)
-                {
-                    if (streamReference.ResolveToEntry(pe.Pcc) is ExportEntry { ClassName: "WwiseStream" } streamExport)
-                    {
-                        yield return streamExport;
-                    }
-                }
-            }
-
-            static string NormalizePath(string path) => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToLowerInvariant();
         }
 
         public static void GenerateBlankDocuDBs()
@@ -953,69 +824,7 @@ return;
             }
         }
 
-        public static void SetAllWwiseEventDurations(IMEPackage Pcc)
-        {
-            var wwevents = Pcc.Exports.Where(x => x.ClassName == "WwiseEvent").ToList();
-            foreach (var wwevent in wwevents)
-            {
-                var eventbin = wwevent.GetBinaryData<WwiseEvent>();
-                if (!eventbin.Links.IsEmpty() && !eventbin.Links[0].WwiseStreams.IsEmpty())
-                {
-                    var wwstream = Pcc.GetUExport(eventbin.Links[0].WwiseStreams[0]);
-                    if (eventbin.Links[0].WwiseStreams.Count > 1 &&
-                        wwevent.ObjectNameString.Length ==
-                        16) //must be standard VO_123456_m_Play wwiseevent name format
-                    {
-                        var tlkref = wwevent.ObjectNameString.Remove(9).Remove(0, 3);
-                        var genderref = wwevent.ObjectNameString.ToLower().Remove(11).Remove(0, 10);
-                        foreach (var stream in eventbin.Links[0].WwiseStreams)
-                        {
-                            var potentialStream = Pcc.GetUExport(stream);
-                            if (potentialStream.ObjectNameString.Contains(tlkref))
-                            {
-                                if (potentialStream.ObjectNameString.Contains("player",
-                                        StringComparison.OrdinalIgnoreCase))
-                                {
-                                    if (!potentialStream.ObjectNameString.Contains($"_{genderref}_",
-                                            StringComparison.OrdinalIgnoreCase))
-                                        continue;
-                                }
-
-                                wwstream = potentialStream;
-                                break;
-                            }
-                        }
-                    }
-
-                    var streambin = wwstream?.GetBinaryData<WwiseStream>() ?? null;
-                    if (streambin != null)
-                    {
-                        var duration = streambin.GetAudioInfo()?.GetLength();
-                        switch (Pcc.Game)
-                        {
-                            case MEGame.ME3:
-                                var durtnMS = wwevent.GetProperty<FloatProperty>("DurationMilliseconds");
-                                if (durtnMS != null && duration != null)
-                                {
-                                    durtnMS.Value = (float)duration.Value.TotalMilliseconds;
-                                    wwevent.WriteProperty(durtnMS);
-                                }
-
-                                break;
-                            case MEGame.LE3:
-                                var durtnSec = wwevent.GetProperty<FloatProperty>("DurationSeconds");
-                                if (durtnSec != null && duration != null)
-                                {
-                                    durtnSec.Value = (float)duration.Value.TotalSeconds;
-                                    wwevent.WriteProperty(durtnSec);
-                                }
-
-                                break;
-                        }
-                    }
-                }
-            }
-        }
+        public static void SetAllWwiseEventDurations(IMEPackage package) => WwiseHelper.RefreshEventDurations(package);
 
         public static void FindAllME3PowerCustomActions()
         {

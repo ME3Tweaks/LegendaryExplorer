@@ -16,8 +16,8 @@ internal sealed record MaterialGraphNodeContext(
     Func<IEntry, Task<BitmapSource>> LoadTexturePreview,
     Dispatcher Dispatcher)
 {
-    /// <summary>Makes an edit to a node: the node, the edit, and whether it changes something the material's shaders are compiled from</summary>
-    internal Action<MaterialGraphNode, Action, bool> Edit { get; init; }
+    /// <summary>The node, the edit, whether it changes shaders, and the field label for the history</summary>
+    internal Action<MaterialGraphNode, Action, bool, string> Edit { get; init; }
     /// <summary>Makes a structural edit to a node (such as adding, removing or renaming custom inputs), refreshing the graph's pins and wires</summary>
     internal Action<MaterialGraphNode, Action, bool> EditStructure { get; init; }
     /// <summary>Opens the expanded HLSL editor dialog for a <see cref="MaterialExpressionCustom"/>, returning the edited code or null if cancelled</summary>

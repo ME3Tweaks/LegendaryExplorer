@@ -92,7 +92,8 @@ public sealed class ActorDuplication : IActorDuplication
             Rollback.ThrowIfAny(error, RollBackComplete(steps, i + 1));
             throw;
         }
-        return new GroupedUndoAction(steps, $"Duplicate {Copies.Count} actors", () => editor.Reselect(previousSelection), () => editor.Reselect(Copies));
+        return new GroupedUndoAction(steps, $"Duplicate {Copies.Count} actors [{ActorProxy.HistoryLevels(Copies)}]",
+            () => editor.Reselect(previousSelection), () => editor.Reselect(Copies));
     }
 
     //cancels the parts from remainingStart on, and undoes and discards the steps of those completed before them, newest first

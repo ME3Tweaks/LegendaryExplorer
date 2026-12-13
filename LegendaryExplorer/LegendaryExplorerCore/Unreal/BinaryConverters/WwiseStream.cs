@@ -23,7 +23,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             if (sc.IsLoading)
             {
                 Id = Export.GetProperty<IntProperty>("Id");
-                Filename = Export.GetProperty<NameProperty>("Filename")?.Value;
+                Filename = Export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
             }
 
             if (!sc.Game.IsGame2() && !sc.Game.IsGame3())

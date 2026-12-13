@@ -25,6 +25,7 @@
 
     <ItemGroup>
         <None Include="TestData\**" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="..\..\Testing\testdata\isb\le1_batarian_24.isb" Link="TestData\isb\le1_batarian_24.isb" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>

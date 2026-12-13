@@ -88,7 +88,7 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
         {
             if (normalized.Length == 0) Node.Properties.RemoveNamedProperty("Desc");
             else Node.Properties.AddOrReplaceProp(new StrProperty(normalized, "Desc"));
-        }, affectsShaders: false);
+        }, affectsShaders: false, field: "Description");
     }
 
     public Point Location
@@ -133,10 +133,10 @@ public abstract class MaterialGraphNode : INotifyPropertyChanged, IDisposable
     internal IEnumerable<MaterialGraphPropertyEditor> MadePaneEditors => paneEditors.Values.SelectMany(made => made);
 
     /// <param name="affectsShaders">Whether it changes something the material's shaders are compiled from, so the preview compiles them again</param>
-    internal void Edit(Action mutation, bool affectsShaders = true)
+    internal void Edit(Action mutation, bool affectsShaders = true, string field = null)
     {
         if (IsDisposed) return;
-        if (Context.Edit != null) Context.Edit(this, mutation, affectsShaders);
+        if (Context.Edit != null) Context.Edit(this, mutation, affectsShaders, field);
         else
         {
             mutation();

@@ -31,20 +31,20 @@
             <MenuItem Header="Extract all bank audio to wave" Click="ExtractWEMAsWaveFromBank_Clicked" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseBank'}"/>
             <MenuItem Header="Export to..." Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
                 <MenuItem Name="ExportAudioRaw_MenuItem" Header="Export RIFF" ToolTip="Exports the raw data as stored in game files.&#x0a;To play, you must put this through ww2ogg to ogg and oggdec to wav." Click="ExportRaw_Clicked"/>
-                <MenuItem Name="ExportAudioOgg_MenuItem" Header="Export to OGG (Wwise)" ToolTip="Exports this WwiseStream's raw data to a Wwise proprietary Ogg file.&#x0a;To play, you must use oggdec to convert to a wav." Click="ExportOgg_Clicked"/>
+                <MenuItem Name="ExportAudioOgg_MenuItem" Header="Export to OGG (Wwise)" ToolTip="Exports Wwise Vorbis audio as a standard Ogg file." Click="ExportOgg_Clicked"/>
                 <MenuItem Name="ExportAudioPCM_MenuItem" Header="Export to WAV (PCM)" ToolTip="Exports this WwiseStream to a playable WAV file" Click="ExportWav_Clicked"/>
             </MenuItem>
             <MenuItem Header="Export to..." Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='AFCFileEntry'}">
                 <MenuItem Name="ExportAudioRawAFC_MenuItem" Header="Export RIFF" ToolTip="Exports the raw data as stored in game files.&#x0a;To play, you must put this through ww2ogg to ogg and oggdec to wav." Click="ExportRaw_Clicked"/>
-                <MenuItem Name="ExportAudioOggAFC_MenuItem" Header="Export to OGG (Wwise)" ToolTip="Exports this WwiseStream's raw data to a Wwise proprietary Ogg file.&#x0a;To play, you must use oggdec to convert to a wav." Click="ExportOgg_Clicked"/>
+                <MenuItem Name="ExportAudioOggAFC_MenuItem" Header="Export to OGG (Wwise)" ToolTip="Exports Wwise Vorbis audio as a standard Ogg file." Click="ExportOgg_Clicked"/>
                 <MenuItem Name="ExportAudioPCMAFC_MenuItem" Header="Export to WAV (PCM)" ToolTip="Exports this WwiseStream to a playable WAV file" Click="ExportWav_Clicked"/>
             </MenuItem>
-            <MenuItem Header="Replace audio..." Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
+            <MenuItem Header="Replace audio..." IsEnabled="{Binding CanReplaceStream, FallbackValue=False}" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
                 <MenuItem Name="ReplaceAudio_MenuItem" Click="ReplaceAudio_Clicked" Header="From Wwise encoded Ogg" ToolTip="Appends new audio data to an AFC and points this WwiseStream to that data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
                 <MenuItem Name="ReplaceAudioFromWav_MenuItem" Click="ReplaceAudioFromWav_Clicked" Header="From PCM Wav" ToolTip="Appends new audio data to an AFC and points this WwiseStream to that data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
 
             </MenuItem>
-            <MenuItem Header="Clone and replace..." Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
+            <MenuItem Header="Clone and replace..." IsEnabled="{Binding CanReplaceStream, FallbackValue=False}" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
                 <MenuItem Name="CloneAndReplace_MenuItem" Click="CloneAndReplace_Clicked" Header="Clone and replace audio (from Wwise Ogg)" ToolTip="Create a new WwiseStream export and point it at new audio data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
                 <MenuItem Name="CloneAndReplaceFromWav_MenuItem" Click="CloneAndReplaceFromWav_Clicked" Header="Clone and replace audio (from Wave PCM)" ToolTip="Create a new WwiseStream export and point it at new audio data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
             </MenuItem>
@@ -76,11 +76,19 @@
                     <Separator/>
                     <MenuItem Name="Recents_MenuItem" Header="Recent" IsEnabled="false"/>
                 </MenuItem>
+                <MenuItem Header="_ISACT" Padding="4">
+                    <MenuItem Header="Build ISACT Banks" Click="BuildISACTBanks_Clicked"/>
+                    <MenuItem Header="Rebuild ISACT Banks" Click="RebuildISACTBanks_Clicked"/>
+                    <MenuItem Header="Refresh streaming metadata..." Click="RefreshStreamingMetadata_Clicked"
+                              ToolTip="Refresh sample offsets in all selected LE1 packages using an existing ISB."/>
+                    <Separator/>
+                    <MenuItem Header="Extract all audio from this file" Click="ExtractAllAudio_Clicked" IsEnabled="{Binding AudioFileLoaded, Converter={StaticResource NullEnabledConverter}}"/>
+                </MenuItem>
                 <MenuItem Header="_Wwise" Padding="4">
                     <MenuItem Header="Set Wwise executable paths" Click="SetWwisePaths_Clicked"/>
                     <MenuItem Header="Extract all audio from this file" Click="ExtractAllAudio_Clicked" IsEnabled="{Binding AudioFileLoaded, Converter={StaticResource NullEnabledConverter}}"/>
                     <MenuItem Header="Compact a DLC mod AFC" Click="CompactAFC_Clicked"/>
-                    <MenuItem Header="Convert Wave files to Wwise Ogg" Click="ConvertFolderToWwise_Clicked"/>
+                    <MenuItem Header="Convert WAV files to WEM or Wwise Ogg" Click="ConvertFolderToWwise_Clicked"/>
                 </MenuItem>
                 <MenuItem Header="_Options" Padding="4">
                     <MenuItem Name="ReverseEndianDisplayOfIDs_MenuItem" Header="Reverse endianness of displayed ID's" Click="ReverseEndiannessOfIDs_Clicked" IsChecked="{Binding Path=(settings:Settings.Soundplorer_ReverseIDDisplayEndianness), Mode=TwoWay}"/>
@@ -126,19 +134,11 @@
                                 <Run Text="the 64 bit version of Wwise 2010.3.3 (Build 3773)"/>
                             </Hyperlink>
                             <LineBreak/>
-                            LE1: Generating new streaming audio requires external use of 
-                            <Hyperlink NavigateUri="https://1drv.ms/u/s!AorirBfl09VNwVpaGRsKk_wke2UW?e=Dwz2KZ" Foreground="{DynamicResource Theme.Accent}" misc:HyperlinkExtensions.IsExternal="True">
-                                <Run Text="ISACT 1.64"/>
-                            </Hyperlink>
-                            <LineBreak/>
-                            LE2 and LE3: Requires 
-                            <Hyperlink NavigateUri="https://mega.nz/file/4ZlgyCbI#2sNNZWAyApBJNomMAgRXSroAsinsuRmoJ1MRNSr9aCY" Foreground="{DynamicResource Theme.Accent}" misc:HyperlinkExtensions.IsExternal="True">
-                                <Run Text="the 64 bit version of Wwise 2019.1.6 (Build 7110)"/>
-                            </Hyperlink>
+                            LE1, LE2 and LE3 use the built-in audio encoders.
                             </Italic>
                             <LineBreak/>
                             <LineBreak/>
-                            You will need to set the path to each WwiseCLI.exe file from the dialog in the Wwise menu in order to replace audio
+                            For original ME3 WAV conversion, set the WwiseCLI.exe v3773 path in the Wwise menu.
                             <LineBreak/>
                             <LineBreak/>
 
@@ -185,7 +185,7 @@
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type soundplorer:AFCFileEntry}">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Stretch" Margin="0" x:Name="ExportContainer">
-                                <fa:ImageAwesome  Grid.Column="7" Icon="{Binding Icon}" Spin="{Binding NeedsLoading}" SpinDuration="1.2" Width="18" Height="18" Margin="2,0,4,0"/>
+                                <fa:ImageAwesome  Grid.Column="7" Icon="{Binding Icon}" Width="18" Height="18" Margin="2,0,4,0"/>
                                 <StackPanel>
                                     <TextBlock Text="{Binding DisplayString}" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding SubText}" VerticalAlignment="Center" Foreground="Gray"/>

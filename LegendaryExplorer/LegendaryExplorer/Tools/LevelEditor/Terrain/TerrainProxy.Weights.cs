@@ -202,7 +202,7 @@ public sealed partial class TerrainProxy
         TerrainAlphaEdit edit = stroke.Finish();
         if (edit.IsEmpty && stroke.Created is var (layer, alphaMap)) RemoveAlphaMap(layer, alphaMap);
         OnWeightsChanged();
-        return edit.IsEmpty ? null : new TerrainPaintAction(this, edit);
+        return edit.IsEmpty ? null : new TerrainPaintAction(this, edit, stroke.Layer);
     }
 
     /// <summary>Abandons a paint stroke, putting back what it changed</summary>

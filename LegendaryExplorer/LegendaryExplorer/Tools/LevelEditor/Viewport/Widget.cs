@@ -84,7 +84,7 @@ public class Widget : UIElement
     private ActorProxy[] GetEditableTargets()
         => IsBlockedByReadOnly() ? [] : allTargets;
 
-    private bool HasEditableTargets()
+    internal bool HasEditableTargets()
         => allTargets.Length > 0 && !IsBlockedByReadOnly();
 
     public EWidgetMode Mode = EWidgetMode.Translate;
@@ -93,6 +93,7 @@ public class Widget : UIElement
 
     public EWidgetAxis CurrentAxis;
     public bool IsDragging;
+    internal bool IsGamepadDrag { get; private set; }
     private Vector2 DragStart;
     private Vector2 PrevDragPos;
     private (ActorProxy Actor, TransformSnapshot Snapshot, Vector3 BoundsCenter)[] _dragStartSnapshots = [];
@@ -135,6 +136,8 @@ public class Widget : UIElement
     private float _accumulatedRotation;         // radians
     private float _accumulatedScaleUniform;
     private Vector3 _accumulatedScale3D;
+    private Vector3 gamepadTranslation, gamepadRotation;
+    private int gamepadScaleSteps;
     //where a dual-axis drag grabbed its plane, found on its first move
     private Vector3? _planeGrab;
     private Vector3 _planeOrigin;
@@ -656,6 +659,50 @@ public class Widget : UIElement
         _dragStartSnapshots = editable.Select(a => (a, a.SnapshotTransform(), a.GetBounds().Origin)).ToArray();
     }
 
+    internal void BeginGamepadDrag()
+    {
+        BeginDrag(0, 0);
+        if (!IsDragging) return;
+        IsGamepadDrag = true;
+        CurrentAxis = EWidgetAxis.None;
+        gamepadTranslation = gamepadRotation = Vector3.Zero;
+        gamepadScaleSteps = 0;
+    }
+
+    /// <summary>Apply the whole gesture from its initial snapshots, so sub-snap movement accumulates and the group keeps its pivot.</summary>
+    internal void DragWithGamepad(Vector3 translation, Vector2 lookDegrees, int rollSteps, int scaleSteps)
+    {
+        if (!IsGamepadDrag) return;
+        if (translation == Vector3.Zero && lookDegrees == Vector2.Zero && rollSteps == 0 && scaleSteps == 0) return;
+
+        gamepadTranslation += translation;
+        gamepadRotation += new Vector3(rollSteps * (RotateSnapEnabled ? RotateSnapValue : 5f), lookDegrees.Y, lookDegrees.X);
+        // Ignore taps past the minimum so the first reverse tap returns to the previous snap point.
+        float step = (ScaleSnapEnabled ? ScaleSnapValue : 5f) / 100f;
+        float scale = MultiTransformMath.ScaleFactor(_dragStartPivotScale, gamepadScaleSteps * step);
+        if (scaleSteps != 0)
+        {
+            float nextScale = MultiTransformMath.ScaleFactor(_dragStartPivotScale, (gamepadScaleSteps + scaleSteps) * step);
+            if (nextScale != scale) gamepadScaleSteps += scaleSteps;
+            scale = nextScale;
+        }
+        Vector3 move = TranslateSnapEnabled ? SnapVec(gamepadTranslation, TranslateSnapValue) : gamepadTranslation;
+        Vector3 degrees = RotateSnapEnabled ? SnapVec(gamepadRotation, RotateSnapValue) : gamepadRotation;
+        Vector3 radians = degrees * (MathF.PI / 180f);
+        // UE pitch and roll have the opposite sign to the corresponding System.Numerics rotations.
+        Matrix4x4 rotation = Matrix4x4.CreateRotationX(-radians.X) * Matrix4x4.CreateRotationY(-radians.Y) * Matrix4x4.CreateRotationZ(radians.Z);
+        if (UseLocalCoords)
+            rotation = Matrix4x4.Transpose(_dragStartLocalRotation) * rotation * _dragStartLocalRotation;
+        foreach (var (actor, start, _) in _dragStartSnapshots)
+        {
+            var next = start;
+            if (scale != 1) next = MultiTransformMath.ScaleUniformAroundPivot(next, _dragStartPivotLocation, scale);
+            if (degrees != Vector3.Zero) next = MultiTransformMath.RotateAroundPivot(next, _dragStartPivotLocation, rotation);
+            actor.RestoreTransform(next with { Location = next.Location + move });
+        }
+        _currentDragOrigin = PivotActor.LocalToWorld.Translation;
+    }
+
     /// <summary>
     /// Translates all dragged actors by <paramref name="worldDelta"/> from their drag-start locations.
     /// An Alt+drag's first non-zero move duplicates the actors instead and drags the copies.
@@ -740,6 +787,7 @@ public class Widget : UIElement
             }
         }
         IsDragging = false;
+        IsGamepadDrag = false;
         duplicateArmed = false;
         duplicateSources = null;
         duplicatePrevPivot = null;

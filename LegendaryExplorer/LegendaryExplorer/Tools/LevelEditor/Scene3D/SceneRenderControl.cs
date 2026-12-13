@@ -27,6 +27,10 @@ namespace LegendaryExplorer.Tools.LevelEditor.Scene3D;
 /// </summary>
 public sealed class SceneRenderControl : ContentControl, IDisposable, INotifyPropertyChanged
 {
+    //guards the creation and deletion of the D3DImage on the UI thread, and the access on the FramePacer thread.
+    //other accesses on the UI thread need not be guarded.
+    private Lock D3DImageCreationDeletionLock = new();
+    
     private Microsoft.Wpf.Interop.DirectX.D3D11Image D3DImage;
     private Image Image;
     private readonly Stopwatch Stopwatch = new();
@@ -90,11 +94,14 @@ public sealed class SceneRenderControl : ContentControl, IDisposable, INotifyPro
                     }
                 };
             }
-            // Debug.WriteLine("SceneRenderControl_Loaded");
-            D3DImage = new Microsoft.Wpf.Interop.DirectX.D3D11Image
+            lock (D3DImageCreationDeletionLock)
             {
-                OnRender = D3DImage_OnRender,
-            };
+                // Debug.WriteLine("SceneRenderControl_Loaded");
+                D3DImage = new Microsoft.Wpf.Interop.DirectX.D3D11Image
+                {
+                    OnRender = D3DImage_OnRender,
+                };
+            }
             Image = new Image
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -167,14 +174,16 @@ public sealed class SceneRenderControl : ContentControl, IDisposable, INotifyPro
         FramePacer.Remove(this);
         Unloaded -= SceneRenderControlWPF_Unloaded;
 
-        if (Context.Backbuffer != null)
+        if (Context?.Backbuffer != null)
             Context.DisposeSizeDependentResources();
 
-        if (Context.Device != null)
+        if (Context?.Device != null)
             Context.DisposeResources();
-
-        D3DImage?.Dispose();
-        D3DImage = null;
+        lock (D3DImageCreationDeletionLock)
+        {
+            D3DImage?.Dispose();
+            D3DImage = null;
+        }
         Image = null;
         Content = null;
         
@@ -277,10 +286,12 @@ public sealed class SceneRenderControl : ContentControl, IDisposable, INotifyPro
 
     private void DrawFrame()
     {
-        //(not once disposed, which removes it from rounds, though one drawing before it may have disposed it)
-        if (D3DImage is not null && _shouldRender && Context is { IsReady: true })
+        if (_shouldRender && Context is { IsReady: true })
         {
-            D3DImage.RequestRender();
+            lock (D3DImageCreationDeletionLock)
+            {
+                D3DImage?.RequestRender();
+            }
         }
     }
 

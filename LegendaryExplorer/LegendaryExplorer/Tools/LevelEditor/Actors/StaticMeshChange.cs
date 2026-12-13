@@ -56,8 +56,7 @@ internal static class StaticMeshChange
     /// <summary>A mesh chosen for a static mesh component, or its own drawn again</summary>
     internal sealed class ChooseAction(StaticMeshComponentProxy mesh, AssetReference before, AssetReference after) : IUndoAction
     {
-        public string Description => after is null ? $"Revert {Name}'s mesh" : $"Choose {after.Name} for {Name}";
-        private string Name => mesh.Actor?.ActorName ?? mesh.ActorPropertyName;
+        public string Description { get; } = after is null ? $"Revert mesh on {mesh.HistoryName}" : $"Set mesh on {mesh.HistoryName} to {after.Name}";
         public bool IsOrphaned => mesh.Actor is null || mesh.Actor.IsDisposed || !mesh.Actor.Components.Contains(mesh);
         public IReadOnlyCollection<ActorId> Subjects => mesh.Actor is { } actor ? [actor.Id] : null;
         //(the mesh it goes back to with neither is its actor's own, which its actor keeps: ActorProxy.AssetsInUse)
