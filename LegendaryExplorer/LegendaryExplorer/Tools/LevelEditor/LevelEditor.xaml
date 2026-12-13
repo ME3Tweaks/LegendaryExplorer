@@ -136,6 +136,9 @@
                               ToolTip="{Binding BuildMenuBakeSelectedToolTip}"
                               ToolTipService.ShowOnDisabled="True"/>
                 </MenuItem>
+                <MenuItem Header="_Settings">
+                    <MenuItem Header="Controller Bindings..." Click="ControllerBindings_Click"/>
+                </MenuItem>
                 <MenuItem Header="_Help">
                     <MenuItem Header="Level Editor Help" Click="Help_Click"/>
                 </MenuItem>
@@ -339,7 +342,7 @@
                                                   ToolTip="Toggle time-based rendering. This does not simulate the level, just certain material effects.">
                                         <fa:ImageAwesome Icon="Solid_Stopwatch" Width="12" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
                                     </ToggleButton>
-                                    <StackPanel Orientation="Horizontal" Margin="8,0,0,0" ToolTip="Camera speed with W A S D Q E. The scroll wheel and left or middle dragging scale with it. Holding Shift temporarily increases speed by 10x.">
+                                    <StackPanel Orientation="Horizontal" Margin="8,0,0,0" ToolTip="Flight speed with W A S D Q E or an XInput controller. Hold Shift or the controller's boost button for 10× speed. The scroll wheel and left or middle dragging scale with camera speed.">
                                         <TextBlock Text="Camera speed" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                         <xctk:SingleUpDown Width="80" Value="{Binding CameraSpeed}" Minimum="1" DefaultValue="500" DisplayDefaultValueOnEmptyText="True" Increment="250" FormatString="F0" VerticalAlignment="Center" AutomationProperties.Name="Camera speed"/>
                                     </StackPanel>
@@ -348,6 +351,19 @@
                         </Border>
                         <Grid>
                             <scene3D:SceneRenderControl x:Name="SceneViewer"/>
+                            <Grid x:Name="GamepadOverlay" IsHitTestVisible="False" Visibility="Collapsed">
+                                <Grid Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Stroke="#D0000000" StrokeThickness="4" Data="M 1,12 H 8 M 16,12 H 23 M 12,1 V 8 M 12,16 V 23"/>
+                                    <Path Stroke="White" StrokeThickness="2" Data="M 1,12 H 8 M 16,12 H 23 M 12,1 V 8 M 12,16 V 23"/>
+                                </Grid>
+                                <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#D5161B22"
+                                        CornerRadius="4" Padding="12,6" Margin="10,12">
+                                    <StackPanel>
+                                        <TextBlock x:Name="GamepadMode" Foreground="#97D3FF" FontSize="13" FontWeight="Bold" TextAlignment="Center" Margin="0,0,0,3"/>
+                                        <TextBlock x:Name="GamepadHelp" Foreground="White" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" LineHeight="18"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
                             <local:WelcomePanel Visibility="{Binding HasAnyFileOpen, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
                         </Grid>
                     </DockPanel>

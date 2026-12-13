@@ -64,6 +64,33 @@
                 Clip height controls the Z-axis height below which the level will be drawn in that mode, so that you may see above and below ceilings.
             </TextBlock>
 
+            <TextBlock Style="{StaticResource HelpHeading}" Text="Controller Bindings"/>
+            <TextBlock Style="{StaticResource HelpBody}">
+                Click the viewport to use an XInput controller. The hints show the current mode and your bindings.
+                Open <Bold>Settings → Controller Bindings</Bold> to change them or restore the defaults described below.
+            </TextBlock>
+            <TextBlock Style="{StaticResource HelpBody}">
+                In <Bold>Camera mode</Bold>, move with the left stick and look around with the right stick.
+                Pull the right trigger to rise or the left trigger to descend. Hold the right bumper to fly at 10× camera speed.
+                In Top Down mode, pan with the left stick and use the right and left triggers to zoom in and out.
+            </TextBlock>
+            <TextBlock Style="{StaticResource HelpBody}">
+                Aim the center reticle at an actor and press <Bold>A</Bold> to select it. Press <Bold>X</Bold> to add it to the selection or remove it.
+                Press <Bold>B</Bold> to clear the selection or <Bold>Y</Bold> to focus on it. The viewport hides the mouse pointer while you use the controller.
+                Move the mouse to bring it back.
+                Tap the D-pad left to go back through selection history or right to go forward. Tap up to redo or down to undo.
+            </TextBlock>
+            <TextBlock Style="{StaticResource HelpBody}">
+                Press <Bold>LB</Bold> to enter <Bold>Edit mode</Bold>. Move along the ground with the left stick and lower or raise the selection with LT or RT.
+                The right stick controls yaw and pitch. Tap the D-pad left or right to roll, or up or down to scale uniformly.
+                Rotation follows the Local toggle. The toolbar's snap settings apply, and groups rotate and scale around the last actor selected.
+            </TextBlock>
+            <TextBlock Style="{StaticResource HelpBody}">
+                Press <Bold>LB</Bold> again to keep the edit as one undo step, or press <Bold>B</Bold> to cancel.
+                With <Bold>Hold to edit</Bold> enabled in Controller Bindings, hold LB while editing and release it to keep the changes.
+                Center the sticks and release the triggers to fly again.
+            </TextBlock>
+
             <TextBlock Style="{StaticResource HelpHeading}" Text="Actor Visibility"/>
             <TextBlock Style="{StaticResource HelpBody}">
                 In the World Outliner, when sorting by Groups, you may toggle the visibility of actors in each group on or off. Note that some groups are hidden by default!

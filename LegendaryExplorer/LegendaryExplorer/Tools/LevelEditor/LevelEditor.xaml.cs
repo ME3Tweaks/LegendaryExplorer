@@ -229,6 +229,14 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         if (!IsBakePreview) LoadRecentSets();
 
         SceneViewer.Context = RenderContext;
+        var gamepad = new CameraGamepad();
+        RenderContext.ReadGamepad = () => IsActive && SceneViewer.IsKeyboardFocusWithin && !IsBusy && !loadingBakePreview
+            ? gamepad.Poll() : null;
+        RenderContext.CanTransformWithGamepad = () => CanMutateScene;
+        RenderContext.RunGamepadCommand = RunGamepadCommand;
+        RenderContext.Bindings = new GamepadBindings(Settings.LevelEditor_GamepadBindings);
+        Settings.StaticPropertyChanged += ControllerSettingsChanged;
+        Closed += (_, _) => Settings.StaticPropertyChanged -= ControllerSettingsChanged;
         UndoHistory.PropertyChanged += UndoHistory_PropertyChanged;
         //(an undone paste a dropped step held may have been the last user of its copied actor)
         UndoHistory.Dropped += ReleaseUnused;
@@ -264,7 +272,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void UpdateScene(object sender, float e)
     {
-
+        string hint = RenderContext.GamepadHint ?? "";
+        if (hint == GamepadHelp.Text && (hint.Length == 0 || GamepadMode.Text == RenderContext.GamepadHeading)) return;
+        GamepadOverlay.Visibility = hint.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        GamepadMode.Text = RenderContext.GamepadHeading;
+        GamepadHelp.Text = hint;
     }
 
     private void RenderScene(object sender, EventArgs e)
@@ -1131,6 +1143,34 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     #endregion
 
+    private void RunGamepadCommand(GamepadAction action)
+    {
+        ICommand command = action switch
+        {
+            GamepadAction.Focus => FocusSelectedCommand,
+            GamepadAction.SelectionForward => SelectionForwardCommand,
+            GamepadAction.SelectionBack => SelectionBackCommand,
+            GamepadAction.Redo => RedoCommand,
+            GamepadAction.Undo => UndoCommand,
+            _ => null
+        };
+        if (command?.CanExecute(null) == true) command.Execute(null);
+    }
+
+    private void ControllerSettingsChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Settings.LevelEditor_GamepadBindings))
+            RenderContext.Bindings = new GamepadBindings(Settings.LevelEditor_GamepadBindings);
+    }
+
+    private void ControllerBindings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ControllerBindingsWindow(RenderContext.Bindings) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            Settings.LevelEditor_GamepadBindings = dialog.Bindings.Save();
+        SceneViewer.Focus();
+    }
+
     private LevelEditorHelpWindow helpWindow;
 
     private void Help_Click(object sender, RoutedEventArgs e)
@@ -1233,7 +1273,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         string target = changes.Count == 1 ? changes[0].Actor.HistoryName
             : $"{changes.Count} actors [{ActorProxy.HistoryLevels(changes.Select(change => change.Actor))}]";
         var axis = widget.CurrentAxis;
-        string description = widget.Mode switch
+        string description = widget.IsGamepadDrag ? $"Transform {target}" : widget.Mode switch
         {
             EWidgetMode.Translate when axis is EWidgetAxis.XY or EWidgetAxis.YZ or EWidgetAxis.XZ => $"Move {target} in the {axis} plane",
             EWidgetMode.Translate => axis == EWidgetAxis.None ? $"Move {target}" : $"Move {target} along {axis}",

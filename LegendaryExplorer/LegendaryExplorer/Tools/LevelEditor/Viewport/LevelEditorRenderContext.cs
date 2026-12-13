@@ -35,7 +35,7 @@ public enum SelectionAction
     Add
 }
 
-public class LevelEditorRenderContext : MeshRenderContext
+public partial class LevelEditorRenderContext : MeshRenderContext
 {
     public event Action<ActorProxy, SelectionAction> ActorPicked;
     /// <summary>An actor was right-clicked (not dragged) in the viewport, after it was selected</summary>
@@ -127,6 +127,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     /// </summary>
     public void SetSelection(IEnumerable<ActorProxy> actors)
     {
+        if (TransformWidget.IsGamepadDrag) EndDrag(DragEndReason.Cancelled);
         //(read before it's cleared, in case it's a query of the selection itself)
         var next = actors?.Where(a => a is not null).Distinct().ToArray() ?? [];
         selectedActors.Clear();
@@ -431,10 +432,10 @@ public class LevelEditorRenderContext : MeshRenderContext
     const int HitTestSize = 3;
     private ModifierKeys? clickModifiers;
 
-    /// <summary>Whether a widget, light handle or spline tangent drag, or a terrain stroke, owns the mouse. Drags belong to the left button</summary>
+    /// <summary>Whether a transform, light handle, spline tangent or terrain stroke is in progress, including controller transforms.</summary>
     public bool IsDragging => TransformWidget.IsDragging || LightGizmo.IsDragging || SplineGizmo.IsDragging || TerrainSculpt?.IsStroking == true;
 
-    public override bool HoldsMouseCapture => IsDragging || base.HoldsMouseCapture;
+    public override bool HoldsMouseCapture => (IsDragging && !TransformWidget.IsGamepadDrag) || base.HoldsMouseCapture;
 
     //an Alt+drag's Alt is often released after the mouse, and its release mustn't then open the window's menu
     private bool altReleaseOwed;
@@ -442,12 +443,13 @@ public class LevelEditorRenderContext : MeshRenderContext
     public override bool ClaimsAltKeys => IsDragging || altReleaseOwed;
 
     /// <summary>
-    /// The copy cursor during an Alt+drag of the widget, and while Alt alone is held over an axis it could start one on; a crosshair while placing or sculpting
+    /// Hide the pointer for controller input. Mouse tools use a copy cursor for Alt+drag and a crosshair for placement and sculpting.
     /// </summary>
     public override Cursor ViewportCursor
     {
         get
         {
+            if (usingGamepad) return Cursors.None;
             if (TransformWidget.IsDuplicateDrag) return CopyCursor;
             if (PlaceAt is not null || TerrainSculpt is not null) return Cursors.Cross;
             return !IsDragging && TransformWidget.CurrentAxis is not EWidgetAxis.None && TransformWidget.CanDuplicateDrag
@@ -479,7 +481,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     public void EndDrag(DragEndReason reason)
     {
         if (!IsDragging) return;
-        if (reason is DragEndReason.Cancelled) swallowedReleases.Add(MouseButtons.Left);
+        if (reason is DragEndReason.Cancelled && !TransformWidget.IsGamepadDrag) swallowedReleases.Add(MouseButtons.Left);
         TransformWidget.EndDrag(reason);
         LightGizmo.EndDrag(reason);
         SplineGizmo.EndDrag(reason);
@@ -497,6 +499,7 @@ public class LevelEditorRenderContext : MeshRenderContext
             clickModifiers = null;
         }
         if (swallowedReleases.Remove(button)) return true;
+        if (TransformWidget.IsGamepadDrag) return true;
         if (IsDragging)
         {
             //only the drag's own button completes it
@@ -517,12 +520,7 @@ public class LevelEditorRenderContext : MeshRenderContext
 
             TransformWidget.CurrentAxis = EWidgetAxis.None;
             if (button is MouseButtons.Left && EditSplineConnection(selected, modifiers)) return true;
-            ActorProxy picked = selected switch
-            {
-                ActorProxy actor => actor,
-                SplinePointHitProxy point => point.Point,
-                _ => null
-            };
+            ActorProxy picked = HitActor(selected);
             if (picked is not null)
             {
                 if (button is MouseButtons.Right)
@@ -555,6 +553,7 @@ public class LevelEditorRenderContext : MeshRenderContext
     /// <summary>Starts a viewport click, retaining Ctrl/Shift even if released before the mouse button.</summary>
     public bool MouseDown(MouseButtons button, int x, int y, ModifierKeys modifiers)
     {
+        ResetGamepad();
         //the press hit-tests for itself, and a hover read later mustn't change what it picked
         pendingHover = null;
         //a new press supersedes a release that never arrived
@@ -617,6 +616,7 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public override bool KeyDown(Key key)
     {
+        ShowMouseCursor();
         if (IsDragging)
         {
             if (key is Key.Escape)
@@ -652,6 +652,7 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public override bool LostKeyboardFocus()
     {
+        ResetGamepad();
         EndDrag(DragEndReason.Cancelled);
         altReleaseOwed = false;
         return base.LostKeyboardFocus();
@@ -672,6 +673,8 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public override bool MouseMove(int x, int y)
     {
+        ShowMouseCursor();
+        if (TransformWidget.IsGamepadDrag) return true;
         TerrainSculpt?.MoveCursor((x, y));
         if (IsDragging)
         {
@@ -723,7 +726,14 @@ public class LevelEditorRenderContext : MeshRenderContext
         }
     }
 
-    private IHitProxy GetHitProxy(int x, int y)
+    private static ActorProxy HitActor(IHitProxy hit) => hit switch
+    {
+        ActorProxy actor => actor,
+        SplinePointHitProxy point => point.Point,
+        _ => null
+    };
+
+    private IHitProxy GetHitProxy(int x, int y, bool actorsOnly = false)
     {
         int minX = Math.Max(x - HitTestSize, 0);
         int maxX = Math.Min(x + HitTestSize, Width - 1);
@@ -734,11 +744,16 @@ public class LevelEditorRenderContext : MeshRenderContext
 
         var indexes = MemoryMarshal.Cast<SharpDX.Color, int>(hitData);
 
+        // Prefer the actor under the reticle. Fall back to the normal pick radius for thin edges and handles.
+        if (actorsOnly && HitProxies.TryGetAt(indexes[(y - minY) * (maxX - minX + 1) + x - minX], out var center)
+            && HitActor(center) is not null && IsHitProxyVisible(center)) return center;
+
         IHitProxy selected = null;
 
         for (int i = 0; i < indexes.Length; i += 1)
         {
             if (HitProxies.TryGetAt(indexes[i], out IHitProxy hitProxy)
+                && (!actorsOnly || HitActor(hitProxy) is not null)
                 && IsHitProxyVisible(hitProxy)
                 && (selected is null || selected.HitPriority < hitProxy.HitPriority))
             {
@@ -850,6 +865,7 @@ public class LevelEditorRenderContext : MeshRenderContext
 
     public void UnloadLevel()
     {
+        ResetGamepad();
         actorViews = null;
         decalReceivers = null;
         TextureCache.Clear();
