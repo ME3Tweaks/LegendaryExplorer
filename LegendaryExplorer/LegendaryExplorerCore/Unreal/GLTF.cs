@@ -203,9 +203,9 @@ namespace LegendaryExplorerCore.Unreal
 
         private static IntermediateMesh ToIntermediateMesh(StaticMesh mesh, MaterialExportLevel materialSetting)
         {
-            if (mesh.Export.Game == MEGame.ME1 || mesh.Export.Game == MEGame.ME2 || mesh.Export.Game == MEGame.UDK)
+            if (mesh.Export.Game == MEGame.UDK)
             {
-                throw new NotImplementedException("Exporting static meshes from OT1, OT2, or UDK is not implemented.");
+                throw new NotImplementedException("Exporting static meshes from UDK is not implemented.");
             }
             var intermediateMesh = new IntermediateMesh()
             {
@@ -329,7 +329,8 @@ namespace LegendaryExplorerCore.Unreal
                     MaterialIndex = materialMapping.IndexOf(element.Material)
                 };
 
-                // TODO other code comments indicate that sometimes the index buffer is not present and we need to look at the kdops data for the triangles
+                // other code comments indicate that sometimes the index buffer is not present and we need to look at the kdops data for the triangles,
+                // however, no mesh in any of the three games or the remaster actually does this
                 for (int i = (int)element.FirstIndex; i < element.FirstIndex + element.NumTriangles * 3; i += 3)
                 {
                     intermediateSection.Triangles.Add(new IntermediateTriangle()
@@ -364,20 +365,24 @@ namespace LegendaryExplorerCore.Unreal
                     {
                         material = EntryImporter.ResolveImport(imp, new PackageCache());
                     }
-                    MaterialHelper.FindBestDiffAndNormForMaterial(material as ExportEntry, out var diff, out var norm);
-                    if (diff != null)
+                    // A failed import resolution leaves us with null; the mesh still exports with an unnamed material slot
+                    if (material is ExportEntry matExport)
                     {
-                        intermediateMat.DiffTexture = new Texture2D(diff);
-                    }
-                    if (norm != null)
-                    {
-                        intermediateMat.NormalTexture = new Texture2D(norm);
-                    }
-                    var baseMat = (material as ExportEntry).GetBaseMaterial();
-                    var twoSidedProp = baseMat?.GetProperty<BoolProperty>("TwoSided");
-                    if (twoSidedProp != null && twoSidedProp.Value)
-                    {
-                        intermediateMat.TwoSided = true;
+                        MaterialHelper.FindBestDiffAndNormForMaterial(matExport, out var diff, out var norm);
+                        if (diff != null)
+                        {
+                            intermediateMat.DiffTexture = new Texture2D(diff);
+                        }
+                        if (norm != null)
+                        {
+                            intermediateMat.NormalTexture = new Texture2D(norm);
+                        }
+                        var baseMat = matExport.GetBaseMaterial();
+                        var twoSidedProp = baseMat?.GetProperty<BoolProperty>("TwoSided");
+                        if (twoSidedProp != null && twoSidedProp.Value)
+                        {
+                            intermediateMat.TwoSided = true;
+                        }
                     }
                 }
             }
@@ -386,9 +391,9 @@ namespace LegendaryExplorerCore.Unreal
 
         private static IntermediateMesh ToIntermediateMesh(SkeletalMesh mesh, MaterialExportLevel materialSetting, ExportEntry[] overrideMaterials = null)
         {
-            if (mesh.Export.Game == MEGame.ME1 || mesh.Export.Game == MEGame.UDK)
+            if (mesh.Export.Game == MEGame.UDK)
             {
-                throw new NotImplementedException("Exporting skeletal meshes from OT1 or UDK is not implemented.");
+                throw new NotImplementedException("Exporting skeletal meshes from UDK is not implemented.");
             }
             overrideMaterials ??= [];
             var intermediateMesh = new IntermediateMesh()
@@ -492,31 +497,65 @@ namespace LegendaryExplorerCore.Unreal
 
             List<IntermediateVertex> vertices = [];
 
-            for (int i = 0; i < lod.VertexBufferGPUSkin.VertexData.Length; i++)
+            if (lod.ME1VertexBufferGPUSkin is not null)
             {
-                var originalVertex = lod.VertexBufferGPUSkin.VertexData[i];
-                // we need to find the chunk containing this vertex
-                var chunk = lod.Chunks.Last(x => x.BaseVertexIndex <= i);
-                List<(int influenceBone, float weight)> influences = [];
-                for (int j = 0; j < 4; j++)
+                // ME1 stores skinning vertices in a different layout: SoftSkinVertex carries an explicit binormal
+                // and full-precision UVs, and there is no GPUSkinVertex array at all
+                for (int i = 0; i < lod.ME1VertexBufferGPUSkin.Length; i++)
                 {
-                    var bone = chunk.BoneMap[originalVertex.InfluenceBones[j]];
-                    var weight = originalVertex.InfluenceWeights[j] * weightUnpackScale;
-                    if (weight > 0)
+                    var originalVertex = lod.ME1VertexBufferGPUSkin[i];
+                    // we need to find the chunk containing this vertex
+                    var chunk = lod.Chunks.Last(x => x.BaseVertexIndex <= i);
+                    List<(int influenceBone, float weight)> influences = [];
+                    for (int j = 0; j < 4; j++)
                     {
-                        influences.Add((bone, weight));
+                        var bone = chunk.BoneMap[originalVertex.InfluenceBones[j]];
+                        var weight = originalVertex.InfluenceWeights[j] * weightUnpackScale;
+                        if (weight > 0)
+                        {
+                            influences.Add((bone, weight));
+                        }
                     }
+                    vertices.Add(new IntermediateVertex()
+                    {
+                        Position = originalVertex.Position,
+                        Normal = (Vector3)originalVertex.TangentZ,
+                        Tangent = (Vector3)originalVertex.TangentX,
+                        OriginalIndex = i,
+                        UVs = [originalVertex.UV],
+                        Influences = influences,
+                        BiTangentDirection = originalVertex.TangentZ.W / 127.5f - 1
+                    });
                 }
-                vertices.Add(new IntermediateVertex()
+            }
+            else
+            {
+                for (int i = 0; i < lod.VertexBufferGPUSkin.VertexData.Length; i++)
                 {
-                    Position = originalVertex.Position,
-                    Normal = (Vector3)originalVertex.TangentZ,
-                    Tangent = (Vector3)originalVertex.TangentX,
-                    OriginalIndex = i,
-                    UVs = [originalVertex.UV],
-                    Influences = influences,
-                    BiTangentDirection = originalVertex.TangentZ.W / 127.5f - 1
-                });
+                    var originalVertex = lod.VertexBufferGPUSkin.VertexData[i];
+                    // we need to find the chunk containing this vertex
+                    var chunk = lod.Chunks.Last(x => x.BaseVertexIndex <= i);
+                    List<(int influenceBone, float weight)> influences = [];
+                    for (int j = 0; j < 4; j++)
+                    {
+                        var bone = chunk.BoneMap[originalVertex.InfluenceBones[j]];
+                        var weight = originalVertex.InfluenceWeights[j] * weightUnpackScale;
+                        if (weight > 0)
+                        {
+                            influences.Add((bone, weight));
+                        }
+                    }
+                    vertices.Add(new IntermediateVertex()
+                    {
+                        Position = originalVertex.Position,
+                        Normal = (Vector3)originalVertex.TangentZ,
+                        Tangent = (Vector3)originalVertex.TangentX,
+                        OriginalIndex = i,
+                        UVs = [originalVertex.UV],
+                        Influences = influences,
+                        BiTangentDirection = originalVertex.TangentZ.W / 127.5f - 1
+                    });
+                }
             }
 
             for (var sectionIndex = 0; sectionIndex < lod.Sections.Length; sectionIndex++)
@@ -2084,9 +2123,9 @@ namespace LegendaryExplorerCore.Unreal
 
         private static ExportEntry ToStaticMesh(IntermediateMesh intermediateMesh, IMEPackage package, ExportEntry existingEntry)
         {
-            if (package.Game == MEGame.ME1 || package.Game == MEGame.ME2 || package.Game == MEGame.UDK)
+            if (package.Game == MEGame.UDK)
             {
-                throw new NotImplementedException("Importing static meshes to OT1, OT2, or UDK is not implemented.");
+                throw new NotImplementedException("Importing static meshes to UDK is not implemented.");
             }
             var staticMesh = new StaticMesh
             {
@@ -2107,7 +2146,16 @@ namespace LegendaryExplorerCore.Unreal
                                                         (ushort)intermediateMesh.LODs[0].Sections[elIdx].MaterialIndex);
             }
 
-            staticMesh.kDOPTreeME3UDKLE = KDOPTreeBuilder.ToCompact(tris, staticMesh.LODModels[0].PositionVertexBuffer.VertexData);
+            if (package.Game < MEGame.ME3)
+            {
+                // ME1 and ME2 use the full-precision kDOPTree format instead of the compact ME3+ one.
+                // UDK throws above.
+                staticMesh.kDOPTreeME1ME2 = KDOPTreeBuilder.ToFullTree(tris, staticMesh.LODModels[0].PositionVertexBuffer.VertexData);
+            }
+            else
+            {
+                staticMesh.kDOPTreeME3UDKLE = KDOPTreeBuilder.ToCompact(tris, staticMesh.LODModels[0].PositionVertexBuffer.VertexData);
+            }
 
             StaticMeshRenderData GetLod(IntermediateLOD intermediateLod)
             {
@@ -2115,7 +2163,9 @@ namespace LegendaryExplorerCore.Unreal
                 {
                     Edges = [],
                     RawTriangles = [],
-                    ColorVertexBuffer = new ColorVertexBuffer(),
+                    // ME1/ME2 store vertex color per-vertex in the vertex buffer itself; a color vertex buffer
+                    // with no data in it would blow up the merge step in the serializer on save
+                    ColorVertexBuffer = package.Game < MEGame.ME3 ? null : new ColorVertexBuffer(),
                     ShadowTriangleDoubleSided = [],
                     WireframeIndexBuffer = [],
                     NumVertices = (uint)intermediateLod.Sections[0].Vertices.Count,
@@ -2124,6 +2174,8 @@ namespace LegendaryExplorerCore.Unreal
                         Stride = 4,
                         VertexData = []
                     },
+                    // required by ME1, ignored by newer games
+                    xmlFile = []
                 };
 
                 var intermediateVerts = intermediateLod.Sections[0].Vertices;
@@ -2151,6 +2203,8 @@ namespace LegendaryExplorerCore.Unreal
                         {
                             TangentX = (PackedNormal)x.Tangent.Value,
                             TangentZ = new PackedNormal(packedNorm.X, packedNorm.Y, packedNorm.Z, normalW),
+                            // required for ME1/ME2, where the color is serialized per-vertex; ignored by newer games
+                            Color = new SharpDX.Color(0, 0, 0, 0),
                             HalfPrecisionUVs = [..x.UVs.Select(uv => (Vector2DHalf)uv)]
                         };
                     })]
@@ -2233,9 +2287,9 @@ namespace LegendaryExplorerCore.Unreal
 
         private static ExportEntry ToSkeletalMesh(IntermediateMesh intermediateMesh, IMEPackage package, ExportEntry existingEntry)
         {
-            if (package.Game == MEGame.ME1 || package.Game == MEGame.UDK)
+            if (package.Game == MEGame.UDK)
             {
-                throw new NotImplementedException("Importing skeletal meshes to OT1 or UDK is not implemented.");
+                throw new NotImplementedException("Importing skeletal meshes to UDK is not implemented.");
             }
             var meshBin = SkeletalMesh.Create();
             SetupSkeleton(intermediateMesh.Skeleton, meshBin);

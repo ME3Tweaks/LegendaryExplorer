@@ -1,6 +1,7 @@
 ﻿using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,22 +15,30 @@ namespace LegendaryExplorerCore.Helpers
         public static ArrayProperty<StructProperty> GetLodInfoForSkeletalMesh(SkeletalMesh mesh, MEGame game)
         {
             ArrayProperty<StructProperty> lodInfoProp = new("LODInfo");
+            // The TriangleSorting field does not exist in the SkeletalMeshLODInfo struct of ME1/ME2;
+            // the enum it refers to isn't even defined in those games
+            bool hasTriangleSorting = GlobalUnrealObjectInfo.IsValidEnum(game, "TriangleSortOption");
 
             for (int i = 0; i < mesh.LODModels.Length; i++)
             {
                 var currentLod = mesh.LODModels[i];
                 var displayFactorProp = new FloatProperty(DisplayFactors[Math.Min(i, DisplayFactors.Length - 1)], "DisplayFactor");
                 var bEnableShadowCastingProp = new ArrayProperty<BoolProperty>(Enumerable.Repeat(new BoolProperty(true), mesh.Materials.Length), "bEnableShadowCasting");
-                var TriangleSortingProp = new ArrayProperty<EnumProperty>(Enumerable.Repeat(new EnumProperty("TRISORT_None", "TriangleSortOption", game), mesh.Materials.Length), "TriangleSorting");
 
                 var LODMaterialMapProp = new ArrayProperty<IntProperty>(Enumerable.Range(0, mesh.Materials.Length).Select(x => new IntProperty(x)), "LODMaterialMap");
 
-                var lodInfo = new StructProperty("SkeletalMeshLODInfo", false,
+                var lodInfoProps = new List<Property>
+                {
                     displayFactorProp,
                     new FloatProperty(0.2f, "LODHysteresis"),
                     LODMaterialMapProp,
-                    bEnableShadowCastingProp,
-                    TriangleSortingProp);
+                    bEnableShadowCastingProp
+                };
+                if (hasTriangleSorting)
+                {
+                    lodInfoProps.Add(new ArrayProperty<EnumProperty>(Enumerable.Repeat(new EnumProperty("TRISORT_None", "TriangleSortOption", game), mesh.Materials.Length), "TriangleSorting"));
+                }
+                var lodInfo = new StructProperty("SkeletalMeshLODInfo", false, [.. lodInfoProps]);
                 lodInfoProp.Add(lodInfo);
             }
             return lodInfoProp;

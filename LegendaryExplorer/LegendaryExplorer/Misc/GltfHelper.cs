@@ -17,35 +17,19 @@ namespace LegendaryExplorer.Misc
     /// </summary>
     public static class GltfHelper
     {
-        public static bool CanExportMeshToGltf(WPFBase owningWindow, IMEPackage package, IEntry selectedEntry)
-        {
-            // TODO is the selectedEntry a valid type?
-            // are experiments enabled?
-            return true;
-        }
         public static void ExportMeshToGltf(WPFBase owningWindow, MeshRenderer meshRenderer, IMEPackage package, IEntry selectedEntry, GLTF.MaterialExportLevel materialExportLevel = GLTF.MaterialExportLevel.NameOnly)
         {
             if (package == null)
             {
                 return;
             }
-            if (package.Game == MEGame.ME1)
-            {
-                ShowError("This experiment does not yet support OT1; if you must do this, port it to another game first");
-                return;
-            }
             if (package.Game == MEGame.UDK)
             {
-                ShowError("This experiment does not support UDK files;");
+                ShowError("The GLtf exported does not support UDK files;");
                 return;
             }
             if (FilterSelectedItem(selectedEntry, ["SkeletalMesh", "StaticMesh", "SkeletalMeshComponent", "BioPawn", "SFXStuntActor", "SkeletalMeshActor"], out var export))
             {
-                if (export.ClassName == "StaticMesh" && !(package.Game.IsGame3() || package.Game.IsLEGame()))
-                {
-                    ShowError("This experiment does not yet support OT1 or OT2 for static meshes.");
-                    return;
-                }
                 var d = new SaveFileDialog { Filter = "glTF binary|*.glb|glTF|*.glTF", FileName = $"{selectedEntry.ObjectName.Instanced}.glb" };
                 if (d.ShowDialog() == true)
                 {
@@ -91,13 +75,10 @@ namespace LegendaryExplorer.Misc
             {
                 return;
             }
-            if (window.Pcc.Game == MEGame.ME1)
-            {
-                ShowError("This experiment does not yet support OT1; if you must do this, import it into another game and port it to OT1");
-            }
             if (window.Pcc.Game == MEGame.UDK)
             {
-                ShowError("This experiment does not support UDK files;");
+                ShowError("The GLtf importer does not support UDK files;");
+                return;
             }
             if (GetGltfFromFile(out var gltf, out string _))
             {
@@ -154,13 +135,10 @@ namespace LegendaryExplorer.Misc
             {
                 return;
             }
-            if (window.Pcc.Game == MEGame.ME1)
-            {
-                ShowError("This experiment does not yet support OT1; if you must do this, import it into another game and port it to OT1");
-            }
             if (window.Pcc.Game == MEGame.UDK)
             {
-                ShowError("This experiment does not support UDK files;");
+                ShowError("The GLtf importer does not support UDK files;");
+                return;
             }
             if (GetGltfFromFile(out var gltf, out string _))
             {
