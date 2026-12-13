@@ -135,8 +135,8 @@ public partial class MeshRenderContext
 
         var props = textureCubeExport.GetProperties();
         var faceTextures = new Fixed6<LECTexture2D>();
-        Span<string> facePropNames = ["FacePosX", "FaceNegX", "FacePosY", "FaceNegY", "FacePosZ", "FaceNegZ"];
-        for (int i = 0; i < 6; i++)
+        var facePropNames = RenderContextExtensions.CubemapFaceProperties;
+        for (int i = 0; i < facePropNames.Length; i++)
         {
             ObjectProperty faceProp = props.GetProp<ObjectProperty>(facePropNames[i]);
             if (faceProp is null)
@@ -145,35 +145,8 @@ public partial class MeshRenderContext
             }
             faceTextures[i] = new(faceProp.ResolveToExport(textureCubeExport.FileRef, packageCache));
         }
-        var pixelData = new Fixed6<byte[]>();
-
-        var format = (Format)LegendaryExplorerCore.Textures.TexConverter.GetDXGIFormatForPixelFormat(
-            LegendaryExplorerCore.Textures.Image.getPixelFormatType(faceTextures[0].Export.GetProperty<EnumProperty>("Format").Value.Name));
-        // D3D requires equal faces, but cooked faces can differ (LE2's Bch_OCEAN_CUBEA has one 256px face).
-        int size = faceTextures[0].Mips
-            .Where(mip => mip.storageType != StorageTypes.empty && mip.width > 0 && mip.width == mip.height)
-            .Select(mip => mip.width)
-            .OrderByDescending(width => width)
-            .FirstOrDefault(width => Enumerable.Range(0, 6).All(i => faceTextures[i].Mips
-                .Any(mip => mip.storageType != StorageTypes.empty && mip.width == width && mip.height == width)));
-        if (size == 0)
-        {
-            throw new InvalidDataException($"Cubemap {textureCubeExport.InstancedFullPath} has no square mip size shared by all six faces.");
-        }
-        for (int i = 0; i < 6; i++)
-        {
-            var faceFormat = (Format)LegendaryExplorerCore.Textures.TexConverter.GetDXGIFormatForPixelFormat(
-                LegendaryExplorerCore.Textures.Image.getPixelFormatType(faceTextures[i].Export.GetProperty<EnumProperty>("Format").Value.Name));
-            if (faceFormat != format)
-            {
-                throw new InvalidDataException($"Cubemap {textureCubeExport.InstancedFullPath} has inconsistent face formats.");
-            }
-            var mip = faceTextures[i].Mips.First(mip => mip.storageType != StorageTypes.empty && mip.width == size && mip.height == size);
-            pixelData[i] = this.ReadTextureData(mip);
-        }
-        var srgbFormats = faceTextures[0].SRGB ? RenderContextExtensions.GetSRGBFormats(format) : null;
-        uint textureSize = (uint)(format.IsCompressed() ? Math.Max(4, size) : size);
-        Texture2D texture = this.LoadTextureCube(textureSize, format, pixelData, srgbFormats?.Typeless);
-        return new LoadedTexture(texture, srgbFormats?.UNorm ?? format, srgbFormats?.SRGB);
+        var (texture, linearFormat, srgbFormat) = this.LoadUnrealCubemapFaces(
+            faceTextures, textureCubeExport.InstancedFullPath, useSrgbViews: true);
+        return new LoadedTexture(texture, linearFormat, srgbFormat);
     }
 }

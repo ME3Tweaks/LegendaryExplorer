@@ -197,7 +197,7 @@ public sealed partial class SplineActorProxy
             retainedCopy = copy.RetainForHistory();
         }
 
-        public string Description => "Duplicate spline point";
+        public string Description => $"Duplicate as {copy.HistoryName}";
         public bool IsOrphaned => before.Any(s => s.Point.IsOrphaned);
         public IReadOnlyCollection<ActorId> Subjects => before.Select(s => s.Point.Id).ToArray();
         public IEnumerable<AssetReference> Assets => TopologyState.AssetsOf(before.Concat(after));

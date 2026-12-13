@@ -136,11 +136,11 @@ public sealed class TerrainAlphaEdit(int numVerticesX, int[] maps, int[] indices
 }
 
 /// <summary>A stroke of the layer brush, undone and redone on the terrain's view</summary>
-public sealed class TerrainPaintAction(TerrainProxy terrain, TerrainAlphaEdit edit) : IUndoAction
+public sealed class TerrainPaintAction(TerrainProxy terrain, TerrainAlphaEdit edit, int layer) : IUndoAction
 {
     private readonly ActorRef actor = new(terrain);
 
-    public string Description => "Paint terrain layer";
+    public string Description { get; } = $"Paint layer {layer} on {terrain.HistoryName}";
     public IEnumerable<AssetReference> Assets => [];
 
     public void Undo() => ((TerrainProxy)actor.View).ApplyAlphaEdit(edit, after: false);

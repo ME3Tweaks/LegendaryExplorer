@@ -120,7 +120,7 @@ public partial class LevelEditor
     private MaterialTarget TargetOf(MeshMaterialSlot slot)
     {
         var mesh = slot.Mesh;
-        return new(mesh.Actor, slot.Material, $"slot {slot.Index} of {mesh.Actor.ActorName}", "Material",
+        return new(mesh.Actor, slot.Material, $"slot {slot.Index} of {mesh.HistoryName}", "Material",
             mesh.NewMaterialUsage,
             material =>
             {
@@ -131,7 +131,7 @@ public partial class LevelEditor
     private MaterialTarget TargetOf(SplineMaterialSlot slot)
     {
         var point = slot.Point;
-        return new(point, slot.Material, $"DeformMeshMaterials slot {slot.Index} of {point.ActorName}", "Material",
+        return new(point, slot.Material, $"DeformMeshMaterials slot {slot.Index} of {point.HistoryName}", "Material",
             point.SplineMeshComps.Any(c => c.HasStaticLighting) ? ["bUsedWithSplineMeshes", "bUsedWithStaticLighting"] : ["bUsedWithSplineMeshes"],
             material =>
             {
@@ -150,7 +150,7 @@ public partial class LevelEditor
     }
 
     private MaterialTarget TargetOf(DecalActorProxy actor, EditableDecal decal) =>
-        new(actor, decal.Settings.Material, $"{actor.ActorName}'s DecalMaterial", "DecalMaterial", [],
+        new(actor, decal.Settings.Material, $"DecalMaterial on {actor.HistoryName}", "DecalMaterial", [],
             material =>
             {
                 if (decal.SetMaterial(material) is { } problem) MessageBox.Show(this, problem, "DecalMaterial");
@@ -207,7 +207,7 @@ public partial class LevelEditor
     {
         if (MaterialToolRefused(target, needsMaterial: true, "Edit material")) return;
         var cache = RenderContext.PackageCache;
-        StartMaterialSession(target, $"Edit {target.Current.Name}", workspace =>
+        StartMaterialSession(target, $"Edit material {target.Current.Name} on {target.Actor.HistoryName}", workspace =>
         {
             var opened = workspace.ToEdit(Committed(target, workspace, cache), cache, out var original);
             if (!MaterialGraphDocument.Supports(opened))

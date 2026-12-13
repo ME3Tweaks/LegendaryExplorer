@@ -413,7 +413,7 @@ internal sealed class MaterialExpressionCustom : MaterialExpression
         {
             string normalized = value ?? "";
             if (normalized == Code) return;
-            Edit(() => Node.Properties.AddOrReplaceProp(new StrProperty(normalized, "Code")));
+            Edit(() => Node.Properties.AddOrReplaceProp(new StrProperty(normalized, "Code")), field: "Code");
         }
     }
 

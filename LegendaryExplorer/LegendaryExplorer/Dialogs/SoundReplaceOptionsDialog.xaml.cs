@@ -69,6 +69,7 @@ namespace LegendaryExplorer.Dialogs
         public SoundReplaceOptionsDialog(Window w, bool showUpdateEvents = true, MEGame game = MEGame.LE3, string destAFCFile = null) : this(showUpdateEvents, game, destAFCFile)
         {
             Owner = w;
+            Game_Combobox.IsEnabled = false;
         }
 
         public ICommand ConvertAudioCommand { get; private set; }
@@ -83,7 +84,7 @@ namespace LegendaryExplorer.Dialogs
             ChosenSettings = new WwiseConversionSettingsPackage
             {
                 TargetSamplerate = (int)SampleRate_Combobox.SelectedItem,
-                UpdateReferencedEvents = UpdateEvents_CheckBox.IsChecked.GetValueOrDefault(false),
+                UpdateReferencedEvents = ShowUpdateEventsCheckbox && UpdateEvents_CheckBox.IsChecked.GetValueOrDefault(false),
                 TargetGame = SelectedGame,
                 DestinationAFCFile = Path.GetFileNameWithoutExtension(AfcFileDest_TextBox.Text) // Just remove it so we don't have to deal with it
             };
@@ -91,7 +92,7 @@ namespace LegendaryExplorer.Dialogs
             Close();
         }
 
-        private bool CanReturnSettings() => SampleRate_Combobox.SelectedIndex >= 0 && !ShowDestAFCFile || !string.IsNullOrWhiteSpace(AfcFileDest_TextBox.Text);
+        private bool CanReturnSettings() => SampleRate_Combobox.SelectedIndex >= 0 && (!ShowDestAFCFile || !string.IsNullOrWhiteSpace(AfcFileDest_TextBox.Text));
 
         private void Cancel_Click(object sender, RoutedEventArgs e)
         {

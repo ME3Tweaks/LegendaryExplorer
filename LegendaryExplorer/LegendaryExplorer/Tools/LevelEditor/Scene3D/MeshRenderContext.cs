@@ -408,42 +408,38 @@ public partial class MeshRenderContext : RenderContext
             FPS = MathF.Round(frameDelta / fpsDelta);
         }
 
-        if (!Camera.FirstPerson || Camera.IsOrthographic)
+        GamepadInput? sample = GetCameraGamepadInput(timestep);
+        // Losing focus or unplugging the controller stops flight immediately. A centered stick still coasts.
+        if (!Camera.FirstPerson || Camera.IsOrthographic || (gamepadConnected && !sample.HasValue))
         {
             CameraVelocity = Vector3.Zero;
         }
+        gamepadConnected = sample.HasValue;
+        GamepadInput pad = sample.GetValueOrDefault();
+        float forward = Axis(KeyStates.W, KeyStates.S, pad.Move.Y);
+        float strafe = Axis(KeyStates.D, KeyStates.A, pad.Move.X);
+        float lift = Axis(KeyStates.E, KeyStates.Q, pad.Lift);
         if (Camera.IsOrthographic)
         {
             float panSpeed = Camera.OrthoWidth * 0.5f;
             var (right, up) = Camera.OrthoScreenAxes;
-            if (PressedKeys.HasFlag(KeyStates.W))
-                Camera.Position += up * timestep * panSpeed;
-            if (PressedKeys.HasFlag(KeyStates.S))
-                Camera.Position -= up * timestep * panSpeed;
-            if (PressedKeys.HasFlag(KeyStates.A))
-                Camera.Position -= right * timestep * panSpeed;
-            if (PressedKeys.HasFlag(KeyStates.D))
-                Camera.Position += right * timestep * panSpeed;
-            if (PressedKeys.HasFlag(KeyStates.Q))
-            {
-                Camera.OrthoWidth *= 1 + timestep;
-            }
-            if (PressedKeys.HasFlag(KeyStates.E))
-            {
-                Camera.OrthoWidth *= 1 - timestep;
-                Camera.OrthoWidth = MathF.Max(Camera.OrthoWidth, 1f);
-            }
+            if (forward != 0 || strafe != 0)
+                Camera.Position += (up * forward + right * strafe) * (timestep * panSpeed);
+            if (lift != 0)
+                Camera.OrthoWidth = MathF.Max(1f, Camera.OrthoWidth * (1 - lift * timestep));
         }
         else if (Camera.FirstPerson)
         {
-            Vector3 direction = Vector3.Zero;
-            if (PressedKeys.HasFlag(KeyStates.W)) direction += Camera.CameraForward;
-            if (PressedKeys.HasFlag(KeyStates.S)) direction -= Camera.CameraForward;
-            if (PressedKeys.HasFlag(KeyStates.A)) direction -= Camera.CameraRight;
-            if (PressedKeys.HasFlag(KeyStates.D)) direction += Camera.CameraRight;
-            if (PressedKeys.HasFlag(KeyStates.Q)) direction -= Vector3.UnitZ;
-            if (PressedKeys.HasFlag(KeyStates.E)) direction += Vector3.UnitZ;
-            Vector3 target = direction * (CameraSpeed * (PressedKeys.HasFlag(KeyStates.Shift) ? FastCameraMultiplier : 1));
+            if (pad.Look != Vector2.Zero)
+            {
+                Vector2 turn = pad.Look * (GamepadLookRadiansPerSecond * timestep);
+                RotateCamera(turn.X, turn.Y);
+            }
+            Vector3 direction = Vector3.UnitZ * lift;
+            if (forward != 0) direction += Camera.CameraForward * forward;
+            if (strafe != 0) direction += Camera.CameraRight * strafe;
+            bool fast = PressedKeys.HasFlag(KeyStates.Shift) || pad.Fast;
+            Vector3 target = direction * (CameraSpeed * (fast ? FastCameraMultiplier : 1));
 
             //UE3 steps dv/dt = Damping * (target - v) once a frame; this is its exact solution, so the easing doesn't depend on the frame rate
             float decay = MathF.Exp(-CameraVelocityDamping * timestep);

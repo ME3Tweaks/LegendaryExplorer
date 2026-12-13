@@ -18,8 +18,7 @@ using LegendaryExplorerCore.Gammtek.Extensions;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.Unreal;
-using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Sound.Wwise;
 using Microsoft.WindowsAPICodePack.Dialogs;
 
 namespace LegendaryExplorer.Tools.AudioLocalizer
@@ -89,29 +88,22 @@ namespace LegendaryExplorer.Tools.AudioLocalizer
             return exists && any;
         }
 
-        class Wwisestreaminfo
-        {
-            public string FileName;
-            public int Size;
-            public int Offset;
-        }
-
         private void Localize()
         {
             IsLocalizing = true;
             LocalizationTasks.ClearEx();
-            List<string> convNames = Conversations.Where(conv => conv.IsChecked).Select(conv => conv.FileName + conv.Conversation).ToList();
+            var selected = Conversations.Where(conv => conv.IsChecked).ToLookup(conv => conv.FilePath, conv => conv.Conversation);
             Task.Run(() =>
             {
                 string resultsBasePath = Path.Combine(LocalizedFilesPath, "AudioLocalizerResults");
-                Dictionary<string, Dictionary<string, Wwisestreaminfo>> infoDicts = GetLocalizationInfo();
-                foreach ((string langCode, Dictionary<string, Wwisestreaminfo> infoDict) in infoDicts)
+                Dictionary<string, WwiseLocalization> infoDicts = GetLocalizationInfo();
+                foreach ((string langCode, WwiseLocalization infoDict) in infoDicts)
                 {
                     string resultsdir = Path.Combine(resultsBasePath, langCode);
                     Directory.CreateDirectory(resultsdir);
-                    foreach (ConvoTask convoTask in Conversations.Where(conv => conv.IsChecked))
+                    foreach (var conversations in selected)
                     {
-                        using (IMEPackage pcc = MEPackageHandler.OpenMEPackage(convoTask.FilePath))
+                        using (IMEPackage pcc = MEPackageHandler.OpenMEPackage(conversations.Key, forceLoadFromDisk: true))
                         {
                             string fileName = Path.GetFileName(pcc.FilePath);
                             string localizedFileName = $"{fileName.Substring(0, fileName.LastIndexOf("LOC_") + 4)}{langCode}.pcc";
@@ -119,17 +111,7 @@ namespace LegendaryExplorer.Tools.AudioLocalizer
                             var task = new ListBoxTask($"Localizing {fileName} to {langCode}");
                             LocalizationTasks.Add(task);
                             
-                            foreach (ExportEntry wwisestream in pcc.Exports.Where(exp => exp.ClassName == "WwiseStream"))
-                            {
-                                string[] nameSections = wwisestream.ObjectName.Name.Split(',');
-                                if (nameSections.Length == 4 && convNames.Contains(fileName + nameSections[2]) && infoDict.TryGetValue(nameSections[3], out Wwisestreaminfo info))
-                                {
-                                    var wwiseStreamBinary = wwisestream.GetBinaryData<WwiseStream>();
-                                    wwiseStreamBinary.DataSize = info.Size;
-                                    wwiseStreamBinary.DataOffset = info.Offset;
-                                    wwisestream.WritePropertyAndBinary(new NameProperty(info.FileName, "Filename"), wwiseStreamBinary);
-                                }
-                            }
+                            infoDict.Apply(pcc, conversations);
                             pcc.Save(Path.Combine(resultsdir, localizedFileName));
                             task.Complete($"{localizedFileName} saved");
                         }
@@ -139,6 +121,12 @@ namespace LegendaryExplorer.Tools.AudioLocalizer
                 return resultsBasePath;
             }).ContinueWithOnUIThread(prevTask =>
             {
+                if (prevTask.IsFaulted)
+                {
+                    IsLocalizing = false;
+                    MessageBox.Show(prevTask.Exception.GetBaseException().Message, "Audio localization failed");
+                    return;
+                }
                 LocalizationTasks.Add(new ListBoxTask
                 {
                     Header = $"Localization complete! Files saved to:\n {prevTask.Result}",
@@ -150,7 +138,7 @@ namespace LegendaryExplorer.Tools.AudioLocalizer
             });
         }
 
-        private Dictionary<string, Dictionary<string, Wwisestreaminfo>> GetLocalizationInfo()
+        private Dictionary<string, WwiseLocalization> GetLocalizationInfo()
         {
             var task = new ListBoxTask("Searching for localized files");
             LocalizationTasks.Add(task);
@@ -170,33 +158,19 @@ namespace LegendaryExplorer.Tools.AudioLocalizer
 
             task.Complete($"Found {langFiles.Keys.Count} localization(s): {string.Join(", ", langFiles.Keys)}");
 
-            var infoDicts = new Dictionary<string, Dictionary<string, Wwisestreaminfo>>();
+            var infoDicts = new Dictionary<string, WwiseLocalization>();
 
             foreach ((string langCode, List<string> files) in langFiles)
             {
                 var langTask = new ListBoxTask($"Proccessing {langCode} files");
                 LocalizationTasks.Add(langTask);
 
-                var infoDict = new Dictionary<string, Wwisestreaminfo>();
+                var infoDict = new WwiseLocalization();
 
                 foreach (string file in files)
                 {
                     using var pcc = MEPackageHandler.OpenMEPackage(file);
-                    foreach (ExportEntry wwisestream in pcc.Exports.Where(exp => exp.ClassName == "WwiseStream"))
-                    {
-                        string[] nameSections = wwisestream.ObjectName.Name.Split(',');
-                        if (nameSections.Length == 4 && wwisestream.GetProperty<NameProperty>("Filename")?.Value is NameReference fileName)
-                        {
-                            var wsBin = wwisestream.GetBinaryData<WwiseStream>();
-                            //int pos = pcc.Game == MEGame.ME3 ? 4 : 12;
-                            infoDict[nameSections[3]] = new Wwisestreaminfo
-                            {
-                                FileName = fileName,
-                                Size = wsBin.DataSize,
-                                Offset = wsBin.DataOffset
-                            };
-                        }
-                    }
+                    infoDict.AddPackage(pcc);
                 }
 
                 infoDicts[langCode] = infoDict;

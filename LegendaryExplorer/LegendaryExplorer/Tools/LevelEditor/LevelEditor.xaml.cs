@@ -206,7 +206,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             if (OpenFiles.Count == 0) EndSculpting();
             RefreshCommandStates();
         };
-        RenderContext.SceneEditingChanged += RefreshCommandStates;
+        RenderContext.SceneEditingChanged += () =>
+        {
+            RefreshCommandStates();
+            if (!RenderContext.IsEditingScene && !_isApplyingUndoRedo) RefreshSelectionHistory();
+        };
 
         LoadCommands();
         InitializeComponent();
@@ -225,6 +229,14 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         if (!IsBakePreview) LoadRecentSets();
 
         SceneViewer.Context = RenderContext;
+        var gamepad = new CameraGamepad();
+        RenderContext.ReadGamepad = () => IsActive && SceneViewer.IsKeyboardFocusWithin && !IsBusy && !loadingBakePreview
+            ? gamepad.Poll() : null;
+        RenderContext.CanTransformWithGamepad = () => CanMutateScene;
+        RenderContext.RunGamepadCommand = RunGamepadCommand;
+        RenderContext.Bindings = new GamepadBindings(Settings.LevelEditor_GamepadBindings);
+        Settings.StaticPropertyChanged += ControllerSettingsChanged;
+        Closed += (_, _) => Settings.StaticPropertyChanged -= ControllerSettingsChanged;
         UndoHistory.PropertyChanged += UndoHistory_PropertyChanged;
         //(an undone paste a dropped step held may have been the last user of its copied actor)
         UndoHistory.Dropped += ReleaseUnused;
@@ -260,7 +272,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void UpdateScene(object sender, float e)
     {
-
+        string hint = RenderContext.GamepadHint ?? "";
+        if (hint == GamepadHelp.Text && (hint.Length == 0 || GamepadMode.Text == RenderContext.GamepadHeading)) return;
+        GamepadOverlay.Visibility = hint.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        GamepadMode.Text = RenderContext.GamepadHeading;
+        GamepadHelp.Text = hint;
     }
 
     private void RenderScene(object sender, EventArgs e)
@@ -761,15 +777,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     }
 
     //without focusing the camera, which would also throw off a drag that's moving the selection
-    void IActorEditorContext.Select(IReadOnlyList<ActorProxy> actors)
-    {
-        SetSelection(actors, focus: false);
-        if (RenderContext.PrimarySelectedActor is { } primary)
-        {
-            if (!ActorFilter(primary)) ActorFilter_TextBox.Clear();
-            RevealActorInOutliner(primary);
-        }
-    }
+    void IActorEditorContext.Select(IReadOnlyList<ActorProxy> actors) => ShowSelectionInOutliner(actors);
 
     //(leaving the Outliner's scroll and filter as they are)
     void IActorEditorContext.Deselect(IReadOnlyCollection<ActorProxy> actors) => RemoveFromSelection(actors);
@@ -921,8 +929,10 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             if (SelectedActor?.Export is { } export) OpenInPackageEditor(export);
         }, () => CanEditScene && PackageIsLoaded() && SelectedActor is { PackageEditorRefusal: null });
         OpenRecentSetCommand = new RelayCommand(obj => { if (obj is RecentFileSet set) OpenRecentFileSet(set); });
-        UndoCommand = new GenericCommand(Undo);
-        RedoCommand = new GenericCommand(Redo);
+        UndoCommand = new RelayCommand(count => Undo(count as int? ?? 1));
+        RedoCommand = new RelayCommand(count => Redo(count as int? ?? 1));
+        SelectionBackCommand = new RelayCommand(count => NavigateSelection(goForward: false, count as int? ?? 1));
+        SelectionForwardCommand = new RelayCommand(count => NavigateSelection(goForward: true, count as int? ?? 1));
         // The actor menu's items are enabled by what it found when it opened (UpdateContextMenuState), and Copy and Paste by CanPaste, which its refusal
         // notifies: checking every selected actor's refusals whenever WPF asks would be slow, and WPF doesn't ask when they change. What they run checks again
         DeleteActorCommand = new RelayCommand(DeleteActor);
@@ -959,7 +969,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     #endregion
 
     #region Undo/Redo
-    public readonly UndoHistory UndoHistory = new();
+    public UndoHistory UndoHistory { get; } = new();
     private TransformSnapshot? _preEditSnapshot;
     private bool _isApplyingUndoRedo;
     public bool IsApplyingUndoRedo => _isApplyingUndoRedo;
@@ -969,10 +979,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void UndoHistory_PropertyChanged(object sender, PropertyChangedEventArgs e)
     {
+        // Both stacks are updated together. Refresh the editor once per change.
+        if (e.PropertyName != nameof(UndoHistory.CanUndo)) return;
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
         RefreshCommandStates();
-        //every edit is a step, and undo or redo moves one
         MarkScanStale();
     }
 
@@ -993,30 +1004,31 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     }
 
     public void Undo_Clicked(object sender, RoutedEventArgs e) => Undo();
-    public void Undo()
+    public void Undo() => Undo(1);
+    private void Undo(int count)
     {
         if (!CanMutateScene) return;
         CancelViewportDrag();
-        if (UndoHistory.CanUndo) ApplyHistoryStep(UndoHistory.Undo, "Undo");
+        if (UndoHistory.CanUndo) ApplyHistory(() => UndoHistory.UndoMultiple(count), "Undo");
     }
 
     public void Redo_Clicked(object sender, RoutedEventArgs e) => Redo();
-    void Redo()
+    private void Redo(int count = 1)
     {
         if (!CanMutateScene) return;
         CancelViewportDrag();
-        if (UndoHistory.CanRedo) ApplyHistoryStep(UndoHistory.Redo, "Redo");
+        if (UndoHistory.CanRedo) ApplyHistory(() => UndoHistory.RedoMultiple(count), "Redo");
     }
 
     /// <summary>
-    /// Undoes or redoes one step. A step that fails (such as one whose actor isn't drawn) stays in the history where it was, and is reported
+    /// A step that fails stays in the history where it was and stops the batch.
     /// </summary>
-    private void ApplyHistoryStep(Action step, string name)
+    private void ApplyHistory(Action apply, string name)
     {
         _isApplyingUndoRedo = true;
         try
         {
-            step();
+            apply();
         }
         catch (InvalidOperationException e)
         {
@@ -1025,6 +1037,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         finally
         {
             _isApplyingUndoRedo = false;
+            ReconcileSelectionHistory();
             RefreshCommandStates();
             if (SelectedActor is not null)
             {
@@ -1130,6 +1143,34 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     #endregion
 
+    private void RunGamepadCommand(GamepadAction action)
+    {
+        ICommand command = action switch
+        {
+            GamepadAction.Focus => FocusSelectedCommand,
+            GamepadAction.SelectionForward => SelectionForwardCommand,
+            GamepadAction.SelectionBack => SelectionBackCommand,
+            GamepadAction.Redo => RedoCommand,
+            GamepadAction.Undo => UndoCommand,
+            _ => null
+        };
+        if (command?.CanExecute(null) == true) command.Execute(null);
+    }
+
+    private void ControllerSettingsChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Settings.LevelEditor_GamepadBindings))
+            RenderContext.Bindings = new GamepadBindings(Settings.LevelEditor_GamepadBindings);
+    }
+
+    private void ControllerBindings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ControllerBindingsWindow(RenderContext.Bindings) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            Settings.LevelEditor_GamepadBindings = dialog.Bindings.Save();
+        SceneViewer.Focus();
+    }
+
     private LevelEditorHelpWindow helpWindow;
 
     private void Help_Click(object sender, RoutedEventArgs e)
@@ -1192,24 +1233,64 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             var after = actor.SnapshotTransform();
             if (!before.Equals(after))
             {
-                UndoHistory.Push(new TransformAction(actor, before, after, $"Edit {actor.ActorName}"));
+                UndoHistory.Push(new TransformAction(actor, before, after, DescribeTransformEdit(actor, before, after)));
                 _preEditSnapshot = after;
             }
         }
     }
 
+    // The details panel edits one component at a time. A whole vector can also be assigned at once.
+    private static string DescribeTransformEdit(ActorProxy actor, TransformSnapshot before, TransformSnapshot after)
+    {
+        string name = actor.HistoryName;
+        string VectorEdit(string field, Vector3 from, Vector3 to) =>
+            (from.X != to.X, from.Y != to.Y, from.Z != to.Z) switch
+            {
+                (true, false, false) => $"Set X {field} of {name} to {to.X:0.###}",
+                (false, true, false) => $"Set Y {field} of {name} to {to.Y:0.###}",
+                (false, false, true) => $"Set Z {field} of {name} to {to.Z:0.###}",
+                _ => $"Set {field} of {name}"
+            };
+
+        if (before.Location != after.Location) return VectorEdit("position", before.Location, after.Location);
+        if (before.DrawScale3D != after.DrawScale3D) return VectorEdit("scale", before.DrawScale3D, after.DrawScale3D);
+        if (before.DrawScale != after.DrawScale) return $"Set uniform scale of {name} to {after.DrawScale:0.###}";
+        var from = before.Rotation;
+        var to = after.Rotation;
+        return (from.Roll != to.Roll, from.Pitch != to.Pitch, from.Yaw != to.Yaw) switch
+        {
+            (true, false, false) => $"Set roll of {name} to {actor.RollDegrees:0.##}°",
+            (false, true, false) => $"Set pitch of {name} to {actor.PitchDegrees:0.##}°",
+            (false, false, true) => $"Set yaw of {name} to {actor.YawDegrees:0.##}°",
+            _ => $"Set rotation of {name}"
+        };
+    }
+
     private void OnWidgetDragComplete(IReadOnlyList<(ActorProxy Actor, TransformSnapshot Before, TransformSnapshot After)> changes)
     {
         if (changes is null || changes.Count == 0) return;
+        var widget = RenderContext.TransformWidget;
+        string target = changes.Count == 1 ? changes[0].Actor.HistoryName
+            : $"{changes.Count} actors [{ActorProxy.HistoryLevels(changes.Select(change => change.Actor))}]";
+        var axis = widget.CurrentAxis;
+        string description = widget.IsGamepadDrag ? $"Transform {target}" : widget.Mode switch
+        {
+            EWidgetMode.Translate when axis is EWidgetAxis.XY or EWidgetAxis.YZ or EWidgetAxis.XZ => $"Move {target} in the {axis} plane",
+            EWidgetMode.Translate => axis == EWidgetAxis.None ? $"Move {target}" : $"Move {target} along {axis}",
+            EWidgetMode.Rotate => axis == EWidgetAxis.None ? $"Rotate {target}" : $"Rotate {target} around {axis}",
+            EWidgetMode.Scale => axis == EWidgetAxis.None ? $"Scale {target}" : $"Scale {target} along {axis}",
+            EWidgetMode.UniformScale => $"Scale {target} uniformly",
+            _ => throw new ArgumentOutOfRangeException(nameof(widget.Mode))
+        };
         if (changes.Count == 1)
         {
             var (actor, before, after) = changes[0];
-            UndoHistory.Push(new TransformAction(actor, before, after, $"Drag {actor.ActorName}"));
+            UndoHistory.Push(new TransformAction(actor, before, after, description));
             if (actor == selectedActor) _preEditSnapshot = after;
         }
         else
         {
-            UndoHistory.Push(new MultiTransformAction(changes, $"Drag {changes.Count} actors"));
+            UndoHistory.Push(new MultiTransformAction(changes, description));
         }
     }
 
@@ -1385,13 +1466,15 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
         if (IsDirty && MessageBox.Show("Are you sure you want to reset uncommitted changes?", "Reset confirmation", MessageBoxButton.YesNo) is MessageBoxResult.Yes)
         {
+            var selectionReplacements = new Dictionary<ActorId, ActorId>();
             foreach (var file in OpenFiles)
             {
                 //(first, so what's reloaded is drawn without them; its material sessions' undo steps are orphaned with them)
                 DiscardMaterialsOf(file);
-                ReloadFile(file);
+                ReloadFile(file, selectionReplacements);
             }
             UndoHistory.RemoveOrphaned();
+            PruneSelectionHistory(selectionReplacements);
             ReleaseUnused();
         }
     }

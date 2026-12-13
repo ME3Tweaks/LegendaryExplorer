@@ -168,14 +168,14 @@
                                       IsChecked="{Binding Path=(settings:Settings.WwiseGraphEditor_AutoSaveView)}"/>
                             <TextBlock>Wwise Graph Editor: Auto-save View</TextBlock>
                         </StackPanel>
-                        <TextBlock Margin="5,5,0,0">WwiseCLI.exe v3773 Path:</TextBlock>
+                        <TextBlock Margin="5,5,0,0">WwiseCLI.exe v3773 for ME3 WAV conversion</TextBlock>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,5" Tag="Wwise_3773Path">
                             <TextBox Width="450" x:Name="Wwise_3773Path" Margin="5,0,0,0" TextChanged="Setting_OnTextChanged"
                                        Text="{Binding Path=(settings:Settings.Wwise_3773Path)}"/>
                             <Button Click="FileBrowse_Click" 
                             Margin="5,0" Tag="*.exe">Browse</Button>
                                                 </StackPanel>
-                        <TextBlock Margin="5,5,0,0">WwiseCLI.exe v7110 Path:</TextBlock>
+                        <TextBlock Margin="5,5,0,0">WwiseCLI.exe v7110 for experimental project export</TextBlock>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,5" Tag="Wwise_7110Path">
                             <TextBox Width="450" x:Name="Wwise_7110Path" Margin="5,0,0,0" TextChanged="Setting_OnTextChanged"
                                        Text="{Binding Path=(settings:Settings.Wwise_7110Path)}"/>

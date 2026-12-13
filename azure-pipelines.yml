@@ -126,7 +126,7 @@ steps:
   displayName: 'Build LEX'
   inputs:
     solution: '$(solution)'
-    msbuildArgs: '/p:Version=$(appMajor).$(appMinor).$(appPatch).$(Build.BuildId)'
+    msbuildArgs: '/restore /p:Version=$(appMajor).$(appMinor).$(appPatch).$(Build.BuildId)'
     platform: '$(buildPlatform)'
     configuration: '$(buildConfiguration)'
 

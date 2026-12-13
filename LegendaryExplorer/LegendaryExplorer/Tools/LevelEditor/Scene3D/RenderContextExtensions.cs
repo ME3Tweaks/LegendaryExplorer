@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,9 +21,16 @@ using System.Numerics;
 namespace LegendaryExplorer.Tools.LevelEditor.Scene3D;
 
 using LECTexture2D = LegendaryExplorerCore.Unreal.Classes.Texture2D;
+using LegendaryExplorerCore.Textures;
+using TextureImage = LegendaryExplorerCore.Textures.Image;
 
 public static class RenderContextExtensions
 {
+    // Unreal face properties in Direct3D cubemap slice order.
+    private static readonly string[] cubemapFaceProperties =
+        ["FacePosX", "FaceNegX", "FacePosY", "FaceNegY", "FacePosZ", "FaceNegZ"];
+    internal static ReadOnlySpan<string> CubemapFaceProperties => cubemapFaceProperties;
+
     /// <param name="resourceFormat">Format to create the texture with, if different from <paramref name="format"/>. (eg. a typeless format, so that it can have both UNORM and sRGB views)</param>
     public static unsafe Texture2D LoadTexture(this RenderContext renderContext, uint width, uint height, Format format, byte[] pixelData, Format? resourceFormat = null)
     {
@@ -92,6 +101,42 @@ public static class RenderContextExtensions
             tex.Dispose();
             throw;
         }
+    }
+
+    internal static (Texture2D Texture, Format LinearFormat, Format? SrgbFormat) LoadUnrealCubemapFaces(
+        this RenderContext renderContext, Fixed6<LECTexture2D> faces, string cubemapName, bool useSrgbViews)
+    {
+        var pixelData = new Fixed6<byte[]>();
+        var format = (Format)TexConverter.GetDXGIFormatForPixelFormat(TextureImage.getPixelFormatType(faces[0].TextureFormat));
+
+        // Cooked faces can have different top mip sizes, but a D3D cubemap needs equal square faces.
+        int size = faces[0].Mips
+            .Where(mip => mip.storageType != StorageTypes.empty && mip.width > 0 && mip.width == mip.height)
+            .Select(mip => mip.width)
+            .OrderByDescending(width => width)
+            .FirstOrDefault(width => Enumerable.Range(0, faces.Length).All(i => faces[i].Mips
+                .Any(mip => mip.storageType != StorageTypes.empty && mip.width == width && mip.height == width)));
+        if (size == 0)
+        {
+            throw new InvalidDataException($"Cubemap {cubemapName} has no square mip size shared by all six faces.");
+        }
+
+        for (int i = 0; i < faces.Length; i++)
+        {
+            var faceFormat = (Format)TexConverter.GetDXGIFormatForPixelFormat(TextureImage.getPixelFormatType(faces[i].TextureFormat));
+            if (faceFormat != format)
+            {
+                throw new InvalidDataException($"Cubemap {cubemapName} has inconsistent face formats.");
+            }
+
+            var mip = faces[i].Mips.First(mip => mip.storageType != StorageTypes.empty && mip.width == size && mip.height == size);
+            pixelData[i] = renderContext.ReadTextureData(mip);
+        }
+
+        var srgbFormats = useSrgbViews && faces[0].SRGB ? GetSRGBFormats(format) : null;
+        uint textureSize = (uint)(format.IsCompressed() ? Math.Max(4, size) : size);
+        var texture = renderContext.LoadTextureCube(textureSize, format, pixelData, srgbFormats?.Typeless);
+        return (texture, srgbFormats?.UNorm ?? format, srgbFormats?.SRGB);
     }
 
     public static unsafe Texture2D LoadTextureFromFile(this RenderContext renderContext, string filename)

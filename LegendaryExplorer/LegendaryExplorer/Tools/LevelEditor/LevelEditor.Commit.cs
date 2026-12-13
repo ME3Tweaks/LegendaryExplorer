@@ -203,6 +203,7 @@ public partial class LevelEditor
             MessageBox.Show(this, error.Message, "Commit Changes");
             return false;
         }
+        var movedReplacements = new Dictionary<ActorProxy, ActorProxy>();
         using (migration)
         {
             // Before the commit begins, which then installs them: the shaders of the terrains its materials change, compiled with progress shown
@@ -227,7 +228,6 @@ public partial class LevelEditor
             }
             ClearCommittedMaterials(OpenFiles.Where(files.Contains));
             var prevSelected = RenderContext.SelectedActors.ToList();
-            var movedReplacements = new Dictionary<ActorProxy, ActorProxy>();
             if (migration.Moves.Count > 0)
             {
                 var removedMoves = new List<ActorProxy>(migration.Moves.Count);
@@ -251,13 +251,14 @@ public partial class LevelEditor
             }
             if (movedReplacements.Count > 0 && prevSelected.Any(movedReplacements.ContainsKey))
             {
-                SetSelection([.. prevSelected.Select(a => movedReplacements.GetValueOrDefault(a, a))]);
+                SetSelection([.. prevSelected.Select(a => movedReplacements.GetValueOrDefault(a, a))], recordHistory: false);
             }
         }
         UpdateGlobalDirtyState();
         //(undone pastes go with the history, which releases their copied actors. A committed paste's view still has its copied actor until it's drawn from
         //its export: ProcessPreviewUpdates)
         ClearUndoHistory();
+        PruneSelectionHistory(movedReplacements.ToDictionary(pair => pair.Key.Id, pair => pair.Value.Id));
         //(the history's steps, and the committed actors' picks, are let go of: an empty history raises nothing)
         ReleaseUnused();
         return true;

@@ -134,12 +134,12 @@ public sealed class PendingActorDeletion
             foreach (var deletion in together) deletion.together = together;
         }
         return steps.Count == 1 ? steps[0]
-            : new GroupedUndoAction(steps, Describe(deletions[0].Actor, deletions.Count), onUndone: () => editor.Reselect(previousSelection));
+            : new GroupedUndoAction(steps, Describe(deletions.Select(d => d.Actor).ToArray()), onUndone: () => editor.Reselect(previousSelection));
     }
 
     /// <summary>"Delete X", or "Delete X and N other actors"</summary>
-    private static string Describe(ActorProxy first, int count) => $"Delete {(first.IsDraft ? "new " : "")}{first.ActorName}"
-        + (count == 1 ? "" : $" and {(count == 2 ? "1 other actor" : $"{count - 1} other actors")}");
+    private static string Describe(ActorProxy[] actors) => actors.Length == 1 ? $"Delete {actors[0].HistoryName}"
+        : $"Delete {actors[0].HistoryIdentity} and {(actors.Length == 2 ? "1 other actor" : $"{actors.Length - 1} other actors")} [{ActorProxy.HistoryLevels(actors)}]";
 
     /// <summary>
     /// <see cref="ActorProxy.Delete"/> for actors with no topology of their own, all in one editor's scene, as one undo step: drafts (with no plan, and
@@ -259,7 +259,7 @@ public sealed class PendingActorDeletion
             editor = entries[0].Actor.Editor;
             retained = [.. entries.Select(e => e.Actor.RetainForHistory())];
             selection = [.. editor.RenderContext.SelectedActors];
-            Description = Describe(entries[0].Actor, entries.Length);
+            Description = Describe(entries.Select(e => e.Actor).ToArray());
         }
 
         public string Description { get; }

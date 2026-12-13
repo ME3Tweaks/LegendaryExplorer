@@ -455,14 +455,14 @@ public class LightSettingsAction : IMergeableUndoAction
     public string Description { get; }
     public IEnumerable<AssetReference> Assets => [];
 
-    public LightSettingsAction(EditableLight light, LightSettings before, LightSettings after, string actorName)
+    public LightSettingsAction(EditableLight light, LightSettings before, LightSettings after)
     {
         Owner = new ActorRef(light.OwnerActor);
         Before = before;
         After = after;
         LastEdit = DateTime.UtcNow;
         ChangedFields = EditableLight.ChangedFieldNames(before, after).ToArray();
-        Description = $"Edit {actorName} {string.Join(", ", ChangedFields)}";
+        Description = $"Edit {string.Join(", ", ChangedFields)} on {light.OwnerActor.HistoryName}";
     }
 
     //the light of whichever view draws its actor now

@@ -31,9 +31,9 @@ public abstract class CollectionActorComponentProxy : ActorProxy
     protected virtual bool HasMemberChanges() => base.HasUncommittedChanges();
     internal sealed override bool HasChangesBesidesUpgrade => HasMemberChanges();
 
-    protected CollectionActorComponentProxy(IActorEditorContext context, StaticCollectionActor collectionActor, ExportEntry componentActor, int index) : base(componentActor)
+    protected CollectionActorComponentProxy(IActorEditorContext context, StaticCollectionActor collectionActor, ExportEntry componentActor, int index)
+        : base(componentActor, context)
     {
-        Editor = context;
         CollectionActorExport = collectionActor.Export;
 
         LocalToWorld = SavedLocalToWorld = collectionActor.LocalToWorldTransforms[index];

@@ -27,9 +27,9 @@ public sealed class LevelModelProxy : ActorProxy
     public override string Category => "BSP";
     public override bool CanEditTransform => false;
 
-    public LevelModelProxy(IActorEditorContext context, ExportEntry modelExport, ExportEntry levelExport) : base(modelExport)
+    public LevelModelProxy(IActorEditorContext context, ExportEntry modelExport, ExportEntry levelExport)
+        : base(modelExport, context)
     {
-        Editor = context;
         PreviewContext = context;
         LevelExport = levelExport;
         LocalToWorld = Matrix4x4.Identity;
