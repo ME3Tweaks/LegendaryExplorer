@@ -123,6 +123,15 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('class_legendar
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a353514175749167f685c3b59ed70ea57" id="r_a353514175749167f685c3b59ed70ea57"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#a353514175749167f685c3b59ed70ea57">GenerateSoundNodeWaveStreamingDataCS</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> wsdExport, string icbPath, string isbPath)</td></tr>
 <tr class="memdesc:a353514175749167f685c3b59ed70ea57"><td class="mdescLeft">&#160;</td><td class="mdescRight">Generates the SoundNodeWaveStreamingData binary using C# implementation.  <br /></td></tr>
+<tr class="memitem:ab88495d715b0976bf015051017999fdf" id="r_ab88495d715b0976bf015051017999fdf"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#ab88495d715b0976bf015051017999fdf">ReadSampleBankTitle</a> (string path)</td></tr>
+<tr class="memitem:a451698edcf2c82764973331c63d4ed40" id="r_a451698edcf2c82764973331c63d4ed40"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a451698edcf2c82764973331c63d4ed40">ValidateStreamingDataSampleBank</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, string isbPath)</td></tr>
+<tr class="memdesc:a451698edcf2c82764973331c63d4ed40"><td class="mdescLeft">&#160;</td><td class="mdescRight">Check the sample identities before reusing a package's embedded content bank.  <br /></td></tr>
+<tr class="memitem:aa817453c1bb9ced670283f5b84870ddd" id="r_aa817453c1bb9ced670283f5b84870ddd"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#aa817453c1bb9ced670283f5b84870ddd">RefreshStreamingDataSampleBank</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> wsdExport, string isbPath)</td></tr>
+<tr class="memdesc:aa817453c1bb9ced670283f5b84870ddd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refreshes stripped ISB metadata while preserving the ICB.  <br /></td></tr>
+<tr class="memitem:aa34b9187e3336113c786900cb0a32679" id="r_aa34b9187e3336113c786900cb0a32679"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa34b9187e3336113c786900cb0a32679">CreateSoundNodeWaveStreamingData</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, string bankName, string icbPath, string isbPath, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#aefbc0ecf962a8819f213240cc7553d90">MELocalization</a> localization=MELocalization.None)</td></tr>
+<tr class="memdesc:aa34b9187e3336113c786900cb0a32679"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates an LE1 streaming-data export for a compiled bank pair.  <br /></td></tr>
+<tr class="memitem:a84a5fe440e50597641acba8b7c29a959" id="r_a84a5fe440e50597641acba8b7c29a959"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a84a5fe440e50597641acba8b7c29a959">ExportStreamingDataContentBank</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> wsdExport, string outputPath)</td></tr>
+<tr class="memdesc:a84a5fe440e50597641acba8b7c29a959"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes the embedded ICB from a streaming-data export.  <br /></td></tr>
 <tr class="memitem:ac56f4491f150638286433b50617058ad" id="r_ac56f4491f150638286433b50617058ad"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_pair.html">ISACTBankPair</a>&#160;</td><td class="memItemRight"><a class="el" href="#ac56f4491f150638286433b50617058ad">GetPairedBanks</a> (byte[] binRawData)</td></tr>
 <tr class="memdesc:ac56f4491f150638286433b50617058ad"><td class="mdescLeft">&#160;</td><td class="mdescRight">Input data must start after the integer that matches the data to follow size.  <br /></td></tr>
 <tr class="memitem:a9671b44a144a220ad785b6c531b2e4fa" id="r_a9671b44a144a220ad785b6c531b2e4fa"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#a9671b44a144a220ad785b6c531b2e4fa">SerializePairedBanks</a> (<a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_pair.html">ISACTBankPair</a> banks)</td></tr>
@@ -178,6 +187,181 @@ Static Public Member Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="ab88495d715b0976bf015051017999fdf" name="ab88495d715b0976bf015051017999fdf"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab88495d715b0976bf015051017999fdf">&#9670;&#160;</a></span>ReadSampleBankTitle()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">string LegendaryExplorerCore.Sound.ISACT.ISACTHelper.ReadSampleBankTitle </td>
+          <td>(</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>path</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a451698edcf2c82764973331c63d4ed40" name="a451698edcf2c82764973331c63d4ed40"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a451698edcf2c82764973331c63d4ed40">&#9670;&#160;</a></span>ValidateStreamingDataSampleBank()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Sound.ISACT.ISACTHelper.ValidateStreamingDataSampleBank </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>export</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>isbPath</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Check the sample identities before reusing a package's embedded content bank. </p>
+
+</div>
+</div>
+<a id="aa817453c1bb9ced670283f5b84870ddd" name="aa817453c1bb9ced670283f5b84870ddd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa817453c1bb9ced670283f5b84870ddd">&#9670;&#160;</a></span>RefreshStreamingDataSampleBank()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Sound.ISACT.ISACTHelper.RefreshStreamingDataSampleBank </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>wsdExport</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>isbPath</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Refreshes stripped ISB metadata while preserving the ICB. </p>
+
+</div>
+</div>
+<a id="aa34b9187e3336113c786900cb0a32679" name="aa34b9187e3336113c786900cb0a32679"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa34b9187e3336113c786900cb0a32679">&#9670;&#160;</a></span>CreateSoundNodeWaveStreamingData()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> LegendaryExplorerCore.Sound.ISACT.ISACTHelper.CreateSoundNodeWaveStreamingData </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a></td>          <td class="paramname"><span class="paramname"><em>package</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>bankName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>icbPath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>isbPath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#aefbc0ecf962a8819f213240cc7553d90">MELocalization</a></td>          <td class="paramname"><span class="paramname"><em>localization</em></span><span class="paramdefsep"> = </span><span class="paramdefval">MELocalization::None</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Creates an LE1 streaming-data export for a compiled bank pair. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">package</td><td>Package that will contain the streaming-data export.</td></tr>
+    <tr><td class="paramname">bankName</td><td>Unlocalised bank name.</td></tr>
+    <tr><td class="paramname">icbPath</td><td>Compiled content-bank path.</td></tr>
+    <tr><td class="paramname">isbPath</td><td>Compiled sample-bank path.</td></tr>
+    <tr><td class="paramname">localization</td><td>Localisation used for LE1 object and sample-bank names.</td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>The newly created streaming-data export.</dd></dl>
+
+</div>
+</div>
+<a id="a84a5fe440e50597641acba8b7c29a959" name="a84a5fe440e50597641acba8b7c29a959"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a84a5fe440e50597641acba8b7c29a959">&#9670;&#160;</a></span>ExportStreamingDataContentBank()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Sound.ISACT.ISACTHelper.ExportStreamingDataContentBank </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>wsdExport</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>outputPath</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Writes the embedded ICB from a streaming-data export. </p>
 
 </div>
 </div>

@@ -79,6 +79,7 @@ var class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_ban
       [ "Exponential_3", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html#a2045e487e3e2232751b85c246892886baa22a40fd1f84f18197a9c6f0fd4c1042", null ]
     ] ],
     [ "Serialize", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html#a13cc2658350f36d4ed268e28da2bef7b", null ],
+    [ "IsLegacyLE2", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html#ac143735fa75f81f87a4c6b18d96a609b", null ],
     [ "ID", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html#a194b80091d34eb55043a2757ed5dfae7", null ],
     [ "Version", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html#aee4a926d75b61a573c402af0c29bfdf1", null ],
     [ "EmbeddedFiles", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html#a578e88562ba93c6a8398b36434852445", null ],

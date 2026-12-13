@@ -485,15 +485,25 @@ var annotated_dup =
       ] ],
       [ "Sound", "namespace_legendary_explorer_core_1_1_sound.html", [
         [ "ISACT", "namespace_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t.html", [
-          [ "ISACTHelper", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_helper.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_helper" ],
-          [ "ISACTBankPair", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_pair.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_pair" ],
-          [ "ISACTBank", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank" ],
-          [ "SyncBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_sync_bank_chunk.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_sync_bank_chunk" ],
           [ "ChannelBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_channel_bank_chunk.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_channel_bank_chunk" ],
-          [ "ISACTListBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk" ]
+          [ "ISACTAudio", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_audio.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_audio" ],
+          [ "ISACTBank", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank" ],
+          [ "ISACTBankBuilder", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_builder.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_builder" ],
+          [ "ISACTBankOutput", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_output.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_output" ],
+          [ "ISACTBankPair", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_pair.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_pair" ],
+          [ "ISACTHelper", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_helper.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_helper" ],
+          [ "ISACTListBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk" ],
+          [ "ISACTVorbis", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_vorbis.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_vorbis" ],
+          [ "ISACTWave", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_wave.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_wave" ],
+          [ "SyncBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_sync_bank_chunk.html", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_sync_bank_chunk" ]
         ] ],
         [ "Wwise", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html", [
-          [ "WwiseHelper", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper" ]
+          [ "WwiseAfc", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc" ],
+          [ "WwiseAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio" ],
+          [ "WwiseConversion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion" ],
+          [ "WwiseHelper", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper" ],
+          [ "WwiseLocalization", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization" ],
+          [ "WwiseMedia", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media" ]
         ] ]
       ] ],
       [ "Textures", "namespace_legendary_explorer_core_1_1_textures.html", [
@@ -1237,10 +1247,13 @@ var annotated_dup =
             [ "WhitespaceRegex_0", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_whitespace_regex__0.html", null ],
             [ "SpecialCharactersPattern_1", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_special_characters_pattern__1.html", null ],
             [ "LOCFileRegex_2", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_l_o_c_file_regex__2.html", null ],
-            [ "DelegatePropRegex_3", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_delegate_prop_regex__3.html", null ],
-            [ "ValidWordOperator_4", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_valid_word_operator__4.html", null ],
-            [ "BlenderNameSuffixRegex_5", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_blender_name_suffix_regex__5.html", null ],
-            [ "ObjectLiteralRegex_6", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_object_literal_regex__6.html", null ],
+            [ "DialogueFileNameRegex_3", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_dialogue_file_name_regex__3.html", null ],
+            [ "CodexFileNameRegex_4", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_codex_file_name_regex__4.html", null ],
+            [ "SoundsetFileNameRegex_5", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_soundset_file_name_regex__5.html", null ],
+            [ "DelegatePropRegex_6", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_delegate_prop_regex__6.html", null ],
+            [ "ValidWordOperator_7", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_valid_word_operator__7.html", null ],
+            [ "BlenderNameSuffixRegex_8", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_blender_name_suffix_regex__8.html", null ],
+            [ "ObjectLiteralRegex_9", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_object_literal_regex__9.html", null ],
             [ "Utilities", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_utilities.html", null ]
           ] ]
         ] ]

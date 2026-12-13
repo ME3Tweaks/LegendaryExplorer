@@ -61,7 +61,8 @@ var searchData=
   ['xmlcoalescefile_58',['XmlCoalesceFile',['../class_legendary_explorer_core_1_1_coalesced_1_1_xml_1_1_xml_coalesce_file.html',1,'LegendaryExplorerCore.Coalesced.Xml.XmlCoalesceFile'],['../class_legendary_explorer_core_1_1_coalesced_1_1_xml_1_1_xml_coalesce_file.html#a40e3ce5b29b2390739269cfc158182a3',1,'LegendaryExplorerCore.Coalesced.Xml.XmlCoalesceFile.XmlCoalesceFile()']]],
   ['xmlcoalescefile_2ecs_59',['XmlCoalesceFile.cs',['../_xml_coalesce_file_8cs.html',1,'']]],
   ['xmlfile_60',['xmlFile',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh_render_data.html#a944ab1370d1b114ab661388e77878ffd',1,'LegendaryExplorerCore::Unreal::BinaryConverters::StaticMeshRenderData']]],
-  ['xor_61',['Xor',['../namespace_legendary_explorer_core_1_1_unreal_script_1_1_lexing.html#a2a96f27fabd3c6ba0cd9f3f05a775c56a76feb79109026728a20736a8c6504548',1,'LegendaryExplorerCore::UnrealScript::Lexing']]],
-  ['xpos_62',['XPos',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_b_v_node.html#a7cfc4db74822f4e2cbb3726d62a85fcc',1,'LegendaryExplorerCore::Unreal::BinaryConverters::TerrainBVNode']]],
-  ['xsize_63',['XSize',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_b_v_node.html#ad4f42a60edb5d969a4399174b4a78ffc',1,'LegendaryExplorerCore::Unreal::BinaryConverters::TerrainBVNode']]]
+  ['xmp_20vgmstream_61',['xmp vgmstream',['../dir_b8f65ba67e753f2a290a41d2bdd0692e.html#autotoc_md5',1,'xmp-vgmstream'],['../dir_caa931fb2e6f792782f7fc9e27ab14fe.html#autotoc_md31',1,'xmp-vgmstream'],['../dir_42099b147c077e2cbc1a369f3479dbb5.html#autotoc_md62',1,'xmp-vgmstream']]],
+  ['xor_62',['Xor',['../namespace_legendary_explorer_core_1_1_unreal_script_1_1_lexing.html#a2a96f27fabd3c6ba0cd9f3f05a775c56a76feb79109026728a20736a8c6504548',1,'LegendaryExplorerCore::UnrealScript::Lexing']]],
+  ['xpos_63',['XPos',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_b_v_node.html#a7cfc4db74822f4e2cbb3726d62a85fcc',1,'LegendaryExplorerCore::Unreal::BinaryConverters::TerrainBVNode']]],
+  ['xsize_64',['XSize',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_b_v_node.html#ad4f42a60edb5d969a4399174b4a78ffc',1,'LegendaryExplorerCore::Unreal::BinaryConverters::TerrainBVNode']]]
 ];

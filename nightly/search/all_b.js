@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['jetbrains_0',['JetBrains',['../md__legendary_explorer_2_legendary_explorer_core_2documentation__homepage.html#autotoc_md2',1,'Enhanced by JetBrains'],['../namespace_jet_brains.html',1,'JetBrains']]],
+  ['jetbrains_0',['JetBrains',['../md__legendary_explorer_2_legendary_explorer_core_2documentation__homepage.html#autotoc_md54',1,'Enhanced by JetBrains'],['../namespace_jet_brains.html',1,'JetBrains']]],
   ['jetbrains_3a_3aannotations_1',['Annotations',['../namespace_jet_brains_1_1_annotations.html',1,'JetBrains']]],
   ['jfr_5fgamefull_2',['JFR_GameFull',['../namespace_legendary_explorer_core_1_1_unreal.html#a8ec7551a50845a4c40e5bdab2d800584aef42a983eb2155b1e19b4016cf2b6aa9',1,'LegendaryExplorerCore::Unreal']]],
   ['jfr_5finviterleft_3',['JFR_InviterLeft',['../namespace_legendary_explorer_core_1_1_unreal.html#a8ec7551a50845a4c40e5bdab2d800584aaaac811f06b12adc88a0f589c590e192',1,'LegendaryExplorerCore::Unreal']]],

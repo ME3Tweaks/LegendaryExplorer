@@ -8,7 +8,6 @@ var class_bank_chunk =
     [ "GetParent", "class_bank_chunk.html#ae1fcc752b5724cc7a5d487e0f9b3f06a", null ],
     [ "ChunkName", "class_bank_chunk.html#a1982b479ef067cdad54404080bbde181", null ],
     [ "RawData", "class_bank_chunk.html#af9aa3e4a68a45b54d27054ec02074166", null ],
-    [ "Parent", "class_bank_chunk.html#af6fe81bffb2b7dafef7c0490bf84dba8", null ],
     [ "SubChunks", "class_bank_chunk.html#aa2a2503f58f8850cefddf4ae0951cc41", null ],
     [ "ChunkDataStartOffset", "class_bank_chunk.html#a15d3a716a005820cb814eb7a889cdb73", null ]
 ];

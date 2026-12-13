@@ -1,6 +1,7 @@
 var class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk =
 [
     [ "ISACTListBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a0ff922267cfd7952054cb70e56d45fe6", null ],
+    [ "ISACTListBankChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#abcc30563db9715b0990f1937d944f53a", null ],
     [ "Write", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#ae4782e75d8851f535c5b0d9ccfb2e0e4", null ],
     [ "ToChunkDisplay", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a2bdc78224a785f67d9874d389453dbda", null ],
     [ "GetChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#afa1fb97546a057ff141610ee3dc2c5fd", null ],

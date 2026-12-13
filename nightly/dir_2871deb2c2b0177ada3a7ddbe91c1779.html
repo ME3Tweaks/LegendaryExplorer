@@ -118,9 +118,61 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('dir_2871deb2c2
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-files" class="groupheader"><a id="files" name="files"></a>
 Files</h2></td></tr>
+<tr class="memitem:WwiseAfc_2Ecs" id="r_WwiseAfc_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_afc_8cs.html">WwiseAfc.cs</a></td></tr>
+<tr class="memitem:WwiseAudio_2Ecs" id="r_WwiseAudio_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_audio_8cs.html">WwiseAudio.cs</a></td></tr>
+<tr class="memitem:WwiseConversion_2Ecs" id="r_WwiseConversion_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_conversion_8cs.html">WwiseConversion.cs</a></td></tr>
 <tr class="memitem:WwiseHelper_2Ecs" id="r_WwiseHelper_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_helper_8cs.html">WwiseHelper.cs</a></td></tr>
+<tr class="memitem:WwiseLocalization_2Ecs" id="r_WwiseLocalization_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_localization_8cs.html">WwiseLocalization.cs</a></td></tr>
+<tr class="memitem:WwiseMedia_2Ecs" id="r_WwiseMedia_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_media_8cs.html">WwiseMedia.cs</a></td></tr>
+<tr class="memitem:WwiseVorbisEncoder_2Ecs" id="r_WwiseVorbisEncoder_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_vorbis_encoder_8cs.html">WwiseVorbisEncoder.cs</a></td></tr>
+<tr class="memitem:WwiseVorbisSetup_2Ecs" id="r_WwiseVorbisSetup_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_wwise_vorbis_setup_8cs.html">WwiseVorbisSetup.cs</a></td></tr>
 </table>
-</div><!-- contents -->
+<a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
+<div class="textblock"><h1 class="doxsection"><a class="anchor" id="autotoc_md87"></a>
+Editing Wwise audio with LegendaryExplorerCore</h1>
+<p>Initialize Core and import <span class="tt"><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">LegendaryExplorerCore.Sound.Wwise</a></span>, <span class="tt"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html">LegendaryExplorerCore.Packages</a></span> and <span class="tt"><a class="el" href="namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html">LegendaryExplorerCore.Unreal.BinaryConverters</a></span>. The examples use exports from an open package. Save the package yourself after editing it.</p>
+<p>Raw extraction, metadata, encoded replacement, localization and AFC operations run without the desktop application or a Wwise installation. WAV and Ogg export use the Windows tools deployed with Core under <span class="tt">exec/vgmstream</span> and <span class="tt">exec/Wwise</span>. Keep those folders with the assembly. LE2 and LE3 use the bundled Windows x64 Vorbis libraries for WAV encoding. Original ME3 requires WwiseCLI.exe 2010.3.3.3773 for encoding. ME2 supports extraction only.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md88"></a>
+Read a stream or bank</h1>
+<div class="fragment"><div class="line">var stream = streamExport.GetBinaryData&lt;WwiseStream&gt;();</div>
+<div class="line"><span class="keywordtype">byte</span>[] media = stream.ReadRaw(); <span class="comment">// Or pass a path to override AFC discovery.</span></div>
+<div class="line">File.WriteAllBytes(<span class="stringliteral">&quot;clip.wem&quot;</span>, media);</div>
+<div class="line">WwiseAudio.ExportWave(media, <span class="stringliteral">&quot;clip.wav&quot;</span>);</div>
+<div class="line"><span class="keyword">using </span>var ogg = WwiseAudio.DecodeOgg(media, streamExport.Game);</div>
+<div class="line"> </div>
+<div class="line">var bank = bankExport.GetBinaryData&lt;WwiseBankParsed&gt;();</div>
+<div class="line"><span class="keywordflow">foreach</span> (var (<span class="keywordtype">id</span>, data) in bank.EmbeddedFiles)</div>
+<div class="line">{</div>
+<div class="line">    <span class="keywordflow">if</span> (WwiseMedia.IsRiff(data))</div>
+<div class="line">        WwiseAudio.ExportWave(data, $<span class="stringliteral">&quot;clip_{id:X8}.wav&quot;</span>);</div>
+<div class="line">}</div>
+</div><!-- fragment --><p>Use <span class="tt">WwiseAudio.DecodeWave(media)</span> for an in-memory WAV or <span class="tt">WwiseMedia.GetAudioInfo(media)</span> for duration and format. A preloaded bank entry contains only the start of a recording. Decoding adjusts a copy of its header for playback. Read the corresponding full stream for the rest of the audio.</p>
+<p>Ogg export preserves the compressed packets for mono and stereo. Wwise and standard Vorbis use different speaker orders for 5.1. For six channels, Core decodes the recording, reorders the speakers and re-encodes at Vorbis quality 8. Use raw WEM extraction to retain the original compressed data, or WAV export to avoid another lossy encode.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md89"></a>
+Encode and replace audio</h1>
+<p>For LE2 and LE3, keep <span class="tt">ogg.dll</span>, <span class="tt">vorbis.dll</span> and <span class="tt">vorbisenc.dll</span> beside Core. Supply a mono, stereo or 5.1 WAV containing PCM (8, 16, 24 or 32 bits) or IEEE float (32 or 64 bits). The encoder resamples to 16000, 22050, 24000, 32000, 36000, 44100 or 48000 Hz and writes a complete Wwise Vorbis WEM with a seek table for longer clips. It preserves the channel count. It does not copy WAV loop or cue metadata.</p>
+<div class="fragment"><div class="line"><span class="keywordtype">byte</span>[] encoded = await WwiseConversion.EncodeAsync(streamExport.Game, <span class="stringliteral">&quot;new.wav&quot;</span>, 32000);</div>
+<div class="line">WwiseAudio.ReplaceStream(streamExport, encoded, destinationAfc: <span class="stringliteral">&quot;MyMod&quot;</span>, updateReferencedEvents: <span class="keyword">true</span>);</div>
+<div class="line">WwiseAudio.ReplaceEmbedded(bankExport, mediaId, File.ReadAllBytes(<span class="stringliteral">&quot;replacement.wem&quot;</span>));</div>
+</div><!-- fragment --><p>Use game-compatible encoded input. Embedded streams stay embedded. External writes append immediately, leaving existing AFC bytes intact. A new AFC name creates the file beside the package. You can also pass a full AFC path. Omitting the destination appends to the resolved source AFC, which may be in the game installation. The package stores only the AFC name, so deploy that file with the edited package.</p>
+<p>When creating a local AFC with the same name as an existing shared source, Core first copies the complete source to preserve offsets for untouched recordings. Allow enough disk space for the copy and replacements. To store only the new recordings, pass a distinct AFC name to <span class="tt">ReplaceStream</span>.</p>
+<p>Event updates use seconds for matching LE3 voice events and milliseconds for ME3 events. LE2 leaves event durations alone. Bank replacement changes only the selected embedded recording. It does not replace a separate streamed recording with the same ID. Use <span class="tt">WwiseAudio.ReplaceHierarchy</span> to commit a sequence of edited HIRC objects. Legacy LE2 banks (version 38) are read-only. Playback and extraction remain available.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md90"></a>
+Batch operations</h1>
+<ul>
+<li><span class="tt">WwiseConversion.ConvertAsync(game, inputPath, sampleRate)</span> converts one WAV or a folder of WAVs. It returns the output path and defaults to a sibling or child folder named <span class="tt">Converted</span>.</li>
+<li><span class="tt">WwiseAudio.ReplaceStreamsFromFolder(package, folder)</span> matches WEM filenames to the full stream name including the instance suffix. For example, <span class="tt">LineA.wem</span> and <span class="tt">LineA_1.wem</span> target separate streams. Embedded recordings stay embedded. External recordings append to their individual AFCs beside the package, preserving numbered filenames. Deploy these AFCs with the package.</li>
+<li><span class="tt">WwiseAfc.Scan(path)</span> enumerates complete recordings with offsets, sizes and metadata. Call <span class="tt">ReadRaw()</span> on each result. For Vorbis recordings, pass <span class="tt">CodebookGame</span> to <span class="tt">DecodeOgg</span>. If it is <span class="tt">MEGame.Unknown</span>, supply the source game explicitly. LE2 and LE3 share codebooks.</li>
+<li><span class="tt">WwiseAfc.RelocateBankStreams(bankExport, destinationPath)</span> replaces the destination AFC with the bank's external recordings and updates local stream references. Shared ranges are copied once.</li>
+<li><span class="tt">WwiseLocalization.AddPackage</span> indexes localized lines for one language. Call <span class="tt">Apply</span> with a target package and conversation names to repoint matching streams.</li>
+<li><span class="tt">WwiseHelper.RefreshEventDurations(package)</span> refreshes existing Game 3 durations. <span class="tt">WwiseHelper.GetId(name)</span> calculates a Wwise short ID.</li>
+</ul>
+<p>For original ME3 pass the CLI path as the second argument to <span class="tt">EncodeAsync</span> or <span class="tt">ConvertAsync</span>. The desktop experiment that exports a bank to an authoring project still requires Wwise 2019.1.6.7110.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md91"></a>
+Encoder compatibility</h1>
+<p>The encoder uses Vorbis quality 4 with an 18 kHz lowpass. The setup packet must match a known profile before Core substitutes the Wwise codebook indices. This check prevents a different libvorbis build from silently producing incompatible media. The audio tests compare allocation sizes, setup hashes and block sizes against Wwise 7110 and verify playback with the bundled decoders.</p>
+<p>Set <span class="tt">WWISECLI_7110</span> to the executable path to also compare the packed setup bytes against a local reference conversion. </p>
+</div></div><!-- contents -->
 </div><!-- doc-content -->
 <div id="page-nav" class="page-nav-panel">
 <div id="page-nav-resize-handle"></div>

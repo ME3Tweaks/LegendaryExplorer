@@ -10,6 +10,7 @@ var class_compression_info_bank_chunk =
       [ "MSADPCM", "class_compression_info_bank_chunk.html#a564690902f1a92cf2d882e36e1ecfe01a51717d5a7c2402b8949870fed63d4687", null ],
       [ "MSPCMBIG", "class_compression_info_bank_chunk.html#a564690902f1a92cf2d882e36e1ecfe01a27f2f2c8d0c7c33d51dd0352c4d89187", null ]
     ] ],
+    [ "CompressionInfoBankChunk", "class_compression_info_bank_chunk.html#a2dde888489ac8dcd8bf32676d5920dc4", null ],
     [ "CompressionInfoBankChunk", "class_compression_info_bank_chunk.html#a066b9c89e9aef5620117b4744583513c", null ],
     [ "Write", "class_compression_info_bank_chunk.html#a136609e610eddfda07b47f7129f58e6b", null ],
     [ "ToChunkDisplay", "class_compression_info_bank_chunk.html#acc4d094ad47092f6c8dbb094bef07075", null ],

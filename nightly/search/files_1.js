@@ -16,5 +16,6 @@ var searchData=
   ['assignstatement_2ecs_13',['AssignStatement.cs',['../_assign_statement_8cs.html',1,'']]],
   ['astnode_2ecs_14',['ASTNode.cs',['../_a_s_t_node_8cs.html',1,'']]],
   ['audioinfo_2ecs_15',['AudioInfo.cs',['../_audio_info_8cs.html',1,'']]],
-  ['autoloadini_2ecs_16',['AutoloadIni.cs',['../_autoload_ini_8cs.html',1,'']]]
+  ['audiotools_2ecs_16',['AudioTools.cs',['../_audio_tools_8cs.html',1,'']]],
+  ['autoloadini_2ecs_17',['AutoloadIni.cs',['../_autoload_ini_8cs.html',1,'']]]
 ];

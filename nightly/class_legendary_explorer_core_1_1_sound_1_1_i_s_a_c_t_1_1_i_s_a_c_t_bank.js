@@ -1,5 +1,6 @@
 var class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank =
 [
+    [ "ISACTBank", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank.html#aa62b86ff0b073698e0a3afee55d66439", null ],
     [ "ISACTBank", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank.html#aae6acf6f22c9ad5846a89d5cd5df9b89", null ],
     [ "ReadChunk", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank.html#a0d68ef241dfd844d8c7668297737e3a6", null ],
     [ "Write", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank.html#af93b27d5a8a2b226e1c94e5c1ff5c92a", null ],

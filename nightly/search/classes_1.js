@@ -59,7 +59,7 @@ var searchData=
   ['bitstream_56',['BitStream',['../class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html',1,'LegendaryExplorerCore::Gammtek::IO']]],
   ['bitstreamreader_57',['BitStreamReader',['../class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream_reader.html',1,'LegendaryExplorerCore::Gammtek::IO']]],
   ['bitstreamwriter_58',['BitStreamWriter',['../class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream_writer.html',1,'LegendaryExplorerCore::Gammtek::IO']]],
-  ['blendernamesuffixregex_5f5_59',['BlenderNameSuffixRegex_5',['../class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_blender_name_suffix_regex__5.html',1,'System::Text::RegularExpressions::Generated']]],
+  ['blendernamesuffixregex_5f8_59',['BlenderNameSuffixRegex_8',['../class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_blender_name_suffix_regex__8.html',1,'System::Text::RegularExpressions::Generated']]],
   ['block_60',['Block',['../class_legendary_explorer_core_1_1_packages_1_1_compression_helper_1_1_block.html',1,'LegendaryExplorerCore::Packages::CompressionHelper']]],
   ['boneoffset_61',['BoneOffset',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_morph_target_1_1_bone_offset.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::MorphTarget']]],
   ['boneposition_62',['BonePosition',['../struct_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_bone_position.html',1,'LegendaryExplorerCore::Unreal::Classes']]],

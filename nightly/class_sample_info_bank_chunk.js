@@ -1,5 +1,6 @@
 var class_sample_info_bank_chunk =
 [
+    [ "SampleInfoBankChunk", "class_sample_info_bank_chunk.html#ad27cc4d9752a7e25b488052680e6e06f", null ],
     [ "SampleInfoBankChunk", "class_sample_info_bank_chunk.html#ad6916527a1253afe6aed1c5a761fe302", null ],
     [ "Write", "class_sample_info_bank_chunk.html#ac02e275d671694a620c7459d717292da", null ],
     [ "ToChunkDisplay", "class_sample_info_bank_chunk.html#a4a6538218c83cfc911266eda17c6732b", null ],

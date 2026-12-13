@@ -118,9 +118,52 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('dir_123a2ca896
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-files" class="groupheader"><a id="files" name="files"></a>
 Files</h2></td></tr>
+<tr class="memitem:ISACTAudio_2Ecs" id="r_ISACTAudio_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_audio_8cs.html">ISACTAudio.cs</a></td></tr>
+<tr class="memitem:ISACTBankBuilder_2Ecs" id="r_ISACTBankBuilder_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_bank_builder_8cs.html">ISACTBankBuilder.cs</a></td></tr>
+<tr class="memitem:ISACTBankOutput_2Ecs" id="r_ISACTBankOutput_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_bank_output_8cs.html">ISACTBankOutput.cs</a></td></tr>
 <tr class="memitem:ISACTHelper_2Ecs" id="r_ISACTHelper_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_helper_8cs.html">ISACTHelper.cs</a></td></tr>
+<tr class="memitem:ISACTMusicQueues_2Ecs" id="r_ISACTMusicQueues_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_music_queues_8cs.html">ISACTMusicQueues.cs</a></td></tr>
+<tr class="memitem:ISACTVorbis_2Ecs" id="r_ISACTVorbis_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_vorbis_8cs.html">ISACTVorbis.cs</a></td></tr>
+<tr class="memitem:ISACTWave_2Ecs" id="r_ISACTWave_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_wave_8cs.html">ISACTWave.cs</a></td></tr>
 </table>
-</div><!-- contents -->
+<a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
+<div class="textblock"><h1 class="doxsection"><a class="anchor" id="autotoc_md83"></a>
+Editing LE1 audio with LegendaryExplorerCore</h1>
+<p>Use the <span class="tt"><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t.html">LegendaryExplorerCore.Sound.ISACT</a></span> namespace after initializing Core. Build for Windows x64 and deploy the full build or publish output. Core includes the native Ogg and Vorbis libraries and uses the bundled <span class="tt">exec/vgmstream</span> decoder for embedded XMA. The ISACT SDK and the desktop application are unnecessary.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md84"></a>
+Export a recording</h1>
+<p>Given a <span class="tt">SoundNodeWave</span> export named <span class="tt">wave</span>, get the recordings and select the one to export. Embedded recordings are returned in bank order. Streaming events and queues follow the references in the package.</p>
+<div class="fragment"><div class="line">var recordings = ISACTAudio.GetSamples(wave);</div>
+<div class="line">var recording = recordings[0];</div>
+<div class="line">ISACTWave.Export(recording, outputPath);</div>
+</div><!-- fragment --><p>Pass <span class="tt">gameRoot</span> to choose the ME1 folder containing BioGame or <span class="tt">isbPath</span> to choose a specific ISB. Core checks external sample identities and offsets against the package. For a caller-owned stream, use <span class="tt">ISACTWave.Write(recording, stream)</span>.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md85"></a>
+Replace a recording</h1>
+<p>Use the ISACT resource index from the recording's <span class="tt">indx</span> chunk. List positions and package export indices can differ from this value.</p>
+<div class="fragment"><div class="line"><span class="keywordtype">int</span> index = ((<a class="code hl_class" href="class_int_bank_chunk.html">IntBankChunk</a>)recording.GetChunk(<span class="stringliteral">&quot;indx&quot;</span>)).Value;</div>
+<div class="line"><span class="keywordtype">string</span> name = recording.TitleInfo.Value;</div>
+<div class="ttc" id="aclass_int_bank_chunk_html"><div class="ttname"><a href="class_int_bank_chunk.html">IntBankChunk</a></div><div class="ttdoc">Holds only an integer value.</div><div class="ttdef"><b>Definition</b> ISACTHelper.cs:1140</div></div>
+</div><!-- fragment --><p>For an embedded recording, update the export in memory and save the package when ready.</p>
+<div class="fragment"><div class="line">ISACTAudio.ReplaceEmbeddedSample(wave, index, replacementWav, expectedSampleName: name);</div>
+</div><!-- fragment --><p>For an external recording, close the affected packages first. Supply the paths of all packages that hold streaming metadata for this ISB. Core stages the bank and package updates together and rolls back if publication fails. Omitting the paths leaves package metadata unchanged.</p>
+<div class="fragment"><div class="line">await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(</div>
+<div class="line">    isbPath, index, replacementWav, isbPath,</div>
+<div class="line">    expectedSampleName: name, packagePaths: affectedPackages);</div>
+</div><!-- fragment --><h1 class="doxsection"><a class="anchor" id="autotoc_md86"></a>
+Build and extend banks</h1>
+<p>Build and replacement accept mono or stereo PCM (8, 16, 24 or 32 bit) and IEEE float (32 or 64 bit) WAVs. Conversion to signed PCM16 preserves rate and channel count. Use <span class="tt">ISACTWave.Normalize(inputPath, outputPath)</span> to save a converted copy. Replacements encode to Vorbis, including replacements of XMA recordings.</p>
+<div class="fragment"><div class="line">var files = await ISACTBankBuilder.BuildFinalBanksFromWavFolder(</div>
+<div class="line">    wavFolder, outputFolder, <span class="stringliteral">&quot;mus_example&quot;</span>,</div>
+<div class="line">    authoringMode: ISACTBankBuilder.AuthoringMode.Music,</div>
+<div class="line">    createLoopingMusicQueue: <span class="keyword">true</span>);</div>
+<div class="line"> </div>
+<div class="line">await ISACTBankBuilder.AppendFinalBanksFromWavFolder(</div>
+<div class="line">    files.ICBPath, files.ISBPath, extraTracksFolder, outputFolder,</div>
+<div class="line">    authoringMode: ISACTBankBuilder.AuthoringMode.Music,</div>
+<div class="line">    musicQueueName: <span class="stringliteral">&quot;mus_example&quot;</span>);</div>
+</div><!-- fragment --><p>Core selects a sole loop automatically. For multiple loops, choose a name from <span class="tt">ISACTBankBuilder.GetLoopingMusicQueues(icb)</span>. New tracks go at the end of the loop, before any outro. Existing recordings retain their encoded bytes.</p>
+<p>To update a package after adding events, use <span class="tt">ISACTHelper.GenerateSoundNodeWaveStreamingDataCS(export, icbPath, isbPath)</span> with the updated pair and save the package. Refreshing only sample offsets preserves the old content bank and will omit the new events. </p>
+</div></div><!-- contents -->
 </div><!-- doc-content -->
 <div id="page-nav" class="page-nav-panel">
 <div id="page-nav-resize-handle"></div>
