@@ -197,9 +197,31 @@ namespace LegendaryExplorerCore.Helpers
 
         public static void FindBestDiffAndNormForMaterial(ExportEntry material, out ExportEntry diffuseTexture, out ExportEntry normalTexture)
         {
+            FindBestDiffAndNormForMaterial(material, null, out diffuseTexture, out normalTexture);
+        }
+
+        /// <summary>
+        /// Same as <see cref="FindBestDiffAndNormForMaterial(ExportEntry, out ExportEntry, out ExportEntry)"/>, but applies the given texture overrides (keyed by material parameter name)
+        /// to the material's texture parameters before picking a diffuse/normal. Only parameters that already exist on the material are replaced; unknown names are ignored.
+        /// </summary>
+        public static void FindBestDiffAndNormForMaterial(ExportEntry material, IReadOnlyDictionary<string, ExportEntry> textureOverrides, out ExportEntry diffuseTexture, out ExportEntry normalTexture)
+        {
             diffuseTexture = null;
             normalTexture = null;
             var paramTextures = material.GetMaterialTextures(out var baseTextures);
+            if (textureOverrides != null && textureOverrides.Count > 0)
+            {
+                // only replace parameters that the material actually has, mirroring how BioMorphFaceMaterialOverride is applied to a MaterialInstanceConstant
+                var overridden = new Dictionary<string, ExportEntry>(paramTextures);
+                foreach (var (paramName, texture) in textureOverrides)
+                {
+                    if (texture != null && overridden.ContainsKey(paramName))
+                    {
+                        overridden[paramName] = texture;
+                    }
+                }
+                paramTextures = overridden;
+            }
             var baseMaterial = material.GetBaseMaterial()?.ObjectNameString;
             // for specific materials, we know which parameter to look at for norm and diff, and matching by name sometimes picks the wrong one or can't find it at all
             // but we can't just blindly go by parameter name either, or we will grab things like Teeth Diff instead of Scalp Diff. 

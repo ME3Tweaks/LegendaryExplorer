@@ -28,7 +28,7 @@ namespace LegendaryExplorer.Misc
                 ShowError("The GLtf exported does not support UDK files;");
                 return;
             }
-            if (FilterSelectedItem(selectedEntry, ["SkeletalMesh", "StaticMesh", "SkeletalMeshComponent", "BioPawn", "SFXStuntActor", "SkeletalMeshActor"], out var export))
+            if (FilterSelectedItem(selectedEntry, ["SkeletalMesh", "StaticMesh", "SkeletalMeshComponent", "BioPawn", "SFXStuntActor", "SkeletalMeshActor", "MorphTargetSet", "BioMorphFace"], out var export))
             {
                 var d = new SaveFileDialog { Filter = "glTF binary|*.glb|glTF|*.glTF", FileName = $"{selectedEntry.ObjectName.Instanced}.glb" };
                 if (d.ShowDialog() == true)
@@ -45,7 +45,19 @@ namespace LegendaryExplorer.Misc
                             meshRenderer?.BusyText = "Exporting to glTF...";
                             meshRenderer?.IsBusy = true;
                         }
-                        GLTF.ExportMeshToGltf(export, d.FileName, materialExportLevel, $"Legendary Explorer {AppVersion.DisplayedVersion}");
+                        var version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
+                        if (export.ClassName == "MorphTargetSet" || export.IsA("MorphTargetSet"))
+                        {
+                            GLTF.ExportMorphTargetSetToGltf(export, d.FileName, materialExportLevel, version);
+                        }
+                        else if (export.ClassName == "BioMorphFace" || export.IsA("BioMorphFace"))
+                        {
+                            GLTF.ExportBioMorphFaceToGltf(export, d.FileName, materialExportLevel, version);
+                        }
+                        else
+                        {
+                            GLTF.ExportMeshToGltf(export, d.FileName, materialExportLevel, version);
+                        }
                     }).ContinueWithOnUIThread(x =>
                     {
                         if (owningWindow != null)
@@ -65,7 +77,7 @@ namespace LegendaryExplorer.Misc
             }
             else
             {
-                ShowError("You must select a skeletal mesh, static mesh, SkeletalMeshComponent, SFXStuntActor, SkeletalMeshActor, or BioPawn");
+                ShowError("You must select a skeletal mesh, static mesh, SkeletalMeshComponent, SFXStuntActor, SkeletalMeshActor, BioPawn, MorphTargetSet, or BioMorphFace");
             }
         }
 
