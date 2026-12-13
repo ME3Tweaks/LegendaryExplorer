@@ -239,6 +239,10 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
     /// <summary>What the Mesh section calls it: the actor property it's loaded from, or for a collection member's copy, which has none, its class</summary>
     public string MeshLabel => ActorPropertyName ?? $"{MeshPropertyName}Component";
 
+    /// <summary>Include the component when one actor has several editable meshes.</summary>
+    internal string HistoryName => Actor is null ? MeshLabel
+        : Actor.Components.OfType<MeshComponentProxy>().Skip(1).Any() ? $"{Actor.HistoryName} · {MeshLabel}" : Actor.HistoryName;
+
     /// <summary>
     /// Material overrides chosen in place of its own (by MaterialIndex; null for a slot drawn with the mesh's own), each an entry of its package or
     /// another file's material, which a commit writes as its Materials (<see cref="MeshMaterialChange.WriteMaterials"/>). Null while it has its own. A
@@ -418,7 +422,7 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
         if (material.Find(cache) is not { } found || !found.IsA(AssetPicking.ClassOf(AssetKind.Material)))
             throw new InvalidOperationException($"{material.Description} isn't a material that can be found.");
         if (MaterialProblem(found, cache) is { } problem) throw new InvalidOperationException(problem);
-        return ChangeMaterials(With(slot, material), $"Choose {material.Name} for slot {slot} of {MaterialOwnerName}");
+        return ChangeMaterials(With(slot, material), $"Set slot {slot} of {HistoryName} to {material.Name}");
     }
 
     /// <summary>Draws the mesh's own material in slot <paramref name="slot"/> again, with no override</summary>
@@ -426,7 +430,7 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
     public IUndoAction ClearMaterial(int slot)
     {
         RefuseSlotEdit(slot);
-        return ChangeMaterials(With(slot, null), $"Use the mesh's material in slot {slot} of {MaterialOwnerName}");
+        return ChangeMaterials(With(slot, null), $"Clear material override in slot {slot} of {HistoryName}");
     }
 
     /// <summary>Removes the override at <paramref name="slot"/>, one past the mesh's slots, which the game never reads (those after it stay past them)</summary>
@@ -439,7 +443,7 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
         var list = ShownMaterialList.ToList();
         if (slot >= list.Count) return null;
         list.RemoveAt(slot);
-        return ChangeMaterials(list, $"Delete override {slot} of {MaterialOwnerName}");
+        return ChangeMaterials(list, $"Delete material override {slot} of {HistoryName}");
     }
 
     /// <summary>Draws its own overrides again, discarding the chosen ones</summary>
@@ -448,10 +452,8 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
     {
         if (ChosenMaterials is null) return null;
         if (MaterialChangeRefusal is { } refusal) throw new InvalidOperationException(refusal);
-        return ChangeMaterials(null, $"Revert {MaterialOwnerName}'s materials");
+        return ChangeMaterials(null, $"Revert materials on {HistoryName}");
     }
-
-    private string MaterialOwnerName => Actor?.ActorName ?? ActorPropertyName;
 
     //an override can be chosen or cleared only in one of the mesh's slots
     private void RefuseSlotEdit(int slot)

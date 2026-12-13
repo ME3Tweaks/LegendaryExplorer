@@ -90,13 +90,14 @@ public sealed class SplineSettingsAction : IMergeableUndoAction
     public SplineSettingsAction(SplineActorProxy actor, SplineLoftSettings before, SplineLoftSettings after, string property)
     {
         this.actor = new ActorRef(actor);
+        Description = $"Edit spline {property} on {actor.HistoryName}";
         this.before = before;
         this.property = property;
         latest = after;
     }
 
     private SplineActorProxy Point => (SplineActorProxy)actor.View;
-    public string Description => $"Edit spline {property}";
+    public string Description { get; }
     public IEnumerable<AssetReference> Assets => [];
     public bool IsOrphaned => actor.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [actor.Id];

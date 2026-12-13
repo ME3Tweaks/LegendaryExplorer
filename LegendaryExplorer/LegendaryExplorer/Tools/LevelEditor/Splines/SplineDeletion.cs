@@ -108,7 +108,7 @@ public sealed partial class SplineActorProxy
             retainedPoint = point.RetainForHistory();
         }
 
-        public string Description => deletion is null ? "Delete new spline point" : "Delete spline point";
+        public string Description => $"Delete {point.HistoryName}";
         //(including a point whose deletion was cancelled, which is disposed)
         public bool IsOrphaned => before.Any(s => s.Point.IsOrphaned);
         public IReadOnlyCollection<ActorId> Subjects => before.Select(s => s.Point.Id).ToArray();

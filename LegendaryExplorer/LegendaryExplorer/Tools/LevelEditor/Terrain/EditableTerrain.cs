@@ -959,7 +959,7 @@ public sealed class TerrainShadingAction(TerrainProxy terrain, TerrainShadingSet
     private TerrainShadingSettings latest = after;
     private DateTime time = DateTime.UtcNow;
     public string Property { get; } = property;
-    public string Description => $"Edit terrain {Property}";
+    public string Description { get; } = $"Edit {property} on {terrain.HistoryName}";
     public bool IsOrphaned => subject.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [subject.Id];
     public IEnumerable<AssetReference> Assets => before.TerrainMaterials.Values.Concat(latest.TerrainMaterials.Values).Select(s => s.Material).Where(m => m is not null);

@@ -135,7 +135,7 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
         {
             token.ThrowIfCancellationRequested();
             string label = Step(instance.ObjectName.Instanced);
-            var problem = await BuildAsync(instance, label, null, progress, token);
+            var problem = await BuildAsync(instance, label, indexNoneGame, progress, token);
             if (problem == null) rebuilt.Add(instance);
             outcomes.Add((instance, problem));
         }
@@ -197,8 +197,12 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
             var translation = await Task.Run(() => MaterialGraphTranslation.Translate(document, state, target, Metadata), token);
             if (!translation.Success) return string.Join(" ", translation.Refusals.Select(r => r.Message));
             using var edit = PackageEditScope.Begin(destination);
-            document.WriteGraphOver(ported, translation.State, Place);
+            document.WriteGraphOver(ported, translation.State, Place, out var replacedExpressions);
             edit.Complete();
+            // The archive supplies fresh expressions, even when the package reuses an old export slot.
+            if (document.IsStock && replacedExpressions.Length != 0)
+                port.RelinkReport.RemoveAll(issue => issue is Relinker.IncompatiblePropertiesWarning &&
+                    issue.Entry is ExportEntry expression && replacedExpressions.Contains(expression));
         }
         catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
         {
@@ -222,7 +226,8 @@ internal sealed class CrossGameMaterialRebuild : IDisposable
         try
         {
             using var document = new MaterialGraphDocument(export);
-            if (!document.GraphAvailable) return MaterialGraphDocument.GraphUnavailableMessage;
+            // Instance builds resolve and validate their parent material's graph.
+            if (!document.IsInstance && !document.GraphAvailable) return MaterialGraphDocument.GraphUnavailableMessage;
             using var build = await MaterialGraphBuild.CompileAsync(destination, document, document.Snapshot(), null, MaterialGraphBuildScope.MaterialAndInstances,
                 stepProgress, token, loadedFiles: loadedFiles, indexNoneGame: indexNoneGame, withTerrains: false);
             build.Apply(destination);

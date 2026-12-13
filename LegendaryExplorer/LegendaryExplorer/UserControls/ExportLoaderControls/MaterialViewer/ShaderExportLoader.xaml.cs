@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -25,7 +26,6 @@ using LegendaryExplorerCore.Unreal.BinaryConverters.Shaders;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using Microsoft.Win32;
 using Microsoft.WindowsAPICodePack.Dialogs;
-using Newtonsoft.Json;
 using SharpDX.D3DCompiler;
 
 namespace LegendaryExplorer.UserControls.ExportLoaderControls
@@ -192,34 +192,48 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 }
             }
 
-            var crc = shaderText.HashCrc32();
-            var refHashes = JsonConvert.DeserializeObject<Dictionary<uint, Guid>>(File.ReadAllText(Path.Combine(AppDirectories.ExecFolder, "LE3RefShaderHashes.json")));
-            if (refHashes.TryGetValue(crc, out var guid))
+            try
             {
-                MessageBox.Show($"Found shader in ref cache. Guid: {guid}");
-                return;
+                using var hashes = File.OpenRead(Path.Combine(AppDirectories.ExecFolder, "LE3RefShaderHashes.bin"));
+                var guid = FindReferenceShader(hashes, shaderText.HashCrc32());
+                MessageBox.Show(guid.HasValue
+                    ? $"Found shader in ref cache. Guid: {guid}"
+                    : "No shader found with matching decompilation.");
             }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                MessageBox.Show($"Could not read the LE3 reference shader hashes. {ex.Message}");
+            }
+        }
 
-            //var refCacheF = Path.Combine(LE3Directory.CookedPCPath, "RefShaderCache-PC-D3D-SM5.upk");
-            //var refCacheP = MEPackageHandler.OpenMEPackage(refCacheF);
-            //var refCache = ObjectBinary.From<ShaderCache>(refCacheP.Exports.First());
-            //Dictionary<uint, Guid> shaderHashToGuid = new Dictionary<uint, Guid>();
-            //foreach (var s in refCache.Shaders)
-            //{
-            //    var testShaderText = HLSLDecompiler.DecompileShader(s.Value.ShaderByteCode, false).Trim();
-            //    var hash = testShaderText.HashCrc32();
-            //    shaderHashToGuid[hash] = s.Key;
-            //    //if (shaderText == testShaderText)
-            //    //{
-            //    //    MessageBox.Show($"Found shader in ref cache. {s.Value.ShaderType} {s.Key}");
-            //    //    return;
-            //    //}
-            //}
+        // LE3RefShaderHashes.bin contains a little-endian uint count followed by records sorted by
+        // unsigned CRC32. Each record is a little-endian uint and 16 bytes in Guid.ToByteArray() order.
+        internal static Guid? FindReferenceShader(Stream hashes, uint crc)
+        {
+            const int recordSize = sizeof(uint) + 16;
+            Span<byte> record = stackalloc byte[recordSize];
+            hashes.Position = 0;
+            hashes.ReadExactly(record[..sizeof(uint)]);
+            long count = BinaryPrimitives.ReadUInt32LittleEndian(record);
+            if (hashes.Length != sizeof(uint) + count * recordSize)
+                throw new InvalidDataException("Invalid shader hash table length.");
 
-            //var shaderMap = JsonConvert.SerializeObject(shaderHashToGuid);
-            //File.WriteAllText(@"C:\users\public\shaderMap.json", shaderMap);
-
-            MessageBox.Show($"No shader found with matching decompilation.");
+            long low = 0;
+            long high = count - 1;
+            while (low <= high)
+            {
+                long mid = (low + high) / 2;
+                hashes.Position = sizeof(uint) + mid * recordSize;
+                hashes.ReadExactly(record);
+                uint key = BinaryPrimitives.ReadUInt32LittleEndian(record);
+                if (key == crc)
+                    return new Guid(record[sizeof(uint)..]);
+                if (key < crc)
+                    low = mid + 1;
+                else
+                    high = mid - 1;
+            }
+            return null;
         }
 
         public ObservableCollectionExtended<TreeViewMeshShaderMap> MeshShaderMaps { get; } = [];

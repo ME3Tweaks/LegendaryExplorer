@@ -740,7 +740,12 @@ internal sealed class MaterialGraphDocument : IDisposable
     /// drops them; an expression class it hasn't got is refused. Throws before changing anything for a draft that can't be written, but a reference
     /// <paramref name="place"/> can't give leaves the write partly done: it's called inside an edit that's undone on failure
     /// </summary>
-    public ExportEntry WriteGraphOver(ExportEntry ported, State state, Func<IEntry, IEntry> place)
+    public ExportEntry WriteGraphOver(ExportEntry ported, State state, Func<IEntry, IEntry> place) =>
+        WriteGraphOver(ported, state, place, out _);
+
+    /// <inheritdoc cref="WriteGraphOver(ExportEntry, State, Func{IEntry, IEntry})"/>
+    /// <param name="replacedExpressions">The port's original expression and comment exports, which may have been recycled for the new graph.</param>
+    public ExportEntry WriteGraphOver(ExportEntry ported, State state, Func<IEntry, IEntry> place, out ExportEntry[] replacedExpressions)
     {
         if (!HasSource || IsInstance) throw new InvalidOperationException("Only an opened material's graph is written over its port.");
         if (ported.ClassName != ClassName) throw new ArgumentException($"{ported.InstancedFullPath} is a {ported.ClassName}, not a {ClassName}.", nameof(ported));
@@ -760,10 +765,10 @@ internal sealed class MaterialGraphDocument : IDisposable
         }
 
         // (trashed first, so the expressions written are named as their sources are, and are made from them)
-        var replaced = SourceExports(ported).Skip(1).ToArray();
-        if (replaced.Length != 0)
+        replacedExpressions = SourceExports(ported).Skip(1).ToArray();
+        if (replacedExpressions.Length != 0)
         {
-            EntryPruner.TrashEntriesAndDescendants(replaced);
+            EntryPruner.TrashEntriesAndDescendants(replacedExpressions);
         }
         WriteExpressions(homePackage, target, state, ported, inPlace: false, recycleTrash: true, Place, (import, _) => Place(import),
             asset => Place(asset.Find(assetPreviews) ?? throw new InvalidDataException("A chosen asset of the draft is missing.")));

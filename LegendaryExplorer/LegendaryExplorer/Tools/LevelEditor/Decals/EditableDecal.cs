@@ -199,7 +199,7 @@ public sealed class DecalSettingsAction(DecalActorProxy actor, DecalSettings bef
     private readonly ActorRef subject = new(actor);
     private DecalSettings latest = after;
     private DateTime time = DateTime.UtcNow;
-    public string Description => $"Edit decal {property}";
+    public string Description { get; } = $"Edit {property} on {actor.HistoryName}";
     public bool IsOrphaned => subject.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [subject.Id];
     public IEnumerable<AssetReference> Assets => [before.Material, latest.Material];

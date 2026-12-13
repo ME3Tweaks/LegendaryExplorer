@@ -22,26 +22,41 @@
         <sharedUi:BindingProxy x:Key="bindingProxy" Data="{Binding}"/>
     </UserControl.Resources>
     <DockPanel>
-        <ListBox Name="Mips_ListBox"  DockPanel.Dock="Left"  MinWidth="200" ItemsSource="{Binding MipList}" DisplayMemberPath="MipDisplayString" SelectionChanged="MipList_SelectedItemChanged" ScrollViewer.CanContentScroll="False"
-                 Visibility="{Binding ViewerModeOnly, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='Not'}">
-            <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem">
-                    <Style.Triggers>
-                        <Trigger Property="Selector.IsSelected" Value="True">
-                            <Setter Property="TextElement.FontWeight" Value="Bold"/>
-                        </Trigger>
-                    </Style.Triggers>
-                    <Setter Property="ContextMenu">
-                        <Setter.Value>
-                            <ContextMenu>
-                                <MenuItem Header="Drop mip" Command="{Binding Source={StaticResource bindingProxy}, Path=Data.DropMipCommand}" sharedUi:Bindings.VisibilityToEnabled="True"/>
-                            </ContextMenu>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </ListBox.ItemContainerStyle>
-        </ListBox>
+        <Border x:Name="MipPanel" DockPanel.Dock="Left">
+            <ListBox Name="Mips_ListBox" MinWidth="200" ItemsSource="{Binding MipList}" DisplayMemberPath="MipDisplayString" SelectionChanged="MipList_SelectedItemChanged" ScrollViewer.CanContentScroll="False"
+                     Visibility="{Binding ViewerModeOnly, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='Not'}">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Style.Triggers>
+                            <Trigger Property="Selector.IsSelected" Value="True">
+                                <Setter Property="TextElement.FontWeight" Value="Bold"/>
+                            </Trigger>
+                        </Style.Triggers>
+                        <Setter Property="ContextMenu">
+                            <Setter.Value>
+                                <ContextMenu>
+                                    <MenuItem Header="Drop mip" Command="{Binding Source={StaticResource bindingProxy}, Path=Data.DropMipCommand}" sharedUi:Bindings.VisibilityToEnabled="True"/>
+                                </ContextMenu>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+        </Border>
         <DockPanel>
+            <StackPanel x:Name="CubemapOptions" DockPanel.Dock="Top" Orientation="Horizontal" Visibility="Collapsed">
+                <ComboBox x:Name="CubemapViewSelector" Margin="3" MinWidth="90" SelectedIndex="0"
+                          AutomationProperties.Name="Cubemap view" SelectionChanged="CubemapViewSelector_SelectionChanged">
+                    <ComboBoxItem Content="Cross"/>
+                    <ComboBoxItem Content="Sphere"/>
+                    <ComboBoxItem Content="Single Face"/>
+                </ComboBox>
+                <ComboBox x:Name="CubemapFaceSelector" Margin="3" MinWidth="70" DisplayMemberPath="Label"
+                          ToolTip="Cubemap face" AutomationProperties.Name="Cubemap face"
+                          SelectionChanged="CubemapFaceSelector_SelectionChanged"/>
+                <TextBlock x:Name="CubemapDragHint" Margin="6,0" VerticalAlignment="Center"
+                           Text="Drag to look around" Visibility="Collapsed"/>
+            </StackPanel>
             <Grid DockPanel.Dock="Bottom">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -100,10 +115,12 @@
                 </StackPanel>
             </StackPanel>
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                <TextBlock Name="TextureStatus_TextBlock" Text="{Binding CannotShowTextureText, FallbackValue=Select a mip}" Visibility="{Binding CannotShowTextureTextVisibility}" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <!--<Button Name="TFCSelect_Button" Margin="10,0,0,0" Content="Select TFC"/>-->
                 <!--<Image Name="TextureImage" Stretch="{Binding ImageStretchOption}" RenderOptions.BitmapScalingMode="NearestNeighbor"/>-->
                 <scene3D:SceneRenderControl x:Name="PreviewRenderer" DataContext="{Binding}" Background="Aqua"/>
+                <TextBlock Name="TextureStatus_TextBlock" Text="{Binding CannotShowTextureText, FallbackValue=Select a mip}"
+                           Visibility="{Binding CannotShowTextureTextVisibility}" TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
         </DockPanel>
     </DockPanel>

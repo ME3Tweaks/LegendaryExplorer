@@ -90,6 +90,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     public bool IsDirty => document != null && HasUnsavedEdits;
     public bool CanUndo => undo.Count != 0;
     public bool CanRedo => redo.Count != 0;
+    public IEnumerable<string> UndoDescriptions => undo.Select(edit => edit.Description);
+    public IEnumerable<string> RedoDescriptions => redo.Select(edit => edit.Description);
     private const string NothingOpenText = "Select a material, or create one from the Material menu.";
     public bool CanAutoLayout => document is { GraphAvailable: true } && Nodes.Count > 1;
     public event PropertyChangedEventHandler PropertyChanged;
@@ -157,8 +159,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
     public MaterialGraphEditor()
     {
-        UndoCommand = new GenericCommand(() => Undo());
-        RedoCommand = new GenericCommand(() => Redo());
+        UndoCommand = new RelayCommand(count => Undo(count as int? ?? 1));
+        RedoCommand = new RelayCommand(count => Redo(count as int? ?? 1));
         // Each checks that it can run when it's run: what's enabled is bound to properties (CanAutoLayout, MaterialGraphNode.IsExpression).
         AutoLayoutCommand = new GenericCommand(AutoLayout);
         ConnectCommand = new RelayCommand(Connect);
@@ -215,7 +217,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     }
 
     /// <param name="Persisted">Whether it changes what's saved</param>
-    private sealed record GraphEdit(MaterialGraphDocument.State State, bool AffectsShaders, bool Persisted);
+    private sealed record GraphEdit(MaterialGraphDocument.State State, string Description, bool AffectsShaders, bool Persisted);
     private sealed record PaletteItem(string ClassName, string Title);
 
     /// <summary>
@@ -547,7 +549,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (Palette.SelectedItem is not PaletteItem item) return;
         var old = document.Snapshot();
         var node = document.Add(item.ClassName, Canvas.ViewportLocation + new Vector(65, 55) / Math.Max(Canvas.ViewportZoom, 0.01));
-        RecordEdit(old, node.Id, affectsShaders: !node.IsComment);
+        RecordEdit(old, $"Add {item.Title}", node.Id, affectsShaders: !node.IsComment);
         if (node.IsComment) BeginRenaming(node);
     }
 
@@ -599,7 +601,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
 
         var before = document.Snapshot();
         MaterialGraphDocument.Connect(input.Input, output.Owner.Node.Id, output.Index, output.Mask, document.Game);
-        RecordEdit(before, input.Owner.Node.Id);
+        RecordEdit(before, $"Connect {output.Owner.Title} to {PinName(input)}", input.Owner.Node.Id);
     }
 
     private static bool IsSupportedDirectOutput(MaterialGraphPin output) =>
@@ -644,15 +646,18 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         var before = document.Snapshot();
         if (pin.Input != null) MaterialGraphDocument.Connect(pin.Input, 0, 0, 0);
         else foreach (var wire in links) MaterialGraphDocument.Connect(wire.To.Input, 0, 0, 0);
-        RecordEdit(before, pin.Owner.Node.Id);
+        RecordEdit(before, $"Disconnect {PinName(pin)}", pin.Owner.Node.Id);
     }
+
+    private static string PinName(MaterialGraphPin pin) =>
+        string.IsNullOrWhiteSpace(pin.Title) ? pin.Owner.Title : $"{pin.Owner.Title}.{pin.Title}";
 
     private void CompleteMove()
     {
         if (moveStart == null) return;
         // The output node's position isn't saved (WriteGraph), so moving only it changes nothing to discard.
         if (!document.Draft.AllNodes.Select(n => n.Position).SequenceEqual(moveStart.AllNodes.Select(n => n.Position)))
-            RecordEdit(moveStart, refresh: false, affectsShaders: false,
+            RecordEdit(moveStart, SelectedNodes.Count == 1 ? $"Move {SelectedNodes[0].Title}" : "Move nodes", refresh: false, affectsShaders: false,
                 persisted: !document.Draft.Nodes.Select(n => n.Position).SequenceEqual(moveStart.Nodes.Select(n => n.Position)));
         moveStart = null;
     }
@@ -717,8 +722,11 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         if (selected.Length == 0) return;
         var before = document.Snapshot();
         document.Remove(selected.Select(n => n.Node));
-        RecordEdit(before, affectsShaders: selected.Any(n => !n.IsComment));
+        RecordEdit(before, $"Delete {DescribeSelection(selected)}", affectsShaders: selected.Any(n => !n.IsComment));
     }
+
+    private static string DescribeSelection(MaterialGraphNode[] selected) =>
+        selected.Length == 1 ? selected[0].Title : Describe(selected.Select(n => n.Node));
 
     private void DuplicateNodes(IEnumerable<MaterialGraphNode> nodes)
     {
@@ -727,14 +735,14 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         var before = document.Snapshot();
         var copies = document.AddCopies(selected.Select(n => n.Node), new Vector(30, 30));
         if (copies.Count == 0) return;
-        RecordEdit(before, copies.Select(c => c.Id), affectsShaders: selected.Any(n => !n.IsComment));
+        RecordEdit(before, $"Duplicate {DescribeSelection(selected)}", copies.Select(c => c.Id), affectsShaders: selected.Any(n => !n.IsComment));
     }
 
-    private void RecordEdit(MaterialGraphDocument.State before, int? selectedId = null, bool refresh = true,
+    private void RecordEdit(MaterialGraphDocument.State before, string description, int? selectedId = null, bool refresh = true,
         bool affectsShaders = true, bool persisted = true) =>
-        RecordEdit(before, selectedId.HasValue ? [selectedId.Value] : null, refresh, affectsShaders, persisted);
+        RecordEdit(before, description, selectedId.HasValue ? [selectedId.Value] : null, refresh, affectsShaders, persisted);
 
-    private void RecordEdit(MaterialGraphDocument.State before, IEnumerable<int> selectedIds, bool refresh = true,
+    private void RecordEdit(MaterialGraphDocument.State before, string description, IEnumerable<int> selectedIds, bool refresh = true,
         bool affectsShaders = true, bool persisted = true)
     {
         // (an open picker's later edits revise its step, unless it's been undone: then they make another)
@@ -746,7 +754,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         }
         else
         {
-            undo.Push(new(before, affectsShaders, persisted));
+            undo.Push(new(before, description, affectsShaders, persisted));
             (pickerEdit, pickerStep) = edit == null ? (null, null) : (edit, undo.Peek());
         }
         redo.Clear();
@@ -758,18 +766,26 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     private bool CanChangeGraph => document != null && !disposed && !opening && holds == 0;
 
     //whether there was an edit to undo
-    private bool Undo() => Restore(undo, redo);
+    private bool Undo(int count = 1) => Restore(undo, redo, count);
 
     //whether there was an edit to redo
-    private bool Redo() => Restore(redo, undo);
+    private bool Redo(int count = 1) => Restore(redo, undo, count);
 
-    private bool Restore(Stack<GraphEdit> from, Stack<GraphEdit> to)
+    private bool Restore(Stack<GraphEdit> from, Stack<GraphEdit> to, int count)
     {
-        if (!CanChangeGraph || from.Count == 0) return false;
-        var edit = from.Pop();
-        to.Push(new(document.Snapshot(), edit.AffectsShaders, edit.Persisted));
-        document.Restore(edit.State);
-        Changed(edit.AffectsShaders);
+        if (!CanChangeGraph || count <= 0 || from.Count == 0) return false;
+        // Each intermediate snapshot is already the state to restore on the way back.
+        // Only the live draft and the final destination need a deep copy.
+        var state = document.Snapshot();
+        bool affectsShaders = false;
+        for (int i = 0; i < count && from.TryPop(out var edit); i++)
+        {
+            to.Push(edit with { State = state });
+            state = edit.State;
+            affectsShaders |= edit.AffectsShaders;
+        }
+        document.Restore(state);
+        Changed(affectsShaders);
         RefreshNodes();
         return true;
     }
@@ -790,6 +806,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         PropertyChanged?.Invoke(this, new(nameof(CanUndo)));
         PropertyChanged?.Invoke(this, new(nameof(CanRedo)));
+        PropertyChanged?.Invoke(this, new(nameof(UndoDescriptions)));
+        PropertyChanged?.Invoke(this, new(nameof(RedoDescriptions)));
     }
 
     // Each save or open clears the history, so the saved state is where it starts: undoing back to it leaves nothing to discard, and edits that
@@ -847,12 +865,13 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         RefreshPreviewStatus();
     }
 
-    private void EditNode(MaterialGraphNode view, Action mutation, bool affectsShaders)
+    private void EditNode(MaterialGraphNode view, Action mutation, bool affectsShaders, string field)
     {
         var before = document.Snapshot();
         mutation();
         view.RefreshAppearance();
-        RecordEdit(before, refresh: false, affectsShaders: affectsShaders);
+        string description = field == null ? $"Edit {view.Title}" : $"Edit {view.Title}.{field}";
+        RecordEdit(before, description, refresh: false, affectsShaders: affectsShaders);
         if (details?.View == view) RefreshInspector();
     }
 
@@ -860,7 +879,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     {
         var before = document.Snapshot();
         mutation();
-        RecordEdit(before, selectedId: view.Node.Id, refresh: true, affectsShaders: affectsShaders);
+        RecordEdit(before, $"Edit {view.Title} inputs", selectedId: view.Node.Id, refresh: true, affectsShaders: affectsShaders);
     }
 
     private string OpenCustomCodeDialog(Expressions.MaterialExpressionCustom custom)
@@ -1063,7 +1082,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         bool commentSizesChanged = !before.Nodes.Where(n => n.IsComment).Select(n => n.Size)
             .SequenceEqual(document.Draft.Nodes.Where(n => n.IsComment).Select(n => n.Size));
         if (!before.AllNodes.Select(node => node.Position).SequenceEqual(document.Draft.AllNodes.Select(node => node.Position)) || commentSizesChanged)
-            RecordEdit(before, refresh: false, affectsShaders: false,
+            RecordEdit(before, "Auto layout", refresh: false, affectsShaders: false,
                 persisted: !before.Nodes.Select(node => node.Position).SequenceEqual(document.Draft.Nodes.Select(node => node.Position)) || commentSizesChanged);
         FrameGraph();
     }

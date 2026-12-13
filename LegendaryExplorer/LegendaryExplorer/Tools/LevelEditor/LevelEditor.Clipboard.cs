@@ -281,7 +281,6 @@ public partial class LevelEditor
             //(one batch for the copied actors' views, if they're made now, and their copies)
             using var load = RenderContext.BeginLoad();
             var views = copiedActors.ViewsOf(capture);
-            pastedLabel = views.Length == 1 ? $"a copy of {views[0].ActorName}" : $"{views.Length} actors";
             Vector3 offset;
             if (cursor is { } point)
             {
@@ -298,7 +297,9 @@ public partial class LevelEditor
                 offset = targetCenter - bounds.Origin;
             }
             // (it cancels the copies if it fails)
-            step = ActorDuplication.Begin(this, views, offset, destination).Complete();
+            var paste = ActorDuplication.Begin(this, views, offset, destination);
+            step = paste.Complete();
+            pastedLabel = paste.Copies.Count == 1 ? paste.Copies[0].HistoryIdentity : $"{paste.Copies.Count} actors";
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -307,7 +308,7 @@ public partial class LevelEditor
         }
         finally { Mouse.OverrideCursor = null; }
         OnDuplicateDragComplete(step);
-        StatusBar_LeftMostText.Text = $"Pasted {pastedLabel} into {destination.FileName}.";
+        StatusBar_LeftMostText.Text = $"Pasted {pastedLabel} into {destination.HistoryName}.";
         return true;
     }
 
@@ -322,6 +323,7 @@ public partial class LevelEditor
     private void OnDuplicateDragComplete(IUndoAction step)
     {
         UndoHistory.Push(step);
+        if (step is not null) RecordSelection();
         //the copy is selected, and its drag is part of the step
         _preEditSnapshot = selectedActor?.SnapshotTransform();
         LightDiagnosticsStale = true;

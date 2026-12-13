@@ -385,8 +385,10 @@ public static class ActorCloning
             IUndoAction step;
             try
             {
-                string what = copies.Length == 1 ? sources[0].ActorName : $"{copies.Length} actors";
-                step = new ActorCreation.PlaceAction(copies, selection, anotherLevel ? $"Paste {what} into {copies[0].OwningFile.FileName}" : $"Duplicate {what}");
+                string what = copies.Length == 1 ? copies[0].HistoryIdentity : $"{copies.Length} actors";
+                string description = anotherLevel ? $"Paste {what} into {copies[0].HistoryLevel}"
+                    : copies.Length == 1 ? $"Duplicate as {copies[0].HistoryName}" : $"Duplicate {what} [{ActorProxy.HistoryLevels(copies)}]";
+                step = new ActorCreation.PlaceAction(copies, selection, description);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {

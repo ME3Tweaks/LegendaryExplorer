@@ -41,13 +41,27 @@ public partial class MeshRenderContext
 
     private KeyStates PressedKeys;
     private MouseButtons PressedMouseButton;
+
+    internal virtual GamepadInput? GetCameraGamepadInput(float timestep) => null;
+    private bool gamepadConnected;
+    private const float GamepadLookRadiansPerSecond = MathF.PI;
+
+    private float Axis(KeyStates positive, KeyStates negative, float analog) =>
+        Math.Clamp(analog + (PressedKeys.HasFlag(positive) ? 1 : 0) - (PressedKeys.HasFlag(negative) ? 1 : 0), -1f, 1f);
+
+    private void RotateCamera(float yaw, float pitch)
+    {
+        Camera.Yaw += yaw;
+        Camera.Pitch = (Camera.Pitch + pitch).Clamp(-MathF.PI / 2 + 0.01f, MathF.PI / 2 - 0.01f);
+    }
+
     /// <summary>
-    /// Units per second the first-person camera flies at with WASD/QE, once it's up to speed. A scroll notch and a dragged pixel move it
+    /// Units per second the first-person camera flies at with WASD/QE or full stick travel. A scroll notch and a dragged pixel move it
     /// as far as that speed does in <see cref="ScrollNotchSeconds"/> and <see cref="DragPixelSeconds"/>
     /// </summary>
     public float CameraSpeed { get; set; } = DefaultCameraSpeed;
     public const float DefaultCameraSpeed = 500.0f;
-    /// <summary>Holding Shift multiplies <see cref="CameraSpeed"/> for WASD/QE and the scroll wheel</summary>
+    /// <summary>Shift speeds up flight and scrolling. The right bumper speeds up flight.</summary>
     public const float FastCameraMultiplier = 10f;
     private const float ScrollNotchSeconds = 0.2f;
     private const float DragPixelSeconds = 1 / 60f;
@@ -122,8 +136,7 @@ public partial class MeshRenderContext
                     handled = true;
                     break;
                 case MouseButtons.Right:
-                    Camera.Yaw += xDiff * 0.01f;
-                    Camera.Pitch = (Camera.Pitch - yDiff * 0.01f).Clamp(-MathF.PI / 2 + 0.01f, MathF.PI / 2 - 0.01f);
+                    RotateCamera(xDiff * 0.01f, -yDiff * 0.01f);
                     handled = true;
                     break;
             }
@@ -134,8 +147,7 @@ public partial class MeshRenderContext
             {
                 //orbiting
                 case MouseButtons.Left:
-                    Camera.Yaw += xDiff * 0.01f;
-                    Camera.Pitch = (Camera.Pitch - yDiff * 0.01f).Clamp(-MathF.PI / 2 + 0.01f, MathF.PI / 2 - 0.01f);
+                    RotateCamera(xDiff * 0.01f, -yDiff * 0.01f);
                     handled = true;
                     break;
                 //panning

@@ -71,7 +71,8 @@ public static class CollectionMemberUpgrade
         {
             if (Refusal(member) is { } refusal) throw new InvalidOperationException($"{member.ActorName}: {refusal}");
         }
-        var action = new GroupedUndoAction([.. members.Select(m => new UpgradeAction(m))], $"Upgrade {members.Count} members to actors");
+        var action = new GroupedUndoAction([.. members.Select(m => new UpgradeAction(m))],
+            $"Upgrade {members.Count} members to actors [{ActorProxy.HistoryLevels(members)}]");
         action.Redo();
         return action;
     }
@@ -165,7 +166,7 @@ public static class CollectionMemberUpgrade
 
     private sealed class UpgradeAction(ActorProxy member) : IUndoAction
     {
-        public string Description => $"Upgrade {member.ActorName} to an actor";
+        public string Description => $"Upgrade {member.HistoryName} to an actor";
         public IEnumerable<AssetReference> Assets => [];
         public bool IsOrphaned => member.IsDisposed;
         public IReadOnlyCollection<ActorId> Subjects => [member.Id];

@@ -287,10 +287,10 @@ public sealed class TerrainSculptAction(TerrainProxy terrain, TerrainEdit edit, 
 
     public string Description { get; } = tool switch
     {
-        TerrainSculptTool.Paint => "Paint terrain heights",
-        TerrainSculptTool.Smooth => "Smooth terrain",
-        TerrainSculptTool.Flatten => "Flatten terrain",
-        TerrainSculptTool.Holes => "Edit terrain holes",
+        TerrainSculptTool.Paint => $"Sculpt heights on {terrain.HistoryName}",
+        TerrainSculptTool.Smooth => $"Smooth {terrain.HistoryName}",
+        TerrainSculptTool.Flatten => $"Flatten {terrain.HistoryName}",
+        TerrainSculptTool.Holes => $"Edit holes on {terrain.HistoryName}",
         _ => throw new ArgumentOutOfRangeException(nameof(tool), tool, null)
     };
     public IEnumerable<AssetReference> Assets => [];

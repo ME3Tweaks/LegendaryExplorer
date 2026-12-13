@@ -37,6 +37,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using LegendaryExplorerCore.Sound.Wwise;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -3805,15 +3806,8 @@ namespace LegendaryExplorer.DialogueEditor
         {
             try
             {
-                // Get the WwiseStream binary data and use CreateWave() to generate WAV file
-                var wwiseStreamData = wwiseStream.GetBinaryData<WwiseStream>();
-                string tempWavPath = wwiseStreamData.CreateWave();
-
-                if (tempWavPath != null && File.Exists(tempWavPath))
-                {
-                    File.Copy(tempWavPath, outputPath, true);
-                    return true;
-                }
+                WwiseAudio.ExportWave(wwiseStream.GetBinaryData<WwiseStream>().ReadRaw(), outputPath);
+                return true;
             }
             catch (Exception ex)
             {

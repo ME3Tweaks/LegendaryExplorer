@@ -88,6 +88,12 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     public string ClassName => Export?.ClassName ?? actorClass?.ObjectName.Name ?? "Class";
     /// <summary>The actor's object name: its export's, or the one proposed for a draft. Use this rather than <see cref="Export"/> for labels</summary>
     public string ActorName => Export?.ObjectName.Instanced ?? Editor?.RenderContext.Registry.NameOf(Id) ?? DisplayText;
+    /// <summary>Export indices and proposed draft names are local to a level.</summary>
+    internal string HistoryLevel => OwningFile?.HistoryName ?? Path.GetFileName(Package.FilePath);
+    internal string HistoryName => $"{HistoryIdentity} [{HistoryLevel}]";
+    internal string HistoryIdentity => Export is null ? $"{ActorName} (new)" : $"{ActorName} (#{Export.UIndex})";
+    internal static string HistoryLevels(IEnumerable<ActorProxy> actors) =>
+        string.Join(", ", actors.Select(actor => actor.HistoryLevel).Distinct(StringComparer.OrdinalIgnoreCase));
     /// <summary>
     /// The outliner's order: committed actors by UIndex, then drafts (which have none). Only for sorting, never a UIndex
     /// </summary>
@@ -773,11 +779,12 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     }
 
     // Minimal identity for collection components, helper records and failed previews.
-    protected ActorProxy(ExportEntry actorExport)
+    protected ActorProxy(ExportEntry actorExport, IActorEditorContext context = null)
     {
+        Editor = context;
         Export = actorExport;
         pcc = actorExport.FileRef;
-        Id = ActorId.New();
+        Id = context?.RenderContext.Registry.IdFor(actorExport) ?? ActorId.New();
         DisplayText = Export.ObjectName.Instanced;
         drawScale = 1;
         location =  Vector3.Zero;

@@ -44,7 +44,7 @@ internal abstract class MaterialGraphPropertyEditor(MaterialGraphNode owner, Pro
 
     /// <summary>Edits the node, recompiling the material only if what it edits is something its shaders are compiled from</summary>
     protected void Edit(Action mutation) =>
-        Owner.Edit(mutation, MaterialGraphEditableProperties.AffectsShaders(Owner.Node, Struct ?? template.Name));
+        Owner.Edit(mutation, MaterialGraphEditableProperties.AffectsShaders(Owner.Node, Struct ?? template.Name), Label);
 
     //the node's, or its class's default
     private StructProperty StructValue(NameReference structName) =>

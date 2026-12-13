@@ -205,6 +205,8 @@ public class UndoHistory : NotifyPropertyChangedBase
     public event Action Dropped;
 
     public bool CanUndo => _undoStack.Count > 0;
+    public IEnumerable<string> UndoDescriptions => _undoStack.Select(step => step.Description);
+    public IEnumerable<string> RedoDescriptions => _redoStack.Select(step => step.Description);
 
     /// <summary>The steps it can undo, then those it can redo</summary>
     public IEnumerable<IUndoAction> Steps => _undoStack.Concat(_redoStack);
@@ -214,6 +216,8 @@ public class UndoHistory : NotifyPropertyChangedBase
     {
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(UndoDescriptions));
+        OnPropertyChanged(nameof(RedoDescriptions));
     }
 
     //a step being undone or redone; the stacks must not change under it

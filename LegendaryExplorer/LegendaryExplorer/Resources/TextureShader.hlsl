@@ -5,6 +5,9 @@
 #define FLAG_ENABLEGREENCHANNEL (1 << 3)
 #define FLAG_ENABLEBLUECHANNEL (1 << 4)
 #define FLAG_ENABLEALPHACHANNEL (1 << 5)
+#define VIEW_CROSS 0
+#define VIEW_SPHERE 1
+#define VIEW_FACE 2
 
 struct VS_OUT {
     float4 Position : SV_Position;
@@ -18,15 +21,23 @@ cbuffer Constants {
     int Flags;
     int TextureWidth;
     int TextureHeight;
+    float2 SphereScale;
+    int CubemapView;
 };
 
 Texture2D Texture : register(t0);
+TextureCube Cubemap : register(t1);
 SamplerState Sampler : register(s0);
+SamplerState CubemapSampler : register(s1);
 
 VS_OUT VSMain(uint vertexID : SV_VertexID) {
     VS_OUT output = (VS_OUT)0;
     
     output.TexCoord = float2(uint2(vertexID << 1, vertexID) & 2) * float2(0.5f, -0.5f); // (we're too good for vertex buffers)
+    if (CubemapView == VIEW_SPHERE) {
+        output.Position = float4((output.TexCoord + float2(-0.5f, 0.5f)) * 2.0f, 0.0f, 1.0f);
+        return output;
+    }
     output.Position = float4(mul(Projection, mul(View, float4(output.TexCoord + float2(-0.5f, 0.5f), 0.0f, 1.0f))).xyz, 1.0f);
 
     // Stretch horizontally to match aspect ratio
@@ -35,8 +46,49 @@ VS_OUT VSMain(uint vertexID : SV_VertexID) {
     return output;
 }
 
+float4 SampleCubemap(float3 previewDirection) {
+    // The preview uses +Z forward and +Y up. Unreal uses +X forward, +Y right, and +Z up.
+    return Cubemap.SampleLevel(CubemapSampler, previewDirection.zxy, Mip);
+}
+
+float4 SampleCross(float2 texCoord) {
+    // Unfolded faces in Unreal axes. Build the directions in preview coordinates so the edges align.
+    //        +Z
+    //   -Y   +X   +Y   -X
+    //        -Z
+    float2 grid = texCoord * float2(4.0f, 3.0f);
+    int2 face = min(int2(grid), int2(3, 2));
+    float2 uv = (grid - face) * 2.0f - 1.0f;
+    float3 direction;
+    if (face.y == 1) {
+        switch (face.x) {
+            case 0: direction = float3(-1.0f, -uv.y, uv.x); break;
+            case 1: direction = float3(uv.x, -uv.y, 1.0f); break;
+            case 2: direction = float3(1.0f, -uv.y, -uv.x); break;
+            default: direction = float3(-uv.x, -uv.y, -1.0f); break;
+        }
+    }
+    else {
+        if (face.x != 1) discard;
+        direction = face.y == 0 ? float3(uv.x, 1.0f, uv.y) : float3(uv.x, -1.0f, -uv.y);
+    }
+    return SampleCubemap(direction);
+}
+
 float4 PSMain(VS_OUT input) : SV_Target0 {
-    float4 textureValue = Texture.SampleLevel(Sampler, float2(input.TexCoord.x, 1.0f - input.TexCoord.y), Mip);
+    float4 textureValue;
+    if (CubemapView == VIEW_SPHERE) {
+        // A ray from the center of the sphere can sample the cubemap directly by direction.
+        float2 screen = (input.TexCoord + float2(-0.5f, 0.5f)) * 2.0f;
+        float3 direction = mul((float3x3)View, float3(screen * SphereScale, 1.0f));
+        textureValue = SampleCubemap(direction);
+    }
+    else if (CubemapView == VIEW_CROSS) {
+        textureValue = SampleCross(float2(input.TexCoord.x, -input.TexCoord.y));
+    }
+    else {
+        textureValue = Texture.SampleLevel(Sampler, float2(input.TexCoord.x, 1.0f - input.TexCoord.y), Mip);
+    }
 
     if ((Flags & FLAG_RECONSTRUCTNORMALZ) != 0) {
         float2 normalVector = textureValue.xy * 2.0f - 1.0f; // The texture uses values in 0.0 to 1.0 (0 to 255) to represent floats from -1.0 to 1.0

@@ -8,6 +8,7 @@ using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
+using LegendaryExplorer.Tools.MaterialEditor;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
@@ -338,7 +339,8 @@ public sealed class TextureStreamingInstances(PackageCache cache)
     /// the first static permutation resource up its chain of instances, else its base material's (the engine's default material's if the chain ends without
     /// one), with each texture parameter's value up the chain in place of the parameter's default. (UE3 as Infinity Blade has it takes the base material's
     /// resource unless the instance has its own permutation, but then an instance of one with a permutation would list textures, such as the base material's
-    /// placeholders, that shipping levels don't: about 3,000 instances in every 10th LE2 level)
+    /// placeholders, that shipping levels don't: about 3,000 instances in every 10th LE2 level). An LE3 effects user in the chain is read through its base
+    /// material (<see cref="EffectsMaterialUser"/>)
     /// </summary>
     public ExportEntry[] MaterialTextures(ExportEntry material)
     {
@@ -354,6 +356,12 @@ public sealed class TextureStreamingInstances(PackageCache cache)
             {
                 baseMaterial = current;
                 break;
+            }
+            if (EffectsMaterialUser.Is(current))
+            {
+                // An LE3 effects user: drawn as its base material while no effect is on. It has no parameters or permutation of its own
+                current = Resolve(current.FileRef, current.GetProperty<ObjectProperty>("m_pBaseMaterial")?.Value ?? 0);
+                continue;
             }
             if (!current.IsA("MaterialInstance")) break;
             var props = current.GetProperties();

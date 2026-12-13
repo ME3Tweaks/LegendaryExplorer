@@ -148,6 +148,7 @@ public partial class LevelEditor
             LightDiagnosticsStale = true;
             //actors rebuilt by other tools' edits
             UndoHistory.RemoveOrphaned();
+            RefreshSelectionHistory();
             ReleaseUnused();
             ReleaseMaterialPackages(replacedMaterialPreviews);
             RenderContext.LightingMode = _lightingMode;
@@ -238,15 +239,27 @@ public partial class LevelEditor
         // A change to the Level (another tool's, or a commit's) is followed in place: views of the actors it no longer has go, and those it gained are
         // added, so the file's other actors keep their uncommitted edits, undo steps and pending creations and deletions
         Level level = updatedExports.Contains(file.LevelExport.UIndex) ? file.LevelExport.GetBinaryData<Level>() : null;
+        var prevSelected = SelectedActors.ToArray();
+        var primarySelected = PrimarySelectedActor;
+        var camera = RenderContext.Camera;
+        var savedCamPOV = (camera.Position, camera.Pitch, camera.Yaw);
+        var savedActorPos = primarySelected?.Location ?? default;
+
+        // An upgraded member's export is now a component of the new standalone actor.
+        // Remember the old view before the package update removes it from the scene.
+        var reparentedMembers = new List<(ActorProxy Member, ExportEntry Parent)>();
+        if (level is not null)
+        {
+            foreach (var actor in file.Actors)
+            {
+                if (actor.CollectionOwner is { } collection && actor.Export?.Parent is ExportEntry parent && parent != collection)
+                    reparentedMembers.Add((actor, parent));
+            }
+        }
         levelActorsChanged = level is not null && RemoveActorsGoneFromLevel(file, level);
         bool changed = levelActorsChanged;
         bool updated = levelActorsChanged;
-        var prevSelected = RenderContext.SelectedActors.ToList();
-        var primarySelected = RenderContext.PrimarySelectedActor;
         var reselectUIndexes = new Dictionary<ActorProxy, int>();
-        (Vector3, float, float) savedCamPOV = default;
-        Vector3 savedActorPos = default;
-        int primaryReselectUIndex = 0;
         HashSet<ExportEntry> collectionActorsToUpdate = [];
         List<(ActorProxy Actor, int UIndex)> actorsToRebuild = [];
         for (int i = file.Actors.Count - 1; i >= 0; i--)
@@ -266,12 +279,6 @@ public partial class LevelEditor
                 if (RenderContext.IsActorSelected(alteredActor))
                 {
                     reselectUIndexes[alteredActor] = alteredActor.Export.UIndex;
-                    if (alteredActor == primarySelected)
-                    {
-                        primaryReselectUIndex = alteredActor.Export.UIndex;
-                        savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-                        savedActorPos = alteredActor.Location;
-                    }
                 }
                 if (alteredActor.Export.ClassName is "StaticMeshCollectionActor" or "StaticLightCollectionActor")
                 {
@@ -318,12 +325,6 @@ public partial class LevelEditor
                     || selected.CollectionOwner is { } owner && collectionActorsToUpdate.Contains(owner)))
                 {
                     reselectUIndexes.TryAdd(selected, selected.Export.UIndex);
-                    if (selected == primarySelected && primaryReselectUIndex == 0)
-                    {
-                        primaryReselectUIndex = selected.Export.UIndex;
-                        savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-                        savedActorPos = selected.Location;
-                    }
                 }
             }
             RebuildCollections(collectionActorsToUpdate, file);
@@ -344,40 +345,35 @@ public partial class LevelEditor
             file.RecalculateDirty();
             UpdateGlobalDirtyState();
         }
-        if (reselectUIndexes.Count > 0)
+        if (reselectUIndexes.Count > 0 || reparentedMembers.Count > 0)
         {
-            var activeActors = Actors.ToHashSet();
-            var fileActorsByUIndex = new Dictionary<int, ActorProxy>();
-            var fileActorsByExport = new Dictionary<ExportEntry, ActorProxy>();
-            foreach (var actor in Actors)
+            var fileActorsByExport = ActorProxy.BuildExportLookup(file.Actors);
+            var upgraded = new Dictionary<ActorId, ActorProxy>();
+            foreach (var (member, parent) in reparentedMembers)
             {
-                if (actor.Export is not { } export || actor.Package != file.Package) continue;
-                fileActorsByUIndex.TryAdd(export.UIndex, actor);
-                fileActorsByExport.TryAdd(export, actor);
+                if (!member.IsInScene && fileActorsByExport.GetValueOrDefault(parent) is { CollectionOwner: null } replacement)
+                    upgraded.TryAdd(member.Id, replacement);
+            }
+            if (upgraded.Count > 0)
+            {
+                selectionHistory.UpdateActors(id => upgraded.GetValueOrDefault(id)?.Id ?? id);
             }
 
-            ActorProxy FindRebuilt(int uIndex) =>
-                fileActorsByUIndex.GetValueOrDefault(uIndex)
-                // A collection's member that was upgraded is its new actor's component now
-                ?? (file.Package.GetEntry(uIndex)?.Parent is ExportEntry parent ? fileActorsByExport.GetValueOrDefault(parent) : null);
+            ActorProxy FindReplacement(ActorProxy old) => upgraded.GetValueOrDefault(old.Id)
+                ?? (reselectUIndexes.TryGetValue(old, out int uIndex) && file.Package.GetEntry(uIndex) is ExportEntry export
+                    ? fileActorsByExport.GetValueOrDefault(export)
+                        ?? (export.Parent is ExportEntry parent ? fileActorsByExport.GetValueOrDefault(parent) : null)
+                    : null);
 
-            var remapped = new List<ActorProxy>();
-            foreach (var old in prevSelected)
+            if (reselectUIndexes.Count > 0 || prevSelected.Any(actor => upgraded.ContainsKey(actor.Id)))
             {
-                if (reselectUIndexes.TryGetValue(old, out int uIndex))
-                {
-                    if (FindRebuilt(uIndex) is { } rebuilt) remapped.Add(rebuilt);
-                }
-                else if (!old.IsDisposed && activeActors.Contains(old))
-                {
-                    remapped.Add(old);
-                }
+                SetSelection([.. prevSelected.Select(old => FindReplacement(old) ?? old)
+                    .Where(actor => actor is { IsDisposed: false, IsInScene: true })], recordHistory: false);
             }
-            SetSelection(remapped, focus: false);
-            if (primaryReselectUIndex != 0 && FindRebuilt(primaryReselectUIndex) is { } rebuiltPrimary)
+            if (primarySelected is not null && FindReplacement(primarySelected) is { } rebuiltPrimary)
             {
-                (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw)
-                    = (savedCamPOV.Item1 + rebuiltPrimary.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
+                (camera.Position, camera.Pitch, camera.Yaw)
+                    = (savedCamPOV.Position + rebuiltPrimary.Location - savedActorPos, savedCamPOV.Pitch, savedCamPOV.Yaw);
             }
         }
         return changed;
@@ -560,35 +556,22 @@ public partial class LevelEditor
         return added.Count > 0;
     }
 
-    private void ReloadFile(OpenLevelFile file)
+    private void ReloadFile(OpenLevelFile file, Dictionary<ActorId, ActorId> selectionReplacements)
     {
         CancelViewportDrag();
         // Remove all actors for this file, then re-load
-        (Vector3, float, float) savedCamPOV = default;
-        Vector3 savedActorPos = default;
-        var prevSelected = RenderContext.SelectedActors.ToList();
-        var primarySelected = RenderContext.PrimarySelectedActor;
-        var fileActorSet = file.Actors.ToHashSet();
-        var reselectUIndexes = new Dictionary<ActorProxy, int>();
-        int primaryReselectUIndex = 0;
-        foreach (var actor in prevSelected)
-        {
-            if (!fileActorSet.Contains(actor)) continue;
-            //a selected draft is discarded with the rest of the file's pending changes
-            if (actor.Export is { } export)
-            {
-                reselectUIndexes[actor] = export.UIndex;
-                if (actor == primarySelected)
-                {
-                    primaryReselectUIndex = export.UIndex;
-                    savedCamPOV = (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw);
-                    savedActorPos = actor.Location;
-                }
-            }
-        }
+        var prevSelected = SelectedActors.ToArray();
+        var primarySelected = PrimarySelectedActor;
+        var camera = RenderContext.Camera;
+        var savedCamPOV = (camera.Position, camera.Pitch, camera.Yaw);
+        var savedActorPos = primarySelected?.Location ?? default;
+        var oldActors = file.Actors.ToArray();
+        var fileActorSet = oldActors.ToHashSet();
+        // Retained views include pending deletions that will return when their file is reloaded.
+        var oldExports = oldActors.Concat(file.RetainedActors).Where(actor => actor.Export is not null)
+            .Select(actor => (actor.Id, actor.Export)).ToArray();
         RemoveFromSelection(fileActorSet);
 
-        var oldActors = file.Actors.ToList();
         MutateActors(() => Actors.ReplaceAll([.. Actors.Where(a => !fileActorSet.Contains(a))]));
         RenderContext.RemoveActors(oldActors);
         foreach (var actor in oldActors) actor.Dispose();
@@ -605,32 +588,22 @@ public partial class LevelEditor
         MutateActors(() => Actors.AddRange(sorted));
         RenderContext.LoadActors(sorted);
 
-        if (reselectUIndexes.Count > 0)
+        var fileActorsByExport = ActorProxy.BuildExportLookup(sorted);
+        foreach (var (id, export) in oldExports)
         {
-            var activeActors = Actors.ToHashSet();
-            var fileActorsByUIndex = new Dictionary<int, ActorProxy>();
-            foreach (var actor in Actors)
+            if (fileActorsByExport.GetValueOrDefault(export) is { } replacement) selectionReplacements[id] = replacement.Id;
+        }
+
+        if (prevSelected.Any(fileActorSet.Contains))
+        {
+            ActorProxy Remap(ActorProxy old) => old.Export is { } export ? fileActorsByExport.GetValueOrDefault(export) : null;
+            SetSelection([.. prevSelected.Select(old => fileActorSet.Contains(old) ? Remap(old) : old)
+                .Where(actor => actor is { IsDisposed: false, IsInScene: true })], recordHistory: false);
+
+            if (primarySelected is not null && fileActorSet.Contains(primarySelected) && Remap(primarySelected) is { } reselectPrimary)
             {
-                if (actor.Export is { } export && actor.Package == file.Package) fileActorsByUIndex.TryAdd(export.UIndex, actor);
-            }
-            var remapped = new List<ActorProxy>();
-            foreach (var old in prevSelected)
-            {
-                if (reselectUIndexes.TryGetValue(old, out int uIndex))
-                {
-                    if (fileActorsByUIndex.GetValueOrDefault(uIndex) is { } reselect)
-                        remapped.Add(reselect);
-                }
-                else if (!old.IsDisposed && activeActors.Contains(old))
-                {
-                    remapped.Add(old);
-                }
-            }
-            SetSelection(remapped, focus: false);
-            if (primaryReselectUIndex != 0 && fileActorsByUIndex.GetValueOrDefault(primaryReselectUIndex) is { } reselectPrimary)
-            {
-                (RenderContext.Camera.Position, RenderContext.Camera.Pitch, RenderContext.Camera.Yaw)
-                    = (savedCamPOV.Item1 + reselectPrimary.Location - savedActorPos, savedCamPOV.Item2, savedCamPOV.Item3);
+                (camera.Position, camera.Pitch, camera.Yaw)
+                    = (savedCamPOV.Position + reselectPrimary.Location - savedActorPos, savedCamPOV.Pitch, savedCamPOV.Yaw);
             }
         }
 

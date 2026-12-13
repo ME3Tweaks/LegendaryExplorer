@@ -6,7 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using LegendaryExplorer.Audio;
+using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
@@ -49,27 +49,12 @@ namespace LegendaryExplorer.Tools.WwiseEditor
 
             // Now we inspect the WwiseBank
             var bank = ObjectBinary.From<WwiseBankParsed>(export);
-            List<EmbeddedWEMFile> wems = new List<EmbeddedWEMFile>();
             foreach ((uint wemID, byte[] wemData) in bank.EmbeddedFiles)
             {
-                var wem = new EmbeddedWEMFile(wemData, "", export, wemID);
-                wems.Add(wem);
-            }
-
-            foreach (var wem in wems)
-            {
-                // Right now we don't support preloading - that probably has to be done in 
-                // wwise settings.
-                if (!wem.HasBeenFixed)
+                if (WwiseMedia.IsRiff(wemData) && !WwiseMedia.IsPreload(wemData))
                 {
-                    string basePath = $"{Path.GetTempPath()}ME3EXP_SOUND_{Guid.NewGuid()}";
-                    var outpath = basePath + ".wem";
-                    File.WriteAllBytes(outpath, wem.WemData);
-                    var audioStream = AudioStreamHelper.ConvertRIFFToWaveVGMStream(outpath); //use vgmstream
-                    File.Delete(outpath);
-
-                    var wavFile = Path.Combine(Path.GetTempPath(), $"{export.ObjectName.Name}_{wem.Id:X8}.wav");
-                    audioStream.WriteToFile(wavFile);
+                    var wavFile = Path.Combine(Path.GetTempPath(), $"{export.ObjectName.Name}_{wemID:X8}.wav");
+                    WwiseAudio.ExportWave(wemData, wavFile);
 
                     // Import to the default location
                     var addeSound = await WwiseUtility.Instance.ImportSoundAsync(wavFile);

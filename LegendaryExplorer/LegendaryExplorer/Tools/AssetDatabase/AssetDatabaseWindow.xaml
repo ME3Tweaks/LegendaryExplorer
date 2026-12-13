@@ -154,6 +154,7 @@
         <KeyBinding Key="D4" Modifiers="Control" Command="{Binding SwitchMECommand}" CommandParameter="LE1"/>
         <KeyBinding Key="D5" Modifiers="Control" Command="{Binding SwitchMECommand}" CommandParameter="LE2"/>
         <KeyBinding Key="D6" Modifiers="Control" Command="{Binding SwitchMECommand}" CommandParameter="LE3"/>
+        <KeyBinding Key="D7" Modifiers="Control" Command="{Binding SwitchMECommand}" CommandParameter="LMP"/>
     </Window.InputBindings>
     <xctk:BusyIndicator x:Name="dbBusyIndicator" IsBusy="{Binding IsBusy, FallbackValue=False}">
         <DockPanel>
@@ -193,6 +194,11 @@
                         <MenuItem Name="switchLE3_menu" Header="LE3 Database" Command="{Binding SwitchMECommand}" CommandParameter="LE3" InputGestureText="Ctrl+6" ToolTip="Switch to LE3 Database">
                             <MenuItem.Icon>
                                 <Image Source="{StaticResource le3gameicon}" Width="64"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Name="switchLMP_menu" Header="LMP Database" Command="{Binding SwitchMECommand}" CommandParameter="LMP" InputGestureText="Ctrl+7" ToolTip="Switch to LMP Database">
+                            <MenuItem.Icon>
+                                <Image Source="{StaticResource lmpgameicon}" Width="64"/>
                             </MenuItem.Icon>
                         </MenuItem>
                     </MenuItem>

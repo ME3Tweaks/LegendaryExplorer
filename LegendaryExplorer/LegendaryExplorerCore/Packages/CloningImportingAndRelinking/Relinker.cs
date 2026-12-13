@@ -274,6 +274,15 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
 
     public static class Relinker
     {
+        /// <summary>A cross-game port dropped properties that the destination game does not have.</summary>
+        public sealed class IncompatiblePropertiesWarning : EntryStringPair
+        {
+            internal IncompatiblePropertiesWarning(IEntry entry)
+                : base(entry, $"{entry.UIndex} {entry.InstancedFullPath}: Some properties were removed from this object because they do not exist in {entry.Game}!")
+            {
+            }
+        }
+
         /// <summary>
         /// Attempts to relink unreal property data and object pointers in binary when cross porting an export. Access the results from the RelinkerOptionsPackage's RelinkReport property.
         /// </summary>
@@ -597,7 +606,7 @@ namespace LegendaryExplorerCore.Packages.CloningImportingAndRelinking
                     props = EntryPruner.RemoveIncompatibleProperties(sourcePcc, props, sourceExport.ClassName, relinkingExport.Game, ref removedProperties);
                     if (removedProperties)
                     {
-                        rop.RelinkReport.Add(new EntryStringPair(relinkingExport, $"{relinkingExport.UIndex} {relinkingExport.InstancedFullPath}: Some properties were removed from this object because they do not exist in {relinkingExport.Game}!"));
+                        rop.RelinkReport.Add(new IncompatiblePropertiesWarning(relinkingExport));
                     }
                 }
             }

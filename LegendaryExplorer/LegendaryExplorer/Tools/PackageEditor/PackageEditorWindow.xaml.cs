@@ -4143,7 +4143,6 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 //sw.Stop();
                 //MessageBox.Show($"Took {sw.ElapsedMilliseconds}ms");
                 //MeasureProfiler.SaveData(); // End profiling
-                relinkResults = [.. portErrors.Select(message => new EntryStringPair(message)), .. relinkResults ?? []];
                 string rebuilt = "";
                 // (what the port made, and what Replace data replaced)
                 var made = Pcc.Exports.Skip(numExports).ToList();
@@ -4174,6 +4173,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                                   (left == 0 ? "" : $" {left} {(left == 1 ? "wasn't" : "weren't")} reached: the rebuild {stopped}.");
                     }
                 }
+                relinkResults.InsertRange(0, portErrors.Select(message => new EntryStringPair(message)));
                 if (relinkResults.Count > 0)
                 {
                     var ld = new ListDialog(relinkResults, "Relink report",

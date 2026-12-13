@@ -216,24 +216,7 @@ namespace LegendaryExplorer.Misc.ExperimentsTools
             return Math.Abs((dest - origin)) <= dist;
         }
 
-        /// <summary>
-        /// Calculates the FNV132 hash of the given string.
-        /// IMPORTANT: This may not be compeletely bug-free or may be missing a couple of details, but so far it works.
-        /// </summary>
-        /// <param name="name"></param>
-        /// <returns>The decimal representation of the hash.</returns>
-        public static uint CalculateFNV132Hash(string name)
-        {
-            byte[] bytedName = Encoding.ASCII.GetBytes(name.ToLower()); // Wwise automatically lowecases the input
-
-            // FNV132 hashing algorithm
-            uint hash = 2166136261;
-            foreach (byte namebyte in bytedName)
-            {
-                hash = ((hash * 16777619) ^ namebyte) & 0xFFFFFFFF;
-            }
-            return hash;
-        }
+        public static uint CalculateFNV132Hash(string name) => LegendaryExplorerCore.Sound.Wwise.WwiseHelper.GetId(name);
 
         /// <summary>
         /// Generate a random ID, using a provided Random object.

@@ -8,6 +8,88 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 public partial class LevelEditor
 {
     private ActorProxy selectedActor;
+    private readonly SelectionHistory selectionHistory = new();
+
+    public ICommand SelectionBackCommand { get; private set; }
+    public ICommand SelectionForwardCommand { get; private set; }
+    public IEnumerable<string> SelectionBackDescriptions => DescribeSelectionHistory(goForward: false);
+    public IEnumerable<string> SelectionForwardDescriptions => DescribeSelectionHistory(goForward: true);
+
+    private bool IsSelectionActorAvailable(ActorId id) => RenderContext.FindActor(id) is not null;
+
+    private IEnumerable<string> DescribeSelectionHistory(bool goForward)
+    {
+        foreach (var selection in selectionHistory.GetSelections(goForward, IsSelectionActorAvailable))
+        {
+            if (selection.Length == 0)
+            {
+                yield return "No selection";
+            }
+            else if (selection.Length == 1)
+            {
+                yield return RenderContext.FindActor(selection[0]).HistoryName;
+            }
+            else
+            {
+                var names = selection.Take(3).Select(id => RenderContext.FindActor(id).ActorName);
+                string more = selection.Length > 3 ? ", …" : "";
+                yield return $"{selection.Length} actors ({string.Join(", ", names)}{more})";
+            }
+        }
+    }
+
+    private void RecordSelection()
+    {
+        if (CanEditScene && selectionHistory.Record([.. SelectedActors.Select(actor => actor.Id)]))
+            RefreshSelectionHistory();
+    }
+
+    private void NavigateSelection(bool goForward, int count)
+    {
+        if (!SceneIsIdle || RenderContext.IsDragging) return;
+        if (selectionHistory.Move(goForward, count, IsSelectionActorAvailable) is not { } selection) return;
+        ShowSelectionInOutliner([.. selection.Select(RenderContext.FindActor)]);
+        RefreshSelectionHistory();
+    }
+
+    private void RefreshSelectionHistory()
+    {
+        OnPropertyChanged(nameof(SelectionBackDescriptions));
+        OnPropertyChanged(nameof(SelectionForwardDescriptions));
+    }
+
+    private void ReconcileSelectionHistory()
+    {
+        if (!CanEditScene) return;
+        selectionHistory.Reconcile([.. SelectedActors.Select(actor => actor.Id)], IsSelectionActorAvailable);
+        RefreshSelectionHistory();
+    }
+
+    private void PruneSelectionHistory(IReadOnlyDictionary<ActorId, ActorId> replacements = null)
+    {
+        var retained = OpenFiles.SelectMany(file => file.RetainedActors)
+            .Where(actor => !actor.IsDisposed).Select(actor => actor.Id).ToHashSet();
+        selectionHistory.UpdateActors(id =>
+        {
+            id = replacements?.GetValueOrDefault(id, id) ?? id;
+            return IsSelectionActorAvailable(id) || retained.Contains(id) ? id : null;
+        });
+        ReconcileSelectionHistory();
+    }
+
+    private void ClearSelectionHistory()
+    {
+        selectionHistory.Clear();
+        RefreshSelectionHistory();
+    }
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (e.Handled || !CanEditScene || e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2)) return;
+        NavigateSelection(goForward: e.ChangedButton == MouseButton.XButton2, count: 1);
+        e.Handled = true;
+    }
 
     /// <summary>
     /// The single selected actor; null when zero or multiple actors are selected.
@@ -237,7 +319,7 @@ public partial class LevelEditor
     /// Updates single-actor inspector/gizmos when count == 1, hides them when count != 1, updates TransformWidget targets,
     /// and syncs the World Outliner ListBox unless <paramref name="syncOutliner"/> is false.
     /// </summary>
-    private void SetSelection(IReadOnlyList<ActorProxy> actors, bool focus = false, bool syncOutliner = true)
+    private void SetSelection(IReadOnlyList<ActorProxy> actors, bool focus = false, bool syncOutliner = true, bool recordHistory = true)
     {
         var next = new List<ActorProxy>();
         var seen = new HashSet<ActorProxy>();
@@ -306,6 +388,7 @@ public partial class LevelEditor
 
         if (sequenceChanged)
         {
+            if (recordHistory) RecordSelection();
             NotifySelectionSummaryChanged();
             RefreshCommandStates();
         }
@@ -345,23 +428,28 @@ public partial class LevelEditor
         RefreshCommandStates();
     }
 
-    private void ClearSelection()
+    private void ClearSelection(bool recordHistory = true)
     {
-        if (HasSelection) SetSelection([]);
+        if (HasSelection) SetSelection([], recordHistory: recordHistory);
     }
 
     private void RemoveFromSelection(IEnumerable<ActorProxy> removed)
     {
         var set = removed as IReadOnlySet<ActorProxy> ?? removed.ToHashSet();
         if (!RenderContext.SelectedActors.Any(set.Contains)) return;
-        SetSelection([.. RenderContext.SelectedActors.Where(a => !set.Contains(a))]);
+        SetSelection([.. RenderContext.SelectedActors.Where(a => !set.Contains(a))], recordHistory: false);
     }
 
     private void ViewportActorPicked(ActorProxy actor, SelectionAction action)
     {
         var next = LevelEditorRenderContext.ComputeNextSelection(RenderContext.SelectedActors, actor, action);
-        SetSelection(next, focus: false);
-        if (next.Count > 0 && RenderContext.PrimarySelectedActor is { } primary)
+        ShowSelectionInOutliner(next, recordHistory: true);
+    }
+
+    private void ShowSelectionInOutliner(IReadOnlyList<ActorProxy> actors, bool recordHistory = false)
+    {
+        SetSelection(actors, recordHistory: recordHistory);
+        if (PrimarySelectedActor is { } primary)
         {
             if (!ActorFilter(primary)) ActorFilter_TextBox.Clear();
             RevealActorInOutliner(primary);

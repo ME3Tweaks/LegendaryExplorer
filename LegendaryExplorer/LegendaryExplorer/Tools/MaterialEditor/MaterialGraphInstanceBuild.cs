@@ -137,6 +137,7 @@ internal sealed partial class MaterialGraphBuild
                 Material = compileMaterial,
                 Resource = context ?? MaterialResource.Create(),
                 ResourceId = id, ResolvedStaticParameters = key, FriendlyName = instance.MemoryFullPath,
+                IndexNoneGame = indexNoneGame,
                 SourceProvider = () => snapshot,
                 GetTextureMetadata = assets.GetTextureMetadata, GetFontTexturePages = assets.GetFontPages, ResolveDefaultObject = assets.GetDefaultObject,
                 SelectPlanJobs = MaterialGraphBuildScopes.SelectJobs(scope)

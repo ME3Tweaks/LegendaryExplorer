@@ -94,9 +94,20 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>TexConverter.dll</TargetPath>
     </ContentWithTargetPath>
-    <ContentWithTargetPath Include="Libraries\Windows\ISACTTools.dll">
-	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	    <TargetPath>ISACTTools.dll</TargetPath>
+    <ContentWithTargetPath Include="Libraries\Windows\Wwise\*" Exclude="Libraries\Windows\Wwise\WwiseTemplateProjectV7110.zip">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>exec\Wwise\%(Filename)%(Extension)</TargetPath>
+    </ContentWithTargetPath>
+    <!-- LE1 XMA and Wwise media share this decoder. -->
+    <ContentWithTargetPath Include="Libraries\Windows\vgmstream\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>exec\vgmstream\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+    </ContentWithTargetPath>
+    <ContentWithTargetPath Include="Libraries\Windows\ogg.dll;Libraries\Windows\vorbis.dll;Libraries\Windows\vorbisenc.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>%(Filename)%(Extension)</TargetPath>
     </ContentWithTargetPath>
   </ItemGroup>
 
@@ -106,7 +117,7 @@
     <PackageReference Include="CommunityToolkit.Diagnostics" Version="8.4.2" />
     <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
     <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
-    <PackageReference Include="MSTest.TestFramework" Version="4.0.2" Condition="$(Configuration.Contains('Azure'))" />
+    <PackageReference Include="MSTest.TestFramework" Version="4.0.2" Condition="'$(Configuration)' == 'WinAzureTest'" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="PropertyChanged.Fody" Version="4.1.0" PrivateAssets="All" />
     <PackageReference Include="Serilog" Version="4.4.0" />

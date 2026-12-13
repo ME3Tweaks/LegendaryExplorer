@@ -404,7 +404,31 @@ internal static class ActorLightEnvironment
 
 public sealed class ActorLightingAction(EditableActorLighting lighting, ActorLightingSettings before, ActorLightingSettings after) : IUndoAction
 {
-    public string Description => $"Edit {lighting.ComponentName} lighting";
+    public string Description { get; } = Describe(lighting, before, after);
+
+    private static string Describe(EditableActorLighting lighting, ActorLightingSettings before, ActorLightingSettings after)
+    {
+        string target = lighting.Mesh.Actor is null ? lighting.ComponentName : lighting.Mesh.HistoryName;
+
+        // Assigning an environment can also change the effective defaults for other fields.
+        if (before.LightEnvironment != after.LightEnvironment) return $"Change light environment on {target}";
+        if (before.Channels != after.Channels)
+        {
+            uint changed = before.Channels ^ after.Channels;
+            var channel = lighting.Channels.FirstOrDefault(c => changed == 1u << c.Bit);
+            return channel is null ? $"Edit lighting channels on {target}"
+                : $"{((after.Channels & changed) != 0 ? "Enable" : "Disable")} {channel.Name} lighting channel on {target}";
+        }
+        if (before.AcceptsLights != after.AcceptsLights) return Toggle("Accept lights", after.AcceptsLights);
+        if (before.AcceptsDynamicLights != after.AcceptsDynamicLights) return Toggle("Accept dynamic lights", after.AcceptsDynamicLights);
+        if (before.CastShadow != after.CastShadow) return Toggle("Cast shadows", after.CastShadow);
+        if (before.CastDynamicShadow != after.CastDynamicShadow) return Toggle("Cast dynamic shadows", after.CastDynamicShadow);
+        if (before.UsePrecomputedShadows != after.UsePrecomputedShadows) return Toggle("Use precomputed shadows", after.UsePrecomputedShadows);
+        return $"Edit lighting on {target}";
+
+        string Toggle(string setting, bool enabled) => $"{(enabled ? "Check" : "Uncheck")} “{setting}” on {target}";
+    }
+
     public IEnumerable<AssetReference> Assets => [];
     public bool IsOrphaned => lighting.IsOrphaned;
     //a model with no actor isn't known to be independent of anything
