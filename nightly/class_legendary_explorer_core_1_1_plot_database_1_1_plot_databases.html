@@ -125,6 +125,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a63c98b3960632576a0229c04b01f508d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets the BasegamePlotDatabase associated with the input game.  <br /></td></tr>
 <tr class="memitem:a25118794fdd1bfc8f9642055dfee135b" id="r_a25118794fdd1bfc8f9642055dfee135b"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_plot_database_1_1_mod_plot_container.html">ModPlotContainer</a>&#160;</td><td class="memItemRight"><a class="el" href="#a25118794fdd1bfc8f9642055dfee135b">GetModPlotContainerForGame</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game)</td></tr>
 <tr class="memdesc:a25118794fdd1bfc8f9642055dfee135b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Gets the ModPlotContainer associated with the input game.  <br /></td></tr>
+<tr class="memitem:af6daaa546624e505613021ded0ba1b59" id="r_af6daaa546624e505613021ded0ba1b59"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#af6daaa546624e505613021ded0ba1b59">HasModPlotDatabase</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game)</td></tr>
+<tr class="memdesc:af6daaa546624e505613021ded0ba1b59"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whether the given game has a mod plot database container. LMP does not use plot databases.  <br /></td></tr>
 <tr class="memitem:a5ae5cd2c58ff10fc2e57703b55719dbf" id="r_a5ae5cd2c58ff10fc2e57703b55719dbf"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_plot_database_1_1_plot_elements_1_1_plot_bool.html">PlotBool</a>&#160;</td><td class="memItemRight"><a class="el" href="#a5ae5cd2c58ff10fc2e57703b55719dbf">FindPlotBoolByID</a> (int id, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game)</td></tr>
 <tr class="memdesc:a5ae5cd2c58ff10fc2e57703b55719dbf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds a boolean plot element in any loaded database that matches the given ID.  <br /></td></tr>
 <tr class="memitem:a8d7121673dc683b2379af3f39c2405a5" id="r_a8d7121673dc683b2379af3f39c2405a5"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_plot_database_1_1_plot_elements_1_1_plot_element.html">PlotElement</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8d7121673dc683b2379af3f39c2405a5">FindPlotIntByID</a> (int id, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game)</td></tr>
@@ -241,6 +243,40 @@ Properties</h2></td></tr>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="af6daaa546624e505613021ded0ba1b59" name="af6daaa546624e505613021ded0ba1b59"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af6daaa546624e505613021ded0ba1b59">&#9670;&#160;</a></span>HasModPlotDatabase()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.PlotDatabase.PlotDatabases.HasModPlotDatabase </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Whether the given game has a mod plot database container. LMP does not use plot databases. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">game</td><td>Game</td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True if the game has a mod plot container, false otherwise</dd></dl>
 
 </div>
 </div>

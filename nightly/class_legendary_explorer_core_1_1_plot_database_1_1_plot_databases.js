@@ -2,6 +2,7 @@ var class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases =
 [
     [ "GetBasegamePlotDatabaseForGame", "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a63c98b3960632576a0229c04b01f508d", null ],
     [ "GetModPlotContainerForGame", "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a25118794fdd1bfc8f9642055dfee135b", null ],
+    [ "HasModPlotDatabase", "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#af6daaa546624e505613021ded0ba1b59", null ],
     [ "FindPlotBoolByID", "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a5ae5cd2c58ff10fc2e57703b55719dbf", null ],
     [ "FindPlotIntByID", "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a8d7121673dc683b2379af3f39c2405a5", null ],
     [ "FindPlotFloatByID", "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#a25c0baadf8b7256f182612993b963f1f", null ],

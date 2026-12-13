@@ -1,5 +1,7 @@
 var NAVTREEINDEX49 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_prop_client_effect_params.html#a5f8f9713aa1c5517160ccc581a3c018c":[1,0,1,25,1,13,2,3],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_prop_client_effect_params.html#a5f8f9713aa1c5517160ccc581a3c018c":[2,0,0,25,1,13,2,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_prop_client_effect_params.html#a61855aded7dee3192611bdcc034062ae":[1,0,1,25,1,13,2,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_prop_client_effect_params.html#a61855aded7dee3192611bdcc034062ae":[2,0,0,25,1,13,2,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_gesture_runtime_data_1_1_bio_prop_client_effect_params.html#abe470bddea1cb410e73f3d526c3bf900":[1,0,1,25,1,13,2,0],
@@ -247,7 +249,5 @@ var NAVTREEINDEX49 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a23b44a90ad4c6db55dc0a9a2654dbabb":[1,0,1,25,1,22,9,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a23b44a90ad4c6db55dc0a9a2654dbabb":[2,0,0,25,1,22,9,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a4704254ef95c97a35facfa64196a1c30":[1,0,1,25,1,22,9,4],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a4704254ef95c97a35facfa64196a1c30":[2,0,0,25,1,22,9,4],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a5d7c350410b83365f9c984e5c548cc4e":[1,0,1,25,1,22,9,2],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a5d7c350410b83365f9c984e5c548cc4e":[2,0,0,25,1,22,9,2]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_int.html#a4704254ef95c97a35facfa64196a1c30":[2,0,0,25,1,22,9,4]
 };

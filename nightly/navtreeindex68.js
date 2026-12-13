@@ -1,5 +1,7 @@
 var NAVTREEINDEX68 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html#ad9d6bcf6e22790014082898ec9143ed9":[1,0,1,25,1,226,0],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html#ad9d6bcf6e22790014082898ec9143ed9":[2,0,0,25,1,226,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html#afc6927fe0216c237253d6e8ef496b676":[1,0,1,25,1,226,7],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html#afc6927fe0216c237253d6e8ef496b676":[2,0,0,25,1,226,7],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html":[1,0,1,25,1,227],
@@ -247,7 +249,5 @@ var NAVTREEINDEX68 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#a90331fd9bb40d47847fb1e139b6bf3c7":[1,0,1,25,1,228,1,6],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#a90331fd9bb40d47847fb1e139b6bf3c7":[2,0,0,25,1,228,1,6],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#a9e255d63bc3c361646a55ed96def4f5b":[1,0,1,25,1,228,1,9],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#a9e255d63bc3c361646a55ed96def4f5b":[2,0,0,25,1,228,1,9],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#adfc382a49e10d021c66a0602ae084346":[1,0,1,25,1,228,1,1],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#adfc382a49e10d021c66a0602ae084346":[2,0,0,25,1,228,1,1]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html#a9e255d63bc3c361646a55ed96def4f5b":[2,0,0,25,1,228,1,9]
 };
