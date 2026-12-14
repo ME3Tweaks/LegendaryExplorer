@@ -765,6 +765,31 @@ public partial class MeshRenderContext : RenderContext
         Wireframe = wireframeBackup;
     }
 
+    /// <summary>
+    /// Draws a volume's faces see-through (<see cref="ShaderFlags.VertexColored"/>): blended by their alpha, without hiding what's behind them, and not
+    /// clickable, so that what's inside a volume can still be picked (only its outline is)
+    /// </summary>
+    internal void RenderVolumeFaces(Mesh<WorldVertex> mesh)
+    {
+        //(only the color target: the hit test target is left as it is)
+        BlendState blend = GetCachedBlendState(new RenderTargetBlendDescription
+        {
+            IsBlendEnabled = true,
+            SourceBlend = BlendOption.SourceAlpha,
+            DestinationBlend = BlendOption.InverseSourceAlpha,
+            BlendOperation = BlendOperation.Add,
+            SourceAlphaBlend = BlendOption.Zero,
+            DestinationAlphaBlend = BlendOption.One,
+            AlphaBlendOperation = BlendOperation.Add,
+            RenderTargetWriteMask = ColorWriteMaskFlags.All
+        });
+        RestoreRasterizerState();
+        DefaultEffect.PrepDraw(ImmediateContext, blend, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.OutputMerger.SetDepthStencilState(TranslucentDepthState);
+        DefaultEffect.RenderObject(ImmediateContext, mesh, null);
+        ImmediateContext.OutputMerger.SetDepthStencilState(DefaultDepthState);
+    }
+
     public WorldConstants GetWorldConstants(Matrix4x4 localToWorld)
     {
         ShaderFlags flags = IsUnlit ? RenderFlags | ShaderFlags.Unlit : RenderFlags;

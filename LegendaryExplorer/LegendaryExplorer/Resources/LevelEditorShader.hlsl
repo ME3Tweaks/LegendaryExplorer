@@ -111,6 +111,7 @@ VS_OUT VSMainTerrain(VS_IN_TERRAIN input) {
 #define FLAG_ENABLEALPHACHANNEL (1 << 5)
 
 //level editor flags
+#define FLAG_VERTEXCOLOR (1 << 24)
 #define FLAG_OVERLAY (1 << 25)
 #define FLAG_SPRITE (1 << 26)
 #define FLAG_HIGHLIGHTED (1 << 27)
@@ -181,7 +182,11 @@ PS_OUT PSMain(PS_IN input) {
 	lambert = lambert * 0.5 + 0.5; // a super simple way to fake some ambient lighting in. wildly inaccurate though.
 	if ((Flags & FLAG_UNLIT) != 0) lambert = 1.0;
 	result.color = float4(textureValue.xyz * lambert, 1.0);
-	
+	//a mesh of one color, such as a volume: its outline is the color itself, its faces are shaded and keep their alpha
+	if ((Flags & FLAG_VERTEXCOLOR) != 0) {
+		result.color = (Flags & FLAG_WIREFRAME) != 0 ? float4(input.color.rgb, 1.0) : float4(input.color.rgb * lambert, input.color.a);
+	}
+
 	// use the input normal (negative values are clamped to zero (black))
 	//result.color = float4(input.normal, 1.0);
 

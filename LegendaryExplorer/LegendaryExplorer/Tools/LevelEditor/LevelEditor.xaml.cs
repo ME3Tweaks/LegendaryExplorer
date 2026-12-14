@@ -176,6 +176,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         RenderContext.TransformWidget.OnDuplicateDragFailed = error => Dispatcher.InvokeAsync(() => MessageBox.Show(this, error.Message, "Duplicate"));
         RenderContext.LightGizmo.OnDragComplete = OnLightGizmoDragComplete;
         RenderContext.SplineGizmo.OnDragComplete = OnSplineGizmoDragComplete;
+        InitVolumeShapeEditing();
         InitTerrainSculpting();
         ActorsView =CollectionViewSource.GetDefaultView(Actors);
         ActorsView.Filter = ActorFilter;
@@ -294,6 +295,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void RenderScene(object sender, EventArgs e)
     {
+        CheckVolumeShapeEditing();
         ApplyActorLightingEdits();
         ApplyLightEdits();
         UpdateLightHighlights();
@@ -312,6 +314,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         if (UseFrustumCulling) viewFrustum.Update(RenderContext.Camera.ViewProjectionMatrix, depthClipEnabled: false);
         RenderContext.CullingFrustum = UseFrustumCulling ? viewFrustum : null;
         RenderContext.ShowHidden = ShowHidden;
+        RenderContext.SolidVolumes = SolidVolumes;
         outlinedHitIds.Clear();
         if (ShowSelectionOutline)
         {
@@ -861,6 +864,14 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
                 e.Handled = true;
                 return;
             }
+            //reshaping: lets go of the points, then stops
+            if (IsEditingVolumeShape && Keyboard.FocusedElement is not (TextBoxBase or PasswordBox or ComboBox { IsEditable: true }))
+            {
+                if (HasVolumePointSelection) VolumeGizmo.ClearSelection();
+                else IsEditingVolumeShape = false;
+                e.Handled = true;
+                return;
+            }
             if (Keyboard.FocusedElement is not (TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) && HasSelection)
             {
                 ClearSelection();
@@ -869,6 +880,13 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             }
         }
         if (Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) return;
+        //while reshaping, Delete deletes points, never the volume
+        if (e.Key is Key.Delete && IsEditingVolumeShape)
+        {
+            if (HasVolumePointSelection) DeleteVolumePoints();
+            e.Handled = true;
+            return;
+        }
 
         ICommand command = e.Key switch
         {
@@ -1231,6 +1249,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private void OnActorPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ActorProxy.Shape))
+        {
+            NotifyVolumeShape();
+            return;
+        }
         if (e.PropertyName is not (nameof(ActorProxy.Location) or nameof(ActorProxy.Rotation) or nameof(ActorProxy.DrawScale) or nameof(ActorProxy.DrawScale3D))) return;
         // Which lights reach the selection depends on its bounds. Refreshed once a drag ends
         LightDiagnosticsStale = true;
@@ -1437,6 +1460,25 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             Settings.LevelEditor_ShowSelectionOutline = value;
             OnPropertyChanged();
         }
+    }
+
+    /// <summary>Draw volumes' faces see-through in their color, kept between sessions</summary>
+    public bool SolidVolumes
+    {
+        get => Settings.LevelEditor_SolidVolumes;
+        set
+        {
+            if (Settings.LevelEditor_SolidVolumes == value) return;
+            Settings.LevelEditor_SolidVolumes = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private void VolumeColors_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new VolumeColorsWindow(OpenFiles.SelectMany(f => f.Actors).Where(a => a.IsVolume)) { Owner = this };
+        dialog.ShowDialog();
+        SceneViewer.Focus();
     }
 
     /// <summary>Units per second the camera flies at, kept between sessions</summary>

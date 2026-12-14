@@ -221,8 +221,8 @@ public static class ActorCommit
             else
             {
                 // A loft point can be dirty without moving: its spline values, or a connection rebuilt because the next point moved. A terrain, by being sculpted
-                // or painted, or by its shading settings
-                if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy
+                // or painted, or by its shading settings. A volume, by being reshaped
+                if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy or BrushProxy { IsShapeDirty: true }
                         or TerrainProxy { IsHeightFieldDirty: true } or TerrainProxy { HasShadingChanges: true } or TerrainProxy { HasWeightChanges: true })
                     actor.CommitChanges();
             }

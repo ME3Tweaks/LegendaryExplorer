@@ -54,11 +54,20 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     public ExportEntry Export { get; private set; }
     public bool IsDraft => Export is null;
     private readonly IMEPackage pcc;
-    protected IMEPackage Pcc => pcc;
+    protected internal IMEPackage Pcc => pcc;
     /// <summary>The package the actor belongs to, whether or not it has an export there yet</summary>
     public IMEPackage Package => pcc;
     private readonly IEntry actorClass;
-    protected IEntry ActorClass => actorClass;
+    protected internal IEntry ActorClass => actorClass;
+
+    /// <summary>A value of the actor's: its own, else its archetypes' or its class default's (a draft's, its class default's). Null if none sets it</summary>
+    internal T InheritedValue<T>(string name) where T : Property
+    {
+        if (Properties.GetProp<T>(name) is { } own) return own;
+        var cache = Editor?.RenderContext.PackageCache;
+        return Export is not null ? EffectiveLightingProperties.Inherited<T>(Export, name, cache).Property
+            : EffectiveLightingProperties.ClassDefaultProperty<T>(actorClass, null, name, cache);
+    }
 
     /// <summary>
     /// Gives a draft the export a commit created for it, as its actor's export too; null takes it back when the commit is abandoned
@@ -290,6 +299,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
             if (mesh is StaticMeshComponentProxy staticMesh) staticMesh.AcceptChosenMesh();
             mesh.AcceptChosenMaterials();
         }
+        ShapeComponent?.MarkShapeClean();
         upgradeRequested = false;
         neededBy = null;
         propertiesBeforeCommit = null;
@@ -507,7 +517,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// </summary>
     public bool IsTransformDirty => !SnapshotTransform().Equals(_cleanSnapshot);
 
-    protected virtual bool HasUncommittedChanges() => IsDraft || IsTransformDirty
+    protected virtual bool HasUncommittedChanges() => IsDraft || IsTransformDirty || IsShapeDirty
         || Components.OfType<MeshComponentProxy>().Any(mesh => mesh.ExistingLighting?.HasChanges == true) || ChosenMeshes.Any()
         || Components.OfType<MeshComponentProxy>().Any(m => m.HasChosenMaterials);
 
@@ -707,6 +717,42 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     }
 
     public virtual bool IsVolume => false;
+
+    #region Volume shape
+
+    /// <summary>A volume's brush component, whose hulls are its shape: its own, or a copy's stand-in of its source's. Null for other actors</summary>
+    public BrushComponentProxy ShapeComponent => IsVolume ? Components.OfType<BrushComponentProxy>().FirstOrDefault() : null;
+
+    /// <summary>A volume's hulls as it's drawn with them, with any pending shape edit; null if it isn't a volume, or has no BrushComponent</summary>
+    public VolumeShape Shape => ShapeComponent?.Shape;
+
+    /// <summary>Whether a volume's shape has been edited since it was loaded, placed, copied or committed</summary>
+    public bool IsShapeDirty => ShapeComponent?.IsShapeDirty == true;
+
+    /// <summary>Changes a volume's shape without recording an undo step (a drag, undo itself, and restoring)</summary>
+    internal void RestoreShape(VolumeShape shape)
+    {
+        if (ShapeComponent is not { } component || shape == component.Shape) return;
+        component.SetShape(shape);
+        UpdateDirty();
+        OnPropertyChanged(nameof(Shape));
+    }
+
+    /// <summary>Why a volume's shape can't be edited; null if it can</summary>
+    public virtual string ShapeEditRefusal
+    {
+        get
+        {
+            if (!IsVolume) return "It isn't a volume.";
+            if (ShapeComponent is not { } component) return "It has no BrushComponent of its own, so it has no shape to edit.";
+            if (IsReadOnly) return "Its file is read-only.";
+            if (PendingDeletion is not null) return "It's being deleted.";
+            if (!Matrix4x4.Invert(component.LocalToWorld, out _)) return "It's scaled to nothing along an axis: give it a size first.";
+            return null;
+        }
+    }
+
+    #endregion
     private bool isVolumetricMesh;
     public bool IsVolumetricMesh
     {

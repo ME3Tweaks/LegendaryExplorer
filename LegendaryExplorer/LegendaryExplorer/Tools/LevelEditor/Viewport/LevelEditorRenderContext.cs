@@ -97,6 +97,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
 
     public readonly SplineTangentGizmo SplineGizmo = new();
 
+    /// <summary>The points of the volume being reshaped, if one is</summary>
+    public readonly VolumeShapeGizmo VolumeGizmo = new();
+
+    /// <summary>Registers a handle drawn with a hit ID of its own, until the level is unloaded</summary>
+    internal int AddHitProxy(IHitProxy proxy) => HitProxies.Add(proxy);
+
     /// <summary>
     /// Lines and meshes drawn on top of the scene: widgets, gizmos, etc
     /// </summary>
@@ -408,9 +414,10 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     private bool IsHitProxyVisible(IHitProxy hitProxy) => hitProxy switch
     {
         ActorProxy actor => IsActorVisible(actor),
-        AxisHitProxy => TransformWidget.HasVisibleTarget(this),
+        AxisHitProxy => TransformWidget.HasVisibleTarget(this) && VolumeGizmo.Attach is null,
         LightHandleHitProxy => LightGizmo.Attach is ActorProxy light && IsActorVisible(light),
         SplineTangentHitProxy => SplineGizmo.Attach is { } loft && IsActorVisible(loft),
+        VolumeHandleHitProxy => VolumeGizmo.Attach is { } volume && IsActorVisible(volume),
         SplinePointHitProxy point => IsActorVisible(point.Point),
         _ => true
     };
@@ -419,6 +426,9 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     /// Show actors and components that aren't rendered in game (bHidden or HiddenGame)
     /// </summary>
     public bool ShowHidden;
+
+    /// <summary>Draw volumes' faces see-through in their color, as well as their outlines</summary>
+    public bool SolidVolumes;
 
     private bool IsReadOnly;
 
@@ -434,7 +444,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     private ModifierKeys? clickModifiers;
 
     /// <summary>Whether a transform, light handle, spline tangent or terrain stroke is in progress, including controller transforms.</summary>
-    public bool IsDragging => TransformWidget.IsDragging || LightGizmo.IsDragging || SplineGizmo.IsDragging || TerrainSculpt?.IsStroking == true;
+    public bool IsDragging => TransformWidget.IsDragging || LightGizmo.IsDragging || SplineGizmo.IsDragging || VolumeGizmo.IsDragging
+        || TerrainSculpt?.IsStroking == true;
 
     public override bool HoldsMouseCapture => (IsDragging && !TransformWidget.IsGamepadDrag) || base.HoldsMouseCapture;
 
@@ -486,6 +497,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         TransformWidget.EndDrag(reason);
         LightGizmo.EndDrag(reason);
         SplineGizmo.EndDrag(reason);
+        VolumeGizmo.EndDrag(reason);
         TerrainSculpt?.EndStroke(reason);
     }
 
@@ -522,6 +534,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             TransformWidget.CurrentAxis = EWidgetAxis.None;
             if (button is MouseButtons.Left && EditSplineConnection(selected, modifiers)) return true;
             ActorProxy picked = HitActor(selected);
+            //a click off the reshaped volume's points (on nothing, or on the volume itself) lets go of them
+            if (button is MouseButtons.Left && VolumeGizmo.Attach is { } reshaping && selected is not VolumeHandleHitProxy
+                && (picked is null || picked == reshaping) && modifiers is ModifierKeys.None)
+            {
+                VolumeGizmo.ClearSelection();
+            }
             if (picked is not null)
             {
                 if (button is MouseButtons.Right)
@@ -610,6 +628,10 @@ public partial class LevelEditorRenderContext : MeshRenderContext
                     SplineGizmo.BeginDrag(this, tangentProxy.Handle, x, y);
                     if (SplineGizmo.IsDragging) return true;
                     break;
+                case VolumeHandleHitProxy volumeHandle when button is MouseButtons.Left && VolumeGizmo.Press(this, volumeHandle, x, y, modifiers):
+                    //(a Ctrl+click selects without dragging, and its release mustn't click the scene)
+                    if (!VolumeGizmo.IsDragging) swallowedReleases.Add(button);
+                    return true;
             }
         }
         return base.MouseDown(button, x, y);
@@ -689,6 +711,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             else if (LightGizmo.IsDragging) LightGizmo.Drag(this, x, y);
             //(a stroke is applied each frame, where the cursor now is)
             else if (SplineGizmo.IsDragging) SplineGizmo.Drag(this, x, y);
+            else if (VolumeGizmo.IsDragging) VolumeGizmo.Drag(this, x, y);
             return true;
         }
         if (base.MouseMove(x, y)) return true;
@@ -712,8 +735,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             TransformWidget.CurrentAxis = EWidgetAxis.None;
             LightGizmo.HoveredHandle = LightHandle.None;
             SplineGizmo.HoveredHandle = SplineTangentHandle.None;
+            VolumeGizmo.Hovered = null;
             switch (selected)
             {
+                case VolumeHandleHitProxy volumeHandle:
+                    VolumeGizmo.Hovered = volumeHandle;
+                    break;
                 case AxisHitProxy axisProxy:
                     TransformWidget.CurrentAxis = axisProxy.Axis;
                     break;
@@ -814,7 +841,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         helperMarkers = 0;
         foreach (UIElement uiElem in DrawList_UI)
         {
-            if (uiElem == TransformWidget && !TransformWidget.HasVisibleTarget(this)) continue;
+            //(a volume being reshaped is edited by its points' gizmo instead)
+            if (uiElem == TransformWidget && (!TransformWidget.HasVisibleTarget(this) || VolumeGizmo.Attach is not null)) continue;
             uiElem.Draw(this);
         }
         UIPrimitives.Render(this);
@@ -862,6 +890,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             DrawList_UI.Add(TransformWidget);
             TransformWidget.GetAxisHitProxies(ref HitProxies);
         }
+        //(registers its handles as it draws them)
+        if (!IsReadOnly && !DrawList_UI.Contains(VolumeGizmo)) DrawList_UI.Add(VolumeGizmo);
     }
 
     public void UnloadLevel()
@@ -880,6 +910,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         SetSelection(null);
         LightGizmo.Attach = null;
         SplineGizmo.Attach = null;
+        VolumeGizmo.End();
+        VolumeGizmo.ForgetHitProxies();
         HighlightedComponents.Clear();
         HighlightedLights.Clear();
     }
