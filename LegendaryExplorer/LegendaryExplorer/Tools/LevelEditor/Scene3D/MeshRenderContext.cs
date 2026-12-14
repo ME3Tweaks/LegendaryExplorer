@@ -85,7 +85,8 @@ public partial class MeshRenderContext : RenderContext
 
     /// <summary>
     /// UE3's SelectionColor material parameter for what's being drawn: every game material adds it to its emissive and takes it off its diffuse
-    /// (FMaterialResource::CompileProperty), so it shows on dark surfaces and in every light pass. LevelEditorShader.hlsl's SelectionColor() matches it
+    /// (FMaterialResource::CompileProperty), so it shows on dark surfaces and in every light pass. LevelEditorShader.hlsl's SelectionColor matches it.
+    /// The modulated shadows leave it alone (PSMainApplyModulation), as the light passes do, so a shadow doesn't hide it
     /// </summary>
     public Vector4 SelectionColor => (RenderFlags & ShaderFlags.Selected) != 0 ? SelectedMaterialColor
         : (RenderFlags & ShaderFlags.Highlighted) != 0 ? HighlightedMaterialColor

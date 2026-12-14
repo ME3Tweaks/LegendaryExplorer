@@ -121,14 +121,27 @@ VS_OUT VSMainTerrain(VS_IN_TERRAIN input) {
 
 //UE3's SelectionColor material parameter, linear: MeshRenderContext.SelectionColor, which the game's shaders are given. Like them,
 //a selected or highlighted surface's color is taken off and added on, so the tint shows on dark surfaces too
-float3 SelectionColor() {
-    return (Flags & FLAG_SELECTED) != 0 ? float3(0.04, 0.02, 0.24)
-         : (Flags & FLAG_HIGHLIGHTED) != 0 ? float3(0.35, 0.122, 0.0033)
+float3 SelectionColor(int flags) {
+    return (flags & FLAG_SELECTED) != 0 ? float3(0.04, 0.02, 0.24)
+         : (flags & FLAG_HIGHLIGHTED) != 0 ? float3(0.35, 0.122, 0.0033)
          : 0;
 }
 float3 ApplySelectionColor(float3 linearColor) {
-    float3 selection = SelectionColor();
+    float3 selection = SelectionColor(Flags);
     return linearColor * (1 - selection) + selection;
+}
+
+//The hit test target's alpha: 0 for what's drawn over the scene (FLAG_OVERLAY, see IsOverlay), otherwise which selection tint the surface there has,
+//so that PSMainApplyModulation can keep it out of the modulated shadows
+float HitTestAlpha(int flags) {
+    return (flags & FLAG_OVERLAY) != 0 ? 0
+         : (flags & FLAG_SELECTED) != 0 ? 1.0 / 3
+         : (flags & FLAG_HIGHLIGHTED) != 0 ? 2.0 / 3
+         : 1;
+}
+int HitTestTintFlags(float hitTestAlpha) {
+    int encoded = (int)round(hitTestAlpha * 3);
+    return encoded == 1 ? FLAG_SELECTED : encoded == 2 ? FLAG_HIGHLIGHTED : 0;
 }
 
 PS_OUT PSMain(PS_IN input) {
@@ -173,14 +186,14 @@ PS_OUT PSMain(PS_IN input) {
 	//result.color = float4(input.normal, 1.0);
 
 	//the second render target is used for hit testing (clicking)
-    result.hitTestID = float4(HitTestID, 1.0f);
+    result.hitTestID = float4(HitTestID, HitTestAlpha(Flags));
 
 	//ignore all that, and use vertex info
     if ((Flags & FLAG_PRIMITIVE) == FLAG_PRIMITIVE)
     {
         result.color = input.color;
-        //alpha 0 marks what's drawn over the scene, which the selection outline leaves alone (see IsOnOutline)
-        result.hitTestID = float4(input.hitTestID, (Flags & FLAG_OVERLAY) != 0 ? 0.0f : 1.0f);
+        //alpha 0 marks what's drawn over the scene, which the selection outline leaves alone (see IsOnOutline). Primitives aren't tinted
+        result.hitTestID = float4(input.hitTestID, HitTestAlpha(Flags & FLAG_OVERLAY));
         if ((Flags & FLAG_SPRITE) == FLAG_SPRITE)
         {
             //premultiplied alpha. Transparent texels are discarded, so they neither occlude nor take clicks
@@ -208,7 +221,7 @@ PS_OUT PSMainTerrain(PS_IN input) {
 	float lambert = saturate(dot(toLight, normalize(input.normal))) * 0.7 + 0.3;
 	if ((Flags & FLAG_UNLIT) != 0) lambert = 1.0;
 	result.color = float4(float3(0.72, 0.66, 0.54) * lambert, 1.0);
-    result.hitTestID = float4(HitTestID, 1.0f);
+    result.hitTestID = float4(HitTestID, HitTestAlpha(Flags));
     result.color.rgb = pow(abs(result.color.rgb), GAMMA);
     result.color.rgb = (Flags & (FLAG_SELECTED | FLAG_WIREFRAME)) == (FLAG_SELECTED | FLAG_WIREFRAME) ? float3(1, 1, 0) : ApplySelectionColor(result.color.rgb);
 	return result;
@@ -277,7 +290,7 @@ bool IsOutlined(float4 hitTest) {
 }
 //the widget and gizmos (FLAG_OVERLAY), drawn over the scene. What they cover is unknown, so the outline neither crosses nor surrounds them
 bool IsOverlay(float4 hitTest) {
-    return hitTest.a < 0.5;
+    return hitTest.a < 0.5 / 3;
 }
 
 //The outline is drawn 1 pixel out from the outlined pixels, and 1 pixel in, so it shows against both them and what's around them
@@ -369,8 +382,30 @@ PS_OUT_HITPROXY PSMainHitProxy() {
 	PS_OUT_HITPROXY result;
     //marks the pixel as game-shaded for PSMainResolve. The game's shaders tint selections themselves (MeshRenderContext.SelectionColor)
     result.color = float4(0, 0, 0, GAME_SHADER_PIXEL_ALPHA);
-    result.hitTestID = float4(HitProxyID, 1.0f);
+    result.hitTestID = float4(HitProxyID, HitTestAlpha(HitProxyFlags));
 	return result;
+}
+
+//LightAttenuationRenderer.RenderModulatedShadows: darkens the lit scene by the light environments' modulated shadows, with dual-source blending
+//(scene * modulation + tint). The selection tint a surface was given (ApplySelectionColor, or the game's shaders' SelectionColor) isn't lighting,
+//so it's added back where the shadows took it off: (lit * (1 - selection) + selection) * modulation + selection * (1 - modulation).
+//Shaded per sample, since the hit test target is multisampled. (Compiled with MSAA_SAMPLES, as PSMainResolve is)
+Texture2D<float4> ModulatedShadows : register(t4);
+
+struct PS_OUT_MODULATION {
+    float4 tint : SV_Target0;
+    float4 modulation : SV_Target1;
+};
+
+//(screenPosition is unused: the inputs match the outputs of LightAttenuationRenderer's fullscreen vertex shader)
+PS_OUT_MODULATION PSMainApplyModulation(float4 screenPosition : TEXCOORD0, float4 pos : SV_POSITION, uint sampleIndex : SV_SampleIndex) {
+    PS_OUT_MODULATION result;
+    int2 pixel = int2(pos.xy);
+    float3 modulation = ModulatedShadows.Load(int3(pixel, 0)).rgb;
+    float3 selection = SelectionColor(HitTestTintFlags(LOAD_SAMPLE(ResolveHitTest, pixel, sampleIndex).a));
+    result.tint = float4(selection * (1 - modulation), 0);
+    result.modulation = float4(modulation, 1);
+    return result;
 }
 
 //MeshRenderContext.CopySceneColor: SceneColor, single-sampled, for materials' SceneColorTexture. Its alpha is LEX's GAME_SHADER_PIXEL_ALPHA marker, not
