@@ -66,6 +66,13 @@ namespace LegendaryExplorerCore.PlotDatabase
         }
 
         /// <summary>
+        /// Whether the given game has a mod plot database container. LMP does not use plot databases.
+        /// </summary>
+        /// <param name="game">Game</param>
+        /// <returns>True if the game has a mod plot container, false otherwise</returns>
+        public static bool HasModPlotDatabase(MEGame game) => game is MEGame.LE1 or MEGame.LE2 or MEGame.LE3;
+
+        /// <summary>
         /// Finds a boolean plot element in any loaded database that matches the given ID
         /// </summary>
         /// <param name="id">Plot bool id</param>
@@ -79,7 +86,7 @@ namespace LegendaryExplorerCore.PlotDatabase
                 return db.Bools[id];
             }
 
-            if (game.IsLEGame())
+            if (HasModPlotDatabase(game))
             {
                 foreach (var mdb in GetModPlotContainerForGame(game).Mods)
                 {
@@ -106,7 +113,7 @@ namespace LegendaryExplorerCore.PlotDatabase
                 return db.Ints[id];
             }
 
-            if (game.IsLEGame())
+            if (HasModPlotDatabase(game))
             {
                 foreach (var mdb in GetModPlotContainerForGame(game).Mods)
                 {
@@ -133,7 +140,7 @@ namespace LegendaryExplorerCore.PlotDatabase
                 return db.Floats[id];
             }
 
-            if (game.IsLEGame())
+            if (HasModPlotDatabase(game))
             {
                 foreach (var mdb in GetModPlotContainerForGame(game).Mods)
                 {
@@ -160,7 +167,7 @@ namespace LegendaryExplorerCore.PlotDatabase
                 return db.Conditionals[id];
             }
 
-            if (game.IsLEGame())
+            if (HasModPlotDatabase(game))
             {
                 foreach (var mdb in GetModPlotContainerForGame(game).Mods)
                 {
@@ -187,7 +194,7 @@ namespace LegendaryExplorerCore.PlotDatabase
                 return db.Transitions[id];
             }
 
-            if (game.IsLEGame())
+            if (HasModPlotDatabase(game))
             {
                 foreach (var mdb in GetModPlotContainerForGame(game).Mods)
                 {
