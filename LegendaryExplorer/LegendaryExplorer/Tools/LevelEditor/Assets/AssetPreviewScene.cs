@@ -7,6 +7,7 @@ using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorerCore.Gammtek;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 using SharpDX.Direct3D11;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
@@ -21,7 +22,7 @@ public enum PreviewShape
 }
 
 /// <summary>
-/// An asset picker's preview, drawn as the Level Editor draws a level's meshes, with the game's shaders: a static mesh with its own materials, or a
+/// An asset picker's preview, drawn as the Level Editor draws a level's meshes, with the game's shaders: a static or skeletal mesh with its own materials, or a
 /// material on a sphere, cube or plane. Lit by <see cref="MeshRenderContext.Lighting"/>, the light that follows the camera
 /// </summary>
 public sealed class AssetPreviewScene : IDisposable
@@ -63,10 +64,15 @@ public sealed class AssetPreviewScene : IDisposable
         Context.RenderScene += OnRenderScene;
     }
 
-    /// <summary>Shows a static mesh, with its materials</summary>
-    public void ShowMesh(ExportEntry staticMesh) => Show(() =>
+    /// <summary>Shows a static or skeletal mesh, with its materials: a skeletal mesh in its reference pose</summary>
+    public void ShowMesh(ExportEntry meshExport) => Show(() =>
     {
-        StaticMesh mesh = Context.GetStaticMesh(staticMesh);
+        if (meshExport.IsA("SkeletalMesh"))
+        {
+            var skeletalMesh = ObjectBinary.From<SkeletalMesh>(meshExport);
+            return skeletalMesh.LODModels.Length == 0 ? null : new ModelPreview<LEVertex>(Context, skeletalMesh);
+        }
+        StaticMesh mesh = Context.GetStaticMesh(meshExport);
         return mesh.LODModels.Length == 0 ? null : new ModelPreview<LEVertex>(Context, mesh, 0);
     }, 0);
 

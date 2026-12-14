@@ -28,6 +28,9 @@
                     <DataTrigger Binding="{Binding Origin}" Value="{x:Static assetDatabase:AssetOrigin.ThisFile}">
                         <Setter Property="Background" Value="#2F5D3A"/><Setter Property="BorderBrush" Value="#2F5D3A"/>
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding Origin}" Value="{x:Static assetDatabase:AssetOrigin.RelatedFile}">
+                        <Setter Property="Background" Value="#2F5A5D"/><Setter Property="BorderBrush" Value="#2F5A5D"/>
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding Origin}" Value="{x:Static assetDatabase:AssetOrigin.DLC}">
                         <Setter Property="Background" Value="#2D4E78"/><Setter Property="BorderBrush" Value="#2D4E78"/>
                     </DataTrigger>

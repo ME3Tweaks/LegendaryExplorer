@@ -20,19 +20,26 @@ public enum AssetKind
     Material,
     /// <summary>A material the game draws on a decal</summary>
     DecalMaterial,
-    Texture
+    Texture,
+    SkeletalMesh,
+    /// <summary>A face's FaceFX actor, which drives a FaceFX animation's preview</summary>
+    FaceFXAsset
 }
 
-/// <summary>Where a copy of an asset is: the file being edited, or a game file of the base game, an official DLC, or a mod</summary>
+/// <summary>
+/// Where a copy of an asset is: the file being edited, or a game file of the base game, an official DLC, or a mod, or a picker's related file
+/// (<see cref="LevelEditor.AssetPickRequest.RelatedFile"/>)
+/// </summary>
 public enum AssetOrigin
 {
     ThisFile,
     BaseGame,
     DLC,
-    Mod
+    Mod,
+    RelatedFile
 }
 
-/// <summary>A game file the index lists assets in. <paramref name="ContentName"/> is a DLC's name, or a mod's folder</summary>
+/// <summary>A game file the index lists assets in, or a picker's related file. <paramref name="ContentName"/> is a DLC's name, a mod's folder, or a related file's name</summary>
 public sealed record IndexedFile(string FilePath, AssetOrigin Origin, string ContentName)
 {
     public string Label => AssetIndex.OriginLabel(Origin, ContentName);
@@ -47,10 +54,12 @@ public sealed class IndexedAsset
 {
     public string Name { get; init; }
     public string InstancedFullPath { get; init; }
-    /// <summary>Its class, where the database records it: materials and textures. Null for a mesh or particle system, whose kind is their class</summary>
+    /// <summary>Its class, where the database records it: materials and textures. Null for a mesh, particle system or FaceFXAsset, whose kind is their class</summary>
     public string ClassName { get; init; }
     /// <summary>A line about it, such as a particle system's emitter count, or null</summary>
     public string Details { get; init; }
+    /// <summary>A skeletal mesh's bone count, or null for another kind</summary>
+    public int? BoneCount { get; init; }
     /// <summary>Its copies, the one to use first: base game, then official DLC, then mods</summary>
     public IReadOnlyList<AssetCopy> Copies { get; init; }
     public AssetCopy Source => Copies[0];
@@ -59,8 +68,8 @@ public sealed class IndexedAsset
 }
 
 /// <summary>
-/// The assets of a game that its asset database lists, by kind, with where each is. Built from <see cref="AssetDB"/>'s mesh, material, texture and particle
-/// system records, which are keyed by instanced full path: every export with that path in any file is one asset
+/// The assets of a game that its asset database lists, by kind, with where each is. Built from <see cref="AssetDB"/>'s mesh, material, texture, particle
+/// system and FaceFXAsset records, which are keyed by instanced full path: every export with that path in any file is one asset
 /// </summary>
 public sealed class AssetCatalog
 {
@@ -92,7 +101,7 @@ public sealed class AssetCatalog
     {
         var files = db.FileList.Select(f => f.DirectoryKey >= 0 && f.DirectoryKey < db.ContentDir.Count ? findFile(db.ContentDir[f.DirectoryKey], f.FileName) : null).ToArray();
         var byPath = new Dictionary<string, IndexedAsset>(StringComparer.OrdinalIgnoreCase);
-        void Add(string path, IEnumerable<IAssetUsage> usages, int kinds, string className, string details)
+        void Add(string path, IEnumerable<IAssetUsage> usages, int kinds, string className, string details, int? boneCount = null)
         {
             if (string.IsNullOrEmpty(path) || kinds == 0 || byPath.ContainsKey(path)) return;
             var copies = usages.Where(u => u.FileKey >= 0 && u.FileKey < files.Length && files[u.FileKey] is not null)
@@ -101,12 +110,17 @@ public sealed class AssetCatalog
             if (copies.Length == 0) return;
             byPath.Add(path, new IndexedAsset
             {
-                Name = path[(path.LastIndexOf('.') + 1)..], InstancedFullPath = path, ClassName = className, Details = details, Copies = copies, Kinds = kinds
+                Name = path[(path.LastIndexOf('.') + 1)..], InstancedFullPath = path, ClassName = className, Details = details, BoneCount = boneCount, Copies = copies, Kinds = kinds
             });
         }
 
-        foreach (var mesh in db.Meshes.Where(m => !m.IsSkeleton))
-            Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)AssetKind.StaticMesh, null, null);
+        foreach (var mesh in db.Meshes)
+        {
+            Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)(mesh.IsSkeleton ? AssetKind.SkeletalMesh : AssetKind.StaticMesh), null,
+                mesh.IsSkeleton ? $"{mesh.BoneCount} bones" : null, mesh.IsSkeleton ? mesh.BoneCount : null);
+        }
+        foreach (var faceFXAsset in db.FaceFXAssets)
+            Add(faceFXAsset.InstancedFullPath, faceFXAsset.Usages, 1 << (int)AssetKind.FaceFXAsset, null, null);
         foreach (var effect in db.Particles.Where(p => p.VFXType is ParticleSysRecord.VFXClass.ParticleSystem))
             Add(effect.InstancedFullPath, effect.Usages, 1 << (int)AssetKind.ParticleSystem, null, effect.EffectCount == 1 ? "1 emitter" : $"{effect.EffectCount} emitters");
         foreach (var texture in db.Textures)
@@ -221,6 +235,7 @@ public static class AssetIndex
         AssetOrigin.ThisFile => "In this file",
         AssetOrigin.BaseGame => "Base game",
         AssetOrigin.DLC => $"DLC: {contentName}",
+        AssetOrigin.RelatedFile => $"In {contentName}",
         _ => $"Mod: {contentName}"
     };
 }
