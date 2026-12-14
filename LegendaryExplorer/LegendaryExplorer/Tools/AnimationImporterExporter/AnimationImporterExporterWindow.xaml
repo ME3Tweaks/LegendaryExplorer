@@ -63,8 +63,6 @@
                     <MenuItem Header="Replace AnimSequence from UDK" Command="{Binding ReplaceFromUDKCommand}"
                               sharedUi:Bindings.VisibilityToEnabled="True" />
                     <MenuItem Header="Export AnimSequence to PSA" Command="{Binding ExportAnimSeqToPSACommand}" />
-                    <MenuItem Header="Export AnimSet to PSA" Command="{Binding ExportAnimSetToPSACommand}"
-                              sharedUi:Bindings.VisibilityToEnabled="True" />
                     <MenuItem Header="Export AnimSequence to BVH" Command="{Binding ExportAnimSeqToBVHCommand}" />
                     <MenuItem Header="Export AnimSequence to glTF" Command="{Binding ExportAnimSeqToGLTFCommand}"
                               ToolTip="Export the skeletal mesh, skin, and animation to a single glTF/glb file" />
@@ -147,12 +145,6 @@
                                     <DataTrigger Binding="{Binding Path=ClassName}" Value="AnimSequence">
                                         <Setter Property="Icon" Value="Solid_Walking" TargetName="FAImageIcon" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding Path=ClassName}" Value="BioAnimSetData">
-                                        <Setter Property="Icon" Value="Solid_Sitemap" TargetName="FAImageIcon" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Path=ClassName}" Value="AnimSet">
-                                        <Setter Property="Icon" Value="Solid_Sitemap" TargetName="FAImageIcon" />
-                                    </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                             <ContextMenu x:Key="MyMenu">
@@ -169,9 +161,6 @@
                                           sharedUi:Bindings.VisibilityToEnabled="True" />
                                 <MenuItem Header="Export AnimSequence to PSA"
                                           Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSeqToPSACommand}"
-                                          sharedUi:Bindings.VisibilityToEnabled="True" />
-                                <MenuItem Header="Export AnimSet to PSA"
-                                          Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSetToPSACommand}"
                                           sharedUi:Bindings.VisibilityToEnabled="True" />
                                 <MenuItem Header="Export AnimSequence to BVH"
                                           Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSeqToBVHCommand}"

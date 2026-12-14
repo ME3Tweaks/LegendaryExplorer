@@ -1,31 +1,26 @@
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Input;
-using System.Windows.Threading;
+using DocumentFormat.OpenXml.Wordprocessing;
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI.Interfaces;
-using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.UserControls.SharedToolControls;
-using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
-using Microsoft.AppCenter.Analytics;
 using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Path = System.IO.Path;
-using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.AnimationImporterExporter
 {
@@ -120,7 +115,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         public ICommand ImportFromPSACommand { get; set; }
         public ICommand ReplaceFromPSACommand { get; set; }
         public ICommand ExportAnimSeqToPSACommand { get; set; }
-        public ICommand ExportAnimSetToPSACommand { get; set; }
         public ICommand ExportAnimSeqToBVHCommand { get; set; }
         public ICommand ImportFromBVHCommand { get; set; }
         public ICommand ReplaceFromBVHCommand { get; set; }
@@ -137,7 +131,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             ImportFromPSACommand = new GenericCommand(ImportFromPSA, IsPackageLoaded);
             ReplaceFromPSACommand = new GenericCommand(ReplaceFromPSA, IsAnimSequenceSelected);
             ExportAnimSeqToPSACommand = new GenericCommand(ExportAnimSeqToPSA, IsAnimSequenceSelected);
-            ExportAnimSetToPSACommand = new GenericCommand(ExportAnimSetToPSA, IsBioAnimDataSelected);
             ExportAnimSeqToBVHCommand = new GenericCommand(ExportAnimSeqToBVH, IsAnimSequenceSelected);
             ImportFromBVHCommand = new GenericCommand(ImportFromBVH, IsPackageLoaded);
             ReplaceFromBVHCommand = new GenericCommand(ReplaceFromBVH, IsAnimSequenceSelected);
@@ -147,11 +140,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         #endregion
 
         #region Import/Export functionality
-
-        private void ExportAnimSetToPSA()
-        {
-            throw new NotImplementedException();
-        }
 
         private void ExportAnimSeqToPSA()
         {
@@ -290,7 +278,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             if (ObjectBinary.From(CurrentExport) is not AnimSequence animSequence)
                 return;
 
-            MeshBone[] refSkeleton = await TryGetRefSkeletonFromDB(Pcc.Game);
+            MeshBone[] refSkeleton = await GltfHelper.TryGetRefSkeletonFromDB(this, Pcc.Game);
             if (refSkeleton is null)
                 return;
 
@@ -318,137 +306,11 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             }
         }
 
-        private async void ExportAnimSeqToGLTF()
+        private void ExportAnimSeqToGLTF()
         {
-            if (ObjectBinary.From(CurrentExport) is not AnimSequence animSequence)
-                return;
-
-            MeshBone[] refSkeleton = await TryGetRefSkeletonFromDB(Pcc.Game);
-            if (refSkeleton is null)
-                return;
-
-            string sequenceName = CurrentExport.GetProperty<NameProperty>("SequenceName")?.Value.Instanced ?? CurrentExport.ObjectName.Instanced;
-            var dlg = new SaveFileDialog
-            {
-                Filter = GLTFFilter,
-                FileName = $"{sequenceName}.glb",
-                AddExtension = true,
-            };
-            if (dlg.ShowDialog(this) != true)
-                return;
-
-            IsBusy = true;
-            BusyText = "Exporting to glTF…";
-            string filePath = dlg.FileName;
-            string version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
-
-            try
-            {
-                await Task.Run(() => GLTF.ExportAnimSequenceToGltf(animSequence, refSkeleton, filePath, version));
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-
-            MessageBox.Show("Done!", "glTF Export", MessageBoxButton.OK);
+            // Shared with Package Editor, which dispatches on the selected export type there.
+            GltfHelper.ExportAnimToGltf(this, CurrentExport);
         }
-
-        private async Task<MeshBone[]> TryGetRefSkeletonFromDB(MEGame game)
-        {
-            var (pkg, export) = await TryGetSkeletalMeshExportFromDB(game);
-            using (pkg)
-            {
-                if (export is not null && ObjectBinary.From(export) is SkeletalMesh skMesh)
-                    return skMesh.RefSkeleton;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Asks the user to pick a SkeletalMesh from the asset database and returns the owning package + export.
-        /// Caller is responsible for disposing the returned IMEPackage.
-        /// </summary>
-        private async Task<(IMEPackage pkg, ExportEntry export)> TryGetSkeletalMeshExportFromDB(MEGame game)
-        {
-            string dbPath = AssetDatabaseWindow.GetDBPath(game);
-            if (!File.Exists(dbPath))
-            {
-                MessageBox.Show(
-                    "No asset database found for this game.\n\nSelect a SkeletalMesh from the current package, or generate the asset database using the Asset Database tool.",
-                    "No Asset Database", MessageBoxButton.OK, MessageBoxImage.Information);
-                return (null, null);
-            }
-
-            IsBusy = true;
-            BusyText = "Loading asset database…";
-            var db = new AssetDB();
-            try
-            {
-                await AssetDatabaseWindow.LoadDatabase(dbPath, game, db, CancellationToken.None);
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-
-            var skeletalMeshes = db.Meshes.Where(m => m.IsSkeleton).OrderBy(m => m.MeshName).ToList();
-            if (skeletalMeshes.Count == 0)
-            {
-                MessageBox.Show("No SkeletalMeshes found in the asset database.", "Select SkeletalMesh", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return (null, null);
-            }
-
-            string chosen = InputComboBoxDialog.GetValue(this,
-                "Select a SkeletalMesh to use as the skeleton.\nThe animation must be compatible with the chosen mesh.",
-                "Select SkeletalMesh",
-                skeletalMeshes.Select(m => m.DisplayString));
-            if (chosen.IsEmpty())
-                return (null, null);
-
-            MeshRecord selectedRecord = skeletalMeshes.First(m => m.DisplayString == chosen);
-
-            string gamePath = MEDirectories.GetDefaultGamePath(game);
-            if (gamePath is null || !Directory.Exists(gamePath))
-            {
-                MessageBox.Show($"Game path for {game} is not configured. Check your settings.", "Select SkeletalMesh", MessageBoxButton.OK, MessageBoxImage.Error);
-                return (null, null);
-            }
-
-            foreach (var (fileKey, uIndex, _) in selectedRecord.Usages)
-            {
-                FileNameDirKeyPair filePair = db.FileList[fileKey];
-                string contentDir = db.ContentDir[filePair.DirectoryKey];
-
-                string filePath = Directory.EnumerateFiles(gamePath, $"{filePair.FileName}.*", SearchOption.AllDirectories)
-                                           .FirstOrDefault(f => f.Contains(contentDir));
-
-                if (filePath is null && game == MEGame.ME3)
-                {
-                    string sfarPath = Path.Combine(MEDirectories.GetDLCPath(MEGame.ME3), contentDir, "CookedPCConsole", "Default.sfar");
-                    if (File.Exists(sfarPath))
-                    {
-                        var dlp = new DLCPackage(sfarPath);
-                        if (dlp.FindFileEntry(filePair.FileName) >= 0)
-                            filePath = sfarPath;
-                    }
-                }
-
-                if (filePath is null)
-                    continue;
-
-                IMEPackage pkg = MEPackageHandler.OpenMEPackage(filePath);
-                if (pkg.IsUExport(uIndex) && pkg.GetUExport(uIndex) is ExportEntry export && export.IsA("SkeletalMesh"))
-                {
-                    return (pkg, export);
-                }
-                pkg.Dispose();
-            }
-
-            MessageBox.Show($"Could not locate any package file for '{selectedRecord.MeshName}'.", "Select SkeletalMesh", MessageBoxButton.OK, MessageBoxImage.Error);
-            return (null, null);
-        }
-
         private void ReplaceFromPSA()
         {
             if (CurrentExport.ClassName == "AnimSequence")
@@ -744,8 +606,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         #endregion
 
         #region Helpers
-
-        private bool IsBioAnimDataSelected() => CurrentExport?.ClassName == "BioAnimSetData";
 
         private bool IsAnimSequenceSelected() => CurrentExport?.ClassName == "AnimSequence";
 
