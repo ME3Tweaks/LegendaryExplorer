@@ -40,6 +40,30 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
         public uint unk10; //UDK
         public uint unk11; //UDK
 
+        /// <summary>
+        /// Collision triangles for tree (re)building when the source mesh carries no tree object at all: the render
+        /// mesh's own triangles, material index per element, exactly as the glTF import path builds them. A tree that
+        /// exists but is empty keeps its emptiness - that means "no collision", not "missing data".
+        /// </summary>
+        private kDOPCollisionTriangle[] CollisionTrianglesFromRenderData()
+        {
+            var lod = LODModels[0];
+            if (lod?.IndexBuffer is null || lod.Elements is null)
+            {
+                return [];
+            }
+            var triangles = new List<kDOPCollisionTriangle>(lod.Elements.Sum(e => (int)e.NumTriangles));
+            foreach (var element in lod.Elements)
+            {
+                for (int i = 0; i < element.NumTriangles; i++)
+                {
+                    int index = (int)element.FirstIndex + i * 3;
+                    triangles.Add(new kDOPCollisionTriangle(lod.IndexBuffer[index], lod.IndexBuffer[index + 1], lod.IndexBuffer[index + 2], (ushort)element.MaterialIndex));
+                }
+            }
+            return triangles.ToArray();
+        }
+
         protected override void Serialize(SerializingContainer sc)
         {
             sc.Serialize(ref Bounds);
@@ -48,12 +72,14 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             {
                 if (sc.Game >= MEGame.ME3 && kDOPTreeME3UDKLE == null)
                 {
-                    kDOPTreeME3UDKLE = KDOPTreeBuilder.ToCompact(kDOPTreeME1ME2.Triangles, LODModels[0].PositionVertexBuffer.VertexData);
+                    kDOPTreeME3UDKLE = KDOPTreeBuilder.ToCompact(kDOPTreeME1ME2?.Triangles ?? CollisionTrianglesFromRenderData(), LODModels[0].PositionVertexBuffer.VertexData);
                 }
                 else if (sc.Game < MEGame.ME3 && kDOPTreeME1ME2 == null)
                 {
-                    //todo: need to convert kDOPTreeCompact to kDOPTree
-                    throw new NotImplementedException("Cannot convert ME3 or LE StaticMeshes to ME1 or ME2 format :(");
+                    // The source mesh only carries a compact (ME3+/LE) tree. The compact tree stores its triangles in full,
+                    // so the ME1/ME2 full tree can be rebuilt from them directly. If there's no tree at all, fall back to the
+                    // render mesh's own triangles - the kDOP tree is just an acceleration structure over those.
+                    kDOPTreeME1ME2 = KDOPTreeBuilder.ToFullTree(kDOPTreeME3UDKLE?.Triangles ?? CollisionTrianglesFromRenderData(), LODModels[0].PositionVertexBuffer.VertexData);
                 }
             }
 
@@ -652,11 +678,12 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                         Stride = 4
                     };
                 }
-                else if (Game < MEGame.ME3 && data.ColorVertexBuffer != null)
+                else if (Game < MEGame.ME3 && data.ColorVertexBuffer?.VertexData is { Length: > 0 } && data.VertexBuffer?.VertexData is { Length: > 0 })
                 {
                     //this was read in from ME3 or UDK, we need to integrate the color data
                     // Why is this written backwards?
-                    for (int i = data.VertexBuffer.VertexData.Length - 1; i >= 0; i--)
+                    int colorCount = Math.Min(data.VertexBuffer.VertexData.Length, data.ColorVertexBuffer.VertexData.Length);
+                    for (int i = colorCount - 1; i >= 0; i--)
                     {
                         data.VertexBuffer.VertexData[i].Color = data.ColorVertexBuffer.VertexData[i];
                     }

@@ -6,6 +6,7 @@ using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.Classes;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
+using LegendaryExplorerCore.Unreal.PhysX;
 using SharpGLTF.Geometry;
 using SharpGLTF.Geometry.VertexTypes;
 using SharpGLTF.Materials;
@@ -33,7 +34,6 @@ namespace LegendaryExplorerCore.Unreal
         static readonly float[] displayFactors = [1.0f, 0.25f, 0.1f];
         // sqrt(2)/2 comes up repeatedly in 90 degree quaternion rotations
         private static readonly float Root2Over2 = (float)(Math.Sqrt(2) / 2);
-        private const bool ExportCollision = false;
 
         [GeneratedRegex(@"\.\d+$")]
         private static partial Regex BlenderNameSuffixRegex { get; }
@@ -541,19 +541,16 @@ namespace LegendaryExplorerCore.Unreal
             }
 
             // Collision mesh
-            if (ExportCollision)
-            {
-                var collisionMeshGeometry = mesh.GetCollisionMeshProperty(mesh.Export.FileRef);
+            var collisionMeshGeometry = mesh.GetCollisionMeshProperty(mesh.Export.FileRef);
 
-                if (collisionMeshGeometry != null)
+            if (collisionMeshGeometry != null)
+            {
+                intermediateMesh.CollisionMeshElements = [];
+                if (collisionMeshGeometry?.GetProp<ArrayProperty<StructProperty>>("ConvexElems") is ArrayProperty<StructProperty> convexElems)
                 {
-                    intermediateMesh.CollisionMeshElements = [];
-                    if (collisionMeshGeometry?.GetProp<ArrayProperty<StructProperty>>("ConvexElems") is ArrayProperty<StructProperty> convexElems)
+                    foreach (StructProperty convexElem in convexElems)
                     {
-                        foreach (StructProperty convexElem in convexElems)
-                        {
-                            intermediateMesh.CollisionMeshElements.Add(ToIntermediateCollision(convexElem));
-                        }
+                        intermediateMesh.CollisionMeshElements.Add(ToIntermediateCollision(convexElem));
                     }
                 }
             }
@@ -2522,11 +2519,16 @@ namespace LegendaryExplorerCore.Unreal
                 LODModels = [.. intermediateMesh.LODs.Select(GetLod)],
                 LightingGuid = Guid.NewGuid()
             };
+            if (package.Game == MEGame.ME1)
+            {
+                // vanilla ME1 static meshes carry unk2 = 1; the field's purpose is unknown, so match vanilla
+                staticMesh.unk2 = 1;
+            }
 
             var tris = new kDOPCollisionTriangle[staticMesh.LODModels[0].IndexBuffer.Length / 3];
             for (int i = 0, elIdx = 0, triCount = 0; i < staticMesh.LODModels[0].IndexBuffer.Length; i += 3, ++triCount)
             {
-                if (triCount > staticMesh.LODModels[0].Elements[elIdx].NumTriangles)
+                if (triCount >= staticMesh.LODModels[0].Elements[elIdx].NumTriangles)
                 {
                     triCount = 0;
                     ++elIdx;
@@ -2629,8 +2631,41 @@ namespace LegendaryExplorerCore.Unreal
 
             existingEntry ??= ExportCreator.CreateExport(package, intermediateMesh.Name, "StaticMesh");
 
+            // Collision: create or replace the RB_BodySetup export from the glTF collision hulls
             var existingBodySetup = existingEntry.GetProperty<ObjectProperty>("BodySetup");
-            if (existingBodySetup != null)
+            ExportEntry bodySetup = null;
+            if (existingBodySetup != null && package.IsUExport(existingBodySetup.Value) && package.GetUExport(existingBodySetup.Value).ClassName == "RB_BodySetup")
+            {
+                bodySetup = package.GetUExport(existingBodySetup.Value);
+            }
+            else if (intermediateMesh.CollisionMeshElements is { Count: > 0 })
+            {
+                // vanilla parents the BodySetup under the StaticMesh export
+                bodySetup = ExportCreator.CreateExport(package, $"{intermediateMesh.Name}_BodySetup", "RB_BodySetup", existingEntry);
+            }
+            if (bodySetup != null)
+            {
+                // vanilla carries the hulls in properties and an (empty) PreCachedPhysData object binary
+                bodySetup.WriteBinary(RB_BodySetup.Create());
+                bodySetup.WriteProperty(new IntProperty(34013709, "PreCachedPhysDataVersion"));
+                var convexElems = new List<StructProperty>();
+                foreach (var collisionElement in intermediateMesh.CollisionMeshElements)
+                {
+                    var hullVerts = collisionElement.Vertices.Select(TransformVertexPositionFromGltf).ToArray();
+                    convexElems.Add(KConvexElem.CreateFromHull(hullVerts).GetStructProperty());
+                }
+                var aggGeom = GlobalUnrealObjectInfo.getDefaultStructValue(package.Game, "KAggregateGeom", true, package);
+                aggGeom.AddOrReplaceProp(new ArrayProperty<StructProperty>(convexElems, "ConvexElems"));
+                bodySetup.WriteProperty(new StructProperty("KAggregateGeom", aggGeom, "AggGeom"));
+                staticMesh.BodySetup = bodySetup.UIndex;
+                existingEntry.WriteProperty(new ObjectProperty(bodySetup.UIndex, "BodySetup"));
+                if (package.Game < MEGame.ME3 && existingEntry.GetProperty<BoolProperty>("UseSimpleBoxCollision") == null)
+                {
+                    // vanilla carries this alongside a BodySetup reference
+                    existingEntry.WriteProperty(new BoolProperty(true, "UseSimpleBoxCollision"));
+                }
+            }
+            else if (existingBodySetup != null)
             {
                 staticMesh.BodySetup = existingBodySetup.Value;
             }
@@ -2638,8 +2673,6 @@ namespace LegendaryExplorerCore.Unreal
             {
                 existingEntry.WriteProperty(new BoolProperty(true, "UseSimpleBoxCollision"));
             }
-
-            // TODO generate the body setup stuff so we can import collision
 
             existingEntry.WriteBinary(staticMesh);
 
