@@ -35,7 +35,6 @@ namespace LegendaryExplorer.Tools.FaceFXEditor
             set => SetProperty(ref _selectedExport, value);
         }
 
-        private string FileQueuedForLoad;
         private ExportEntry ExportQueuedForFocusing;
         private string LineQueuedForFocusing;
 
@@ -50,7 +49,7 @@ namespace LegendaryExplorer.Tools.FaceFXEditor
 
         public FaceFXEditorWindow(ExportEntry export, string lineName = null) : this()
         {
-            FileQueuedForLoad = export.FileRef.FilePath;
+            QueuePackageForLoad(export.FileRef);
             ExportQueuedForFocusing = export;
             LineQueuedForFocusing = lineName;
         }
@@ -127,13 +126,18 @@ namespace LegendaryExplorer.Tools.FaceFXEditor
             return Pcc != null;
         }
 
-        public void LoadFile(string fileName)
+        public void LoadFile(string fileName) => Load(fileName, null);
+
+        /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+        public void LoadPackage(IMEPackage package) => Load(package.FilePath, package);
+
+        private void Load(string fileName, IMEPackage package)
         {
             try
             {
                 SelectedExport = null;
                 AnimSets.ClearEx();
-                LoadMEPackage(fileName);
+                LoadMEPackage(fileName, package);
                 editorControl.UnloadExport();
                 RefreshComboBox();
 
@@ -197,13 +201,12 @@ namespace LegendaryExplorer.Tools.FaceFXEditor
 
         private void WPFBase_Loaded(object sender, RoutedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(FileQueuedForLoad))
+            if (HasQueuedPackage)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
                     //Wait for all children to finish loading
-                    LoadFile(FileQueuedForLoad);
-                    FileQueuedForLoad = null;
+                    LoadQueuedPackage(LoadPackage);
 
                     if (AnimSets.Contains(ExportQueuedForFocusing))
                     {

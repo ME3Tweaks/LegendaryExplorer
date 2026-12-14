@@ -67,7 +67,7 @@ namespace LegendaryExplorer.Tools.WwiseEditor
 
         public WwiseEditorWindow(ExportEntry exportToLoad) : this()
         {
-            FileQueuedForLoad = exportToLoad.FileRef.FilePath;
+            QueuePackageForLoad(exportToLoad.FileRef);
             ExportQueuedForFocusing = exportToLoad;
         }
 
@@ -348,7 +348,12 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             }
         }
 
-        public void LoadFile(string s, int goToIndex = 0)
+        public void LoadFile(string s, int goToIndex = 0) => Load(s, null, goToIndex);
+
+        /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+        public void LoadPackage(IMEPackage package, int goToIndex = 0) => Load(package.FilePath, package, goToIndex);
+
+        private void Load(string s, IMEPackage package, int goToIndex)
         {
             try
             {
@@ -358,9 +363,9 @@ namespace LegendaryExplorer.Tools.WwiseEditor
                 SelectedNode = null;
 
                 StatusBar_LeftMostText.Text =
-                    $"Loading {Path.GetFileName(s)} ({FileSize.FormatSize(new FileInfo(s).Length)})";
+                    package is null ? $"Loading {Path.GetFileName(s)} ({FileSize.FormatSize(new FileInfo(s).Length)})" : $"Loading {Path.GetFileName(s)}";
                 Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle, null);
-                LoadMEPackage(s);
+                LoadMEPackage(s, package);
                 CurrentFile = Path.GetFileName(s);
                 graphEditor.BusNames = WwiseBusNames.ForGame(Pcc.Game);
                 graphEditor.SetPackageNames(GetPackageNames(Pcc));
@@ -944,13 +949,20 @@ namespace LegendaryExplorer.Tools.WwiseEditor
 
         private void WwiseEditorWPF_OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(FileQueuedForLoad))
+            if (HasQueuedPackage || !string.IsNullOrEmpty(FileQueuedForLoad))
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
                     //Wait for all children to finish loading
-                    LoadFile(FileQueuedForLoad);
-                    FileQueuedForLoad = null;
+                    if (HasQueuedPackage)
+                    {
+                        LoadQueuedPackage(package => LoadPackage(package));
+                    }
+                    else
+                    {
+                        LoadFile(FileQueuedForLoad);
+                        FileQueuedForLoad = null;
+                    }
 
                     if (ExportQueuedForFocusing is null && Pcc.IsUExport(UIndexQueuedForFocusing))
                     {

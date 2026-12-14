@@ -358,32 +358,37 @@
                                     </ListView.View>
                                     <ListView.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="Open in Package Editor" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this file in Package Editor.">
+                                            <MenuItem Header="Open in Package Editor" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens the selected files in Package Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconPackageEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Sequence Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SeqEd" ToolTip="Opens this file in Sequence Editor.">
+                                            <MenuItem Header="Open in Level Editor" Command="{Binding OpenInLevelEditorCommand}" ToolTip="Opens the selected level files together in one Level Editor.">
+                                                <MenuItem.Icon>
+                                                    <Image Source="{StaticResource iconLevelEditor}" Width="64"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Open in Sequence Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SeqEd" ToolTip="Opens the selected files in Sequence Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconSequenceEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Meshplorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="Meshplorer" ToolTip="Opens this file in Meshplorer Editor.">
+                                            <MenuItem Header="Open in Meshplorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="Meshplorer" ToolTip="Opens the selected files in Meshplorer.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconMeshplorer16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Pathfinding Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="PathEd" ToolTip="Opens this file in Pathfinding Editor.">
+                                            <MenuItem Header="Open in Pathfinding Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="PathEd" ToolTip="Opens the selected files in Pathfinding Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconPathfindingEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Dialogue Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="DlgEd" ToolTip="Opens this file in Dialogue Editor.">
+                                            <MenuItem Header="Open in Dialogue Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="DlgEd" ToolTip="Opens the selected files in Dialogue Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconDialogueEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Sound Explorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SoundExplorer" ToolTip="Opens this file in Sound Explorer.">
+                                            <MenuItem Header="Open in Sound Explorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SoundExplorer" ToolTip="Opens the selected files in Sound Explorer.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconSoundplorer16}" Width="64"/>
                                                 </MenuItem.Icon>
@@ -583,7 +588,19 @@
                             <GridSplitter Grid.RowSpan="2" Grid.Column="3" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"/>
                             <assetDatabase:AssetUsagesPanel x:Name="materialsUsagesPanel" Grid.Row="0" Grid.RowSpan="2" Grid.Column="4"
                                                            UsagesSource="{Binding SelectedItem.Usages, ElementName=lstbx_Materials}"
-                                                           HeaderToolTip="All the files that use the material (grey is official DLC with shadercache)&#x0a;Right click to open in Package Editor"/>
+                                                           HeaderToolTip="All the files that use the material (grey is official DLC with shadercache)&#x0a;Right click to open in Package Editor or Material Editor">
+                                <assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Open Usage" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this Usage in Package Editor." />
+                                        <MenuItem Header="Open in Material Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="MatEd" ToolTip="Opens this material in Material Editor.">
+                                            <MenuItem.Icon>
+                                                <Image Source="{StaticResource iconMaterialEditor16}" Width="64"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Open in Windows Explorer" Command="{Binding OpenInWindowsExplorerCommand}" ToolTip="Opens this file in Windows Explorer."/>
+                                    </ContextMenu>
+                                </assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                            </assetDatabase:AssetUsagesPanel>
                         </Grid>
                     </TabItem>
                     <!-- Meshes -->

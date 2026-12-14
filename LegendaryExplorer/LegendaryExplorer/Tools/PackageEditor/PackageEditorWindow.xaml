@@ -55,6 +55,7 @@
             <MenuItem Header="Add name" ToolTip="Add a name to this package" Command="{Binding AddNameCommand}" CommandParameter="FromContextMenu" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Edit name" ToolTip="Edits the string this name represents" Command="{Binding EditNameCommand}" SharedUI:Bindings.VisibilityToEnabled="True"/>
 
+            <MenuItem Header="Open in Animation Importer/Exporter" Command="{Binding OpenExportInCommand}" CommandParameter="AnimationImporter" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in Dialogue Editor" Command="{Binding OpenExportInCommand}" CommandParameter="DialogueEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in FaceFX Editor" Command="{Binding OpenExportInCommand}" CommandParameter="FaceFXEditor" SharedUI:Bindings.VisibilityToEnabled="True"/>
             <MenuItem Header="Open in Mesh Explorer" Command="{Binding OpenExportInCommand}" CommandParameter="Meshplorer" SharedUI:Bindings.VisibilityToEnabled="True"/>
@@ -132,6 +133,11 @@
                     <MenuItem Header="Save"  Command="{Binding SaveFileCommand}" InputGestureText="Ctrl+S" ToolTip="Save package file in-place" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}"/>
                     <MenuItem Header="Save as" Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S" ToolTip="Save a copy to another location" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}"/>
                     <MenuItem Header="Open in...">
+                        <MenuItem Header="Animation Importer/Exporter" Tag="AnimationImporter" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                            <MenuItem.Icon>
+                                <Image Source="{StaticResource iconAnimationImporter16}" Width="64"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
                         <MenuItem Header="Dialogue Editor" Tag="DialogueEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                             <MenuItem.Icon>
                                 <Image Source="{StaticResource iconDialogueEditor16}" Width="64"/>
@@ -140,6 +146,21 @@
                         <MenuItem Header="FaceFX Editor" Tag="FaceFXEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                             <MenuItem.Icon>
                                 <Image Source="{StaticResource iconFaceFXEditor16}" Width="64"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Interp Editor" Tag="InterpEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                            <MenuItem.Icon>
+                                <Image Source="{StaticResource iconInterpEditor16}" Width="64"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Level Editor" Tag="LevelEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                            <MenuItem.Icon>
+                                <Image Source="{StaticResource iconLevelEditor}" Width="64"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Material Editor" Tag="MaterialEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                            <MenuItem.Icon>
+                                <Image Source="{StaticResource iconMaterialEditor16}" Width="64"/>
                             </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="Meshplorer" Tag="Meshplorer" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
@@ -152,14 +173,19 @@
                                 <Image Source="{StaticResource iconPathfindingEditor16}" Width="64"/>
                             </MenuItem.Icon>
                         </MenuItem>
+                        <MenuItem Header="Sequence Editor" Tag="SequenceEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                            <MenuItem.Icon>
+                                <Image Source="{StaticResource iconSequenceEditor16}" Width="64"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
                         <MenuItem Header="Soundplorer" Tag="SoundplorerWPF" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                             <MenuItem.Icon>
                                 <Image Source="{StaticResource iconSoundplorer16}" Width="64"/>
                             </MenuItem.Icon>
                         </MenuItem>
-                        <MenuItem Header="Sequence Editor" Tag="SequenceEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                        <MenuItem Header="Wwise Editor" Tag="WwiseEditor" Click="OpenIn_Clicked" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                             <MenuItem.Icon>
-                                <Image Source="{StaticResource iconSequenceEditor16}" Width="64"/>
+                                <Image Source="{StaticResource iconWwiseEditor16}" Width="64"/>
                             </MenuItem.Icon>
                         </MenuItem>
                     </MenuItem>

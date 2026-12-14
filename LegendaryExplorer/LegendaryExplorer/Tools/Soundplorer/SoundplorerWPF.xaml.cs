@@ -64,7 +64,6 @@ namespace LegendaryExplorer.Tools.Soundplorer
             set => SetProperty(ref _taskbarText, value);
         }
 
-        private string FileQueuedForLoad;
         private ExportEntry ExportQueuedForFocusing;
 
         public SoundplorerWPF() : base("Soundplorer")
@@ -76,7 +75,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
 
         public SoundplorerWPF(ExportEntry export) : this()
         {
-            FileQueuedForLoad = export.FileRef.FilePath;
+            QueuePackageForLoad(export.FileRef);
             ExportQueuedForFocusing = export;
         }
 
@@ -114,30 +113,35 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
-        public void LoadFile(string fileName)
+        public void LoadFile(string fileName) => Load(fileName, null);
+
+        /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+        public void LoadPackage(IMEPackage package) => Load(package.FilePath, package);
+
+        private void Load(string fileName, IMEPackage package)
         {
             try
             {
                 soundPanel.FreeAudioResources(); //stop playback
                 StatusBarIDText = null;
-                TaskbarText = $"Loading {Path.GetFileName(fileName)} ({FileSize.FormatSize(new FileInfo(fileName).Length)})";
+                TaskbarText = package is null ? $"Loading {Path.GetFileName(fileName)} ({FileSize.FormatSize(new FileInfo(fileName).Length)})" : $"Loading {Path.GetFileName(fileName)}";
                 Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle, null);
                 UnLoadMEPackage();
                 LoadedISBFile = null;
                 LoadedAFCFile = null;
-                if (Path.GetExtension(fileName).ToLower() == ".isb")
+                if (package is null && string.Equals(Path.GetExtension(fileName), ".isb", StringComparison.OrdinalIgnoreCase))
                 {
                     LoadedISBFile = fileName;
                     StatusBarIDText = "ISB";
                 }
-                else if (Path.GetExtension(fileName).ToLower() == ".afc")
+                else if (package is null && string.Equals(Path.GetExtension(fileName), ".afc", StringComparison.OrdinalIgnoreCase))
                 {
                     LoadedAFCFile = fileName;
                     StatusBarIDText = "AFC";
                 }
                 else
                 {
-                    LoadMEPackage(fileName);
+                    LoadMEPackage(fileName, package);
                     StatusBarIDText = Pcc.Game.ToString();
                 }
 
@@ -880,13 +884,12 @@ namespace LegendaryExplorer.Tools.Soundplorer
 
         private void SoundplorerWPF_OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(FileQueuedForLoad))
+            if (HasQueuedPackage)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
                     //Wait for all children to finish loading
-                    LoadFile(FileQueuedForLoad);
-                    FileQueuedForLoad = null;
+                    LoadQueuedPackage(LoadPackage);
 
                     if (BindedItemsList.FirstOrDefault(obj => obj is SoundplorerExport sExport && sExport.Export == ExportQueuedForFocusing) is SoundplorerExport soundExport)
                     {

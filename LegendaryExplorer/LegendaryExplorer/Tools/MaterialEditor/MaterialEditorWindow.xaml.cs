@@ -77,27 +77,52 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     }
 
     /// <summary>Opens <paramref name="material"/>, in its package</summary>
-    public MaterialEditorWindow(ExportEntry material) : this()
+    public MaterialEditorWindow(ExportEntry material) : this(material.FileRef)
     {
         materialQueuedForOpening = material;
     }
 
+    /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+    public MaterialEditorWindow(IMEPackage package) : this()
+    {
+        QueuePackageForLoad(package);
+    }
+
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        if (materialQueuedForOpening is not { } material) return;
+        if (!HasQueuedPackage) return;
+        ExportEntry material = materialQueuedForOpening;
         materialQueuedForOpening = null;
-        _ = LoadAsync(() => RegisterPackage(material.FileRef), material);
+        _ = LoadQueuedPackageAsync(package => LoadAsync(() => RegisterPackage(package), material));
     }
 
     /// <summary>Opens <paramref name="material"/> in the window that has its package open, or in a new one</summary>
-    public static void Open(ExportEntry material)
+    /// <returns>The window it's opened in</returns>
+    public static MaterialEditorWindow Open(ExportEntry material)
     {
         if (material.FileRef.Users.OfType<MaterialEditorWindow>().FirstOrDefault() is { } window)
         {
             window.RestoreAndBringToFront();
             window.OpenMaterial(material);
+            return window;
         }
-        else new MaterialEditorWindow(material).Show();
+        window = new MaterialEditorWindow(material);
+        window.Show();
+        return window;
+    }
+
+    /// <summary>Brings forward the window that has <paramref name="package"/> open, or opens it in a new one</summary>
+    /// <returns>The window it's open in</returns>
+    public static MaterialEditorWindow Open(IMEPackage package)
+    {
+        if (package.Users.OfType<MaterialEditorWindow>().FirstOrDefault() is { } window)
+        {
+            window.RestoreAndBringToFront();
+            return window;
+        }
+        window = new MaterialEditorWindow(package);
+        window.Show();
+        return window;
     }
 
     /// <summary>Opens <paramref name="material"/>, one of this window's package's</summary>
@@ -134,7 +159,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
             return;
         }
         Title = $"Material Editor - {Pcc.FilePath}";
-        if (Pcc.FilePath != null)
+        if (File.Exists(Pcc.FilePath))
         {
             RecentsController.AddRecent(Pcc.FilePath, false, Pcc.Game);
             RecentsController.SaveRecentList(true);

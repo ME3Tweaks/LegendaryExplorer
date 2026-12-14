@@ -261,13 +261,26 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         };
     }
 
-    private string FileQueuedForLoad;
+    private IMEPackage PackageQueuedForLoad;
+    private IReadOnlyList<string> FilesQueuedForLoad;
     private int ExportQueuedForFocusing;
 
-    public LevelEditor(ExportEntry exportToLoad) : this()
+    public LevelEditor(ExportEntry exportToLoad) : this(exportToLoad.FileRef)
     {
-        FileQueuedForLoad = exportToLoad.FileRef.FilePath;
         ExportQueuedForFocusing = exportToLoad.UIndex;
+    }
+
+    /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+    public LevelEditor(IMEPackage package) : this()
+    {
+        PackageQueuedForLoad = package;
+        package?.RegisterUse();
+    }
+
+    /// <summary>Opens the level files <paramref name="files"/> together</summary>
+    public LevelEditor(IReadOnlyList<string> files) : this()
+    {
+        FilesQueuedForLoad = files;
     }
 
     private void UpdateScene(object sender, float e)
@@ -1315,6 +1328,8 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         }
 
         CloseAllFiles();
+        PackageQueuedForLoad?.Dispose();
+        PackageQueuedForLoad = null;
         ReleaseAll();
         terrainWindow?.CloseForGood();
         //a search of the game's files for missing assets
@@ -1349,15 +1364,35 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         RenderContext.ActorPicked += ViewportActorPicked;
         RenderContext.ActorMenuRequested += ViewportActorMenu;
 
-        if (!string.IsNullOrEmpty(FileQueuedForLoad))
+        if (PackageQueuedForLoad is not null || FilesQueuedForLoad is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                LoadFileAsync(FileQueuedForLoad);
-                FileQueuedForLoad = null;
+                if (PackageQueuedForLoad is { } package)
+                {
+                    PackageQueuedForLoad = null;
+                    _ = LoadQueuedPackageAsync(package);
+                }
+                else if (FilesQueuedForLoad is { } files)
+                {
+                    FilesQueuedForLoad = null;
+                    _ = LoadFilesAsync(files);
+                }
 
                 Activate();
             }));
+        }
+    }
+
+    private async Task LoadQueuedPackageAsync(IMEPackage package)
+    {
+        try
+        {
+            await LoadPackageAsync(package);
+        }
+        finally
+        {
+            package.Dispose();
         }
     }
 

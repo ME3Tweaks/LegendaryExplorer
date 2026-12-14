@@ -131,7 +131,7 @@ public partial class LevelEditor
 
     private void RecordCurrentFilesAsRecent()
     {
-        if (OpenFiles.Count == 0) return;
+        if (OpenFiles.Count == 0 || OpenFiles.Any(f => string.IsNullOrEmpty(f.FilePath) || !File.Exists(f.FilePath))) return;
         var currentPaths = OpenFiles.Select(f => f.FilePath).ToList();
 
         //(the set keeps its camera until it's closed again)
@@ -160,7 +160,7 @@ public partial class LevelEditor
     /// <summary>Stores where the camera is with the open files' recent set, which reopening it from Recent returns to</summary>
     private void RememberCameraInRecents()
     {
-        if (IsBakePreview || OpenFiles.Count == 0 || FindRecentSet(OpenFiles[0].FilePath) is not { } set) return;
+        if (IsBakePreview || OpenFiles.Count == 0 || OpenFiles[0].FilePath is null || FindRecentSet(OpenFiles[0].FilePath) is not { } set) return;
         (Vector3 position, float pitch, float yaw) = RenderContext.Camera.PerspectiveView;
         set.Camera = new RecentCameraView { X = position.X, Y = position.Y, Z = position.Z, Pitch = pitch, Yaw = yaw };
         SaveRecentSets();
