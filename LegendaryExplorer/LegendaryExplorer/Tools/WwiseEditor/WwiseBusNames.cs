@@ -16,10 +16,27 @@ namespace LegendaryExplorer.Tools.WwiseEditor
         {
             MEGame.LMP => LE3,
             MEGame.LE3 => LE3,
+            MEGame.LE2 => LE2,
             _ => Empty
         };
 
         private static readonly Dictionary<uint, string> Empty = new();
+
+        private static readonly Dictionary<uint, string> LE2 = new()
+        {
+            { 3803692087, "Master Audio Bus" },
+            { 3922907557, "Enviromental" },
+            { 2101962433, "Non-Environmental" },
+            { 440861076, "Env-Music" },
+            { 3366596028, "NonEnv-Music-Score" },
+            { 2341776094, "Env-VO" },
+            { 301674290, "Env-VO-Conversation" },
+            { 4267684745, "NonEnv-VO" },
+            { 2253961981, "NonSlowdown-GUI Sounds" },
+            { 2780884782, "NonSlowdown-Dialog" },
+            { 1503374211, "NonSlowdown-Music" },
+            { 3234900597, "NonSlowdown-Sound Effects" },
+        };
 
         private static readonly Dictionary<uint, string> LE3 = new()
         {

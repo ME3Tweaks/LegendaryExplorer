@@ -1,306 +1,818 @@
 ﻿<bases:WPFBase x:Class="LegendaryExplorer.Tools.WwiseEditor.WwiseEditorWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:i="http://schemas.microsoft.com/expression/2010/interactivity"
-        xmlns:ei="http://schemas.microsoft.com/expression/2010/interactions"
-        xmlns:local="clr-namespace:LegendaryExplorer.Tools.WwiseEditor"
-        xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
-        xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
-        xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
-        xmlns:exportLoaderControls="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls"
-        xmlns:peregrineTreeView="clr-namespace:LegendaryExplorer.SharedUI.PeregrineTreeView"
-        xmlns:sharedUi="clr-namespace:LegendaryExplorer.SharedUI"
-        xmlns:settings="clr-namespace:LegendaryExplorer.Misc.AppSettings"
-        xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
-        xmlns:packages="clr-namespace:LegendaryExplorerCore.Packages;assembly=LegendaryExplorerCore"
-        xmlns:soundpanel="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel"
-        mc:Ignorable="d"
-        Loaded="WwiseEditorWPF_OnLoaded"
-        Closing="WwiseEditorWPF_OnClosing"
-        d:DataContext="{Binding RelativeSource={RelativeSource Self}}"
-        Icon="pack://application:,,,/Tools/Icons/16x16/WwiseGraphEditor_Icon_16.ico"
-        Title="Wwise Editor" Height="750" Width="1300" MinWidth="900" MinHeight="200">
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+               xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+               xmlns:fa="http://schemas.fontawesome.com/icons/"
+               xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
+               xmlns:nodify="https://miroiu.github.io/nodify"
+               xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
+               xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
+               xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
+               xmlns:level="clr-namespace:LegendaryExplorer.Tools.LevelEditor"
+               xmlns:mat="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
+               xmlns:local="clr-namespace:LegendaryExplorer.Tools.WwiseEditor"
+               xmlns:hircEnums="clr-namespace:ME3Tweaks.Wwiser.Model.Hierarchy.Enums;assembly=ME3Tweaks.Wwiser"
+               mc:Ignorable="d"
+               Loaded="WwiseEditorWPF_OnLoaded"
+               Closing="WwiseEditorWPF_OnClosing"
+               AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
+               PreviewKeyDown="Window_PreviewKeyDown"
+               DataContext="{Binding RelativeSource={RelativeSource Self}}"
+               Icon="pack://application:,,,/Tools/Icons/16x16/WwiseBankEditor_Icon_16.ico"
+               Title="Wwise Bank Editor" Width="1540" Height="880" MinWidth="1060" MinHeight="560"
+               Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+               FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
     <Window.Resources>
-        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
-        <converters:NullEnabledConverter x:Key="NullEnabledConverter"/>
-        <converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
-        <converters:InverseVisibilityConverter x:Key="InverseVisibilityConverter"/>
-        <converters:GameTypeConverter x:Key="GameTypeConverter"/>
-        <ContextMenu x:Key="nodeContextMenu" Closed="ContextMenu_Closed">
-            <MenuItem Header="Open in Package Editor" Click="OpenInPackageEditor_Clicked" Name="openInPackEdMenuItem"/>
-        </ContextMenu>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+            <converters:NullEnabledConverter x:Key="NullEnabledConverter" />
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter" />
+            <converters:FriendlyTimeConverter x:Key="FriendlyTimeConverter" />
+
+            <ControlTemplate x:Key="WwisePinThumb" TargetType="Control">
+                <Ellipse Width="9" Height="9" StrokeThickness="1.4"
+                         Stroke="{TemplateBinding BorderBrush}" Fill="{TemplateBinding Background}" />
+            </ControlTemplate>
+
+            <!-- Lightweight flat Nodify Node Card Template (no per-node DropShadowEffect GPU blur passes) -->
+            <DataTemplate DataType="{x:Type local:WwiseGraphNode}">
+                <Border MinWidth="200" MaxWidth="270" Background="{StaticResource EditorPanel}"
+                        BorderBrush="#424650" BorderThickness="1" CornerRadius="4">
+                    <StackPanel>
+                        <!-- Colored Node Header -->
+                        <Border Background="{Binding HeaderBrush}" CornerRadius="3,3,0,0" Padding="8,5">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Background="#55000000" CornerRadius="2" Padding="5,1" Margin="6,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="10" FontWeight="SemiBold" />
+                                </Border>
+                                <Button DockPanel.Dock="Right"
+                                        Visibility="{Binding CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Command="{Binding DataContext.PlayNodeCommand, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
+                                        CommandParameter="{Binding}"
+                                        Content="▶" Foreground="White" FontSize="9"
+                                        Padding="4,1" Margin="4,0,0,0" Background="#44000000" BorderThickness="0"
+                                        ToolTip="Play audio preview" />
+                                <Image DockPanel.Dock="Left" Source="{Binding IconImage}" Width="12" Height="12"
+                                       Margin="0,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Subtitle -->
+                        <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource EditorMuted}" FontSize="10.5"
+                                   Margin="8,4,8,4" TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
+
+                        <!-- Input & Output Connector Pins -->
+                        <Grid Margin="4,0,4,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ItemsControl Grid.Column="0" ItemsSource="{Binding Inputs}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
+                                        <nodify:NodeInput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                                                          IsConnected="{Binding IsConnected}"
+                                                          ConnectorTemplate="{StaticResource WwisePinThumb}"
+                                                          BorderBrush="{Binding Color}" Foreground="{StaticResource EditorText}"
+                                                          FontSize="11" Margin="0,1" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl Grid.Column="1" ItemsSource="{Binding Outputs}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
+                                        <nodify:NodeOutput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                                                           IsConnected="{Binding IsConnected}"
+                                                           ConnectorTemplate="{StaticResource WwisePinThumb}"
+                                                           BorderBrush="{Binding Color}" Foreground="{StaticResource EditorText}"
+                                                           FontSize="11" HorizontalAlignment="Right" Margin="0,1" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+        </ResourceDictionary>
     </Window.Resources>
+
     <Window.InputBindings>
-        <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenCommand}"/>
-        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}"/>
-        <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveAsCommand}"/>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenCommand}" />
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}" />
+        <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveAsCommand}" />
+        <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}" />
+        <KeyBinding Key="Y" Modifiers="Control" Command="{Binding RedoCommand}" />
+        <KeyBinding Key="Z" Modifiers="Control+Shift" Command="{Binding RedoCommand}" />
     </Window.InputBindings>
-    <!-- This windows has a BusyIndicator, it's just tucked at the bottom, inside the Grid. It needs to be that way to not cause problems with the Piccolo control -->
-    <Grid>
+
+    <xctk:BusyIndicator IsBusy="{Binding IsBusy}" BusyContent="{Binding BusyText}">
         <DockPanel>
-            <Menu DockPanel.Dock="Top">
-                <MenuItem Header="File" Padding="4">
-                    <MenuItem Header="_Open" Command="{Binding OpenCommand}" InputGestureText="Ctrl+O"
-                                ToolTip="Open a package file" />
-                    <MenuItem Header="_Save" Command="{Binding SaveCommand}" InputGestureText="Ctrl+S"
-                                ToolTip="Save package file in-place"
-                                IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
-                    <MenuItem Header="Save as" Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S"
-                                ToolTip="Save package file to another location"
-                                IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
+            <!-- Top Menu Bar -->
+            <Menu DockPanel.Dock="Top" Padding="4,0">
+                <MenuItem Header="_File">
+                    <MenuItem Header="_Open Package…" Command="{Binding OpenCommand}" InputGestureText="Ctrl+O" />
+                    <MenuItem Header="_Save Package" Command="{Binding SaveCommand}" InputGestureText="Ctrl+S"
+                              IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
+                    <MenuItem Header="Save Package _As…" Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S"
+                              IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
                     <Separator />
-                    <MenuItem Name="Recents_MenuItem" Header="Recent" IsEnabled="false" />
+                    <MenuItem Name="Recents_MenuItem" Header="Recent" IsEnabled="False" />
                 </MenuItem>
 
-                <MenuItem Header="Tools" Padding="4">
-                    <MenuItem Header="Save View" Command="{Binding SaveViewCommand}" ToolTip="Save the node layout" />
-                    <MenuItem Header="Save Image" Command="{Binding SaveImageCommand}" ToolTip="Save image of full Sequence" />
+                <MenuItem Header="_Bank" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                    <MenuItem Header="New WwiseBank in Package…" Click="NewBank_Click" />
+                    <Separator />
+                    <MenuItem Header="Import WAV as New Sound Event…" Click="QuickImportSoundEvent_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <MenuItem Header="Import WAV as Embedded WEM…" Click="ImportEmbeddedWem_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <MenuItem Header="Import WAV as Streaming WwiseStream…" Click="ImportStreamWav_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <Separator />
+                    <MenuItem Header="Sync Paired UE WwiseEvent Exports" Click="SyncAllPackageEvents_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <MenuItem Header="Fix Parent/Child Symmetry" Click="FixSymmetry_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <MenuItem Header="Fix Embedded Media Sizes" Click="FixMediaSizes_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <Separator />
+                    <MenuItem Header="Export Raw .bnk…" Click="ExportRawBank_Click"
+                              IsEnabled="{Binding IsBankLoaded}" />
+                    <MenuItem Header="Open Bank in Package Editor" Click="OpenBankInPackageEditor_Click"
+                              IsEnabled="{Binding IsBankLoaded}" />
+                    <MenuItem Header="Open Bank in Sound Explorer" Click="OpenBankInSoundplorer_Click"
+                              IsEnabled="{Binding IsBankLoaded}" />
                 </MenuItem>
 
-                <MenuItem Header="View Options" Padding="4">
-                    <MenuItem Name="AutoSaveView_MenuItem" Header="Auto-Save View" IsCheckable="True" />
-                    <MenuItem Name="ShowBusRoutingHierarchy_MenuItem" Header="Show Bus Routing Hierarchy" IsCheckable="True"
-                              Click="ShowBusRoutingHierarchy_Click"
-                              ToolTip="Draw extra edges showing which bus ultimately plays each object (actor mixers, containers, sounds), following the actor-mixer parent/child hierarchy" />
-                    <MenuItem Header="Load Additional Wwise Names..." Click="LoadAdditionalWwiseNames_Click"
-                              ToolTip="Load names from another package or a text file so Wwise hash IDs can be resolved" />
+                <MenuItem Header="_Edit" IsEnabled="{Binding CanEditCurrentBank}">
+                    <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGestureText="Ctrl+Z" />
+                    <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGestureText="Ctrl+Y" />
+                    <Separator />
+                    <MenuItem Header="Add HIRC Object">
+                        <MenuItem Header="Event" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Event}" />
+                        <MenuItem Header="Action (Play)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Action}" />
+                        <MenuItem Header="Sound" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Sound}" />
+                        <Separator />
+                        <MenuItem Header="Random / Sequence Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.RandomSequenceContainer}" />
+                        <MenuItem Header="Switch Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.SwitchContainer}" />
+                        <MenuItem Header="Actor-Mixer" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.ActorMixer}" />
+                        <MenuItem Header="Blend / Layer Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.LayerContainer}" />
+                        <Separator />
+                        <MenuItem Header="Music Track" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicTrack}" />
+                        <MenuItem Header="Music Segment" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicSegment}" />
+                        <MenuItem Header="Music Playlist Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicRandomSequence}" />
+                        <MenuItem Header="Music Switch Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicSwitch}" />
+                        <Separator />
+                        <MenuItem Header="Audio Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Bus}" />
+                        <MenuItem Header="Auxiliary Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.AuxiliaryBus}" />
+                        <MenuItem Header="Attenuation" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Attenuation}" />
+                        <MenuItem Header="State" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.State}" />
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="Clone Selected" Click="CloneSelected_Click" InputGestureText="Ctrl+D" />
+                    <MenuItem Header="Clone Selected Subtree" Click="CloneSelectedSubtree_Click" InputGestureText="Ctrl+Shift+D" />
+                    <MenuItem Header="Delete Selected" Click="DeleteSelected_Click" InputGestureText="Del" />
                 </MenuItem>
-                <MenuItem Header="Experiments" Padding="4">
+
+                <MenuItem Header="_View">
+                    <MenuItem Header="Split View (Tree + Graph)" Click="LayoutMode_Click" Tag="Split" />
+                    <MenuItem Header="Tree &amp; Inspector Only" Click="LayoutMode_Click" Tag="Tree" />
+                    <MenuItem Header="Graph &amp; Inspector Only" Click="LayoutMode_Click" Tag="Graph" />
+                    <Separator />
+                    <MenuItem Header="Auto-Layout Graph" Click="AutoLayout_Click" InputGestureText="L"
+                              IsEnabled="{Binding IsBankLoaded}" />
+                    <MenuItem Header="Frame All Nodes" Click="FrameGraph_Click" InputGestureText="F"
+                              IsEnabled="{Binding IsBankLoaded}" />
+                    <Separator />
+                    <MenuItem x:Name="ShowBusEdgesMenuItem" Header="Show Bus Routing Edges" IsCheckable="True"
+                              IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" />
+                    <MenuItem x:Name="ShowPackageExportsMenuItem" Header="Show Linked UE Exports (WwiseEvent / WwiseStream)" IsCheckable="True"
+                              IsChecked="{Binding ShowPackageExportsInGraph, Mode=TwoWay}" />
+                    <Separator />
+                    <MenuItem Header="Load Additional Wwise Names…" Click="LoadAdditionalWwiseNames_Click" />
                 </MenuItem>
             </Menu>
-            <StatusBar Height="23" DockPanel.Dock="Bottom">
-                <sharedToolControls:StatusBarGameIDIndicator
-                    Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}"
-                    GameType="{Binding Pcc, Converter={StaticResource GameTypeConverter}}" Margin="0,-4" />
-                <StatusBarItem>
-                    <TextBlock Name="StatusBar_LeftMostText" Text="{Binding StatusText}" />
-                </StatusBarItem>
-                <StatusBarItem HorizontalAlignment="Right">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Name="StatusBar_RightSide_LastSaved"
-                                    Text="{Binding Pcc.LastSaved, StringFormat='Last saved at {0}'}"
-                                    Foreground="Gray" />
-                    </StackPanel>
-                </StatusBarItem>
-            </StatusBar>
-            <!-- Main Content panel-->
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="2*" />
-                    <RowDefinition Height="5" />
-                    <RowDefinition Height="1*" />
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" />
-                    <ColumnDefinition Width="5" />
-                    <ColumnDefinition Width="Auto" Name="soundPanelColumn"/>
-                </Grid.ColumnDefinitions>
-                <soundpanel:Soundpanel x:Name="soundPanel" Grid.Column="2" Grid.RowSpan="3" HostingControl="{Binding RelativeSource={RelativeSource AncestorType=Window}}"
-                                        Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Grid.Column="0" />
-                <GridSplitter Grid.Row="0" Grid.RowSpan="3" Width="5" HorizontalAlignment="Stretch" Grid.Column="1" />
-                <Grid Column="0" Row="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition MinHeight="100" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="300" />
-                        <ColumnDefinition Width="5" />
-                        <ColumnDefinition Width="300" />
-                        <ColumnDefinition Width="1*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Grid.ColumnSpan="3"
-                                Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}">
-                        <TextBlock Margin="5" Text="Welcome to Wwise Editor" FontWeight="Bold"/>
-                        <TextBlock Margin="5" TextWrapping="Wrap">
-                            Wwise Editor currently has no editing functionality. 
-                            It can be used to help visualize the relationships between HIRC objects as well as their connection to WwiseEvent and WwiseStream Exports.
-                            There are many relationships not shown, due to most HIRC objects not being parsed yet.
 
-                            Circles are Exports (WwiseEvent or WwiseStream). Everything else is a HIRC Object; more detail can be seen on them in the HIRCs tab on the right.
-                            <LineBreak />
-                        </TextBlock>
+            <!-- Status Bar -->
+            <Border DockPanel.Dock="Bottom" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
+                    BorderThickness="0,1,0,0" Padding="8,4">
+                <DockPanel>
+                    <sharedToolControls:StatusBarGameIDIndicator DockPanel.Dock="Left" Margin="0,-2,8,-2"
+                        Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}"
+                        GameType="{Binding Pcc.Game}" />
+                    <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource EditorMuted}" FontSize="11.5" VerticalAlignment="Center"
+                               Text="{Binding Pcc.LastSaved, StringFormat='Package saved: {0}'}"
+                               Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}" />
+                    <TextBlock DockPanel.Dock="Right" Margin="0,0,16,0" Foreground="{StaticResource EditorMuted}" FontSize="11.5" VerticalAlignment="Center"
+                               Text="Graph: Right-click to add · Drag pins to wire · Alt+click/drag to cut · F to frame" />
+                    <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource EditorMuted}" FontSize="12"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </Border>
+
+            <!-- Welcome Screen when no package is loaded -->
+            <Grid Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}" Margin="24">
+                <StackPanel MaxWidth="680" HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <TextBlock Text="Wwise Bank Editor" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,0,16">
+                        Full-featured LE2 / LE3 WwiseBank authoring tool. Browse and edit Wwise HIRC hierarchies (Events, Actions, Sounds, Random/Sequence/Switch/Layer Containers, Interactive Music, Buses, Attenuations, States), wire relationships visually in the node graph, encode WAV audio natively to LE2/LE3 Vorbis, and synchronize paired Unreal Engine WwiseEvent and WwiseStream exports.
+                    </TextBlock>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                        <Button Command="{Binding OpenCommand}" Background="{StaticResource EditorAccent}" Padding="14,7">
+                            <StackPanel Orientation="Horizontal">
+                                <fa:ImageAwesome Icon="Solid_FolderOpen" Width="13" Margin="0,0,8,0" Foreground="White" />
+                                <TextBlock Text="Open Package…" Foreground="White" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
-                    <sharedToolControls:RecentsControl x:Name="RecentsController" HorizontalAlignment="Center" Margin="20,0,20,15" Grid.Column="3"
-                                             Visibility="{Binding Pcc, RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type bases:WPFBase}}, Converter={StaticResource NullVisibilityConverter}, ConverterParameter='Reversed'}"/>
-                    <ListBox Name="WwiseBanks_ListBox" Grid.Column="0" Grid.Row="0"
-                             ItemsSource="{Binding WwiseBankExports}"
-                             SelectedItem="{Binding CurrentExport}"
-                             HorizontalContentAlignment="Stretch"
-                             SelectionMode="Extended"
-                             Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}">
+                    <sharedToolControls:RecentsControl x:Name="RecentsController" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Main Loaded Editor Workspace -->
+            <Grid Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="230" MinWidth="160" />
+                    <ColumnDefinition Width="5" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Far-Left Pane: SoundBanks in Package -->
+                <DockPanel Grid.Column="0" Background="{StaticResource EditorPanel}" Margin="4,4,0,4">
+                    <DockPanel DockPanel.Dock="Top" Margin="8,7,8,4">
+                        <Button DockPanel.Dock="Right" Click="NewBank_Click" Padding="6,2" FontSize="11"
+                                ToolTip="Create a new empty LE2/LE3 WwiseBank export in this package">
+                            <StackPanel Orientation="Horizontal">
+                                <fa:ImageAwesome Icon="Solid_Plus" Width="9" Margin="0,0,4,0" Foreground="{StaticResource EditorText}" />
+                                <TextBlock Text="New" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Text="SoundBanks" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <xctk:WatermarkTextBox x:Name="BankSearchBox" DockPanel.Dock="Top" Watermark="Filter banks…"
+                                           Margin="7,2,7,6" TextChanged="BankSearchBox_TextChanged" />
+                    <ListBox x:Name="BanksListBox" ItemsSource="{Binding FilteredBanks}"
+                             SelectedItem="{Binding SelectedBankItem, Mode=TwoWay}"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             HorizontalContentAlignment="Stretch" BorderThickness="0">
                         <ListBox.ItemTemplate>
-                            <DataTemplate DataType="{x:Type packages:ExportEntry}">
-                                <Grid Margin="0,0,5,0">
-                                    <Grid.Style>
-                                        <Style TargetType="{x:Type Grid}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding EntryHasPendingChanges}"
-                                                            Value="true">
-                                                    <Setter Property="Background" Value="{DynamicResource Theme.Background.Modified}" />
-                                                    <Setter Property="ToolTip"
-                                                        Value="This export has been modified but the file has not yet been saved" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Grid.Style>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="40" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding UIndex}" />
-                                    <TextBlock Grid.Column="1" Text="{Binding ObjectName.Instanced}" />
-                                </Grid>
+                            <DataTemplate DataType="{x:Type local:WwiseBankListItem}">
+                                <DockPanel Margin="2,2">
+                                    <fa:ImageAwesome DockPanel.Dock="Left" Icon="Solid_Database" Width="13" Height="13"
+                                                     Foreground="{StaticResource EditorAccent}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding UIndex}" FontWeight="Bold" FontSize="11.5" Margin="0,0,5,0" />
+                                            <TextBlock x:Name="BankNameText" Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="12" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding VersionTag}" Foreground="{StaticResource EditorMuted}" FontSize="10.5" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsModified}" Value="True">
+                                        <Setter TargetName="BankNameText" Property="Foreground" Value="{StaticResource EditorDirty}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
-                        <ListBox.ItemContainerStyle>
-                            <!-- Explicitly-assigned ItemContainerStyle bypasses the theme's implicit
-                                 ListBoxItem style the same way Button.Style/TabItem local styles do
-                                 elsewhere in this app, so hover/selection fell back to Aero2's stock
-                                 colors. Duplicated here rather than losing it, same approach as above. -->
-                            <Style TargetType="{x:Type ListBoxItem}">
-                                <Setter Property="Background" Value="Transparent"/>
-                                <Setter Property="Padding" Value="2"/>
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-                                                <ContentPresenter/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.Background.ControlHover}"/>
-                                                </Trigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.Background.Selected}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                                <Style.Triggers>
-                                    <Trigger Property="Selector.IsSelected" Value="True">
-                                        <Setter Property="TextElement.FontWeight" Value="Bold" />
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
                     </ListBox>
-                    <GridSplitter Grid.Row="0" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
-                                    Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}" />
-                    <TabControl TabStripPlacement="Left" Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="2"
-                                Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, RelativeSource={RelativeSource AncestorType=Window}}" >
-                        <TabControl.Resources>
-                            <!-- BasedOn can't reference the theme's TabItem style ({x:Type TabItem} in
-                                 Controls.Shared.xaml) because that dictionary is only merged into the
-                                 window's resources at runtime, not visible as a StaticResource at this
-                                 file's parse time - and BasedOn doesn't support DynamicResource. So this
-                                 local style (needed for the 270-degree header rotation, since this
-                                 TabControl uses TabStripPlacement="Left" and needs vertically-readable tab
-                                 text) duplicates the theme's actual TabItem Setters/Template/Triggers
-                                 rather than losing them outright, same approach used for Soundpanel's
-                                 Replace button. Border/margin sides are hardcoded for Left placement since
-                                 this TabControl is never placed any other way. -->
-                            <Style TargetType="{x:Type TabItem}">
-                                <Setter Property="HeaderTemplate">
-                                    <Setter.Value>
-                                        <DataTemplate>
-                                            <ContentPresenter Content="{TemplateBinding Content}">
-                                                <ContentPresenter.LayoutTransform>
-                                                    <RotateTransform Angle="270" />
-                                                </ContentPresenter.LayoutTransform>
-                                            </ContentPresenter>
-                                        </DataTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                                <Setter Property="Padding" Value="3" />
-                                <Setter Property="Background" Value="{DynamicResource Theme.Background.Panel}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Secondary}"/>
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="TabItem">
-                                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1,1,0,1" Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.Background.Window}"/>
-                                                    <Setter TargetName="Bd" Property="Margin" Value="0,0,-1,0"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Primary}"/>
-                                                </Trigger>
-                                                <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.Background.ControlHover}"/>
-                                                </Trigger>
-                                                <Trigger Property="IsEnabled" Value="False">
-                                                    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Disabled}"/>
-                                                    <Setter TargetName="Bd" Property="Opacity" Value="0.6"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </TabControl.Resources>
-                        <TabItem Header="Properties">
-                            <exportLoaderControls:InterpreterExportLoader x:Name="Properties_InterpreterWPF" HideHexBox="True"/>
-                        </TabItem>
-                        <TabItem Header="Binary Interpreter" >
-                            <exportLoaderControls:BinaryInterpreterWPF x:Name="binaryInterpreter" HostingControl="{Binding RelativeSource={RelativeSource AncestorType=Window}}"/>
-                        </TabItem>
-                        <TabItem Header="Bus Hierarchy">
-                            <TreeView Name="BusHierarchy_TreeView" ItemsSource="{Binding BusHierarchy}"
-                                      SelectedItemChanged="BusHierarchy_SelectedItemChanged">
-                                <TreeView.ItemContainerStyle>
-                                    <Style TargetType="{x:Type TreeViewItem}">
-                                        <Setter Property="IsExpanded" Value="True" />
-                                    </Style>
-                                </TreeView.ItemContainerStyle>
-                                <TreeView.ItemTemplate>
-                                    <HierarchicalDataTemplate DataType="{x:Type local:WwiseBusTreeEntry}" ItemsSource="{Binding Children}">
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </HierarchicalDataTemplate>
-                                </TreeView.ItemTemplate>
-                            </TreeView>
-                        </TabItem>
-                    </TabControl>
-                </Grid>
-                <Grid Grid.Column="0" Grid.Row="0" Name="graphGrid">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Expander Grid.Column="0" x:Name="GraphNavigationExpander" Header="Navigation"
-                              ExpandDirection="Right" MinWidth="32" VerticalAlignment="Stretch"
-                              Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}}">
-                        <TabControl Width="260" TabStripPlacement="Top">
-                            <TabItem Header="Events">
-                                <Grid Margin="6">
+                </DockPanel>
+
+                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" />
+
+                <!-- Right Main Area: Toolbar + Hybrid Workspace -->
+                <DockPanel Grid.Column="2" Margin="0,4,4,4">
+                    <!-- Editor Action Toolbar -->
+                    <Border DockPanel.Dock="Top" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
+                            BorderThickness="1" Padding="6,5" Margin="0,0,0,4">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left Controls -->
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <level:HistoryButton Command="{Binding UndoCommand}" Descriptions="{Binding UndoDescriptions}" />
+                                <level:HistoryButton Command="{Binding RedoCommand}" Descriptions="{Binding RedoDescriptions}" IsRedo="True" />
+
+                                <Border Width="1" Background="{StaticResource EditorBorder}" Margin="6,2" />
+
+                                <Button Click="QuickImportSoundEvent_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Background="{StaticResource EditorRaised}" Padding="8,4" Margin="0,0,4,0"
+                                        ToolTip="Encode WAV to LE2/LE3 Vorbis and create Sound + Action + Event (+ UE WwiseEvent)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <fa:ImageAwesome Icon="Solid_FileImport" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}" />
+                                        <TextBlock Text="Import WAV → Event" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Event}" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Padding="7,4" Margin="0,0,3,0" ToolTip="Add new HIRC Event">
+                                    <TextBlock Text="+ Event" FontSize="12" />
+                                </Button>
+                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Action}" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Padding="7,4" Margin="0,0,3,0" ToolTip="Add new HIRC Action">
+                                    <TextBlock Text="+ Action" FontSize="12" />
+                                </Button>
+                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Sound}" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Padding="7,4" Margin="0,0,3,0" ToolTip="Add new HIRC Sound">
+                                    <TextBlock Text="+ Sound" FontSize="12" />
+                                </Button>
+                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.RandomSequenceContainer}" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Padding="7,4" Margin="0,0,4,0" ToolTip="Add new Random/Sequence Container">
+                                    <TextBlock Text="+ Rand/Seq" FontSize="12" />
+                                </Button>
+
+                                <Border Width="1" Background="{StaticResource EditorBorder}" Margin="4,2,6,2" />
+
+                                <!-- Workspace Mode Switcher -->
+                                <RadioButton x:Name="ModeTreeBtn" Content="Tree" GroupName="WorkspaceMode" Padding="8,4" FontSize="12"
+                                             Click="LayoutMode_Click" Tag="Tree" />
+                                <RadioButton x:Name="ModeSplitBtn" Content="Split" GroupName="WorkspaceMode" Padding="8,4" FontSize="12"
+                                             IsChecked="True" Click="LayoutMode_Click" Tag="Split" />
+                                <RadioButton x:Name="ModeGraphBtn" Content="Graph" GroupName="WorkspaceMode" Padding="8,4" FontSize="12"
+                                             Click="LayoutMode_Click" Tag="Graph" />
+
+                                <Border Width="1" Background="{StaticResource EditorBorder}" Margin="6,2" />
+
+                                <Button Style="{StaticResource EditorIconButton}" Click="FrameGraph_Click" IsEnabled="{Binding IsBankLoaded}"
+                                        ToolTip="Frame all nodes (F)">
+                                    <fa:ImageAwesome Icon="Solid_Expand" Width="13" Foreground="{StaticResource EditorText}" />
+                                </Button>
+                                <Button Click="AutoLayout_Click" IsEnabled="{Binding IsBankLoaded}" Padding="7,4" Margin="2,0,4,0"
+                                        ToolTip="Auto-layout graph (L)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <fa:ImageAwesome Icon="Solid_ProjectDiagram" Width="12" Margin="0,0,5,0" Foreground="{StaticResource EditorText}" />
+                                        <TextBlock Text="Layout" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+                                <ToggleButton IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
+                                              ToolTip="Show Bus Routing edges in graph">
+                                    <TextBlock Text="Buses" FontSize="12" />
+                                </ToggleButton>
+                                <ToggleButton IsChecked="{Binding ShowPackageExportsInGraph, Mode=TwoWay}" Padding="7,4"
+                                              ToolTip="Show paired UE WwiseEvent and WwiseStream nodes in graph">
+                                    <TextBlock Text="UE Exports" FontSize="12" />
+                                </ToggleButton>
+                            </WrapPanel>
+
+                            <!-- Right Controls: Validation, Revert, Apply -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Click="ShowValidationTab_Click" Padding="8,4" Margin="6,0,6,0"
+                                        ToolTip="View bank validation issues">
+                                    <TextBlock Text="{Binding ValidationSummary}" FontSize="12" Foreground="{Binding ValidationBrush}" />
+                                </Button>
+                                <Button Content="Revert" Click="RevertBank_Click" IsEnabled="{Binding IsBankDirty}"
+                                        Padding="10,4" Margin="0,0,6,0" ToolTip="Discard uncommitted changes to this SoundBank" />
+                                <Button Click="ApplyBank_Click" IsEnabled="{Binding IsBankDirty}"
+                                        Background="{StaticResource EditorAccent}" Padding="12,4"
+                                        ToolTip="Commit changes back to this WwiseBank export in the package (Ctrl+S saves package)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <fa:ImageAwesome Icon="Solid_Check" Width="12" Margin="0,0,6,0" Foreground="White" />
+                                        <TextBlock Text="Apply to Package" Foreground="White" FontWeight="SemiBold" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Read-only warning banner -->
+                    <Border DockPanel.Dock="Top" Background="#44E5A93B" BorderBrush="#E5A93B" BorderThickness="1"
+                            Padding="10,5" Margin="0,0,0,4"
+                            Visibility="{Binding ShowReadOnlyBanner, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel Orientation="Horizontal">
+                            <fa:ImageAwesome Icon="Solid_Lock" Width="12" Foreground="#E5A93B" Margin="0,0,8,0" />
+                            <TextBlock Text="{Binding ReadOnlyBannerText}" FontSize="12" Foreground="{StaticResource EditorText}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 3-Column Hybrid Workspace: Browser | Nodify Graph | Inspector + Audio Player -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="BrowserColumn" Width="320" MinWidth="0" />
+                            <ColumnDefinition x:Name="BrowserSplitterColumn" Width="5" />
+                            <ColumnDefinition x:Name="GraphColumn" Width="*" MinWidth="0" />
+                            <ColumnDefinition Width="5" />
+                            <ColumnDefinition Width="385" MinWidth="290" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Column 0: Bank Browser (Hierarchy Tree, Flat List, Media & Streams, Bank & Validation) -->
+                        <TabControl x:Name="BrowserTabControl" Grid.Column="0" Background="{StaticResource EditorPanel}"
+                                    BorderBrush="{StaticResource EditorBorder}" BorderThickness="1">
+                            <!-- Tab 1: Hierarchy Tree -->
+                            <TabItem Header="Hierarchy">
+                                <DockPanel Margin="4">
+                                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="96" />
+                                        </Grid.ColumnDefinitions>
+                                        <xctk:WatermarkTextBox x:Name="HircSearchBox" Watermark="Search ID, name, source…"
+                                                               TextChanged="HircFilter_Changed" Margin="0,0,4,0" />
+                                        <ComboBox x:Name="HircTypeFilterBox" Grid.Column="1" SelectionChanged="HircFilter_Changed">
+                                            <ComboBoxItem Content="All" IsSelected="True" />
+                                            <ComboBoxItem Content="Events" />
+                                            <ComboBoxItem Content="Actions" />
+                                            <ComboBoxItem Content="Sounds" />
+                                            <ComboBoxItem Content="Containers" />
+                                            <ComboBoxItem Content="Music" />
+                                            <ComboBoxItem Content="Buses" />
+                                            <ComboBoxItem Content="ShareSets" />
+                                        </ComboBox>
+                                    </Grid>
+                                    <TreeView x:Name="HierarchyTreeView" ItemsSource="{Binding HierarchyTree}"
+                                              SelectedItemChanged="HierarchyTreeView_SelectedItemChanged"
+                                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                              Background="Transparent" BorderThickness="0">
+                                        <TreeView.ItemContainerStyle>
+                                            <Style TargetType="TreeViewItem">
+                                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                                <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                                <Setter Property="Foreground" Value="{StaticResource EditorText}" />
+                                                <EventSetter Event="PreviewMouseRightButtonDown" Handler="TreeItem_PreviewMouseRightButtonDown" />
+                                            </Style>
+                                        </TreeView.ItemContainerStyle>
+                                        <TreeView.ItemTemplate>
+                                            <HierarchicalDataTemplate DataType="{x:Type local:WwiseTreeItem}" ItemsSource="{Binding Children}">
+                                                <StackPanel Orientation="Horizontal" Margin="1,2">
+                                                    <fa:ImageAwesome Icon="{Binding Icon}" Width="12" Height="12"
+                                                                     Foreground="{Binding AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Header}" FontSize="12" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource EditorMuted}" FontSize="11"
+                                                               Margin="6,0,0,0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </HierarchicalDataTemplate>
+                                        </TreeView.ItemTemplate>
+                                        <TreeView.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Focus in Graph" Click="FocusSelectedInGraph_Click" />
+                                                <MenuItem Header="Play Audio" Click="PlaySelectedHirc_Click" />
+                                                <Separator />
+                                                <MenuItem Header="Clone" Click="CloneSelected_Click" IsEnabled="{Binding CanEditCurrentBank}" />
+                                                <MenuItem Header="Clone Subtree" Click="CloneSelectedSubtree_Click" IsEnabled="{Binding CanEditCurrentBank}" />
+                                                <MenuItem Header="Delete" Click="DeleteSelected_Click" IsEnabled="{Binding CanEditCurrentBank}" />
+                                            </ContextMenu>
+                                        </TreeView.ContextMenu>
+                                    </TreeView>
+                                </DockPanel>
+                            </TabItem>
+
+                            <!-- Tab 2: Flat HIRC Order -->
+                            <TabItem Header="All HIRC">
+                                <DockPanel Margin="4">
+                                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Button Content="Move Up" Click="MoveHircUp_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                                Padding="8,3" Margin="0,0,4,0" FontSize="11.5" />
+                                        <Button Content="Move Down" Click="MoveHircDown_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                                Padding="8,3" FontSize="11.5" />
+                                    </StackPanel>
+                                    <ListBox x:Name="FlatHircListBox" ItemsSource="{Binding FlatHircItems}"
+                                             SelectionChanged="FlatHircListBox_SelectionChanged"
+                                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                             HorizontalContentAlignment="Stretch" BorderThickness="0">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:WwiseHircListRow}">
+                                                <DockPanel Margin="2,2">
+                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Index}" Width="28"
+                                                               Foreground="{StaticResource EditorMuted}" FontSize="11" VerticalAlignment="Center" />
+                                                    <fa:ImageAwesome DockPanel.Dock="Left" Icon="{Binding Icon}" Width="12" Height="12"
+                                                                     Foreground="{Binding AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Summary}" Foreground="{StaticResource EditorMuted}" FontSize="10.5" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </DockPanel>
+                            </TabItem>
+
+                            <!-- Tab 3: Embedded WEM Media & Package Streams -->
+                            <TabItem Header="Media">
+                                <Grid Margin="4">
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="5" />
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Text="Resolved Wwise events" TextWrapping="Wrap" />
-                                    <ComboBox Grid.Row="1" x:Name="KnownEvents_ComboBox" Margin="0,6,0,0"
-                                              ItemsSource="{Binding KnownEvents}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectionChanged="KnownEvents_SelectionChanged"
-                                              ToolTip="Select an event to center and zoom the graph to its node" />
+
+                                    <DockPanel Grid.Row="0">
+                                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="+ WAV" Click="ImportEmbeddedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
+                                                <Button Content="Replace" Click="ReplaceSelectedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
+                                                <Button Content="Export" Click="ExportSelectedWem_Click" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
+                                                <Button Content="Del" Click="DeleteSelectedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
+                                            </StackPanel>
+                                            <TextBlock Text="Embedded WEMs" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <ListBox x:Name="EmbeddedMediaListBox" ItemsSource="{Binding EmbeddedMedia}"
+                                                 MouseDoubleClick="EmbeddedMediaListBox_DoubleClick"
+                                                 HorizontalContentAlignment="Stretch">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:WwiseMediaEntry}">
+                                                    <DockPanel Margin="2,2">
+                                                        <Button DockPanel.Dock="Right" Click="PlayMediaRow_Click" Tag="{Binding Id}"
+                                                                Padding="5,2" Margin="4,0,0,0" ToolTip="Play embedded WEM">
+                                                            <fa:ImageAwesome Icon="Solid_Play" Width="9" Height="9" Foreground="{StaticResource EditorText}" />
+                                                        </Button>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding IdHex}" FontFamily="Consolas" FontSize="12" />
+                                                            <TextBlock Foreground="{StaticResource EditorMuted}" FontSize="10.5">
+                                                                <Run Text="{Binding FormatSummary, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding SizeFormatted, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ReferenceCount, Mode=OneWay}" /><Run Text=" refs" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </DockPanel>
+
+                                    <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+
+                                    <DockPanel Grid.Row="2">
+                                        <DockPanel DockPanel.Dock="Top" Margin="0,2,0,4">
+                                            <Button DockPanel.Dock="Right" Content="+ Stream" Click="ImportStreamWav_Click"
+                                                    IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
+                                            <TextBlock Text="Package WwiseStreams" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <ListBox x:Name="PackageStreamsListBox" ItemsSource="{Binding PackageStreams}"
+                                                 MouseDoubleClick="PackageStreamsListBox_DoubleClick"
+                                                 HorizontalContentAlignment="Stretch">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:WwiseStreamListEntry}">
+                                                    <DockPanel Margin="2,2">
+                                                        <Button DockPanel.Dock="Right" Click="PlayMediaRow_Click" Tag="{Binding Id}"
+                                                                Padding="5,2" Margin="4,0,0,0" ToolTip="Play WwiseStream">
+                                                            <fa:ImageAwesome Icon="Solid_Play" Width="9" Height="9" Foreground="{StaticResource EditorText}" />
+                                                        </Button>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Foreground="{StaticResource EditorMuted}" FontSize="10.5">
+                                                                <Run Text="{Binding IdHex, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Storage, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ReferenceCount, Mode=OneWay}" /><Run Text=" refs" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </DockPanel>
                                 </Grid>
                             </TabItem>
+
+                            <!-- Tab 4: Bank Header & Validation -->
+                            <TabItem x:Name="ValidationTabItem" Header="Bank">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                                    <StackPanel>
+                                        <TextBlock Text="Bank Header (BKHD)" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="98" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Bank ID" Foreground="{StaticResource EditorMuted}" VerticalAlignment="Center" />
+                                            <TextBox x:Name="BkhdIdBox" Grid.Column="1" IsEnabled="{Binding CanEditCurrentBank}" LostFocus="BkhdField_LostFocus" />
+                                        </Grid>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="98" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Version" Foreground="{StaticResource EditorMuted}" VerticalAlignment="Center" />
+                                            <TextBox x:Name="BkhdVersionBox" Grid.Column="1" IsReadOnly="True" />
+                                        </Grid>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="98" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Language Hash" Foreground="{StaticResource EditorMuted}" VerticalAlignment="Center" />
+                                            <TextBox x:Name="BkhdLangBox" Grid.Column="1" IsEnabled="{Binding CanEditCurrentBank}" LostFocus="BkhdField_LostFocus" />
+                                        </Grid>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="98" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Project ID" Foreground="{StaticResource EditorMuted}" VerticalAlignment="Center" />
+                                            <TextBox x:Name="BkhdProjectIdBox" Grid.Column="1" IsEnabled="{Binding CanEditCurrentBank}" LostFocus="BkhdField_LostFocus" />
+                                        </Grid>
+
+                                        <DockPanel Margin="0,6,0,6">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="Fix Symmetry" Click="FixSymmetry_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,4,0" />
+                                                <Button Content="Fix Sizes" Click="FixMediaSizes_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
+                                            </StackPanel>
+                                            <TextBlock Text="Validation" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <ListBox x:Name="ValidationListBox" ItemsSource="{Binding ValidationIssues}"
+                                                 SelectionChanged="ValidationListBox_SelectionChanged"
+                                                 MinHeight="180" HorizontalContentAlignment="Stretch">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="2,3">
+                                                        <TextBlock Text="{Binding Severity}" FontWeight="SemiBold" FontSize="11" />
+                                                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="11.5"
+                                                                   Foreground="{StaticResource EditorMuted}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
                         </TabControl>
-                    </Expander>
-                    <sharedUi:WindowsFormsHostEx Grid.Column="1" x:Name="GraphHost" VerticalAlignment="Stretch"
-                                                 HorizontalAlignment="Stretch"
-                                                 Visibility="{Binding Visibility, ElementName=graphImageSub, Converter={StaticResource InverseVisibilityConverter}}">
-                        <local:WwiseGraphEditor />
-                    </sharedUi:WindowsFormsHostEx>
-                    <Image Grid.Column="1" Visibility="Collapsed" Name="graphImageSub" Stretch="None" />
-                </Grid>
+
+                        <GridSplitter x:Name="BrowserSplitter" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" />
+
+                        <!-- Column 2: Interactive Nodify Node Graph -->
+                        <Border x:Name="GraphBorder" Grid.Column="2" Background="#232529" BorderBrush="{StaticResource EditorBorder}"
+                                BorderThickness="1" ClipToBounds="True">
+                            <Grid>
+                                <mat:MaterialGraphGrid IsHitTestVisible="False"
+                                                       Origin="{Binding ViewportLocation, ElementName=GraphCanvas}"
+                                                       Zoom="{Binding ViewportZoom, ElementName=GraphCanvas}" />
+                                <nodify:NodifyEditor x:Name="GraphCanvas"
+                                                     ItemsSource="{Binding GraphNodes}"
+                                                     Connections="{Binding GraphConnections}"
+                                                     SelectedItems="{Binding SelectedGraphNodes}"
+                                                     ConnectionCompletedCommand="{Binding GraphConnectCommand}"
+                                                     DisconnectConnectorCommand="{Binding GraphDisconnectConnectorCommand}"
+                                                     RemoveConnectionCommand="{Binding GraphRemoveConnectionCommand}"
+                                                     EnableRealtimeSelection="False"
+                                                     UseLayoutRounding="False"
+                                                     Background="Transparent"
+                                                     Foreground="{StaticResource EditorText}"
+                                                     GridCellSize="10"
+                                                     MaxViewportZoom="1.8"
+                                                     MinViewportZoom="0.15"
+                                                     MouseRightButtonUp="GraphCanvas_MouseRightButtonUp">
+                                    <nodify:NodifyEditor.CuttingLineStyle>
+                                        <Style TargetType="nodify:CuttingLine">
+                                            <Setter Property="Stroke" Value="#F0524A" />
+                                            <Setter Property="StrokeThickness" Value="2" />
+                                            <Setter Property="StrokeDashArray" Value="4 3" />
+                                        </Style>
+                                    </nodify:NodifyEditor.CuttingLineStyle>
+                                    <nodify:NodifyEditor.ItemContainerStyle>
+                                        <Style TargetType="nodify:ItemContainer">
+                                            <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                            <Setter Property="BorderThickness" Value="2" />
+                                            <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
+                                            <Setter Property="ContextMenu">
+                                                <Setter.Value>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                                        <MenuItem Header="Play Audio" Command="{Binding Tag.PlayNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                  Visibility="{Binding DataContext.CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                        <MenuItem Header="Clone" Command="{Binding Tag.CloneNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                        <MenuItem Header="Clone Subtree" Command="{Binding Tag.CloneSubtreeNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                        <Separator />
+                                                        <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                    </ContextMenu>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasIssue}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#E0705F" />
+                                                    <Setter Property="ToolTip" Value="{Binding IssueTooltip}" />
+                                                </DataTrigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#E9AD64" />
+                                                </Trigger>
+                                                <Trigger Property="IsPreviewingSelection" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#E9AD64" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </nodify:NodifyEditor.ItemContainerStyle>
+                                    <nodify:NodifyEditor.PendingConnectionTemplate>
+                                        <DataTemplate>
+                                            <nodify:PendingConnection AllowOnlyConnectors="True" EnableSnapping="True"
+                                                                      Stroke="#85B9DD" StrokeThickness="2" />
+                                        </DataTemplate>
+                                    </nodify:NodifyEditor.PendingConnectionTemplate>
+                                    <nodify:NodifyEditor.ConnectionTemplate>
+                                        <DataTemplate DataType="{x:Type local:WwiseGraphConnection}">
+                                            <nodify:Connection Source="{Binding From.Anchor}" Target="{Binding To.Anchor}"
+                                                               ToolTip="{Binding ToolTipText}"
+                                                               Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}">
+                                                <nodify:Connection.Style>
+                                                    <Style TargetType="nodify:Connection">
+                                                        <Setter Property="Stroke" Value="{Binding Stroke}" />
+                                                        <Setter Property="StrokeDashArray" Value="{Binding DashArray}" />
+                                                        <Setter Property="Opacity" Value="{Binding Opacity}" />
+                                                        <Setter Property="StrokeThickness" Value="2" />
+                                                        <Setter Property="OutlineBrush" Value="Transparent" />
+                                                        <Setter Property="OutlineThickness" Value="6" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                                <Setter Property="StrokeThickness" Value="3.2" />
+                                                            </DataTrigger>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="StrokeThickness" Value="3.5" />
+                                                                <Setter Property="Opacity" Value="1" />
+                                                            </Trigger>
+                                                            <Trigger Property="nodify:CuttingLine.IsOverElement" Value="True">
+                                                                <Setter Property="Stroke" Value="#F0524A" />
+                                                                <Setter Property="StrokeThickness" Value="3.5" />
+                                                                <Setter Property="Opacity" Value="1" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </nodify:Connection.Style>
+                                                <nodify:Connection.ContextMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                                        <MenuItem Header="Disconnect" Command="{Binding Tag.GraphRemoveConnectionCommand}" CommandParameter="{Binding DataContext}"
+                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                    </ContextMenu>
+                                                </nodify:Connection.ContextMenu>
+                                            </nodify:Connection>
+                                        </DataTemplate>
+                                    </nodify:NodifyEditor.ConnectionTemplate>
+                                </nodify:NodifyEditor>
+
+                                <TextBlock Text="Select a SoundBank on the left to inspect and edit its hierarchy."
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{StaticResource EditorMuted}"
+                                           Visibility="{Binding IsBankLoaded, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='Not'}" />
+                            </Grid>
+                        </Border>
+
+                        <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="Transparent" />
+
+                        <!-- Column 4: Rich Typed Property Inspector + Compact Audio Preview Player -->
+                        <DockPanel Grid.Column="4" Background="{StaticResource EditorChrome}">
+                            <!-- Inline Audio Preview Player -->
+                            <Border DockPanel.Dock="Bottom" Background="{StaticResource EditorPanel}"
+                                    BorderBrush="{StaticResource EditorBorder}" BorderThickness="1"
+                                    Padding="10,8" Margin="0,4,0,0">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Right" FontSize="11" Foreground="{StaticResource EditorMuted}">
+                                            <TextBlock.Text>
+                                                <MultiBinding StringFormat="{}{0} / {1}">
+                                                    <Binding Path="AudioPosition" Converter="{StaticResource FriendlyTimeConverter}" ConverterParameter="IncludeFractionalSeconds" FallbackValue="0:00.0" />
+                                                    <Binding Path="AudioDuration" Converter="{StaticResource FriendlyTimeConverter}" ConverterParameter="IncludeFractionalSeconds" FallbackValue="0:00.0" />
+                                                </MultiBinding>
+                                            </TextBlock.Text>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding NowPlayingText}" FontSize="11.5" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                    <Slider x:Name="AudioSeekSlider" Minimum="0" Maximum="{Binding AudioDuration, Mode=OneWay}"
+                                            Value="{Binding AudioPosition, Mode=TwoWay}" IsMoveToPointEnabled="True"
+                                            PreviewMouseLeftButtonDown="AudioSeekSlider_MouseDown"
+                                            PreviewMouseLeftButtonUp="AudioSeekSlider_MouseUp"
+                                            Margin="0,0,0,6" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="84" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Click="AudioPlayPause_Click" Padding="8,4" Margin="0,0,4,0" ToolTip="Play / Pause">
+                                            <fa:ImageAwesome Icon="{Binding PlayPauseIcon}" Width="12" Height="12" Foreground="{StaticResource EditorText}" />
+                                        </Button>
+                                        <Button Grid.Column="1" Click="AudioStop_Click" Padding="8,4" Margin="0,0,4,0" ToolTip="Stop">
+                                            <fa:ImageAwesome Icon="Solid_Stop" Width="12" Height="12" Foreground="{StaticResource EditorText}" />
+                                        </Button>
+                                        <ToggleButton Grid.Column="2" IsChecked="{Binding LoopAudio, Mode=TwoWay}" Padding="7,4" ToolTip="Loop audio">
+                                            <fa:ImageAwesome Icon="Solid_Redo" Width="11" Height="11" Foreground="{StaticResource EditorText}" />
+                                        </ToggleButton>
+                                        <fa:ImageAwesome Grid.Column="4" Icon="Solid_VolumeUp" Width="13" Height="13"
+                                                         Foreground="{StaticResource EditorMuted}" Margin="8,0,6,0" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="5" Minimum="0" Maximum="1" Value="{Binding AudioVolume, Mode=TwoWay}"
+                                                ValueChanged="AudioVolume_ValueChanged" VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Scrollable Inspector Panel -->
+                            <Border Background="{StaticResource EditorChrome}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1">
+                                <ScrollViewer x:Name="InspectorScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ContentControl x:Name="InspectorHost" />
+                                </ScrollViewer>
+                            </Border>
+                        </DockPanel>
+                    </Grid>
+                </DockPanel>
             </Grid>
         </DockPanel>
-        <xctk:BusyIndicator Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}" IsBusy="{Binding Path=IsBusy}" BusyContent="{Binding BusyText}"/>
-    </Grid>
+    </xctk:BusyIndicator>
 </bases:WPFBase>

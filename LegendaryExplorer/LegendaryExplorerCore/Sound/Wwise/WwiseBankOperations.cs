@@ -1,0 +1,650 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using ME3Tweaks.Wwiser;
+using ME3Tweaks.Wwiser.Model;
+using ME3Tweaks.Wwiser.Model.Action;
+using ME3Tweaks.Wwiser.Model.Hierarchy;
+using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using ME3Tweaks.Wwiser.Model.ParameterNode;
+using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
+using WwiserSound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
+
+namespace LegendaryExplorerCore.Sound.Wwise;
+
+public enum WwiseValidationSeverity
+{
+    Info,
+    Warning,
+    Error
+}
+
+public sealed record WwiseValidationIssue(
+    WwiseValidationSeverity Severity,
+    string Message,
+    uint? ObjectId = null,
+    string FixAction = null);
+
+/// <summary>
+/// Structural editing, cloning, media sync, and validation operations on a Wwiser WwiseBank.
+/// </summary>
+public static class WwiseBankOperations
+{
+    public static HircItemContainer FindItem(ME3Tweaks.Wwiser.WwiseBank bank, uint id) =>
+        bank?.HIRC?.Items?.FirstOrDefault(i => i.Item.Id == id);
+
+    public static List<uint> GetChildrenList(HircItem item) => item switch
+    {
+        ActorMixer am => am.Children.ChildrenValues,
+        RandSeqContainer rs => rs.Children.ChildrenValues,
+        SwitchContainer sc => sc.Children.ChildrenValues,
+        LayerContainer lc => lc.Children.ChildrenValues,
+        MusicSegment seg => seg.MusicNodeParams.Children.ChildrenValues,
+        MusicRandomSequence mrs => mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues,
+        MusicSwitch ms => ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues,
+        _ => null
+    };
+
+    public static bool CanHaveChildren(HircItem item) => GetChildrenList(item) != null;
+
+    public static uint GetDirectParentId(HircItem item) => item switch
+    {
+        IHasNode n => n.NodeBaseParameters.DirectParentId,
+        Bus b => b.OverrideBusId,
+        _ => 0
+    };
+
+    public static uint GetOverrideBusId(HircItem item) => item switch
+    {
+        IHasNode n => n.NodeBaseParameters.OverrideBusId,
+        Bus b => b.OverrideBusId,
+        _ => 0
+    };
+
+    public static IEnumerable<BankSourceData> GetMediaSources(HircItem item) => item switch
+    {
+        WwiserSound s => [s.BankSourceData],
+        MusicTrack mt => mt.Sources,
+        _ => []
+    };
+
+    /// <summary>
+    /// Reparents a node HIRC object, keeping both DirectParentId and the old/new parents' Children lists in sync.
+    /// Prevents self-parenting and cycles.
+    /// </summary>
+    public static bool SetDirectParent(ME3Tweaks.Wwiser.WwiseBank bank, uint childId, uint newParentId)
+    {
+        if (bank?.HIRC == null || childId == 0 || childId == newParentId) return false;
+        var childContainer = FindItem(bank, childId);
+        if (childContainer?.Item is not IHasNode childNode) return false;
+
+        // Cycle check
+        if (newParentId != 0 && WouldCreateCycle(bank, childId, newParentId)) return false;
+
+        uint oldParentId = childNode.NodeBaseParameters.DirectParentId;
+        if (oldParentId != 0 && oldParentId != newParentId)
+        {
+            var oldParent = FindItem(bank, oldParentId)?.Item;
+            RemoveChildFromContainer(oldParent, childId);
+        }
+
+        childNode.NodeBaseParameters.DirectParentId = newParentId;
+
+        if (newParentId != 0)
+        {
+            var newParent = FindItem(bank, newParentId)?.Item;
+            AddChildToContainer(newParent, childId);
+        }
+        return true;
+    }
+
+    public static void AddChildToContainer(HircItem parent, uint childId)
+    {
+        var children = GetChildrenList(parent);
+        if (children == null) return;
+        if (!children.Contains(childId))
+            children.Add(childId);
+
+        if (parent is RandSeqContainer rs && rs.Playlist.Items.All(p => p.Id != childId))
+        {
+            rs.Playlist.Items.Add(new PlaylistItem { Id = childId, Weight = 50000 });
+        }
+    }
+
+    public static void RemoveChildFromContainer(HircItem parent, uint childId)
+    {
+        var children = GetChildrenList(parent);
+        if (children == null) return;
+        children.RemoveAll(id => id == childId);
+
+        if (parent is RandSeqContainer rs)
+        {
+            rs.Playlist.Items.RemoveAll(p => p.Id == childId);
+        }
+        else if (parent is SwitchContainer sc)
+        {
+            foreach (var grp in sc.SwitchGroups)
+                grp.ItemIds.RemoveAll(id => id == childId);
+            sc.SwitchParams.RemoveAll(p => p.Id == childId);
+        }
+    }
+
+    public static bool WouldCreateCycle(ME3Tweaks.Wwiser.WwiseBank bank, uint nodeId, uint candidateParentId)
+    {
+        var visited = new HashSet<uint> { nodeId };
+        uint cur = candidateParentId;
+        while (cur != 0)
+        {
+            if (!visited.Add(cur)) return true;
+            var item = FindItem(bank, cur)?.Item;
+            cur = item is IHasNode hasNode ? hasNode.NodeBaseParameters.DirectParentId : 0;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Adds an Action to an Event's ActionIds list if not already present.
+    /// </summary>
+    public static bool LinkEventToAction(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, uint actionId)
+    {
+        if (FindItem(bank, eventId)?.Item is not Event ev) return false;
+        if (!ev.ActionIds.Contains(actionId))
+            ev.ActionIds.Add(actionId);
+        return true;
+    }
+
+    public static bool UnlinkEventFromAction(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, uint actionId)
+    {
+        if (FindItem(bank, eventId)?.Item is not Event ev) return false;
+        return ev.ActionIds.RemoveAll(id => id == actionId) > 0;
+    }
+
+    /// <summary>
+    /// Clones a single HIRC item or an entire reachable subtree with freshly generated unique IDs
+    /// and all internal references remapped.
+    /// </summary>
+    public static List<HircItemContainer> CloneItems(ME3Tweaks.Wwiser.WwiseBank bank, uint rootId, bool deepCloneSubtree)
+    {
+        if (bank?.HIRC == null) return [];
+        var root = FindItem(bank, rootId);
+        if (root == null) return [];
+
+        var toClone = new List<HircItemContainer>();
+        var visited = new HashSet<uint>();
+
+        void Collect(HircItemContainer container)
+        {
+            if (container == null || !visited.Add(container.Item.Id)) return;
+            toClone.Add(container);
+            if (!deepCloneSubtree) return;
+
+            switch (container.Item)
+            {
+                case Event ev:
+                    foreach (uint aid in ev.ActionIds) Collect(FindItem(bank, aid));
+                    break;
+                case Action act:
+                    if (act.TargetId != 0) Collect(FindItem(bank, act.TargetId));
+                    break;
+                default:
+                    var children = GetChildrenList(container.Item);
+                    if (children != null)
+                    {
+                        foreach (uint cid in children) Collect(FindItem(bank, cid));
+                    }
+                    break;
+            }
+        }
+
+        Collect(root);
+
+        var usedIds = new HashSet<uint>(bank.HIRC.Items.Select(i => i.Item.Id));
+        foreach (var file in bank.EmbeddedFiles) usedIds.Add(file.Id);
+
+        var idMap = new Dictionary<uint, uint>();
+        foreach (var orig in toClone)
+            idMap[orig.Item.Id] = WwiseBankFactory.GenerateUniqueId(usedIds);
+
+        uint version = bank.BKHD.BankGeneratorVersion;
+        bool useFeedback = bank.BKHD.FeedbackInBank;
+        var clones = new List<HircItemContainer>(toClone.Count);
+
+        foreach (var orig in toClone)
+        {
+            var clone = WwiseBankFactory.DeepCloneHircItem(orig, version, useFeedback);
+            clone.Item.Id = idMap[orig.Item.Id];
+            RemapReferences(clone.Item, idMap);
+            clones.Add(clone);
+        }
+
+        // Insert clones cleanly into HIRC (maintaining Wwise's bottom-up order: children before parents, actions before events).
+        // Reverse collected order so leaves come first.
+        clones.Reverse();
+        foreach (var clone in clones)
+        {
+            bank.HIRC.Items.Add(clone);
+            // If a non-deep clone (or the root of a deep clone) has a parent outside the cloned set, register it with that parent.
+            if (clone.Item is IHasNode hasNode && hasNode.NodeBaseParameters.DirectParentId != 0 &&
+                !idMap.Values.Contains(hasNode.NodeBaseParameters.DirectParentId))
+            {
+                AddChildToContainer(FindItem(bank, hasNode.NodeBaseParameters.DirectParentId)?.Item, clone.Item.Id);
+            }
+        }
+
+        return clones;
+    }
+
+    private static void RemapReferences(HircItem item, Dictionary<uint, uint> map)
+    {
+        uint Map(uint id) => map.TryGetValue(id, out uint mapped) ? mapped : id;
+
+        if (item is IHasNode hasNode)
+        {
+            hasNode.NodeBaseParameters.DirectParentId = Map(hasNode.NodeBaseParameters.DirectParentId);
+            hasNode.NodeBaseParameters.OverrideBusId = Map(hasNode.NodeBaseParameters.OverrideBusId);
+        }
+
+        switch (item)
+        {
+            case Event ev:
+                for (int i = 0; i < ev.ActionIds.Count; i++)
+                    ev.ActionIds[i] = Map(ev.ActionIds[i]);
+                break;
+            case Action act:
+                act.TargetId = Map(act.TargetId);
+                break;
+            case ActorMixer am:
+                RemapList(am.Children.ChildrenValues, map);
+                break;
+            case RandSeqContainer rs:
+                RemapList(rs.Children.ChildrenValues, map);
+                foreach (var p in rs.Playlist.Items) p.Id = Map(p.Id);
+                break;
+            case SwitchContainer sc:
+                RemapList(sc.Children.ChildrenValues, map);
+                foreach (var g in sc.SwitchGroups) RemapList(g.ItemIds, map);
+                foreach (var sp in sc.SwitchParams) sp.Id = Map(sp.Id);
+                break;
+            case LayerContainer lc:
+                RemapList(lc.Children.ChildrenValues, map);
+                foreach (var layer in lc.Layers)
+                    foreach (var ac in layer.AssociatedChildren) ac.Id = Map(ac.Id);
+                break;
+            case MusicSegment seg:
+                RemapList(seg.MusicNodeParams.Children.ChildrenValues, map);
+                break;
+            case MusicRandomSequence mrs:
+                RemapList(mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, map);
+                foreach (var p in mrs.Playlist) p.SegmentId = Map(p.SegmentId);
+                break;
+            case MusicSwitch ms:
+                RemapList(ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, map);
+                foreach (var node in ms.DecisionTree)
+                    if (map.TryGetValue(node.AudioNodeIdOrChildren, out uint mapped))
+                        node.AudioNodeIdOrChildren = mapped;
+                break;
+            case Bus b:
+                b.OverrideBusId = Map(b.OverrideBusId);
+                break;
+        }
+    }
+
+    private static void RemapList(List<uint> list, Dictionary<uint, uint> map)
+    {
+        for (int i = 0; i < list.Count; i++)
+            if (map.TryGetValue(list[i], out uint mapped))
+                list[i] = mapped;
+    }
+
+    /// <summary>
+    /// Deletes the specified HIRC items and optionally cleans up all references pointing to them.
+    /// </summary>
+    public static int DeleteItems(ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable<uint> ids, bool cleanReferences = true)
+    {
+        if (bank?.HIRC == null) return 0;
+        var toDelete = new HashSet<uint>(ids);
+        int removed = bank.HIRC.Items.RemoveAll(i => toDelete.Contains(i.Item.Id));
+        if (removed == 0 || !cleanReferences) return removed;
+
+        foreach (var container in bank.HIRC.Items)
+        {
+            if (container.Item is IHasNode hasNode)
+            {
+                if (toDelete.Contains(hasNode.NodeBaseParameters.DirectParentId))
+                    hasNode.NodeBaseParameters.DirectParentId = 0;
+                if (toDelete.Contains(hasNode.NodeBaseParameters.OverrideBusId))
+                    hasNode.NodeBaseParameters.OverrideBusId = 0;
+            }
+
+            switch (container.Item)
+            {
+                case Event ev:
+                    ev.ActionIds.RemoveAll(toDelete.Contains);
+                    break;
+                case Action act:
+                    if (toDelete.Contains(act.TargetId)) act.TargetId = 0;
+                    break;
+                case ActorMixer am:
+                    am.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    break;
+                case RandSeqContainer rs:
+                    rs.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    rs.Playlist.Items.RemoveAll(p => toDelete.Contains(p.Id));
+                    break;
+                case SwitchContainer sc:
+                    sc.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    foreach (var g in sc.SwitchGroups) g.ItemIds.RemoveAll(toDelete.Contains);
+                    sc.SwitchParams.RemoveAll(p => toDelete.Contains(p.Id));
+                    break;
+                case LayerContainer lc:
+                    lc.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    foreach (var l in lc.Layers) l.AssociatedChildren.RemoveAll(ac => toDelete.Contains(ac.Id));
+                    break;
+                case MusicSegment seg:
+                    seg.MusicNodeParams.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    break;
+                case MusicRandomSequence mrs:
+                    mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    mrs.Playlist.RemoveAll(p => toDelete.Contains(p.SegmentId));
+                    break;
+                case MusicSwitch ms:
+                    ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues.RemoveAll(toDelete.Contains);
+                    break;
+                case Bus b:
+                    if (toDelete.Contains(b.OverrideBusId)) b.OverrideBusId = 0;
+                    break;
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Adds or replaces an embedded WEM in the bank and syncs InMemoryMediaSize on referencing Sound/MusicTrack sources.
+    /// </summary>
+    public static EmbeddedFile AddOrReplaceEmbeddedWem(ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId, byte[] wemBytes)
+    {
+        var existing = bank.EmbeddedFiles.FirstOrDefault(f => f.Id == mediaId);
+        if (existing != null)
+        {
+            existing.Data = wemBytes;
+        }
+        else
+        {
+            existing = new EmbeddedFile { Id = mediaId, Data = wemBytes };
+            bank.EmbeddedFiles.Add(existing);
+        }
+
+        SyncEmbeddedMediaSize(bank, mediaId, (uint)wemBytes.Length);
+        return existing;
+    }
+
+    public static bool RemoveEmbeddedWem(ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId) =>
+        bank.EmbeddedFiles.RemoveAll(f => f.Id == mediaId) > 0;
+
+    public static int SyncEmbeddedMediaSize(ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId, uint newSize)
+    {
+        if (bank?.HIRC == null) return 0;
+        int updated = 0;
+        foreach (var item in bank.HIRC.Items)
+        {
+            foreach (var src in GetMediaSources(item.Item))
+            {
+                if (src.MediaInformation.SourceId == mediaId &&
+                    src.StreamType.Value != StreamType.StreamTypeInner.Streaming)
+                {
+                    src.MediaInformation.InMemoryMediaSize = newSize;
+                    updated++;
+                }
+            }
+        }
+        return updated;
+    }
+
+    /// <summary>
+    /// One-click creation of a Sound + Play Action + Event chain in the bank.
+    /// Returns (eventItem, actionItem, soundItem).
+    /// </summary>
+    public static (HircItemContainer EventItem, HircItemContainer ActionItem, HircItemContainer SoundItem)
+        CreateSoundEventChain(ME3Tweaks.Wwiser.WwiseBank bank, string eventName, uint sourceId,
+            StreamType.StreamTypeInner streamType, uint inMemoryMediaSize, uint overrideBusId = 0, uint parentId = 0)
+    {
+        bank.HIRC ??= new HierarchyChunk { Items = [] };
+
+        uint eventId = string.IsNullOrWhiteSpace(eventName)
+            ? WwiseBankFactory.GenerateUniqueId(bank)
+            : WwiseHelper.GetId(eventName);
+
+        uint soundId = WwiseBankFactory.GenerateUniqueId(bank);
+        var soundItem = WwiseBankFactory.CreateSound(soundId, sourceId, streamType, inMemoryMediaSize, parentId, overrideBusId);
+        bank.HIRC.Items.Add(soundItem);
+        if (parentId != 0)
+            AddChildToContainer(FindItem(bank, parentId)?.Item, soundId);
+
+        uint actionId = WwiseBankFactory.GenerateUniqueId(bank);
+        var actionItem = WwiseBankFactory.CreateAction(actionId, ActionTypeValue.Play, soundId,
+            WwiseActionScope.GameObject, bank.BKHD.SoundBankId);
+        bank.HIRC.Items.Add(actionItem);
+
+        // If an event with this hashed name already exists, append the action to it instead of duplicating its ID.
+        var existingEvent = FindItem(bank, eventId);
+        if (existingEvent?.Item is Event ev)
+        {
+            ev.ActionIds.Add(actionId);
+            return (existingEvent, actionItem, soundItem);
+        }
+
+        var eventItem = WwiseBankFactory.CreateEvent(eventId, actionId);
+        bank.HIRC.Items.Add(eventItem);
+        return (eventItem, actionItem, soundItem);
+    }
+
+    /// <summary>
+    /// Ensures parent->child Children lists and child->parent DirectParentId fields agree across the bank.
+    /// </summary>
+    public static int FixHierarchySymmetry(ME3Tweaks.Wwiser.WwiseBank bank)
+    {
+        if (bank?.HIRC == null) return 0;
+        int fixes = 0;
+        var byId = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First().Item);
+
+        foreach (var item in byId.Values)
+        {
+            if (item is IHasNode node && node.NodeBaseParameters.DirectParentId != 0 &&
+                byId.TryGetValue(node.NodeBaseParameters.DirectParentId, out var parent))
+            {
+                var children = GetChildrenList(parent);
+                if (children != null && !children.Contains(item.Id))
+                {
+                    AddChildToContainer(parent, item.Id);
+                    fixes++;
+                }
+            }
+
+            var myChildren = GetChildrenList(item);
+            if (myChildren != null)
+            {
+                foreach (uint cid in myChildren)
+                {
+                    if (byId.TryGetValue(cid, out var child) && child is IHasNode childNode &&
+                        childNode.NodeBaseParameters.DirectParentId != item.Id)
+                    {
+                        childNode.NodeBaseParameters.DirectParentId = item.Id;
+                        fixes++;
+                    }
+                }
+            }
+        }
+        return fixes;
+    }
+
+    /// <summary>
+    /// Synchronizes InMemoryMediaSize on all embedded/prefetch Sound and MusicTrack sources from EmbeddedFiles.
+    /// </summary>
+    public static int FixAllEmbeddedMediaSizes(ME3Tweaks.Wwiser.WwiseBank bank)
+    {
+        if (bank?.HIRC == null) return 0;
+        var sizes = bank.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => (uint)g.First().Data.Length);
+        int fixes = 0;
+        foreach (var item in bank.HIRC.Items)
+        {
+            foreach (var src in GetMediaSources(item.Item))
+            {
+                if (src.StreamType.Value != StreamType.StreamTypeInner.Streaming &&
+                    sizes.TryGetValue(src.MediaInformation.SourceId, out uint expected) &&
+                    src.MediaInformation.InMemoryMediaSize != expected)
+                {
+                    src.MediaInformation.InMemoryMediaSize = expected;
+                    fixes++;
+                }
+            }
+        }
+        return fixes;
+    }
+
+    /// <summary>
+    /// Validates a WwiseBank for structural, reference, media, and optionally serialization integrity.
+    /// Set <paramref name="runSerializationCheck"/> to false for fast live UI validation while editing,
+    /// and true before applying/saving to the package.
+    /// </summary>
+    public static List<WwiseValidationIssue> Validate(
+        ME3Tweaks.Wwiser.WwiseBank bank,
+        ISet<uint> knownPackageStreamIds = null,
+        ISet<uint> knownPackageEventIds = null,
+        bool runSerializationCheck = true)
+    {
+        var issues = new List<WwiseValidationIssue>();
+        if (bank == null)
+        {
+            issues.Add(new(WwiseValidationSeverity.Error, "Bank is null."));
+            return issues;
+        }
+
+        // Duplicate embedded media IDs
+        foreach (var grp in bank.EmbeddedFiles.GroupBy(f => f.Id).Where(g => g.Count() > 1))
+        {
+            issues.Add(new(WwiseValidationSeverity.Error,
+                $"Duplicate embedded WEM ID 0x{grp.Key:X8} ({grp.Count()} entries). Embedded IDs must be unique.", grp.Key));
+        }
+
+        var mediaById = bank.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First());
+
+        if (bank.HIRC?.Items != null)
+        {
+            // Duplicate HIRC IDs
+            foreach (var grp in bank.HIRC.Items.GroupBy(i => i.Item.Id).Where(g => g.Count() > 1))
+            {
+                issues.Add(new(WwiseValidationSeverity.Error,
+                    $"Duplicate HIRC ID {grp.Key} ({grp.Count()} items of types {string.Join(", ", grp.Select(x => x.Type.Value))}).", grp.Key));
+            }
+
+            var itemsById = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First());
+
+            foreach (var container in bank.HIRC.Items)
+            {
+                var item = container.Item;
+                switch (item)
+                {
+                    case Event ev:
+                        if (ev.ActionIds.Count == 0)
+                            issues.Add(new(WwiseValidationSeverity.Warning, $"Event {ev.Id} has no actions.", ev.Id));
+                        foreach (uint aid in ev.ActionIds)
+                        {
+                            if (!itemsById.ContainsKey(aid))
+                                issues.Add(new(WwiseValidationSeverity.Warning, $"Event {ev.Id} references missing Action {aid}.", ev.Id));
+                        }
+                        if (knownPackageEventIds != null && !knownPackageEventIds.Contains(ev.Id))
+                            issues.Add(new(WwiseValidationSeverity.Info,
+                                $"HIRC Event {ev.Id} has no matching WwiseEvent export in this package.", ev.Id));
+                        break;
+
+                    case Action act:
+                        if (act.Type.Value is ActionTypeValue.Play or ActionTypeValue.PlayAndContinue or ActionTypeValue.Stop or ActionTypeValue.Pause or ActionTypeValue.Resume)
+                        {
+                            if (act.TargetId == 0)
+                                issues.Add(new(WwiseValidationSeverity.Warning, $"Action {act.Id} ({act.Type.Value}) has TargetId = 0.", act.Id));
+                            else if (!itemsById.ContainsKey(act.TargetId))
+                                issues.Add(new(WwiseValidationSeverity.Info,
+                                    $"Action {act.Id} ({act.Type.Value}) targets external/missing object {act.TargetId}.", act.Id));
+                        }
+                        break;
+                }
+
+                // Parent/child symmetry
+                if (item is IHasNode hasNode && hasNode.NodeBaseParameters.DirectParentId != 0 &&
+                    itemsById.TryGetValue(hasNode.NodeBaseParameters.DirectParentId, out var parentContainer))
+                {
+                    var parentChildren = GetChildrenList(parentContainer.Item);
+                    if (parentChildren != null && !parentChildren.Contains(item.Id))
+                    {
+                        issues.Add(new(WwiseValidationSeverity.Warning,
+                            $"{container.Type.Value} {item.Id} sets DirectParentId={parentContainer.Item.Id}, but parent does not list it in Children.",
+                            item.Id, "FixSymmetry"));
+                    }
+                }
+
+                // Media source checks
+                foreach (var src in GetMediaSources(item))
+                {
+                    uint sid = src.MediaInformation.SourceId;
+                    if (sid == 0)
+                    {
+                        issues.Add(new(WwiseValidationSeverity.Warning, $"{container.Type.Value} {item.Id} has SourceId = 0.", item.Id));
+                        continue;
+                    }
+
+                    if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk)
+                    {
+                        if (!mediaById.TryGetValue(sid, out var emb))
+                        {
+                            issues.Add(new(WwiseValidationSeverity.Warning,
+                                $"{container.Type.Value} {item.Id} references embedded WEM 0x{sid:X8} which is not in this bank.", item.Id));
+                        }
+                        else if (src.MediaInformation.InMemoryMediaSize != emb.Data.Length)
+                        {
+                            issues.Add(new(WwiseValidationSeverity.Warning,
+                                $"{container.Type.Value} {item.Id} InMemoryMediaSize ({src.MediaInformation.InMemoryMediaSize}) does not match embedded WEM size ({emb.Data.Length}).",
+                                item.Id, "FixMediaSizes"));
+                        }
+                    }
+                    else if (src.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming)
+                    {
+                        if (mediaById.TryGetValue(sid, out var emb) && src.MediaInformation.InMemoryMediaSize != emb.Data.Length)
+                        {
+                            issues.Add(new(WwiseValidationSeverity.Warning,
+                                $"{container.Type.Value} {item.Id} prefetch InMemoryMediaSize ({src.MediaInformation.InMemoryMediaSize}) does not match embedded prefetch WEM size ({emb.Data.Length}).",
+                                item.Id, "FixMediaSizes"));
+                        }
+                        if (knownPackageStreamIds != null && !knownPackageStreamIds.Contains(sid))
+                        {
+                            issues.Add(new(WwiseValidationSeverity.Info,
+                                $"{container.Type.Value} {item.Id} references streaming WEM 0x{sid:X8} not found as a WwiseStream export in this package.", item.Id));
+                        }
+                    }
+                    else if (knownPackageStreamIds != null && !knownPackageStreamIds.Contains(sid))
+                    {
+                        issues.Add(new(WwiseValidationSeverity.Info,
+                            $"{container.Type.Value} {item.Id} references streaming WEM 0x{sid:X8} not found as a WwiseStream export in this package.", item.Id));
+                    }
+                }
+            }
+        }
+
+        // Dry-run serialization check (skipped during live UI refreshes for responsiveness)
+        if (runSerializationCheck)
+        {
+            try
+            {
+                using var ms = new MemoryStream();
+                WwiseBankParser.Serialize(bank, ms);
+            }
+            catch (Exception ex)
+            {
+                issues.Add(new(WwiseValidationSeverity.Error, $"Serialization failed: {ex.Message}"));
+            }
+        }
+
+        return issues;
+    }
+}

@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using LegendaryExplorerCore.Sound.Wwise;
+using Microsoft.Win32;
+
+namespace LegendaryExplorer.Tools.WwiseEditor;
+
+public enum WwiseImportStorageMode
+{
+    Embedded,
+    AfcStream,
+    PccStream
+}
+
+public sealed record WwiseBusOption(uint Id, string Display);
+
+public partial class WwiseQuickImportDialog : Window
+{
+    private readonly bool createEventMode;
+
+    public string SelectedFilePath => FilePathBox.Text;
+    public WwiseImportStorageMode StorageMode => ((ComboBoxItem)StorageModeBox.SelectedItem)?.Tag as string switch
+    {
+        "AfcStream" => WwiseImportStorageMode.AfcStream,
+        "PccStream" => WwiseImportStorageMode.PccStream,
+        _ => WwiseImportStorageMode.Embedded
+    };
+    public int SampleRate => int.TryParse(((ComboBoxItem)SampleRateBox.SelectedItem)?.Tag as string, out int sr) ? sr : 48000;
+    public string AfcName => AfcNameBox.Text?.Trim();
+    public string EventName => EventNameBox.Text?.Trim();
+    public uint SelectedBusId => BusComboBox.SelectedValue is uint id ? id : 0;
+    public bool CreateUeEventExport => CreateUeEventCheckBox.IsChecked == true;
+
+    public WwiseQuickImportDialog(
+        string defaultBankName,
+        IReadOnlyList<WwiseBusOption> busOptions,
+        bool createEventMode = true,
+        WwiseImportStorageMode initialStorage = WwiseImportStorageMode.Embedded,
+        string dialogTitle = null)
+    {
+        this.createEventMode = createEventMode;
+        InitializeComponent();
+
+        if (!string.IsNullOrEmpty(dialogTitle))
+            Title = dialogTitle;
+
+        if (!createEventMode)
+        {
+            SubtitleText.Text = "Import a WAV (encoded natively for LE2/LE3 Vorbis) or pre-encoded WEM audio file.";
+            EventSection.Visibility = Visibility.Collapsed;
+        }
+
+        AfcNameBox.Text = string.IsNullOrWhiteSpace(defaultBankName) ? "CustomAudio" : defaultBankName;
+
+        var buses = new List<WwiseBusOption> { new(0, "(None / Inherit Master Audio Bus)") };
+        if (busOptions != null) buses.AddRange(busOptions);
+        BusComboBox.ItemsSource = buses;
+        BusComboBox.SelectedIndex = 0;
+
+        foreach (ComboBoxItem item in StorageModeBox.Items)
+        {
+            string tag = item.Tag as string;
+            if ((initialStorage == WwiseImportStorageMode.Embedded && tag == "Embedded") ||
+                (initialStorage == WwiseImportStorageMode.AfcStream && tag == "AfcStream") ||
+                (initialStorage == WwiseImportStorageMode.PccStream && tag == "PccStream"))
+            {
+                StorageModeBox.SelectedItem = item;
+                break;
+            }
+        }
+        UpdateAfcVisibility();
+        UpdateHashPreview();
+    }
+
+    private void Browse_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Select WAV or WEM audio file",
+            Filter = "Audio files (*.wav;*.wem)|*.wav;*.wem|WAV files (*.wav)|*.wav|Wwise WEM files (*.wem)|*.wem|All files (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        FilePathBox.Text = dlg.FileName;
+        bool isWem = Path.GetExtension(dlg.FileName).Equals(".wem", StringComparison.OrdinalIgnoreCase);
+        SampleRateBox.IsEnabled = !isWem;
+
+        if (createEventMode && string.IsNullOrWhiteSpace(EventNameBox.Text))
+        {
+            string baseName = Path.GetFileNameWithoutExtension(dlg.FileName).Replace(' ', '_').Replace('.', '_');
+            EventNameBox.Text = baseName.StartsWith("Play_", StringComparison.OrdinalIgnoreCase) ? baseName : $"Play_{baseName}";
+        }
+    }
+
+    private void StorageModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateAfcVisibility();
+
+    private void UpdateAfcVisibility()
+    {
+        if (AfcPanel == null) return;
+        AfcPanel.Visibility = StorageMode == WwiseImportStorageMode.AfcStream ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void EventNameBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateHashPreview();
+
+    private void UpdateHashPreview()
+    {
+        if (HashPreviewText == null) return;
+        string name = EventNameBox.Text?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            HashPreviewText.Text = "Enter an event name (e.g. Play_MyCustomMusic)";
+        }
+        else
+        {
+            uint hash = WwiseHelper.GetId(name);
+            HashPreviewText.Text = $"FNV-1 Event ID: {hash} (0x{hash:X8})";
+        }
+    }
+
+    private void Import_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(SelectedFilePath) || !File.Exists(SelectedFilePath))
+        {
+            MessageBox.Show(this, "Select an existing WAV or WEM file first.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (StorageMode == WwiseImportStorageMode.AfcStream && string.IsNullOrWhiteSpace(AfcName))
+        {
+            MessageBox.Show(this, "Enter an AFC filename for external streaming audio.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (createEventMode && string.IsNullOrWhiteSpace(EventName))
+        {
+            MessageBox.Show(this, "Enter an Event name.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        DialogResult = true;
+    }
+}

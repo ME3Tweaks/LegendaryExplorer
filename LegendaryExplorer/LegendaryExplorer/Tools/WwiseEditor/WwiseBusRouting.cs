@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using LegendaryExplorerCore.Sound.Wwise;
 using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
@@ -6,9 +7,9 @@ using ME3Tweaks.Wwiser.Model.Hierarchy;
 namespace LegendaryExplorer.Tools.WwiseEditor
 {
     /// <summary>
-    /// Resolves, for each "node" HIRC object (ActorMixer, Sound, RandomSequenceContainer, SwitchContainer,
-    /// LayerContainer), which bus ultimately plays it - either its own override, or one it inherits from the
-    /// nearest ancestor (walking up via DirectParentId) that sets one.
+    /// Resolves, for each hierarchy HIRC object (ActorMixer, Sound, RandSeqContainer, SwitchContainer,
+    /// LayerContainer, MusicTrack, MusicSegment, MusicRandomSequence, MusicSwitch, Bus, AuxiliaryBus),
+    /// which bus ultimately plays it — either its own override, or one inherited from the nearest ancestor.
     /// </summary>
     public sealed class WwiseBusRouting
     {
@@ -28,18 +29,13 @@ namespace LegendaryExplorer.Tools.WwiseEditor
 
         public static WwiseBusRouting FromBank(WwiseBank bank)
         {
-            if (bank?.HIRC == null)
-            {
-                return Empty;
-            }
+            if (bank?.HIRC == null) return Empty;
 
             var nodes = new Dictionary<uint, NodeInfo>();
             foreach (HircItemContainer item in bank.HIRC.Items)
             {
                 if (item.Item is not IAkIdentifiable identifiable)
-                {
                     continue;
-                }
 
                 var info = new NodeInfo { ID = identifiable.Id };
 
@@ -48,22 +44,14 @@ namespace LegendaryExplorer.Tools.WwiseEditor
                     info.OverrideBusId = hasNode.NodeBaseParameters.OverrideBusId;
                     info.DirectParentId = hasNode.NodeBaseParameters.DirectParentId;
                 }
-
-                switch (item.Item)
+                else if (item.Item is Bus bus)
                 {
-                    case ActorMixer actorMixer:
-                        info.Children.AddRange(actorMixer.Children);
-                        break;
-                    case RandSeqContainer randSeq:
-                        info.Children.AddRange(randSeq.Children);
-                        break;
-                    case SwitchContainer switchContainer:
-                        info.Children.AddRange(switchContainer.Children);
-                        break;
-                    case LayerContainer layerContainer:
-                        info.Children.AddRange(layerContainer.Children);
-                        break;
+                    info.OverrideBusId = bus.OverrideBusId;
                 }
+
+                var children = WwiseBankOperations.GetChildrenList(item.Item);
+                if (children != null)
+                    info.Children.AddRange(children);
 
                 nodes[info.ID] = info;
             }
@@ -71,12 +59,6 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             return new WwiseBusRouting(nodes);
         }
 
-        /// <summary>
-        /// Resolves the bus that ultimately plays the given node: its own override if set, otherwise the nearest
-        /// ancestor's override, walking up via DirectParentId.
-        /// </summary>
-        /// <returns>The resolved bus ID (0 if nothing overrides - implicitly the Master Bus, or the node/its
-        /// ancestry isn't known), and whether it's this node's own override rather than an inherited one.</returns>
         public (uint busId, bool isOwnOverride) ResolveBus(uint nodeId)
         {
             var visited = new HashSet<uint>();
@@ -85,9 +67,7 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             while (Nodes.TryGetValue(currentId, out NodeInfo node) && visited.Add(currentId))
             {
                 if (node.OverrideBusId != 0)
-                {
                     return (node.OverrideBusId, isOwn);
-                }
 
                 isOwn = false;
                 currentId = node.DirectParentId;

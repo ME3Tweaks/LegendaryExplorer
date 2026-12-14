@@ -290,7 +290,6 @@
 		<Compile Update="Tools\PathfindingEditor\ValidationPanel.xaml.cs">
 			<DependentUpon>ValidationPanel.xaml</DependentUpon>
 		</Compile>
-		<Compile Update="Tools\WwiseEditor\WwiseGraphEditor.cs" />
 		<Compile Update="UserControls\ExportLoaderControls\InterpDataTimeline\Timeline.xaml.cs">
 			<DependentUpon>Timeline.xaml</DependentUpon>
 		</Compile>

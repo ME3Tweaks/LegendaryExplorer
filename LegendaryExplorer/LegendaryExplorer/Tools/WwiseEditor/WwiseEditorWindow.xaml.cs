@@ -1,1097 +1,2256 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Drawing;
-using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
+using FontAwesome5;
+using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
-using LegendaryExplorer.Misc.ExperimentsTools;
-using LegendaryExplorer.Tools.PackageEditor;
-using LegendaryExplorer.ToolsetDev.MemoryAnalyzer;
-using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI;
+using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI.Interfaces;
+using LegendaryExplorer.Tools.PackageEditor;
+using LegendaryExplorer.Tools.Soundplorer;
+using LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel;
 using LegendaryExplorer.UserControls.SharedToolControls;
-using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.Unreal;
-using LegendaryExplorerCore.Unreal.BinaryConverters;
-using Microsoft.AppCenter.Analytics;
-using Microsoft.Win32;
-using Newtonsoft.Json;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
+using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Sound.Wwise;
+using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
+using ME3Tweaks.Wwiser;
+using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
-using Piccolo;
-using Piccolo.Event;
-using Piccolo.Nodes;
-using Action = System.Action;
-using Brushes = System.Drawing.Brushes;
-using Color = System.Drawing.Color;
-using Image = System.Drawing.Image;
-using Path = System.IO.Path;
+using Microsoft.Win32;
+using Nodify;
+using Nodify.Interactivity;
+using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
+using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
+using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
 
-namespace LegendaryExplorer.Tools.WwiseEditor
+namespace LegendaryExplorer.Tools.WwiseEditor;
+
+public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 {
-    /// <summary>
-    /// Interaction logic for WwiseEditorWPF.xaml
-    /// </summary>
-    public partial class WwiseEditorWindow : WPFBase, IRecents
+    private static readonly Brush ValidStatusBrush = FreezeBrush(Color.FromRgb(0x7B, 0xC4, 0x7F));
+    private static readonly Brush WarnStatusBrush = FreezeBrush(Color.FromRgb(0xE7, 0xB6, 0x5B));
+    private static readonly Brush ErrorStatusBrush = FreezeBrush(Color.FromRgb(0xE0, 0x70, 0x5F));
+
+    private static SolidColorBrush FreezeBrush(Color c)
     {
-        private struct SaveData
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private sealed class PackageWwiseIndex
+    {
+        public static readonly PackageWwiseIndex Empty = new();
+        public Dictionary<uint, ExportEntry> StreamExportsById { get; init; } = [];
+        public Dictionary<uint, List<ExportEntry>> EventExportsById { get; init; } = [];
+        public HashSet<uint> PackageStreamIds { get; init; } = [];
+        public HashSet<uint> PackageEventIds { get; init; } = [];
+        public List<(ExportEntry Export, uint Id, string Storage)> StreamRows { get; init; } = [];
+    }
+
+    private sealed class BankViewSnapshot
+    {
+        public WwiseBusRouting Routing { get; init; }
+        public List<WwiseValidationIssue> Issues { get; init; }
+        public List<WwiseTreeItem> Tree { get; init; }
+        public List<WwiseHircListRow> FlatHirc { get; init; }
+        public List<WwiseMediaEntry> EmbeddedMedia { get; init; }
+        public List<WwiseStreamListEntry> PackageStreams { get; init; }
+        public List<WwiseGraphNode> GraphNodes { get; init; }
+        public List<WwiseGraphConnection> GraphConnections { get; init; }
+    }
+
+    private readonly WwiseBankEditorState editorState = new();
+    private WwiseNameResolver nameResolver = new();
+    private PackageWwiseIndex packageIndex = PackageWwiseIndex.Empty;
+    private readonly Dictionary<string, Point> savedNodePositions = new();
+    private WwiseBusRouting busRouting = WwiseBusRouting.Empty;
+    private List<WwiseBankListItem> allBanks = [];
+    private int loadGeneration;
+
+    private string fileQueuedForLoad;
+    private ExportEntry exportQueuedForFocusing;
+    private readonly int uIndexQueuedForFocusing;
+
+    private bool suppressingSelectionSync;
+    private bool suppressingBankSwitch;
+    private uint? selectedHircId;
+    private ExportEntry selectedExportNode;
+    private Point lastGraphRightClickPos;
+
+    // Inline Audio Player state
+    private readonly DispatcherTimer audioTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private SoundpanelAudioPlayer audioPlayer;
+    private Stream currentAudioStream;
+    private bool isDraggingSeek;
+    private bool isPlaying;
+    private bool isPaused;
+    private uint? currentAudioSourceId;
+    private string currentAudioLabel;
+
+    public WwiseEditorWindow() : base("Wwise Bank Editor")
+    {
+        WwisePalette.PrewarmIconCache();
+        DataContext = this;
+        StatusText = "Open an LE2/LE3 package file to edit WwiseBanks.";
+        LoadCommands();
+        InitializeComponent();
+
+        ConfigureGraphGestures();
+        RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName => LoadFile(fileName));
+
+        editorState.StateChanged += EditorState_StateChanged;
+        SelectedGraphNodes.CollectionChanged += SelectedGraphNodes_CollectionChanged;
+        audioTimer.Tick += AudioTimer_Tick;
+    }
+
+    public WwiseEditorWindow(ExportEntry exportToLoad) : this()
+    {
+        fileQueuedForLoad = exportToLoad.FileRef.FilePath;
+        exportQueuedForFocusing = exportToLoad;
+    }
+
+    public WwiseEditorWindow(string filePath, int uIndex = 0) : this()
+    {
+        fileQueuedForLoad = filePath;
+        uIndexQueuedForFocusing = uIndex;
+    }
+
+    #region Collections & Bindable Properties
+
+    public ObservableCollectionExtended<WwiseBankListItem> FilteredBanks { get; } = [];
+    public ObservableCollectionExtended<WwiseTreeItem> HierarchyTree { get; } = [];
+    public ObservableCollectionExtended<WwiseHircListRow> FlatHircItems { get; } = [];
+    public ObservableCollectionExtended<WwiseMediaEntry> EmbeddedMedia { get; } = [];
+    public ObservableCollectionExtended<WwiseStreamListEntry> PackageStreams { get; } = [];
+    public ObservableCollectionExtended<WwiseValidationIssue> ValidationIssues { get; } = [];
+
+    public ObservableCollectionExtended<WwiseGraphNode> GraphNodes { get; } = [];
+    public ObservableCollection<WwiseGraphNode> SelectedGraphNodes { get; } = [];
+    public ObservableCollectionExtended<WwiseGraphConnection> GraphConnections { get; } = [];
+
+    private WwiseBankListItem _selectedBankItem;
+    public WwiseBankListItem SelectedBankItem
+    {
+        get => _selectedBankItem;
+        set
         {
-            public uint ID;
-            public float X;
-            public float Y;
-        }
-        private readonly WwiseGraphEditor graphEditor;
-        public WwiseEditorWindow() : base("Wwise Editor")
-        {
-            DataContext = this;
-            StatusText = "Select package file to load";
-            LoadCommands();
-            InitializeComponent();
-
-            RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName=>LoadFile(fileName));
-
-            graphEditor = (WwiseGraphEditor)GraphHost.Child;
-            graphEditor.BackColor = GraphEditorBackColor;
-
-            AutoSaveView_MenuItem.IsChecked = Misc.AppSettings.Settings.WwiseGraphEditor_AutoSaveView;
-
-            soundPanel.SoundPanel_TabsControl.SelectedIndex = 1;
-            soundPanel.HIRCObjectSelected += SoundPanel_HIRCObjectSelected;
-        }
-
-        public WwiseEditorWindow(ExportEntry exportToLoad) : this()
-        {
-            FileQueuedForLoad = exportToLoad.FileRef.FilePath;
-            ExportQueuedForFocusing = exportToLoad;
-        }
-
-        public WwiseEditorWindow(string filePath, int uIndex = 0) : this()
-        {
-            FileQueuedForLoad = filePath;
-            ExportQueuedForFocusing = null;
-            UIndexQueuedForFocusing = uIndex;
-        }
-
-        public ObservableCollectionExtended<ExportEntry> WwiseBankExports { get; } = new();
-        public ObservableCollectionExtended<WwiseHircObjNode> CurrentObjects { get; } = new();
-        public ObservableCollectionExtended<WwiseBusTreeEntry> BusHierarchy { get; } = new();
-        public ObservableCollectionExtended<WwiseEventLookup> KnownEvents { get; } = new();
-
-        private List<SaveData> SavedPositions;
-
-        private string FileQueuedForLoad;
-        private ExportEntry ExportQueuedForFocusing;
-        private readonly int UIndexQueuedForFocusing;
-        private static readonly Color GraphEditorBackColor = Color.FromArgb(167, 167, 167);
-        public string CurrentFile;
-        public string JSONpath;
-
-        private ExportEntry _currentExport;
-        public ExportEntry CurrentExport
-        {
-            get => _currentExport;
-            set
+            if (ReferenceEquals(_selectedBankItem, value)) return;
+            if (!suppressingBankSwitch && !ConfirmDiscardOrApplyDirtyBank())
             {
-                if (AutoSaveView_MenuItem.IsChecked)
-                {
-                    SaveView();
-                }
-                if (SetProperty(ref _currentExport, value))
-                {
-                    LoadBank(value, true);
-                }
-            }
-        }
-
-        private WwiseHircObjNode _selectedNode;
-        public WwiseHircObjNode SelectedNode
-        {
-            get => _selectedNode;
-            private set
-            {
-                if (value != _selectedNode && _selectedNode != null)
-                {
-                    _selectedNode.IsSelected = false;
-                }
-                if (SetProperty(ref _selectedNode, value) && value != null)
-                {
-                    value.IsSelected = true;
-                    if (panToSelection)
-                    {
-                        graphEditor.Camera.AnimateViewToCenterBounds(value.GlobalFullBounds, false, 100);
-                    }
-
-                    if (!(value is WExport))
-                    {
-                        int index = CurrentWwiseBank.Bank?.HIRC?.Items.FindIndex(item => item.Item.Id == value.ID) ?? -1;
-                        soundPanel.HIRC_ListBox.SelectedIndex = index;
-                        binaryInterpreter.TrySelectHIRCItem(index);
-                    }
-                }
-            }
-        }
-
-        private WwiseBank CurrentWwiseBank;
-
-        /// <summary>
-        /// Whether to draw extra edges in the graph showing the actor-mixer hierarchy (which node routes its
-        /// audio through which child), in addition to the normal Event/Action/Sound flow edges.
-        /// </summary>
-        private bool ShowBusRoutingHierarchy;
-
-        private void ShowBusRoutingHierarchy_Click(object sender, RoutedEventArgs e)
-        {
-            ShowBusRoutingHierarchy = ShowBusRoutingHierarchy_MenuItem.IsChecked;
-            if (CurrentWwiseBank != null)
-            {
-                RefreshView();
-            }
-        }
-
-        private void LoadAdditionalWwiseNames_Click(object sender, RoutedEventArgs e)
-        {
-            MessageBoxResult source = MessageBox.Show(this,
-                "Select Yes to scan a package file, or No to load a text file containing one Wwise name per line.",
-                "Load Additional Wwise Names", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            if (source == MessageBoxResult.Cancel)
-            {
+                OnPropertyChanged();
                 return;
             }
-
-            OpenFileDialog dialog = new()
+            if (SetProperty(ref _selectedBankItem, value))
             {
-                Filter = source == MessageBoxResult.Yes
-                    ? GameFileFilters.ME3ME2SaveFileFilter
-                    : "Text files|*.txt|All files|*.*",
-                CustomPlaces = AppDirectories.GameCustomPlaces,
-                Title = source == MessageBoxResult.Yes
-                    ? "Select package to scan for Wwise names"
-                    : "Select text file containing Wwise names"
-            };
-            if (dialog.ShowDialog() != true)
-            {
-                return;
-            }
-
-            try
-            {
-                List<string> names = source == MessageBoxResult.Yes
-                    ? ReadPackageNames(dialog.FileName)
-                    : File.ReadLines(dialog.FileName).ToList();
-                int added = graphEditor.AddSupplementalNames(names);
-
-                // Rebuild the visible bank so newly resolved names are reflected in node comments, event-action
-                // titles, and output labels. The resolver itself remains alive across bank/package switches.
-                if (CurrentExport != null)
-                {
-                    RefreshView();
-                }
-
-                MessageBox.Show(this,
-                    $"Loaded {added:N0} new Wwise name{(added == 1 ? "" : "s")} into the current tool session.",
-                    "Wwise Names Loaded", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, $"Unable to load Wwise names:\n{ex.Message}",
-                    "Load Additional Wwise Names", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!suppressingBankSwitch)
+                    _ = LoadSelectedBankAsync(value?.Export);
             }
         }
+    }
 
-        private static List<string> ReadPackageNames(string filePath)
+    private string _statusText;
+    public string StatusText
+    {
+        get => _statusText;
+        set => SetProperty(ref _statusText, value);
+    }
+
+    private bool _showBusRoutingEdges;
+    public bool ShowBusRoutingEdges
+    {
+        get => _showBusRoutingEdges;
+        set
         {
-            using IMEPackage package = MEPackageHandler.OpenMEPackage(filePath);
-            return GetPackageNames(package).ToList();
+            if (SetProperty(ref _showBusRoutingEdges, value) && editorState.IsLoaded)
+                RebuildGraph();
+        }
+    }
+
+    private bool _showPackageExportsInGraph = true;
+    public bool ShowPackageExportsInGraph
+    {
+        get => _showPackageExportsInGraph;
+        set
+        {
+            if (SetProperty(ref _showPackageExportsInGraph, value) && editorState.IsLoaded)
+                RebuildGraph();
+        }
+    }
+
+    public bool IsBankLoaded => editorState.IsLoaded;
+    public bool CanEditCurrentBank => editorState.IsLoaded && !editorState.IsReadOnly;
+    public bool IsBankDirty => editorState.IsDirty;
+    public bool ShowReadOnlyBanner => editorState.BankExport != null && editorState.IsReadOnly;
+    public string ReadOnlyBannerText => editorState.ReadOnlyReason ?? "Read-only bank.";
+
+    public IEnumerable<string> UndoDescriptions => editorState.UndoDescriptions;
+    public IEnumerable<string> RedoDescriptions => editorState.RedoDescriptions;
+
+    private string _validationSummary = "Valid";
+    public string ValidationSummary
+    {
+        get => _validationSummary;
+        set => SetProperty(ref _validationSummary, value);
+    }
+
+    private Brush _validationBrush = ValidStatusBrush;
+    public Brush ValidationBrush
+    {
+        get => _validationBrush;
+        set => SetProperty(ref _validationBrush, value);
+    }
+
+    // Audio preview properties
+    private string _nowPlayingText = "No audio loaded";
+    public string NowPlayingText
+    {
+        get => _nowPlayingText;
+        set => SetProperty(ref _nowPlayingText, value);
+    }
+
+    private double _audioDuration;
+    public double AudioDuration
+    {
+        get => _audioDuration;
+        set => SetProperty(ref _audioDuration, value);
+    }
+
+    private double _audioPosition;
+    public double AudioPosition
+    {
+        get => _audioPosition;
+        set => SetProperty(ref _audioPosition, value);
+    }
+
+    private float _audioVolume = 0.7f;
+    public float AudioVolume
+    {
+        get => _audioVolume;
+        set => SetProperty(ref _audioVolume, value);
+    }
+
+    private bool _loopAudio;
+    public bool LoopAudio
+    {
+        get => _loopAudio;
+        set => SetProperty(ref _loopAudio, value);
+    }
+
+    private EFontAwesomeIcon _playPauseIcon = EFontAwesomeIcon.Solid_Play;
+    public EFontAwesomeIcon PlayPauseIcon
+    {
+        get => _playPauseIcon;
+        set => SetProperty(ref _playPauseIcon, value);
+    }
+
+    #endregion
+
+    #region Commands
+
+    public ICommand OpenCommand { get; private set; }
+    public ICommand SaveCommand { get; private set; }
+    public ICommand SaveAsCommand { get; private set; }
+    public ICommand UndoCommand { get; private set; }
+    public ICommand RedoCommand { get; private set; }
+    public ICommand GraphConnectCommand { get; private set; }
+    public ICommand GraphDisconnectConnectorCommand { get; private set; }
+    public ICommand GraphRemoveConnectionCommand { get; private set; }
+    public ICommand PlayNodeCommand { get; private set; }
+    public ICommand CloneNodeCommand { get; private set; }
+    public ICommand CloneSubtreeNodeCommand { get; private set; }
+    public ICommand DeleteNodeCommand { get; private set; }
+
+    private void LoadCommands()
+    {
+        OpenCommand = new GenericCommand(OpenFile);
+        SaveCommand = new GenericCommand(SavePackage, () => Pcc != null);
+        SaveAsCommand = new GenericCommand(SavePackageAs, () => Pcc != null);
+        UndoCommand = new RelayCommand(p => PerformUndo(p as int? ?? 1), _ => editorState.CanUndo);
+        RedoCommand = new RelayCommand(p => PerformRedo(p as int? ?? 1), _ => editorState.CanRedo);
+        GraphConnectCommand = new RelayCommand(HandleGraphConnect);
+        GraphDisconnectConnectorCommand = new RelayCommand(HandleGraphDisconnectConnector);
+        GraphRemoveConnectionCommand = new RelayCommand(HandleGraphRemoveConnection);
+        PlayNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode n && n.CanPlayAudio)
+                PlayMediaSource(n.PlayableSourceId, n.Title);
+        });
+        CloneNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode { IsExportNode: false } n)
+                CloneHirc(n.Id, false);
+        });
+        CloneSubtreeNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode { IsExportNode: false } n)
+                CloneHirc(n.Id, true);
+        });
+        DeleteNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode { IsExportNode: false } n)
+                DeleteHirc(n.Id);
+        });
+    }
+
+    private void ConfigureGraphGestures()
+    {
+        NodifyEditor.EnableCuttingLinePreview = true;
+        NodifyEditor.EnableDraggingContainersOptimizations = true;
+        NodifyEditor.EnableRenderingContainersOptimizations = true;
+        NodifyEditor.OptimizeRenderingMinimumContainers = 40;
+        NodifyEditor.OptimizeRenderingZoomOutPercent = 0.55;
+        Connector.EnableOptimizations = true;
+        var gestures = new EditorGestures();
+        gestures.Editor.Selection.Remove.Unbind();
+        gestures.Editor.Cutting.Value = new AnyGesture(
+            new Nodify.Interactivity.MouseGesture(MouseAction.LeftClick, ModifierKeys.Alt, ignoreModifierKeysOnRelease: true),
+            new Nodify.Interactivity.MouseGesture(MouseAction.LeftClick, ModifierKeys.Alt | ModifierKeys.Shift, ignoreModifierKeysOnRelease: true));
+        GraphCanvas.InputGestures = gestures;
+    }
+
+    #endregion
+
+    #region IWwiseInspectorHost Implementation
+
+    WwiserBank IWwiseInspectorHost.DraftBank => editorState.Draft;
+    IMEPackage IWwiseInspectorHost.Package => Pcc;
+    ExportEntry IWwiseInspectorHost.BankExport => editorState.BankExport;
+    WwiseNameResolver IWwiseInspectorHost.NameResolver => nameResolver;
+    WwiseBusRouting IWwiseInspectorHost.BusRouting => busRouting;
+    bool IWwiseInspectorHost.IsReadOnly => editorState.IsReadOnly;
+
+    public void CommitEdit(string description, Action<WwiserBank> edit)
+    {
+        if (!CanEditCurrentBank) return;
+        CaptureCurrentGraphPositions();
+        try
+        {
+            editorState.PerformEdit(description, edit);
+            StatusText = description;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Edit failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    public void SelectHircById(uint id)
+    {
+        selectedHircId = id;
+        selectedExportNode = null;
+        SyncSelectionAcrossViews();
+        RefreshInspector();
+    }
+
+    public void SetUserLabel(uint id, string label)
+    {
+        nameResolver.SetUserLabel(id, label);
+        RefreshAllViews(preserveGraphPositions: true);
+    }
+
+    public void OpenExportInPackageEditor(ExportEntry export)
+    {
+        if (export == null) return;
+        var pe = new PackageEditorWindow();
+        pe.Show();
+        pe.LoadFile(export.FileRef.FilePath, export.UIndex);
+        pe.Activate();
+    }
+
+    public void CreateActionForEvent(uint eventId)
+    {
+        if (!CanEditCurrentBank) return;
+        uint newActId = 0;
+        CommitEdit($"Add Play Action to Event {eventId}", b =>
+        {
+            newActId = WwiseBankFactory.GenerateUniqueId(b);
+            var act = WwiseBankFactory.CreateAction(newActId, ActionTypeValue.Play, 0,
+                WwiseActionScope.GameObject, b.BKHD.SoundBankId);
+            b.HIRC ??= new ME3Tweaks.Wwiser.Model.HierarchyChunk { Items = [] };
+            b.HIRC.Items.Add(act);
+            WwiseBankOperations.LinkEventToAction(b, eventId, newActId);
+        });
+        if (newActId != 0) SelectHircById(newActId);
+    }
+
+    public void CloneHirc(uint hircId, bool deepSubtree)
+    {
+        if (!CanEditCurrentBank) return;
+        uint focusId = 0;
+        CommitEdit(deepSubtree ? $"Clone Subtree ({hircId})" : $"Clone HIRC {hircId}", b =>
+        {
+            var clones = WwiseBankOperations.CloneItems(b, hircId, deepSubtree);
+            if (clones.Count > 0) focusId = clones.Last().Item.Id;
+        });
+        if (focusId != 0) SelectHircById(focusId);
+    }
+
+    public void DeleteHirc(uint hircId)
+    {
+        if (!CanEditCurrentBank) return;
+        CommitEdit($"Delete HIRC {hircId}", b => WwiseBankOperations.DeleteItems(b, [hircId], cleanReferences: true));
+        if (selectedHircId == hircId)
+        {
+            selectedHircId = null;
+            RefreshInspector();
+        }
+    }
+
+    public void CreateOrSyncUeEvent(uint eventId, string suggestedName)
+    {
+        if (Pcc == null || editorState.BankExport == null || !WwisePackageSync.IsSupportedGame(Pcc.Game)) return;
+
+        string name = suggestedName;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            var dlg = new PromptDialog("Enter the Unreal Engine WwiseEvent export name (matching the FNV-1 hash name):",
+                "Create UE WwiseEvent", $"Play_Custom_{eventId}");
+            dlg.Owner = this;
+            if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ResponseText)) return;
+            name = dlg.ResponseText.Trim();
         }
 
-        private static IEnumerable<string> GetPackageNames(IMEPackage package)
+        try
         {
-            return package.Names
-                .Concat(package.Exports.Select(entry => entry.ObjectName.Instanced))
-                .Concat(package.Imports.Select(entry => entry.ObjectName.Instanced));
+            var streamIds = WwisePackageSync.CollectReachableStreamIds(editorState.Draft, eventId);
+            var streamById = BuildPackageStreamMap();
+            var linkedStreams = streamIds.Where(streamById.ContainsKey).Select(id => streamById[id]).ToList();
+            float? duration = WwisePackageSync.EstimateEventDurationSeconds(editorState.Draft, eventId, streamById);
+
+            var exp = WwisePackageSync.CreateOrUpdateWwiseEventExport(Pcc, editorState.BankExport, name, eventId, linkedStreams, duration);
+            nameResolver.SetUserLabel(eventId, exp.ObjectName.Instanced);
+            nameResolver.SetPackageNames(GetPackageNames(Pcc));
+            packageIndex = BuildPackageWwiseIndex(Pcc);
+            StatusText = $"Synced UE WwiseEvent #{exp.UIndex} ({exp.ObjectName.Instanced}).";
+            RefreshAllViews(preserveGraphPositions: true);
         }
-
-        private void RefreshKnownEvents()
+        catch (Exception ex)
         {
-            var events = new List<WwiseEventLookup>();
-            foreach (WEvent eventNode in CurrentObjects.OfType<WEvent>())
-            {
-                if (graphEditor.NameResolver.TryResolve(eventNode.ID, out string resolvedName))
-                {
-                    events.Add(new WwiseEventLookup(resolvedName, new[] { eventNode.ID }));
-                }
-            }
-
-            KnownEvents.ReplaceAll(events
-                .GroupBy(eventLookup => eventLookup.Name, System.StringComparer.OrdinalIgnoreCase)
-                .Select(group => new WwiseEventLookup(group.Key, group.SelectMany(eventLookup => eventLookup.IDs)))
-                .OrderBy(eventLookup => eventLookup.Name, System.StringComparer.OrdinalIgnoreCase));
-            KnownEvents_ComboBox.SelectedIndex = -1;
+            MessageBox.Show(this, $"Failed to sync UE WwiseEvent:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
 
-        private void KnownEvents_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    public async void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1)
+    {
+        if (!CanEditCurrentBank) return;
+        var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
+            createEventMode: false, initialStorage: WwiseImportStorageMode.Embedded,
+            dialogTitle: "Import Audio & Assign to Source")
+        { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+        await ExecuteAudioImportAsync(dlg, assignToHircId: hircId, musicTrackSourceIndex: musicTrackSourceIndex);
+    }
+
+    #endregion
+
+    #region Package & Bank Lifecycle
+
+    private void WwiseEditorWPF_OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(fileQueuedForLoad))
         {
-            if (e.AddedItems.Count == 0 || e.AddedItems[0] is not WwiseEventLookup selectedEvent)
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(() =>
             {
-                return;
-            }
-
-            WwiseHircObjNode node = CurrentObjects.OfType<WEvent>()
-                .FirstOrDefault(eventNode => selectedEvent.Matches(eventNode.ID));
-            node ??= CurrentObjects.OfType<WExport>()
-                .FirstOrDefault(eventExport => eventExport.Export.ClassName == "WwiseEvent" &&
-                    (selectedEvent.Matches(eventExport.ID) ||
-                     selectedEvent.Matches(SharedMethods.CalculateFNV132Hash(eventExport.Export.ObjectName.Instanced))));
-            if (node == null)
-            {
-                return;
-            }
-
-            // Select first so the normal graph selection state and the sound panel stay in sync. Schedule the
-            // camera move after the selection handlers have run; those handlers can invalidate the camera's
-            // current view before the graph node is ready to be focused.
-            panToSelection = false;
-            SelectedNode = node;
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
-            {
-                if (!CurrentObjects.Contains(node))
-                {
-                    return;
-                }
-
-                RectangleF bounds = node.GlobalFullBounds;
-                bounds.Inflate(Math.Max(bounds.Width, 120), Math.Max(bounds.Height, 90));
-                graphEditor.Camera.AnimateViewToCenterBounds(bounds, true, 300);
+                int targetIdx = exportQueuedForFocusing?.UIndex ?? uIndexQueuedForFocusing;
+                LoadFile(fileQueuedForLoad, targetIdx);
+                fileQueuedForLoad = null;
+                exportQueuedForFocusing = null;
             }));
         }
+    }
 
-        public ICommand OpenCommand { get; set; }
-        public ICommand SaveCommand { get; set; }
-        public ICommand SaveAsCommand { get; set; }
-        public ICommand SaveImageCommand { get; set; }
-        public ICommand SaveViewCommand { get; set; }
-
-        private void LoadCommands()
+    private void WwiseEditorWPF_OnClosing(object sender, CancelEventArgs e)
+    {
+        if (!ConfirmDiscardOrApplyDirtyBank())
         {
-            OpenCommand = new GenericCommand(OpenFile);
-            SaveCommand = new GenericCommand(SavePackage, IsPackageLoaded);
-            SaveAsCommand = new GenericCommand(SavePackageAs, IsPackageLoaded);
-            SaveImageCommand = new GenericCommand(SaveImage, () => CurrentObjects.Any);
-            SaveViewCommand = new GenericCommand(() => SaveView(), () => CurrentObjects.Any);
+            e.Cancel = true;
+            return;
         }
+        StopAudioPlayback();
+        audioTimer.Stop();
+        UnLoadMEPackage();
+    }
 
-        private bool IsPackageLoaded() => Pcc != null;
-
-        private async void SavePackageAs()
+    private bool ConfirmDiscardOrApplyDirtyBank()
+    {
+        if (!editorState.IsDirty) return true;
+        var result = MessageBox.Show(this,
+            $"'{editorState.BankExport?.ObjectName.Instanced}' has uncommitted changes.\n\nApply changes to the package before continuing?",
+            "Uncommitted Bank Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (result == MessageBoxResult.Cancel) return false;
+        if (result == MessageBoxResult.Yes)
         {
-            string extension = Path.GetExtension(Pcc.FilePath);
-            SaveFileDialog d = new () { Filter = $"*{extension}|*{extension}" };
-            if (d.ShowDialog() == true)
-            {
-                await Pcc.SaveAsync(d.FileName);
-                MessageBox.Show(this, "Done.");
-            }
+            return TryApplyBank();
         }
+        return true;
+    }
 
-        private async void SavePackage()
+    private void OpenFile()
+    {
+        if (!ConfirmDiscardOrApplyDirtyBank()) return;
+        var d = new OpenFileDialog
         {
-            await Pcc.SaveAsync();
-        }
+            Filter = GameFileFilters.ME3ME2SaveFileFilter,
+            CustomPlaces = AppDirectories.GameCustomPlaces
+        };
+        if (d.ShowDialog(this) == true)
+            LoadFile(d.FileName);
+    }
 
-        private void OpenFile()
+    public void LoadFile(string path, int goToIndex = 0) => _ = LoadFileAsync(path, goToIndex);
+
+    private async Task LoadFileAsync(string path, int goToIndex = 0)
+    {
+        int gen = ++loadGeneration;
+        string fileName = Path.GetFileName(path);
+        IMEPackage openedPkg = null;
+
+        try
         {
-            OpenFileDialog d = new ()
+            StopAudioPlayback();
+            editorState.Unload();
+            savedNodePositions.Clear();
+            selectedHircId = null;
+            selectedExportNode = null;
+            packageIndex = PackageWwiseIndex.Empty;
+
+            SetBusy($"Opening {fileName}…");
+            StatusText = $"Loading {fileName}…";
+
+            bool showBus = ShowBusRoutingEdges;
+            bool showExports = ShowPackageExportsInGraph;
+            string search = HircSearchBox?.Text;
+            string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
+
+            var result = await Task.Run(() =>
             {
-                Filter = GameFileFilters.ME3ME2SaveFileFilter,
-                CustomPlaces = AppDirectories.GameCustomPlaces
-            };
-            if (d.ShowDialog() == true)
-            {
-#if !DEBUG
-                try
-                {
-#endif
+                var pkg = MEPackageHandler.OpenMEPackage(path);
+                openedPkg = pkg;
 
-                LoadFile(d.FileName);
-#if !DEBUG
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Unable to open file:\n" + ex.Message);
-                }
-#endif
-            }
-        }
+                var resolver = new WwiseNameResolver();
+                resolver.SetBusNames(WwiseBusNames.ForGame(pkg.Game));
+                resolver.SetPackageNames(GetPackageNames(pkg));
 
-        public void LoadFile(string s, int goToIndex = 0)
-        {
-            try
-            {
-                Properties_InterpreterWPF.UnloadExport();
-                binaryInterpreter.UnloadExport();
-                soundPanel.FreeAudioResources();
-                SelectedNode = null;
+                var banks = pkg.Exports
+                    .Where(e => e.ClassName == "WwiseBank" && !e.IsDefaultObject)
+                    .Select(e => new WwiseBankListItem(e))
+                    .ToList();
 
-                StatusBar_LeftMostText.Text =
-                    $"Loading {Path.GetFileName(s)} ({FileSize.FormatSize(new FileInfo(s).Length)})";
-                Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle, null);
-                LoadMEPackage(s);
-                CurrentFile = Path.GetFileName(s);
-                graphEditor.BusNames = WwiseBusNames.ForGame(Pcc.Game);
-                graphEditor.SetPackageNames(GetPackageNames(Pcc));
+                var index = BuildPackageWwiseIndex(pkg);
 
-                graphEditor.nodeLayer.RemoveAllChildren();
-                graphEditor.edgeLayer.RemoveAllChildren();
-                BusHierarchy.ClearEx();
-
-                WwiseBankExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "WwiseBank"));
-
-                if (WwiseBankExports.IsEmpty())
-                {
-                    UnLoadMEPackage();
-                    MessageBox.Show(this, "This file does not contain any WwiseBanks!");
-                    StatusText = "Select a package file to load";
-                    Title = "Wwise Editor";
-                    CurrentFile = null;
-                    soundPanelColumn.Width = GridLength.Auto;
-                    return;
-                }
-
-                StatusBar_LeftMostText.Text = Path.GetFileName(s);
-                Title = $"Wwise Editor - {s}";
-
-                RecentsController.AddRecent(s, false, Pcc?.Game);
-                RecentsController.SaveRecentList(true);
+                WwiseBankListItem toSelect = null;
                 if (goToIndex != 0)
+                    toSelect = banks.FirstOrDefault(b => b.UIndex == goToIndex);
+                toSelect ??= banks.FirstOrDefault();
+
+                WwiseBankEditorState.PreparedBankLoad prepared = null;
+                BankViewSnapshot snapshot = null;
+                if (toSelect != null)
                 {
-                    CurrentExport = WwiseBankExports.FirstOrDefault(x => x.UIndex == goToIndex);
-                    ExportQueuedForFocusing = CurrentExport;
-                }
-                else
-                {
-                    CurrentExport = null;
-                }
-
-                soundPanelColumn.Width = new GridLength(425);
-            }
-            catch (Exception e)
-            {
-                StatusBar_LeftMostText.Text = "Failed to load " + Path.GetFileName(s);
-                MessageBox.Show($"Error loading {Path.GetFileName(s)}:\n{e.Message}");
-                UnLoadMEPackage();
-                Title = "Wwise Editor";
-                CurrentFile = null;
-                soundPanelColumn.Width = GridLength.Auto;
-            }
-        }
-
-        public void LoadBank(ExportEntry export, bool fromFile = false)
-        {
-            if (export == null)
-            {
-                return;
-            }
-            graphEditor.Enabled = false;
-            graphEditor.UseWaitCursor = true;
-
-            CurrentWwiseBank = export.GetBinaryData<WwiseBank>();
-            SetupJSON(export);
-            Properties_InterpreterWPF.LoadExport(export);
-            binaryInterpreter.LoadExport(export);
-            soundPanel.LoadExport(export);
-
-            if (fromFile)
-            {
-                if (File.Exists(JSONpath))
-                {
-                    SavedPositions = JsonConvert.DeserializeObject<List<SaveData>>(File.ReadAllText(JSONpath));
-                }
-                else
-                {
-                    SavedPositions = new List<SaveData>();
-                }
-            }
-            try
-            {
-                GenerateGraph();
-            }
-            catch (Exception e) when (!App.IsDebug)
-            {
-                MessageBox.Show(this, $"Error loading WwiseBank:\n{e.Message}");
-            }
-            graphEditor.Enabled = true;
-            graphEditor.UseWaitCursor = false;
-        }
-
-        private void GenerateGraph()
-        {
-            graphEditor.nodeLayer.RemoveAllChildren();
-            graphEditor.edgeLayer.RemoveAllChildren();
-            graphEditor.BusRouting = WwiseBusRouting.FromBank(CurrentWwiseBank.Bank);
-            GetObjects(CurrentWwiseBank);
-            Layout();
-            foreach (var o in CurrentObjects)
-            {
-                o.MouseDown += Node_MouseDown;
-            }
-
-            if (SavedPositions.IsEmpty())
-            {
-                AutoLayout();
-            }
-
-            BuildBusHierarchy();
-            RefreshKnownEvents();
-        }
-
-        /// <summary>
-        /// Builds the bus parent/child tree from the bus HIRC items across every
-        /// WwiseBank export in the loaded package. Most buses are only defined once (often in a shared/init bank)
-        /// and merely referenced elsewhere, so a single bank's HIRC objects are rarely the full picture.
-        /// Names come from a loaded bus ID map (see <see cref="LoadBusNameMap(string)"/>); IDs without a known name
-        /// are labelled by their hex ID, since Wwise bus names aren't stored in cooked banks.
-        /// </summary>
-        private void BuildBusHierarchy()
-        {
-            var entriesByID = new Dictionary<uint, WwiseBusTreeEntry>();
-            foreach (ExportEntry bankExport in WwiseBankExports)
-            {
-                var bank = bankExport == CurrentExport ? CurrentWwiseBank : bankExport.GetBinaryData<WwiseBank>();
-                foreach (var bus in bank.Bank?.HIRC?.Items ?? [])
-                {
-                    if (bus.Type.Value is HircType.Bus or HircType.FeedbackBus or HircType.AuxiliaryBus)
+                    Dispatcher.BeginInvoke(() =>
                     {
-                        uint id = bus.Item.Id;
-                        entriesByID.TryAdd(id, new WwiseBusTreeEntry(bus, graphEditor.BusNames.GetValueOrDefault(id)));
-                    }
-                }
-            }
-
-            var roots = new List<WwiseBusTreeEntry>();
-            foreach (var entry in entriesByID.Values)
-            {
-                if (entry.ParentID != 0 && entriesByID.TryGetValue(entry.ParentID, out WwiseBusTreeEntry parentEntry))
-                {
-                    parentEntry.Children.Add(entry);
-                }
-                else
-                {
-                    roots.Add(entry);
-                }
-            }
-
-            BusHierarchy.ReplaceAll(roots.OrderBy(r => r.DisplayName));
-        }
-
-        private void BusHierarchy_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
-        {
-            if (e.NewValue is WwiseBusTreeEntry entry &&
-                CurrentObjects.FirstOrDefault(node => !(node is WExport) && node.ID == entry.ID) is { } nodeToSelect)
-            {
-                panToSelection = true;
-                SelectedNode = nodeToSelect;
-            }
-        }
-
-        private void GetObjects(WwiseBank bank)
-        {
-            var newObjs = new List<WwiseHircObjNode>();
-            CurrentObjects.Clear();
-            if (bank.Bank?.HIRC is null) return;
-            foreach (var hircItem in bank.Bank.HIRC.Items)
-            {
-                newObjs.Add(hircItem.Type.Value switch
-                {
-                    HircType.Event => new WEvent(hircItem.Item as Event, 0, 0, graphEditor),
-                    HircType.Action => new WEventAction(hircItem.Item as ME3Tweaks.Wwiser.Model.Hierarchy.Action, 0, 0, graphEditor),
-                    HircType.RandomSequenceContainer => new WRandomSequenceAction(hircItem.Item as RandSeqContainer, 0, 0, graphEditor),
-                    HircType.Sound => new WSoundSFXVoice(hircItem.Item as Sound, 0, 0, graphEditor),
-                    _ => new WGeneric(hircItem.Item, 0, 0, graphEditor, hircItem.Type.Value)
-                });
-            }
-
-            CurrentObjects.AddRange(newObjs);
-        }
-
-        public void Layout()
-        {
-            if (CurrentObjects != null && CurrentObjects.Any())
-            {
-                var wwiseEvents = new Dictionary<uint, List<ExportEntry>>();
-                var wwiseStreams = new Dictionary<uint, ExportEntry>();
-                foreach (ExportEntry exportEntry in Pcc.Exports)
-                {
-                    switch (exportEntry.ClassName)
-                    {
-                        case "WwiseEvent":
-                        {
-                            uint id = (exportEntry.GetProperty<IntProperty>("Id")?.Value ?? 0).ReinterpretAsUint();
-                            wwiseEvents.AddToListAt(id, exportEntry);
-                            // Wwise IDs are an FNV-1 hash of the lowercased object name. Also index by that hash so
-                            // references still resolve to a name when the export's "Id" property is missing or stale.
-                            uint nameHash = SharedMethods.CalculateFNV132Hash(exportEntry.ObjectName.Instanced);
-                            if (nameHash != id)
-                            {
-                                wwiseEvents.AddToListAt(nameHash, exportEntry);
-                            }
-                            break;
-                        }
-                        case "WwiseStream":
-                        {
-                            uint id = (exportEntry.GetProperty<IntProperty>("Id")?.Value ?? 0).ReinterpretAsUint();
-                            wwiseStreams.TryAdd(id, exportEntry);
-                            wwiseStreams.TryAdd(SharedMethods.CalculateFNV132Hash(exportEntry.ObjectName.Instanced), exportEntry);
-                            break;
-                        }
-                    }
-                }
-                var referencedExports = new Dictionary<uint, List<WExport>>();
-                foreach (var obj in CurrentObjects)
-                {
-                    graphEditor.AddNode(obj);
-                    switch (obj)
-                    {
-                        case WEvent wEvent:
-                        {
-                            if (!referencedExports.TryGetValue(wEvent.ID, out List<WExport> wExports))
-                            {
-                                if (!wwiseEvents.TryGetValue(wEvent.ID, out List<ExportEntry> wwiseEventExports))
-                                {
-                                    continue;
-                                }
-
-                                wExports = new List<WExport>();
-                                foreach (var wwiseEventExp in wwiseEventExports)
-                                {
-                                    var wExp = new WExport(wwiseEventExp, 0, 0, graphEditor);
-                                    wExports.Add(wExp);
-                                    referencedExports.AddToListAt(wEvent.ID, wExp);
-                                    graphEditor.AddNode(wExp);
-                                }
-                            }
-                            obj.Varlinks[0].Links.AddRange(wExports.Select(x => (uint)x.Export.UIndex));
-                            break;
-                        }
-                        case WSoundSFXVoice wSound:
-                        {
-                            if (!referencedExports.TryGetValue(wSound.SoundItem.BankSourceData.MediaInformation.SourceId, out List<WExport> wExports))
-                            {
-                                if (!wwiseStreams.TryGetValue(wSound.SoundItem.BankSourceData.MediaInformation.SourceId, out ExportEntry wwiseSoundExport))
-                                {
-                                    continue;
-                                }
-
-                                wExports = new List<WExport>();
-                                var wExp = new WExport(wwiseSoundExport, 0, 0, graphEditor);
-                                wExports.Add(wExp);
-                                referencedExports.AddToListAt(wSound.SoundItem.BankSourceData.MediaInformation.SourceId, wExp);
-                                graphEditor.AddNode(wExp);
-                            }
-                            obj.Varlinks[0].Links.Clear();
-                            obj.Varlinks[0].Links.AddRange(wExports.Select(x => (uint)x.Export.UIndex));
-                            break;
-                        }
-                    }
-                }
-                CurrentObjects.AddRange(referencedExports.Values.SelectMany(vals => vals));
-
-                if (ShowBusRoutingHierarchy)
-                {
-                    foreach (var obj in CurrentObjects)
-                    {
-                        if (obj is WExport || !graphEditor.BusRouting.Nodes.TryGetValue(obj.ID, out var nodeInfo) || nodeInfo.Children.Count == 0)
-                        {
-                            continue;
-                        }
-
-                        PPath linkBox = obj.CreateActionLinkBox();
-                        linkBox.Brush = new SolidBrush(Color.Black);
-                        linkBox.Pickable = false;
-                        obj.Outlinks.Add(new WwiseHircObjNode.OutputLink
-                        {
-                            Desc = "Bus Routing Children",
-                            Links = nodeInfo.Children.ToList(),
-                            Edges = new List<ActionEdge>(),
-                            node = linkBox
-                        });
-                    }
-                }
-
-                foreach (var obj in CurrentObjects)
-                {
-                    obj.CreateConnections(CurrentObjects);
-                }
-
-                foreach (WwiseHircObjNode obj in CurrentObjects)
-                {
-                    SaveData savedInfo = default;
-                    uint id = obj is WExport wExp ? wExp.Export.UIndex.ReinterpretAsUint() : obj.ID;
-                    if (SavedPositions.Any())
-                    {
-                        savedInfo = SavedPositions.FirstOrDefault(p => id == p.ID);
-                    }
-
-                    bool hasSavedPosition = savedInfo.ID == id;
-                    if (hasSavedPosition)
-                    {
-                        obj.Layout(savedInfo.X, savedInfo.Y);
-                    }
-                    else
-                    {
-                        obj.Layout();
-                    }
-                }
-
-                foreach (WwiseEdEdge edge in graphEditor.edgeLayer)
-                {
-                    WwiseGraphEditor.UpdateEdge(edge);
-                }
-            }
-        }
-
-        private void AutoLayout()
-        {
-            foreach (WwiseHircObjNode obj in CurrentObjects)
-            {
-                obj.SetOffset(0, 0); //remove existing positioning
-            }
-
-            const float HORIZONTAL_SPACING = 40;
-            const float VERTICAL_SPACING = 20;
-            const float VAR_SPACING = 10;
-            var visitedNodes = new HashSet<uint>();
-            var eventNodes = CurrentObjects.OfType<WEvent>().ToList();
-            WwiseHircObjNode firstNode = eventNodes.FirstOrDefault();
-            var varNodeLookup = CurrentObjects.OfType<WExport>().ToDictionary(obj => obj.Export.UIndex);
-            var opNodeLookup = CurrentObjects.OfType<WGeneric>().ToDictionary(obj => obj.ID);
-            var rootTree = new List<WwiseHircObjNode>();
-            //WEvents are natural root nodes. ALmost everything will proceed from one of these
-            foreach (WEvent eventNode in eventNodes)
-            {
-                LayoutTree(eventNode, 5 * VERTICAL_SPACING);
-            }
-
-            //Find WGenerics with no inputs. These will not have been reached from an WEvent
-            var orphanRoots = CurrentObjects.OfType<WGeneric>().Where(node => node.InputEdges.IsEmpty());
-            foreach (WGeneric orphan in orphanRoots)
-            {
-                if (!visitedNodes.Contains(orphan.ID))
-                {
-                    LayoutTree(orphan, VERTICAL_SPACING);
-                }
-            }
-
-            //It's possible that there are groups of otherwise unconnected WGenerics that form cycles.
-            //Might be possible to make a better heuristic for choosing a root than sequence order, but this situation is so rare it's not worth the effort
-            var cycleNodes = CurrentObjects.OfType<WGeneric>().Where(node => !visitedNodes.Contains(node.ID));
-            foreach (WGeneric cycleNode in cycleNodes)
-            {
-                LayoutTree(cycleNode, VERTICAL_SPACING);
-            }
-
-            if (firstNode != null) CurrentObjects.OffsetBy(0, -firstNode.OffsetY);
-
-            foreach (WwiseEdEdge edge in graphEditor.edgeLayer)
-                WwiseGraphEditor.UpdateEdge(edge);
-
-            void LayoutTree(WwiseHircObjNode WGeneric, float verticalSpacing)
-            {
-                if (firstNode == null) firstNode = WGeneric;
-                visitedNodes.Add(WGeneric.ID);
-                var subTree = LayoutSubTree(WGeneric);
-                float width = subTree.BoundingRect().Width + HORIZONTAL_SPACING;
-                //ignore nodes that are further to the right than this subtree is wide. This allows tighter spacing
-                float dy = rootTree.Where(node => node.GlobalFullBounds.Left < width).BoundingRect().Bottom;
-                if (dy > 0) dy += verticalSpacing;
-                subTree.OffsetBy(0, dy);
-                rootTree.AddRange(subTree);
-            }
-
-            List<WwiseHircObjNode> LayoutSubTree(WwiseHircObjNode root)
-            {
-                var tree = new List<WwiseHircObjNode>();
-                var vars = new List<WwiseHircObjNode>();
-                foreach (var varLink in root.Varlinks)
-                {
-                    float dx = varLink.node.GlobalFullBounds.X - WExport.RADIUS;
-                    float dy = root.GlobalFullHeight + VAR_SPACING;
-                    foreach (uint id in varLink.Links.Where(id => !visitedNodes.Contains(id)))
-                    {
-                        visitedNodes.Add(id);
-                        if (varNodeLookup.TryGetValue((int)id, out WExport WExport))
-                        {
-                            WExport.OffsetBy(dx, dy);
-                            dy += WExport.GlobalFullHeight + VAR_SPACING;
-                            vars.Add(WExport);
-                        }
-                        else if (opNodeLookup.TryGetValue(id, out WGeneric node))
-                        {
-                            node.OffsetBy(dx, dy);
-                            dy += node.GlobalFullHeight + VAR_SPACING;
-                            vars.Add(node);
-                        }
-                    }
-                }
-
-                var childTrees = new List<List<WwiseHircObjNode>>();
-                var children = root.Outlinks.SelectMany(link => link.Links).Where(id => !visitedNodes.Contains(id));
-                foreach (uint id in children)
-                {
-                    visitedNodes.Add(id);
-                    if (opNodeLookup.TryGetValue(id, out WGeneric node))
-                    {
-                        List<WwiseHircObjNode> subTree = LayoutSubTree(node);
-                        childTrees.Add(subTree);
-                    }
-                }
-
-                if (childTrees.Any())
-                {
-                    float dx = root.GlobalFullWidth + (HORIZONTAL_SPACING * (1 + childTrees.Count * 0.4f));
-                    foreach (List<WwiseHircObjNode> subTree in childTrees)
-                    {
-                        float subTreeWidth = subTree.BoundingRect().Width + HORIZONTAL_SPACING + dx;
-                        //ignore nodes that are further to the right than this subtree is wide. This allows tighter spacing
-                        float dy = tree.Where(node => node.GlobalFullBounds.Left < subTreeWidth).BoundingRect().Bottom;
-                        if (dy > 0) dy += VERTICAL_SPACING;
-                        subTree.OffsetBy(dx, dy);
-                        //TODO: fix this so it doesn't screw up some sequences. eg: BioD_ProEar_310BigFall.pcc
-                        /*float treeWidth = tree.BoundingRect().Width + HORIZONTAL_SPACING;
-                        //tighten spacing when this subtree is wider than existing tree. 
-                        dy -= subTree.Where(node => node.GlobalFullBounds.Left < treeWidth).BoundingRect().Top;
-                        if (dy < 0) dy += VERTICAL_SPACING;
-                        subTree.OffsetBy(0, dy);*/
-
-                        tree.AddRange(subTree);
-                    }
-
-                    //center the root on its children
-                    float centerOffset = tree.OfType<WGeneric>().BoundingRect().Height / 2 - root.GlobalFullHeight / 2;
-                    root.OffsetBy(0, centerOffset);
-                    vars.OffsetBy(0, centerOffset);
-                }
-
-                tree.AddRange(vars);
-                tree.Add(root);
-                return tree;
-            }
-        }
-
-        private void SoundPanel_HIRCObjectSelected(uint id)
-        {
-            if (CurrentObjects.Where(node => !(node is WExport)).FirstOrDefault(node => node.ID == id) is {} nodeToSelect)
-            {
-                panToSelection = true;
-                SelectedNode = nodeToSelect;
-            }
-        }
-
-        private bool panToSelection = true;
-        protected void Node_MouseDown(object sender, PInputEventArgs e)
-        {
-            if (sender is WwiseHircObjNode obj)
-            {
-                obj.posAtDragStart = obj.GlobalFullBounds;
-                if (e.Button == System.Windows.Forms.MouseButtons.Right)
-                {
-                    panToSelection = false;
-
-                    SelectedNode = obj;
-                    OpenNodeContextMenu(obj);
-                }
-                else if (!obj.IsSelected)
-                {
-                    panToSelection = false;
-                    SelectedNode = obj;
-                }
-            }
-        }
-
-        private bool AllowWindowRefocus = true;
-        public void OpenNodeContextMenu(WwiseHircObjNode obj)
-        {
-            if (FindResource("nodeContextMenu") is ContextMenu contextMenu)
-            {
-                bool showContextMenu = false;
-                if (contextMenu.GetChild("openInPackEdMenuItem") is MenuItem openInPackEdMenuItem)
-                {
-                    if (obj is WExport)
-                    {
-                        openInPackEdMenuItem.Visibility = Visibility.Visible;
-                        showContextMenu = true;
-                    }
-                    else
-                    {
-                        openInPackEdMenuItem.Visibility = Visibility.Collapsed;
-                    }
-                }
-
-                if (showContextMenu)
-                {
-                    contextMenu.IsOpen = true;
-                    graphEditor.DisableDragging();
-                }
-            }
-        }
-
-        private void ContextMenu_Closed(object sender, RoutedEventArgs e)
-        {
-            graphEditor.AllowDragging();
-            if (AllowWindowRefocus)
-            {
-                Focus(); //this will make window bindings work, as context menu is not part of the visual tree, and focus will be on there if the user clicked it.
-            }
-
-            AllowWindowRefocus = true;
-        }
-
-        private void OpenInPackageEditor_Clicked(object sender, RoutedEventArgs e)
-        {
-            if (SelectedNode is WExport wExport)
-            {
-                AllowWindowRefocus = false; //prevents flicker effect when windows try to focus and then package editor activates
-                var p = new PackageEditorWindow();
-                p.Show();
-                p.LoadFile(wExport.Export.FileRef.FilePath, wExport.Export.UIndex);
-                p.Activate(); //bring to front
-            }
-        }
-
-        public void RefreshView()
-        {
-            //saveView(false);
-            if (Pcc != null)
-            {
-                graphEditor.SetPackageNames(GetPackageNames(Pcc));
-            }
-            LoadBank(CurrentExport, false);
-            RefreshKnownEvents();
-        }
-
-        public override void HandleUpdate(List<PackageUpdate> updates)
-        {
-            if (Pcc == null)
-            {
-                return;
-            }
-
-            IEnumerable<PackageUpdate> relevantUpdates = updates.Where(update => update.Change.HasFlag(PackageChange.Export));
-            List<int> updatedExports = relevantUpdates.Select(x => x.Index).ToList();
-            if (CurrentExport != null && updatedExports.Contains(CurrentExport.UIndex))
-            {
-                if (CurrentExport.ClassName != "WwiseBank")
-                {
-                    CurrentExport = null;
-                    graphEditor.nodeLayer.RemoveAllChildren();
-                    graphEditor.edgeLayer.RemoveAllChildren();
-                    CurrentObjects.ClearEx();
-                    Properties_InterpreterWPF.UnloadExport();
-                }
-
-                RefreshView();
-                WwiseBankExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "WwiseBank"));
-                return;
-            }
-
-            bool refreshedBanks = false, refreshedView = false;
-            foreach (var uIndex in updatedExports)
-            {
-                if (Pcc.IsUExport(uIndex))
-                {
-                    string className = Pcc.GetUExport(uIndex).ClassName;
-
-                    if (!refreshedBanks && className == "WwiseBank")
-                    {
-                        WwiseBankExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "WwiseBank"));
-                        refreshedBanks = true;
-                    }
-
-                    if (!refreshedView && (className == "WwiseStream" || className == "WwiseEvent"))
-                    {
-                        RefreshView();
-                        refreshedView = true;
-                    }
-
-                    if (refreshedView && refreshedBanks)
-                    {
-                        break;
-                    }
-                }
-            }
-        }
-
-        private void WwiseEditorWPF_OnLoaded(object sender, RoutedEventArgs e)
-        {
-            if (!string.IsNullOrEmpty(FileQueuedForLoad))
-            {
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-                {
-                    //Wait for all children to finish loading
-                    LoadFile(FileQueuedForLoad);
-                    FileQueuedForLoad = null;
-
-                    if (ExportQueuedForFocusing is null && Pcc.IsUExport(UIndexQueuedForFocusing))
-                    {
-                        ExportQueuedForFocusing = Pcc.GetUExport(UIndexQueuedForFocusing);
-                    }
-
-                    if (WwiseBankExports.Contains(ExportQueuedForFocusing))
-                    {
-                        CurrentExport = ExportQueuedForFocusing;
-                    }
-                    ExportQueuedForFocusing = null;
-
-                    Activate();
-                }));
-            }
-        }
-
-        public static readonly string WwiseEditorDataFolder = Path.Combine(AppDirectories.AppDataFolder, "WwiseEditor");
-        public static readonly string OptionsPath = Path.Combine(WwiseEditorDataFolder, "WwiseEditorOptions.JSON");
-        public static readonly string ME3ViewsPath = Path.Combine(WwiseEditorDataFolder, "ME3Views");
-        public static readonly string ME2ViewsPath = Path.Combine(WwiseEditorDataFolder, "ME2Views");
-        public static readonly string LE3ViewsPath = Path.Combine(WwiseEditorDataFolder, "LE3Views");
-        public static readonly string LE2ViewsPath = Path.Combine(WwiseEditorDataFolder, "LE2Views");
-
-        private void SetupJSON(ExportEntry export)
-        {
-            string objectName = System.Text.RegularExpressions.Regex.Replace(export.ObjectName.Name, @"[<>:""/\\|?*]", "");
-
-            var bankID = BitConverter.ToUInt32(BitConverter.GetBytes(export.GetProperty<IntProperty>("Id")), 0);
-            string viewsPath = export.Game switch
-            {
-                MEGame.LE2 => LE2ViewsPath,
-                MEGame.LE3 => LE3ViewsPath,
-                MEGame.ME2 => ME2ViewsPath,
-                _ => ME3ViewsPath
-            };
-
-            JSONpath = Path.Combine(viewsPath, $"{CurrentFile}.#{export.UIndex}.{bankID:X8}.{objectName}.JSON");
-        }
-
-        private void SaveView(bool toFile = true)
-        {
-            if (CurrentObjects.Count == 0)
-                return;
-            SavedPositions = new List<SaveData>();
-            foreach (WwiseHircObjNode obj in CurrentObjects)
-            {
-                if (obj.Pickable)
-                {
-                    SavedPositions.Add(new SaveData
-                    {
-                        ID = obj is WExport wExp ? wExp.Export.UIndex.ReinterpretAsUint() : obj.ID,
-                        X = obj.X + obj.Offset.X,
-                        Y = obj.Y + obj.Offset.Y
+                        if (loadGeneration == gen)
+                            BusyText = $"Loading {toSelect.Name}…";
                     });
+                    prepared = WwiseBankEditorState.PrepareBank(toSelect.Export);
+                    if (prepared.Draft != null)
+                    {
+                        if (prepared.Draft.STID?.BankIdToFilename != null)
+                            resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
+
+                        snapshot = BuildBankViewSnapshot(prepared.Draft, pkg, resolver, index,
+                            showBus, showExports, null, search, cat);
+                    }
+                }
+
+                return (pkg, resolver, banks, index, toSelect, prepared, snapshot);
+            });
+
+            if (gen != loadGeneration)
+            {
+                openedPkg?.Dispose();
+                return;
+            }
+
+            RegisterPackage(result.pkg);
+            result.pkg.Dispose(); // release temporary background ref; `this` now owns the package reference
+            openedPkg = null;
+
+            nameResolver = result.resolver;
+            packageIndex = result.index;
+            allBanks = result.banks;
+            ApplyBankFilter();
+
+            Title = $"Wwise Bank Editor - {path}";
+            RecentsController.AddRecent(path, false, Pcc?.Game);
+            RecentsController.SaveRecentList(true);
+
+            suppressingBankSwitch = true;
+            SelectedBankItem = result.toSelect;
+            suppressingBankSwitch = false;
+
+            if (result.prepared != null)
+            {
+                editorState.ApplyPrepared(result.prepared, raiseStateChanged: false);
+                NotifyEditorStateProperties();
+                if (result.snapshot != null)
+                {
+                    ApplyBankViewSnapshot(result.prepared.Draft, result.snapshot);
+                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+                }
+                else
+                {
+                    ClearLoadedBankViews();
+                }
+            }
+            else
+            {
+                ClearLoadedBankViews();
+            }
+
+            if (allBanks.Count == 0)
+                StatusText = $"Loaded {fileName} (no WwiseBanks yet — click Bank → New WwiseBank to create one).";
+            else
+                StatusText = $"Loaded {fileName} ({allBanks.Count} WwiseBank{(allBanks.Count == 1 ? "" : "s")}).";
+        }
+        catch (Exception ex)
+        {
+            openedPkg?.Dispose();
+            if (gen == loadGeneration)
+            {
+                MessageBox.Show(this, $"Error loading {fileName}:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                UnLoadMEPackage();
+                Title = "Wwise Bank Editor";
+                StatusText = "Failed to load package.";
+            }
+        }
+        finally
+        {
+            if (gen == loadGeneration)
+                EndBusy();
+        }
+    }
+
+    private void RebuildBankList()
+    {
+        allBanks = Pcc?.Exports
+            .Where(e => e.ClassName == "WwiseBank" && !e.IsDefaultObject)
+            .Select(e => new WwiseBankListItem(e))
+            .ToList() ?? [];
+        ApplyBankFilter();
+    }
+
+    private void ApplyBankFilter()
+    {
+        string q = BankSearchBox?.Text?.Trim();
+        var filtered = string.IsNullOrEmpty(q)
+            ? allBanks
+            : allBanks.Where(b => b.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || b.UIndex.ToString().Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        FilteredBanks.ReplaceAll(filtered);
+    }
+
+    private void BankSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyBankFilter();
+
+    private async Task LoadSelectedBankAsync(ExportEntry export)
+    {
+        int gen = ++loadGeneration;
+        StopAudioPlayback();
+        savedNodePositions.Clear();
+        selectedHircId = null;
+        selectedExportNode = null;
+
+        if (export == null)
+        {
+            editorState.Unload();
+            return;
+        }
+
+        SetBusy($"Loading {export.ObjectName.Instanced}…");
+        try
+        {
+            var pkg = Pcc;
+            var resolver = nameResolver;
+            var index = packageIndex;
+            bool showBus = ShowBusRoutingEdges;
+            bool showExports = ShowPackageExportsInGraph;
+            string search = HircSearchBox?.Text;
+            string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
+
+            var (prepared, snapshot) = await Task.Run(() =>
+            {
+                var prep = WwiseBankEditorState.PrepareBank(export);
+                BankViewSnapshot snap = null;
+                if (prep.Draft != null)
+                {
+                    if (prep.Draft.STID?.BankIdToFilename != null)
+                        resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
+
+                    snap = BuildBankViewSnapshot(prep.Draft, pkg, resolver, index,
+                        showBus, showExports, null, search, cat);
+                }
+                return (prep, snap);
+            });
+
+            if (gen != loadGeneration) return;
+
+            editorState.ApplyPrepared(prepared, raiseStateChanged: false);
+            NotifyEditorStateProperties();
+
+            if (snapshot != null)
+            {
+                ApplyBankViewSnapshot(prepared.Draft, snapshot);
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+            }
+            else
+            {
+                ClearLoadedBankViews();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (gen == loadGeneration)
+            {
+                MessageBox.Show(this, $"Failed to load {export.ObjectName.Instanced}:\n{ex.Message}",
+                    Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        finally
+        {
+            if (gen == loadGeneration)
+                EndBusy();
+        }
+    }
+
+    private void NotifyEditorStateProperties()
+    {
+        OnPropertyChanged(nameof(IsBankLoaded));
+        OnPropertyChanged(nameof(CanEditCurrentBank));
+        OnPropertyChanged(nameof(IsBankDirty));
+        OnPropertyChanged(nameof(ShowReadOnlyBanner));
+        OnPropertyChanged(nameof(ReadOnlyBannerText));
+        OnPropertyChanged(nameof(UndoDescriptions));
+        OnPropertyChanged(nameof(RedoDescriptions));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void ClearLoadedBankViews()
+    {
+        HierarchyTree.Clear();
+        FlatHircItems.Clear();
+        EmbeddedMedia.Clear();
+        PackageStreams.Clear();
+        ValidationIssues.Clear();
+        GraphNodes.Clear();
+        GraphConnections.Clear();
+        InspectorHost.Content = null;
+    }
+
+    private void EditorState_StateChanged(object sender, EventArgs e)
+    {
+        NotifyEditorStateProperties();
+        if (editorState.IsLoaded)
+            RefreshAllViews(preserveGraphPositions: true);
+        else
+            ClearLoadedBankViews();
+    }
+
+    private async void SavePackage()
+    {
+        if (Pcc == null) return;
+        if (editorState.IsDirty && !TryApplyBank()) return;
+        await Pcc.SaveAsync();
+        StatusText = $"Saved package {Path.GetFileName(Pcc.FilePath)}.";
+        foreach (var b in allBanks) b.RefreshModified();
+    }
+
+    private async void SavePackageAs()
+    {
+        if (Pcc == null) return;
+        if (editorState.IsDirty && !TryApplyBank()) return;
+        string ext = Path.GetExtension(Pcc.FilePath);
+        var dlg = new SaveFileDialog { Filter = $"*{ext}|*{ext}" };
+        if (dlg.ShowDialog(this) == true)
+        {
+            await Pcc.SaveAsync(dlg.FileName);
+            StatusText = $"Saved package as {Path.GetFileName(dlg.FileName)}.";
+            foreach (var b in allBanks) b.RefreshModified();
+        }
+    }
+
+    public override void HandleUpdate(List<PackageUpdate> updates)
+    {
+        // Keep bank dirty highlights fresh when package changes externally
+        foreach (var b in allBanks) b.RefreshModified();
+    }
+
+    #endregion
+
+    #region Refresh & Synchronization
+
+    private static PackageWwiseIndex BuildPackageWwiseIndex(IMEPackage package)
+    {
+        if (package == null) return PackageWwiseIndex.Empty;
+
+        var streams = new Dictionary<uint, ExportEntry>();
+        var events = new Dictionary<uint, List<ExportEntry>>();
+        var streamIds = new HashSet<uint>();
+        var eventIds = new HashSet<uint>();
+        var streamRows = new List<(ExportEntry Export, uint Id, string Storage)>();
+
+        foreach (var exp in package.Exports)
+        {
+            if (exp.IsDefaultObject) continue;
+            if (exp.ClassName == "WwiseStream")
+            {
+                uint sid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                string fn = exp.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+                string storage = string.IsNullOrEmpty(fn) ? "PCC" : $"{fn}.afc";
+                streamRows.Add((exp, sid, storage));
+                if (sid != 0)
+                {
+                    streams.TryAdd(sid, exp);
+                    streamIds.Add(sid);
+                }
+            }
+            else if (exp.ClassName == "WwiseEvent")
+            {
+                uint eid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                uint nh = WwiseHelper.GetId(exp.ObjectName.Instanced);
+                if (eid != 0)
+                {
+                    eventIds.Add(eid);
+                    if (!events.TryGetValue(eid, out var list)) events[eid] = list = [];
+                    list.Add(exp);
+                }
+                if (nh != 0)
+                {
+                    eventIds.Add(nh);
+                    if (nh != eid)
+                    {
+                        if (!events.TryGetValue(nh, out var list)) events[nh] = list = [];
+                        list.Add(exp);
+                    }
+                }
+            }
+        }
+
+        return new PackageWwiseIndex
+        {
+            StreamExportsById = streams,
+            EventExportsById = events,
+            PackageStreamIds = streamIds,
+            PackageEventIds = eventIds,
+            StreamRows = streamRows
+        };
+    }
+
+    private static BankViewSnapshot BuildBankViewSnapshot(
+        WwiserBank bank,
+        IMEPackage package,
+        WwiseNameResolver resolver,
+        PackageWwiseIndex pkgIndex,
+        bool showBusEdges,
+        bool showPackageExports,
+        IReadOnlyDictionary<string, Point> savedLocations,
+        string treeSearch,
+        string treeCategory)
+    {
+        var routing = WwiseBusRouting.FromBank(bank);
+
+        // Live validation skips full binary serialization dry-run (ApplyToPackage runs the full check)
+        var issues = WwiseBankOperations.Validate(bank, pkgIndex.PackageStreamIds, pkgIndex.PackageEventIds, runSerializationCheck: false);
+
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory);
+
+        var items = bank.HIRC?.Items ?? [];
+        var flat = new List<WwiseHircListRow>(items.Count);
+        var refCounts = new Dictionary<uint, int>();
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            var c = items[i];
+            var (label, brush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
+            flat.Add(new WwiseHircListRow
+            {
+                Index = i,
+                Id = c.Item.Id,
+                Type = c.Type.Value,
+                DisplayName = resolver.TryResolve(c.Item.Id, out string n) ? n : $"{label} {c.Item.Id}",
+                Summary = $"{label} · ID {c.Item.Id}",
+                AccentBrush = brush,
+                Icon = icon,
+                Container = c
+            });
+
+            foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
+            {
+                uint sid = src.MediaInformation.SourceId;
+                if (sid != 0) refCounts[sid] = refCounts.GetValueOrDefault(sid) + 1;
+            }
+        }
+
+        var mediaRows = new List<WwiseMediaEntry>(bank.EmbeddedFiles.Count);
+        foreach (var file in bank.EmbeddedFiles)
+        {
+            var info = WwiseMedia.GetAudioInfo(file.Data);
+            bool prefetch = WwiseMedia.IsPreload(file.Data);
+            string fmt = info != null
+                ? $"{info.CodecName} {info.SampleRate}Hz {info.Channels}ch{(prefetch ? " (Prefetch)" : "")}"
+                : "Raw WEM";
+            mediaRows.Add(new WwiseMediaEntry
+            {
+                Id = file.Id,
+                SizeBytes = file.Data.Length,
+                FormatSummary = fmt,
+                ReferenceCount = refCounts.GetValueOrDefault(file.Id),
+                IsPrefetch = prefetch,
+                Data = file.Data
+            });
+        }
+
+        var streamRows = new List<WwiseStreamListEntry>(pkgIndex.StreamRows.Count);
+        foreach (var (exp, sid, storage) in pkgIndex.StreamRows)
+        {
+            streamRows.Add(new WwiseStreamListEntry
+            {
+                Export = exp,
+                Id = sid,
+                Storage = storage,
+                ReferenceCount = refCounts.GetValueOrDefault(sid)
+            });
+        }
+
+        var (graphNodes, graphConns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, package, resolver, routing,
+            showBusEdges, showPackageExports,
+            savedLocations, issues,
+            pkgIndex.StreamExportsById, pkgIndex.EventExportsById);
+
+        return new BankViewSnapshot
+        {
+            Routing = routing,
+            Issues = issues,
+            Tree = tree,
+            FlatHirc = flat,
+            EmbeddedMedia = mediaRows,
+            PackageStreams = streamRows,
+            GraphNodes = graphNodes,
+            GraphConnections = graphConns
+        };
+    }
+
+    private void ApplyBankViewSnapshot(WwiserBank bank, BankViewSnapshot snap)
+    {
+        busRouting = snap.Routing;
+
+        ValidationIssues.ReplaceAll(snap.Issues);
+        int errs = snap.Issues.Count(i => i.Severity == WwiseValidationSeverity.Error);
+        int warns = snap.Issues.Count(i => i.Severity == WwiseValidationSeverity.Warning);
+        if (errs > 0)
+        {
+            ValidationSummary = $"{errs} Error{(errs == 1 ? "" : "s")}, {warns} Warn";
+            ValidationBrush = ErrorStatusBrush;
+        }
+        else if (warns > 0)
+        {
+            ValidationSummary = $"{warns} Warning{(warns == 1 ? "" : "s")}";
+            ValidationBrush = WarnStatusBrush;
+        }
+        else
+        {
+            ValidationSummary = "Valid";
+            ValidationBrush = ValidStatusBrush;
+        }
+
+        BkhdIdBox.Text = bank.BKHD.SoundBankId.ToString(CultureInfo.InvariantCulture);
+        BkhdVersionBox.Text = bank.BKHD.BankGeneratorVersion.ToString(CultureInfo.InvariantCulture);
+        BkhdLangBox.Text = bank.BKHD.LanguageIdStringHash.ToString(CultureInfo.InvariantCulture);
+        BkhdProjectIdBox.Text = bank.BKHD.ProjectId.ToString(CultureInfo.InvariantCulture);
+
+        HierarchyTree.ReplaceAll(snap.Tree);
+        FlatHircItems.ReplaceAll(snap.FlatHirc);
+        EmbeddedMedia.ReplaceAll(snap.EmbeddedMedia);
+        PackageStreams.ReplaceAll(snap.PackageStreams);
+
+        suppressingSelectionSync = true;
+        GraphNodes.ReplaceAll(snap.GraphNodes);
+        GraphConnections.ReplaceAll(snap.GraphConnections);
+        suppressingSelectionSync = false;
+
+        SyncSelectionAcrossViews();
+        RefreshInspector();
+    }
+
+    private void RefreshAllViews(bool preserveGraphPositions)
+    {
+        if (!editorState.IsLoaded) return;
+        if (preserveGraphPositions) CaptureCurrentGraphPositions();
+
+        string search = HircSearchBox?.Text;
+        string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
+        var snap = BuildBankViewSnapshot(editorState.Draft, Pcc, nameResolver, packageIndex,
+            ShowBusRoutingEdges, ShowPackageExportsInGraph,
+            preserveGraphPositions ? savedNodePositions : null, search, cat);
+
+        ApplyBankViewSnapshot(editorState.Draft, snap);
+    }
+
+    private void RebuildHierarchyTree()
+    {
+        if (!editorState.IsLoaded) return;
+        string search = HircSearchBox?.Text;
+        string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(editorState.Draft, nameResolver, search, cat);
+        HierarchyTree.ReplaceAll(tree);
+    }
+
+    private void RebuildGraph(bool preservePositions = true, IReadOnlyList<WwiseValidationIssue> issues = null)
+    {
+        if (!editorState.IsLoaded) return;
+        if (preservePositions) CaptureCurrentGraphPositions();
+
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            editorState.Draft, Pcc, nameResolver, busRouting,
+            ShowBusRoutingEdges, ShowPackageExportsInGraph,
+            preservePositions ? savedNodePositions : null,
+            issues ?? ValidationIssues.ToList(),
+            packageIndex.StreamExportsById, packageIndex.EventExportsById);
+
+        suppressingSelectionSync = true;
+        GraphNodes.ReplaceAll(nodes);
+        GraphConnections.ReplaceAll(conns);
+        suppressingSelectionSync = false;
+
+        SyncSelectionAcrossViews();
+    }
+
+    private void CaptureCurrentGraphPositions()
+    {
+        foreach (var n in GraphNodes)
+            savedNodePositions[n.NodeKey] = n.Location;
+    }
+
+    private void SyncSelectionAcrossViews()
+    {
+        if (suppressingSelectionSync) return;
+        suppressingSelectionSync = true;
+        try
+        {
+            // Sync graph selection
+            SelectedGraphNodes.Clear();
+            if (selectedHircId.HasValue)
+            {
+                var gNode = GraphNodes.FirstOrDefault(n => !n.IsExportNode && n.Id == selectedHircId.Value);
+                if (gNode != null) SelectedGraphNodes.Add(gNode);
+
+                var flatRow = FlatHircItems.FirstOrDefault(r => r.Id == selectedHircId.Value);
+                if (flatRow != null) FlatHircListBox.SelectedItem = flatRow;
+
+                SelectTreeNodeById(HierarchyTree, selectedHircId.Value);
+            }
+            else if (selectedExportNode != null)
+            {
+                var gNode = GraphNodes.FirstOrDefault(n => n.IsExportNode && n.Export == selectedExportNode);
+                if (gNode != null) SelectedGraphNodes.Add(gNode);
+            }
+        }
+        finally
+        {
+            suppressingSelectionSync = false;
+        }
+        UpdateConnectionHighlights();
+    }
+
+    private static bool SelectTreeNodeById(IEnumerable<WwiseTreeItem> items, uint targetId)
+    {
+        bool found = false;
+        foreach (var item in items)
+        {
+            bool childFound = SelectTreeNodeById(item.Children, targetId);
+            if (!found && item.HircId == targetId)
+            {
+                item.IsSelected = true;
+                found = true;
+            }
+            else if (childFound)
+            {
+                item.IsExpanded = true;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    private void RefreshInspector()
+    {
+        if (!editorState.IsLoaded)
+        {
+            InspectorHost.Content = null;
+            return;
+        }
+
+        if (selectedExportNode != null)
+        {
+            InspectorHost.Content = WwiseInspectorBuilder.BuildExportInspector(this, selectedExportNode);
+            return;
+        }
+
+        var container = selectedHircId.HasValue
+            ? WwiseBankOperations.FindItem(editorState.Draft, selectedHircId.Value)
+            : null;
+        InspectorHost.Content = WwiseInspectorBuilder.BuildInspector(this, container);
+    }
+
+    #endregion
+
+    #region Graph Interactions (Connect, Disconnect, Quick-Add, Frame, Layout)
+
+    private void SelectedGraphNodes_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (suppressingSelectionSync) return;
+        UpdateConnectionHighlights();
+
+        var first = SelectedGraphNodes.FirstOrDefault();
+        if (first == null) return;
+
+        if (first.IsExportNode)
+        {
+            selectedExportNode = first.Export;
+            selectedHircId = null;
+        }
+        else
+        {
+            selectedExportNode = null;
+            selectedHircId = first.Id;
+        }
+        RefreshInspector();
+    }
+
+    /// <summary>
+    /// Highlights all connections along the upstream &amp; downstream flow of the selected node(s)
+    /// and softly dims unrelated wires so dense bank graphs are immediately readable.
+    /// </summary>
+    private void UpdateConnectionHighlights()
+    {
+        if (GraphConnections.Count == 0) return;
+        if (SelectedGraphNodes.Count == 0)
+        {
+            foreach (var c in GraphConnections)
+            {
+                c.IsHighlighted = false;
+                c.Opacity = 1.0;
+            }
+            return;
+        }
+
+        var highlightedConns = new HashSet<WwiseGraphConnection>();
+        var outByNode = GraphConnections.ToLookup(c => c.From.Owner);
+        var inByNode = GraphConnections.ToLookup(c => c.To.Owner);
+
+        // Walk downstream (outputs -> targets) and upstream (inputs -> triggers/parents) from selected nodes
+        var fwdVisited = new HashSet<WwiseGraphNode>(SelectedGraphNodes);
+        var fwdQueue = new Queue<WwiseGraphNode>(SelectedGraphNodes);
+        while (fwdQueue.Count > 0)
+        {
+            var cur = fwdQueue.Dequeue();
+            foreach (var c in outByNode[cur])
+            {
+                highlightedConns.Add(c);
+                if (fwdVisited.Add(c.To.Owner))
+                    fwdQueue.Enqueue(c.To.Owner);
+            }
+        }
+
+        var bwdVisited = new HashSet<WwiseGraphNode>(SelectedGraphNodes);
+        var bwdQueue = new Queue<WwiseGraphNode>(SelectedGraphNodes);
+        while (bwdQueue.Count > 0)
+        {
+            var cur = bwdQueue.Dequeue();
+            foreach (var c in inByNode[cur])
+            {
+                highlightedConns.Add(c);
+                if (bwdVisited.Add(c.From.Owner))
+                    bwdQueue.Enqueue(c.From.Owner);
+            }
+        }
+
+        foreach (var c in GraphConnections)
+        {
+            bool hi = highlightedConns.Contains(c);
+            c.IsHighlighted = hi;
+            c.Opacity = hi ? 1.0 : 0.22;
+        }
+    }
+
+    private void HandleGraphConnect(object param)
+    {
+        if (!CanEditCurrentBank) return;
+        if (param is not ITuple { Length: 2 } pair || pair[0] is not WwiseGraphPin a || pair[1] is not WwiseGraphPin b)
+            return;
+        if (a.Owner == b.Owner || a.IsInput == b.IsInput) return;
+
+        var outPin = a.IsInput ? b : a;
+        var inPin = a.IsInput ? a : b;
+        if (outPin.Owner.IsExportNode || inPin.Owner.IsExportNode) return;
+
+        uint srcId = outPin.Owner.Id;
+        uint dstId = inPin.Owner.Id;
+
+        if (outPin.Kind == WwisePinKind.EventActionsOut && inPin.Kind == WwisePinKind.ActionIn)
+        {
+            CommitEdit($"Link Event {srcId} → Action {dstId}", bank => WwiseBankOperations.LinkEventToAction(bank, srcId, dstId));
+        }
+        else if (outPin.Kind == WwisePinKind.ActionTargetOut && inPin.Kind is WwisePinKind.NodeIn or WwisePinKind.BusIn)
+        {
+            CommitEdit($"Set Action {srcId} Target → {dstId}", bank =>
+            {
+                if (WwiseBankOperations.FindItem(bank, srcId)?.Item is Action act)
+                {
+                    act.TargetId = dstId;
+                    act.IsBus = inPin.Kind == WwisePinKind.BusIn;
+                }
+            });
+        }
+        else if (outPin.Kind == WwisePinKind.ChildrenOut && inPin.Kind == WwisePinKind.NodeIn)
+        {
+            CommitEdit($"Attach {dstId} under {srcId}", bank =>
+            {
+                if (!WwiseBankOperations.SetDirectParent(bank, dstId, srcId))
+                    StatusText = "Cannot attach: would create a hierarchy cycle.";
+            });
+        }
+        else if (outPin.Kind == WwisePinKind.BusOut && inPin.Kind == WwisePinKind.BusIn)
+        {
+            CommitEdit($"Route {srcId} → Bus {dstId}", bank =>
+            {
+                var srcItem = WwiseBankOperations.FindItem(bank, srcId)?.Item;
+                if (srcItem is IHasNode hasNode) hasNode.NodeBaseParameters.OverrideBusId = dstId;
+                else if (srcItem is Bus bus && srcId != dstId) bus.OverrideBusId = dstId;
+            });
+        }
+        else
+        {
+            StatusText = $"Cannot connect {outPin.Title} to {inPin.Title}.";
+        }
+    }
+
+    private void HandleGraphRemoveConnection(object param)
+    {
+        if (!CanEditCurrentBank || param is not WwiseGraphConnection conn) return;
+        if (conn.From.Owner.IsExportNode || conn.To.Owner.IsExportNode) return;
+
+        uint fromId = conn.From.Owner.Id;
+        uint toId = conn.To.Owner.Id;
+
+        switch (conn.Kind)
+        {
+            case WwiseConnectionKind.EventToAction:
+                CommitEdit($"Unlink Event {fromId} → Action {toId}", b => WwiseBankOperations.UnlinkEventFromAction(b, fromId, toId));
+                break;
+            case WwiseConnectionKind.ActionToTarget:
+                CommitEdit($"Clear Action {fromId} Target", b =>
+                {
+                    if (WwiseBankOperations.FindItem(b, fromId)?.Item is Action act && act.TargetId == toId)
+                        act.TargetId = 0;
+                });
+                break;
+            case WwiseConnectionKind.ParentToChild:
+                CommitEdit($"Detach {toId} from {fromId}", b => WwiseBankOperations.SetDirectParent(b, toId, 0));
+                break;
+            case WwiseConnectionKind.BusRoute:
+                CommitEdit($"Clear Bus Override on {fromId}", b =>
+                {
+                    var item = WwiseBankOperations.FindItem(b, fromId)?.Item;
+                    if (item is IHasNode hn) hn.NodeBaseParameters.OverrideBusId = 0;
+                    else if (item is Bus bus) bus.OverrideBusId = 0;
+                });
+                break;
+        }
+    }
+
+    private void HandleGraphDisconnectConnector(object param)
+    {
+        if (!CanEditCurrentBank || param is not WwiseGraphPin pin) return;
+        var toRemove = GraphConnections.Where(c => c.From == pin || c.To == pin).ToList();
+        foreach (var conn in toRemove)
+            HandleGraphRemoveConnection(conn);
+    }
+
+    private void GraphCanvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        // Only show canvas quick-add menu when right-clicking empty background (not a node or connection)
+        if (FindVisualAncestor<ItemContainer>(e.OriginalSource as DependencyObject) != null ||
+            FindVisualAncestor<BaseConnection>(e.OriginalSource as DependencyObject) != null)
+            return;
+
+        lastGraphRightClickPos = GraphCanvas.MouseLocation;
+        var menu = new ContextMenu();
+        var types = new (string Label, HircType Type)[]
+        {
+            ("Add Event", HircType.Event),
+            ("Add Play Action", HircType.Action),
+            ("Add Sound", HircType.Sound),
+            ("Add Random / Sequence Container", HircType.RandomSequenceContainer),
+            ("Add Switch Container", HircType.SwitchContainer),
+            ("Add Actor-Mixer", HircType.ActorMixer),
+            ("Add Blend / Layer Container", HircType.LayerContainer),
+            ("Add Music Track", HircType.MusicTrack),
+            ("Add Music Segment", HircType.MusicSegment),
+            ("Add Music Playlist Container", HircType.MusicRandomSequence),
+            ("Add Music Switch Container", HircType.MusicSwitch),
+            ("Add Audio Bus", HircType.Bus),
+            ("Add Auxiliary Bus", HircType.AuxiliaryBus),
+            ("Add Attenuation", HircType.Attenuation),
+            ("Add State", HircType.State),
+        };
+        foreach (var (label, type) in types)
+        {
+            var mi = new MenuItem { Header = label };
+            var captured = type;
+            mi.Click += (_, _) => AddNewHircItem(captured, lastGraphRightClickPos);
+            menu.Items.Add(mi);
+        }
+        menu.Items.Add(new Separator());
+        var importItem = new MenuItem { Header = "Import WAV as New Sound Event…" };
+        importItem.Click += QuickImportSoundEvent_Click;
+        menu.Items.Add(importItem);
+
+        menu.IsOpen = true;
+    }
+
+    private Dictionary<WwiseGraphNode, Size> MeasureGraphNodes()
+    {
+        var sizes = new Dictionary<WwiseGraphNode, Size>(GraphNodes.Count);
+        if (GraphCanvas == null || GraphNodes.Count == 0) return sizes;
+        GraphCanvas.UpdateLayout();
+        for (int i = 0; i < GraphNodes.Count; i++)
+        {
+            var node = GraphNodes[i];
+            if (GraphCanvas.ItemContainerGenerator.ContainerFromIndex(i) is ItemContainer container
+                && container.ActualWidth > 10 && container.ActualHeight > 10)
+            {
+                sizes[node] = new Size(container.ActualWidth, container.ActualHeight);
+            }
+            else
+            {
+                sizes[node] = WwiseGraphLayout.EstimateNodeSize(node);
+            }
+        }
+        return sizes;
+    }
+
+    private void FrameGraph()
+    {
+        if (GraphNodes.Count == 0) return;
+        var sizes = MeasureGraphNodes();
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        foreach (var n in GraphNodes)
+        {
+            var sz = sizes.TryGetValue(n, out var s) ? s : WwiseGraphLayout.EstimateNodeSize(n);
+            if (n.Location.X < minX) minX = n.Location.X;
+            if (n.Location.Y < minY) minY = n.Location.Y;
+            if (n.Location.X + sz.Width > maxX) maxX = n.Location.X + sz.Width;
+            if (n.Location.Y + sz.Height > maxY) maxY = n.Location.Y + sz.Height;
+        }
+        var area = new Rect(minX - 40, minY - 40, Math.Max(300, maxX - minX + 80), Math.Max(200, maxY - minY + 80));
+        GraphCanvas.FitToScreen(area);
+    }
+
+    private void FocusNodeInGraph(uint hircId)
+    {
+        var node = GraphNodes.FirstOrDefault(n => !n.IsExportNode && n.Id == hircId);
+        if (node == null) return;
+        GraphCanvas.BringIntoView(node.Location + new Vector(110, 50));
+    }
+
+    #endregion
+
+    #region Menu, Toolbar, Tree & List Handlers
+
+    private void PerformUndo(int count)
+    {
+        if (editorState.Undo(count))
+            StatusText = $"Undid {count} edit{(count == 1 ? "" : "s")}.";
+    }
+
+    private void PerformRedo(int count)
+    {
+        if (editorState.Redo(count))
+            StatusText = $"Redid {count} edit{(count == 1 ? "" : "s")}.";
+    }
+
+    private void AddHircMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: HircType type })
+            AddNewHircItem(type, null);
+    }
+
+    private void AddNewHircItem(HircType type, Point? graphPosition)
+    {
+        if (!CanEditCurrentBank) return;
+        uint newId = 0;
+        uint parentId = 0;
+
+        // If a container is currently selected and we're adding a child-capable node, parent it automatically!
+        if (selectedHircId.HasValue)
+        {
+            var sel = WwiseBankOperations.FindItem(editorState.Draft, selectedHircId.Value)?.Item;
+            if (sel != null && WwiseBankOperations.CanHaveChildren(sel) &&
+                type is HircType.Sound or HircType.RandomSequenceContainer or HircType.SwitchContainer
+                    or HircType.ActorMixer or HircType.LayerContainer or HircType.MusicTrack or HircType.MusicSegment)
+            {
+                parentId = sel.Id;
+            }
+        }
+
+        CommitEdit($"Add {type}", b =>
+        {
+            b.HIRC ??= new ME3Tweaks.Wwiser.Model.HierarchyChunk { Items = [] };
+            newId = WwiseBankFactory.GenerateUniqueId(b);
+            var item = WwiseBankFactory.CreateItem(type, newId, parentId);
+            b.HIRC.Items.Add(item);
+            if (parentId != 0)
+                WwiseBankOperations.AddChildToContainer(WwiseBankOperations.FindItem(b, parentId)?.Item, newId);
+        });
+
+        if (newId != 0)
+        {
+            if (graphPosition.HasValue)
+                savedNodePositions[$"HIRC:{newId}"] = graphPosition.Value;
+            RebuildGraph(preservePositions: true);
+            SelectHircById(newId);
+            FocusNodeInGraph(newId);
+        }
+    }
+
+    private void CloneSelected_Click(object sender, RoutedEventArgs e)
+    {
+        if (selectedHircId.HasValue) CloneHirc(selectedHircId.Value, false);
+    }
+
+    private void CloneSelectedSubtree_Click(object sender, RoutedEventArgs e)
+    {
+        if (selectedHircId.HasValue) CloneHirc(selectedHircId.Value, true);
+    }
+
+    private void DeleteSelected_Click(object sender, RoutedEventArgs e)
+    {
+        if (selectedHircId.HasValue) DeleteHirc(selectedHircId.Value);
+    }
+
+    private void FocusSelectedInGraph_Click(object sender, RoutedEventArgs e)
+    {
+        if (selectedHircId.HasValue) FocusNodeInGraph(selectedHircId.Value);
+    }
+
+    private void PlaySelectedHirc_Click(object sender, RoutedEventArgs e)
+    {
+        if (!selectedHircId.HasValue) return;
+        var item = WwiseBankOperations.FindItem(editorState.Draft, selectedHircId.Value)?.Item;
+        uint sid = item switch
+        {
+            Sound s => s.BankSourceData.MediaInformation.SourceId,
+            MusicTrack mt => mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0,
+            _ => 0
+        };
+        if (sid != 0) PlayMediaSource(sid, nameResolver.FormatId(selectedHircId.Value));
+    }
+
+    private void LayoutMode_Click(object sender, RoutedEventArgs e)
+    {
+        string mode = (sender as FrameworkElement)?.Tag as string ?? "Split";
+        switch (mode)
+        {
+            case "Tree":
+                BrowserColumn.Width = new GridLength(1, GridUnitType.Star);
+                BrowserSplitterColumn.Width = new GridLength(0);
+                GraphColumn.Width = new GridLength(0);
+                BrowserSplitter.Visibility = Visibility.Collapsed;
+                GraphBorder.Visibility = Visibility.Collapsed;
+                BrowserTabControl.Visibility = Visibility.Visible;
+                ModeTreeBtn.IsChecked = true;
+                break;
+            case "Graph":
+                BrowserColumn.Width = new GridLength(0);
+                BrowserSplitterColumn.Width = new GridLength(0);
+                GraphColumn.Width = new GridLength(1, GridUnitType.Star);
+                BrowserSplitter.Visibility = Visibility.Collapsed;
+                BrowserTabControl.Visibility = Visibility.Collapsed;
+                GraphBorder.Visibility = Visibility.Visible;
+                ModeGraphBtn.IsChecked = true;
+                break;
+            default:
+                BrowserColumn.Width = new GridLength(320);
+                BrowserSplitterColumn.Width = new GridLength(5);
+                GraphColumn.Width = new GridLength(1, GridUnitType.Star);
+                BrowserSplitter.Visibility = Visibility.Visible;
+                BrowserTabControl.Visibility = Visibility.Visible;
+                GraphBorder.Visibility = Visibility.Visible;
+                ModeSplitBtn.IsChecked = true;
+                break;
+        }
+    }
+
+    private void FrameGraph_Click(object sender, RoutedEventArgs e) => FrameGraph();
+
+    private void AutoLayout_Click(object sender, RoutedEventArgs e)
+    {
+        savedNodePositions.Clear();
+        var measured = MeasureGraphNodes();
+        WwiseGraphAndTreeBuilder.AutoLayout(GraphNodes, GraphConnections, measured);
+        CaptureCurrentGraphPositions();
+        FrameGraph();
+    }
+
+    private void ShowValidationTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (BrowserTabControl.Visibility != Visibility.Visible)
+            LayoutMode_Click(ModeSplitBtn, e);
+        BrowserTabControl.SelectedItem = ValidationTabItem;
+    }
+
+    private void ApplyBank_Click(object sender, RoutedEventArgs e) => TryApplyBank();
+
+    private bool TryApplyBank()
+    {
+        var issues = editorState.ApplyToPackage();
+        var errors = issues.Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(this,
+                "Cannot apply bank because validation found errors:\n\n" + string.Join("\n", errors.Select(e => "• " + e.Message)),
+                "Validation Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            BrowserTabControl.SelectedItem = ValidationTabItem;
+            return false;
+        }
+
+        foreach (var b in allBanks) b.RefreshModified();
+        StatusText = $"Applied changes to {editorState.BankExport.ObjectName.Instanced}. Press Ctrl+S to save the package.";
+        return true;
+    }
+
+    private void RevertBank_Click(object sender, RoutedEventArgs e)
+    {
+        if (!editorState.IsDirty) return;
+        if (MessageBox.Show(this, "Discard all uncommitted edits to this SoundBank?", "Revert SoundBank",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        {
+            editorState.Revert();
+            StatusText = "Reverted SoundBank to package state.";
+        }
+    }
+
+    private void NewBank_Click(object sender, RoutedEventArgs e)
+    {
+        if (Pcc == null || !WwisePackageSync.IsSupportedGame(Pcc.Game))
+        {
+            MessageBox.Show(this, "Creating new WwiseBanks is supported in LE2, LE3, and LMP packages.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (!ConfirmDiscardOrApplyDirtyBank()) return;
+
+        var dlg = new PromptDialog("Enter a name for the new LE2/LE3 WwiseBank export:", "New WwiseBank", "Wwise_Custom_Bank")
+        { Owner = this };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ResponseText)) return;
+
+        try
+        {
+            var exp = WwisePackageSync.CreateNewBankExport(Pcc, dlg.ResponseText.Trim());
+            RebuildBankList();
+            SelectedBankItem = allBanks.FirstOrDefault(b => b.UIndex == exp.UIndex);
+            StatusText = $"Created new WwiseBank #{exp.UIndex} ({exp.ObjectName.Instanced}).";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to create WwiseBank:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SyncAllPackageEvents_Click(object sender, RoutedEventArgs e)
+    {
+        if (Pcc == null || editorState.BankExport == null || !editorState.IsLoaded) return;
+        int updated = WwisePackageSync.SyncExistingEventExportsForBank(Pcc, editorState.BankExport, editorState.Draft);
+        StatusText = $"Synced {updated} paired UE WwiseEvent export{(updated == 1 ? "" : "s")}.";
+        RefreshAllViews(preserveGraphPositions: true);
+    }
+
+    private void FixSymmetry_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        int count = 0;
+        CommitEdit("Fix Parent/Child Symmetry", b => count = WwiseBankOperations.FixHierarchySymmetry(b));
+        StatusText = count > 0 ? $"Fixed {count} parent/child symmetry issue(s)." : "Hierarchy symmetry is already clean.";
+    }
+
+    private void FixMediaSizes_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        int count = 0;
+        CommitEdit("Fix Embedded Media Sizes", b => count = WwiseBankOperations.FixAllEmbeddedMediaSizes(b));
+        StatusText = count > 0 ? $"Updated {count} InMemoryMediaSize field(s)." : "All embedded media sizes already match.";
+    }
+
+    private void ExportRawBank_Click(object sender, RoutedEventArgs e)
+    {
+        if (!editorState.IsLoaded) return;
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Wwise SoundBank (*.bnk)|*.bnk",
+            FileName = $"{editorState.BankExport.ObjectName.Instanced}.bnk"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        using var fs = File.Create(dlg.FileName);
+        WwiseBankParser.Serialize(editorState.Draft, fs);
+        StatusText = $"Exported raw SoundBank to {Path.GetFileName(dlg.FileName)}.";
+    }
+
+    private void OpenBankInPackageEditor_Click(object sender, RoutedEventArgs e)
+    {
+        if (editorState.BankExport != null) OpenExportInPackageEditor(editorState.BankExport);
+    }
+
+    private void OpenBankInSoundplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if (editorState.BankExport == null) return;
+        var sp = new SoundplorerWPF(editorState.BankExport);
+        sp.Show();
+        sp.Activate();
+    }
+
+    private void LoadAdditionalWwiseNames_Click(object sender, RoutedEventArgs e)
+    {
+        var choice = MessageBox.Show(this,
+            "Select Yes to scan another package file for Wwise names, or No to load a text file (one name per line).",
+            "Load Additional Wwise Names", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (choice == MessageBoxResult.Cancel) return;
+
+        var dlg = new OpenFileDialog
+        {
+            Filter = choice == MessageBoxResult.Yes ? GameFileFilters.ME3ME2SaveFileFilter : "Text files (*.txt)|*.txt|All files (*.*)|*.*",
+            CustomPlaces = AppDirectories.GameCustomPlaces
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            IEnumerable<string> names;
+            if (choice == MessageBoxResult.Yes)
+            {
+                using var pkg = MEPackageHandler.OpenMEPackage(dlg.FileName);
+                names = GetPackageNames(pkg).ToList();
+            }
+            else
+            {
+                names = File.ReadLines(dlg.FileName);
+            }
+            int added = nameResolver.AddSupplementalNames(names);
+            RefreshAllViews(preserveGraphPositions: true);
+            StatusText = $"Loaded {added:N0} additional Wwise names.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to load names:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void HircFilter_Changed(object sender, EventArgs e) => RebuildHierarchyTree();
+
+    private void HierarchyTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (suppressingSelectionSync) return;
+        if (e.NewValue is WwiseTreeItem { HircId: uint id })
+        {
+            selectedHircId = id;
+            selectedExportNode = null;
+            SyncSelectionAcrossViews();
+            RefreshInspector();
+        }
+    }
+
+    private void TreeItem_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is TreeViewItem item) item.IsSelected = true;
+    }
+
+    private void FlatHircListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (suppressingSelectionSync) return;
+        if (FlatHircListBox.SelectedItem is WwiseHircListRow row)
+        {
+            selectedHircId = row.Id;
+            selectedExportNode = null;
+            SyncSelectionAcrossViews();
+            RefreshInspector();
+        }
+    }
+
+    private void MoveHircUp_Click(object sender, RoutedEventArgs e) => MoveSelectedFlatHirc(-1);
+    private void MoveHircDown_Click(object sender, RoutedEventArgs e) => MoveSelectedFlatHirc(1);
+
+    private void MoveSelectedFlatHirc(int delta)
+    {
+        if (!CanEditCurrentBank || FlatHircListBox.SelectedItem is not WwiseHircListRow row) return;
+        int idx = row.Index;
+        int next = idx + delta;
+        if (next < 0 || next >= (editorState.Draft.HIRC?.Items.Count ?? 0)) return;
+        CommitEdit($"Reorder HIRC #{idx} → #{next}", b =>
+        {
+            var items = b.HIRC.Items;
+            (items[idx], items[next]) = (items[next], items[idx]);
+        });
+    }
+
+    private void ValidationListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ValidationListBox.SelectedItem is WwiseValidationIssue { ObjectId: uint id })
+        {
+            SelectHircById(id);
+            FocusNodeInGraph(id);
+        }
+    }
+
+    private void BkhdField_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        var bkhd = editorState.Draft.BKHD;
+        if (uint.TryParse(BkhdIdBox.Text?.Trim(), out uint newId) && newId != bkhd.SoundBankId)
+            CommitEdit($"Change Bank ID → {newId}", b => b.BKHD.SoundBankId = newId);
+        if (uint.TryParse(BkhdLangBox.Text?.Trim(), out uint newLang) && newLang != bkhd.LanguageIdStringHash)
+            CommitEdit($"Change Bank Language Hash → {newLang}", b => b.BKHD.LanguageIdStringHash = newLang);
+        if (uint.TryParse(BkhdProjectIdBox.Text?.Trim(), out uint newProj) && newProj != bkhd.ProjectId)
+            CommitEdit($"Change Bank Project ID → {newProj}", b => b.BKHD.ProjectId = newProj);
+    }
+
+    #endregion
+
+    #region WAV / WEM Import, Export & Embedded Media Management
+
+    private async void QuickImportSoundEvent_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
+            createEventMode: true, initialStorage: WwiseImportStorageMode.Embedded,
+            dialogTitle: "Import WAV as New Sound Event")
+        { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+        await ExecuteAudioImportAsync(dlg, assignToHircId: null, musicTrackSourceIndex: -1);
+    }
+
+    private async void ImportEmbeddedWem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
+            createEventMode: false, initialStorage: WwiseImportStorageMode.Embedded,
+            dialogTitle: "Import WAV as Embedded WEM")
+        { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+        await ExecuteAudioImportAsync(dlg, assignToHircId: null, musicTrackSourceIndex: -1, createEventOverride: false);
+    }
+
+    private async void ImportStreamWav_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank) return;
+        var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
+            createEventMode: false, initialStorage: WwiseImportStorageMode.AfcStream,
+            dialogTitle: "Import WAV as Streaming WwiseStream")
+        { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+        await ExecuteAudioImportAsync(dlg, assignToHircId: null, musicTrackSourceIndex: -1, createEventOverride: false);
+    }
+
+    private async Task ExecuteAudioImportAsync(WwiseQuickImportDialog dlg, uint? assignToHircId, int musicTrackSourceIndex, bool? createEventOverride = null)
+    {
+        bool createEvent = createEventOverride ?? !assignToHircId.HasValue;
+        string path = dlg.SelectedFilePath;
+        int sampleRate = dlg.SampleRate;
+        var storage = dlg.StorageMode;
+        string afcName = dlg.AfcName;
+        string eventName = dlg.EventName;
+        uint busId = dlg.SelectedBusId;
+        bool createUeEvent = dlg.CreateUeEventExport;
+
+        try
+        {
+            IsBusy = true;
+            BusyText = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                ? "Loading WEM audio…"
+                : $"Encoding {Path.GetFileName(path)} to LE Vorbis ({sampleRate} Hz)…";
+
+            byte[] wemBytes = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                ? await File.ReadAllBytesAsync(path)
+                : await WwiseConversion.EncodeAsync(Pcc.Game == MEGame.LMP ? MEGame.LE3 : Pcc.Game, path, sampleRate);
+
+            uint mediaId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
+            ExportEntry createdStream = null;
+            StreamType.StreamTypeInner streamType;
+            uint inMemSize = 0;
+
+            if (storage == WwiseImportStorageMode.Embedded)
+            {
+                streamType = StreamType.StreamTypeInner.DataBnk;
+                inMemSize = (uint)wemBytes.Length;
+            }
+            else
+            {
+                streamType = StreamType.StreamTypeInner.Streaming;
+                string streamName = Path.GetFileNameWithoutExtension(path);
+                createdStream = WwisePackageSync.CreateWwiseStreamExport(Pcc, editorState.BankExport, streamName, mediaId, wemBytes,
+                    storage == WwiseImportStorageMode.AfcStream ? afcName : null);
+                nameResolver.SetPackageNames(GetPackageNames(Pcc));
+                packageIndex = BuildPackageWwiseIndex(Pcc);
+            }
+
+            uint focusId = 0;
+            if (assignToHircId.HasValue)
+            {
+                CommitEdit($"Import & assign audio to HIRC {assignToHircId.Value}", b =>
+                {
+                    if (storage == WwiseImportStorageMode.Embedded)
+                        WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
+
+                    var target = WwiseBankOperations.FindItem(b, assignToHircId.Value)?.Item;
+                    if (target is Sound snd)
+                    {
+                        snd.BankSourceData.StreamType.Value = streamType;
+                        snd.BankSourceData.MediaInformation.SourceId = mediaId;
+                        snd.BankSourceData.MediaInformation.InMemoryMediaSize = inMemSize;
+                    }
+                    else if (target is MusicTrack mt && musicTrackSourceIndex >= 0 && musicTrackSourceIndex < mt.Sources.Count)
+                    {
+                        uint oldSid = mt.Sources[musicTrackSourceIndex].MediaInformation.SourceId;
+                        mt.Sources[musicTrackSourceIndex].StreamType.Value = streamType;
+                        mt.Sources[musicTrackSourceIndex].MediaInformation.SourceId = mediaId;
+                        mt.Sources[musicTrackSourceIndex].MediaInformation.InMemoryMediaSize = inMemSize;
+                        foreach (var clip in mt.Playlist.Where(c => c.SourceId == oldSid))
+                        {
+                            clip.SourceId = mediaId;
+                            var info = WwiseMedia.GetAudioInfo(wemBytes);
+                            if (info != null) clip.SrcDuration = info.GetLength().TotalMilliseconds;
+                        }
+                    }
+                });
+                focusId = assignToHircId.Value;
+            }
+            else if (createEvent)
+            {
+                uint eventId = 0;
+                CommitEdit($"Import WAV & Create Event '{eventName}'", b =>
+                {
+                    if (storage == WwiseImportStorageMode.Embedded)
+                        WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
+
+                    var (evItem, _, _) = WwiseBankOperations.CreateSoundEventChain(b, eventName, mediaId, streamType, inMemSize, busId);
+                    eventId = evItem.Item.Id;
+                });
+
+                nameResolver.SetUserLabel(eventId, eventName);
+                if (createUeEvent)
+                {
+                    var info = WwiseMedia.GetAudioInfo(wemBytes);
+                    float? durSec = info != null ? (float)info.GetLength().TotalSeconds : null;
+                    WwisePackageSync.CreateOrUpdateWwiseEventExport(Pcc, editorState.BankExport, eventName, eventId,
+                        createdStream != null ? [createdStream] : [], durSec);
+                    nameResolver.SetPackageNames(GetPackageNames(Pcc));
+                    packageIndex = BuildPackageWwiseIndex(Pcc);
+                }
+                focusId = eventId;
+            }
+            else
+            {
+                if (storage == WwiseImportStorageMode.Embedded)
+                {
+                    CommitEdit($"Add Embedded WEM 0x{mediaId:X8}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes));
+                }
+                else
+                {
+                    RefreshAllViews(preserveGraphPositions: true);
                 }
             }
 
-            if (toFile)
+            if (focusId != 0)
             {
-                string outputFile = JsonConvert.SerializeObject(SavedPositions);
-                if (!Directory.Exists(Path.GetDirectoryName(JSONpath)))
-                    Directory.CreateDirectory(Path.GetDirectoryName(JSONpath));
-                File.WriteAllText(JSONpath, outputFile);
-                SavedPositions.Clear();
+                RefreshAllViews(preserveGraphPositions: true);
+                SelectHircById(focusId);
+                FocusNodeInGraph(focusId);
             }
+            StatusText = $"Imported {Path.GetFileName(path)} (Source 0x{mediaId:X8}).";
         }
-
-        private void SaveImage()
+        catch (Exception ex)
         {
-            if (CurrentObjects.Count == 0)
-                return;
-            string objectName = System.Text.RegularExpressions.Regex.Replace(CurrentExport.ObjectName.Instanced, @"[<>:""/\\|?*]", "");
-            SaveFileDialog d = new ()
-            {
-                Filter = "PNG Files (*.png)|*.png",
-                FileName = $"{CurrentFile}.{objectName}"
-            };
-            if (d.ShowDialog() == true)
-            {
-                PNode r = graphEditor.Root;
-                RectangleF rr = r.GlobalFullBounds;
-                PNode p = PPath.CreateRectangle(rr.X, rr.Y, rr.Width, rr.Height);
-                p.Brush = Brushes.White;
-                graphEditor.AddBack(p);
-                graphEditor.Camera.Visible = false;
-                Image image = graphEditor.Root.ToImage();
-                graphEditor.Camera.Visible = true;
-                image.Save(d.FileName, ImageFormat.Png);
-                graphEditor.backLayer.RemoveAllChildren();
-                MessageBox.Show(this, "Done.");
-            }
+            MessageBox.Show(this, $"Audio import failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
-
-        #region Busy
-
-        public override void SetBusy(string text = null)
-        {
-            Image graphImage = graphEditor.Camera.ToImage((int)graphEditor.Camera.GlobalFullWidth, (int)graphEditor.Camera.GlobalFullHeight, new SolidBrush(GraphEditorBackColor));
-            graphImageSub.Source = graphImage.ToBitmapImage();
-            graphImageSub.Width = graphGrid.ActualWidth;
-            graphImageSub.Height = graphGrid.ActualHeight;
-            graphImageSub.Visibility = Visibility.Visible;
-            GraphHost.Visibility = Visibility.Collapsed;
-            BusyText = text;
-            IsBusy = true;
-        }
-
-        public override void EndBusy()
+        finally
         {
             IsBusy = false;
-            GraphHost.Visibility = Visibility.Visible;
-            graphImageSub.Visibility = Visibility.Collapsed;
         }
-
-        #endregion
-
-        private string _statusText;
-        public string StatusText
-        {
-            get => _statusText;
-            set => SetProperty(ref _statusText, $"{CurrentFile} {value}");
-        }
-
-        private void WwiseEditorWPF_OnClosing(object sender, CancelEventArgs e)
-        {
-            if (e.Cancel)
-            {
-                return;
-            }
-            if (AutoSaveView_MenuItem.IsChecked)
-                SaveView();
-
-            Misc.AppSettings.Settings.WwiseGraphEditor_AutoSaveView = AutoSaveView_MenuItem.IsChecked;
-            soundPanel.HIRCObjectSelected -= SoundPanel_HIRCObjectSelected;
-            soundPanel.Dispose();
-            
-            foreach (var x in CurrentObjects)
-            {
-                x.MouseDown -= Node_MouseDown;
-                x.Dispose();
-            }
-
-            CurrentObjects.Clear();
-            graphEditor.Dispose();
-
-            RecentsController?.Dispose();
-        }
-
-        public void PropogateRecentsChange(string propogationSource, IEnumerable<RecentsControl.RecentItem> newRecents)
-        {
-            RecentsController.PropogateRecentsChange(false, newRecents);
-        }
-
-        public string Toolname => "WwiseEditor";
     }
+
+    private async void ReplaceSelectedWem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank || EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = $"Replace Embedded WEM {entry.IdHex}",
+            Filter = "Audio files (*.wav;*.wem)|*.wav;*.wem|WAV files (*.wav)|*.wav|WEM files (*.wem)|*.wem"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            IsBusy = true;
+            BusyText = $"Encoding replacement for {entry.IdHex}…";
+            int sr = WwiseMedia.GetAudioInfo(entry.Data)?.SampleRate is uint existingSr and > 0 ? (int)existingSr : 48000;
+            byte[] wemBytes = Path.GetExtension(dlg.FileName).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                ? await File.ReadAllBytesAsync(dlg.FileName)
+                : await WwiseConversion.EncodeAsync(Pcc.Game == MEGame.LMP ? MEGame.LE3 : Pcc.Game, dlg.FileName, sr);
+
+            CommitEdit($"Replace Embedded WEM {entry.IdHex}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, entry.Id, wemBytes));
+            StatusText = $"Replaced Embedded WEM {entry.IdHex} ({wemBytes.Length:N0} bytes).";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to replace WEM:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void ExportSelectedWem_Click(object sender, RoutedEventArgs e)
+    {
+        if (EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
+        var dlg = new SaveFileDialog
+        {
+            Filter = "PCM WAV (*.wav)|*.wav|Raw Wwise WEM (*.wem)|*.wem",
+            FileName = $"{editorState.BankExport.ObjectName.Instanced}_{entry.IdHex}.wav"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            if (Path.GetExtension(dlg.FileName).Equals(".wem", StringComparison.OrdinalIgnoreCase))
+                File.WriteAllBytes(dlg.FileName, entry.Data);
+            else
+                WwiseAudio.ExportWave(entry.Data, dlg.FileName);
+            StatusText = $"Exported {entry.IdHex} to {Path.GetFileName(dlg.FileName)}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Export failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void DeleteSelectedWem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank || EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
+        if (entry.ReferenceCount > 0 && MessageBox.Show(this,
+                $"Embedded WEM {entry.IdHex} is still referenced by {entry.ReferenceCount} HIRC object(s). Remove it anyway?",
+                "Remove Embedded WEM", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        CommitEdit($"Remove Embedded WEM {entry.IdHex}", b => WwiseBankOperations.RemoveEmbeddedWem(b, entry.Id));
+    }
+
+    private void PlayMediaRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: uint id })
+            PlayMediaSource(id, $"0x{id:X8}");
+    }
+
+    private void EmbeddedMediaListBox_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (EmbeddedMediaListBox.SelectedItem is WwiseMediaEntry entry)
+            PlayMediaSource(entry.Id, $"Embedded {entry.IdHex}");
+    }
+
+    private void PackageStreamsListBox_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (PackageStreamsListBox.SelectedItem is WwiseStreamListEntry entry)
+            PlayMediaSource(entry.Id, entry.Name);
+    }
+
+    #endregion
+
+    #region Inline Audio Preview Player
+
+    public void PlayMediaSource(uint sourceId, string label)
+    {
+        if (sourceId == 0) return;
+        byte[] rawMedia = ResolvePlayableMedia(sourceId, out string resolvedLabel);
+        if (rawMedia == null)
+        {
+            StatusText = $"Audio source 0x{sourceId:X8} could not be located in this bank or package.";
+            return;
+        }
+
+        try
+        {
+            StopAudioPlayback();
+            currentAudioStream = WwiseAudio.DecodeWave(rawMedia);
+            currentAudioSourceId = sourceId;
+            currentAudioLabel = string.IsNullOrEmpty(label) ? resolvedLabel : label;
+            NowPlayingText = currentAudioLabel;
+            StartAudioStream();
+        }
+        catch (Exception ex)
+        {
+            StopAudioPlayback();
+            StatusText = $"Playback error: {ex.Message}";
+        }
+    }
+
+    private byte[] ResolvePlayableMedia(uint sourceId, out string resolvedLabel)
+    {
+        var emb = editorState.Draft?.EmbeddedFiles.FirstOrDefault(f => f.Id == sourceId);
+        if (emb is { Data.Length: > 0 })
+        {
+            resolvedLabel = $"Embedded WEM 0x{sourceId:X8}";
+            return emb.Data;
+        }
+
+        if (Pcc != null)
+        {
+            var streamExp = WwisePackageSync.FindWwiseStreamExport(Pcc, sourceId);
+            if (streamExp != null)
+            {
+                resolvedLabel = streamExp.ObjectName.Instanced;
+                return streamExp.GetBinaryData<WwiseStream>().ReadRaw();
+            }
+        }
+
+        resolvedLabel = null;
+        return null;
+    }
+
+    private void StartAudioStream()
+    {
+        if (currentAudioStream == null) return;
+        currentAudioStream.Position = 0;
+        audioPlayer = new SoundpanelAudioPlayer(currentAudioStream, AudioVolume)
+        {
+            PlaybackStopType = SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedReachingEndOfFile
+        };
+        audioPlayer.PlaybackStopped += AudioPlayer_PlaybackStopped;
+        audioPlayer.PlaybackPaused += () => Dispatcher.BeginInvoke(new System.Action(() =>
+        {
+            isPlaying = false;
+            isPaused = true;
+            PlayPauseIcon = EFontAwesomeIcon.Solid_Play;
+        }));
+        audioPlayer.PlaybackResumed += () => Dispatcher.BeginInvoke(new System.Action(() =>
+        {
+            isPlaying = true;
+            isPaused = false;
+            PlayPauseIcon = EFontAwesomeIcon.Solid_Pause;
+        }));
+
+        AudioDuration = audioPlayer.GetLengthInSeconds();
+        AudioPosition = 0;
+        audioPlayer.Play(NAudio.Wave.PlaybackState.Stopped, AudioVolume);
+        audioTimer.Start();
+    }
+
+    private void AudioPlayer_PlaybackStopped()
+    {
+        Dispatcher.BeginInvoke(new System.Action(() =>
+        {
+            bool reachedEnd = audioPlayer?.PlaybackStopType == SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedReachingEndOfFile;
+            audioTimer.Stop();
+            isPlaying = false;
+            isPaused = false;
+            PlayPauseIcon = EFontAwesomeIcon.Solid_Play;
+            AudioPosition = 0;
+            audioPlayer = null;
+
+            if (reachedEnd && LoopAudio && currentAudioStream != null)
+            {
+                StartAudioStream();
+            }
+        }));
+    }
+
+    private void StopAudioPlayback()
+    {
+        audioTimer.Stop();
+        if (audioPlayer != null)
+        {
+            audioPlayer.PlaybackStopType = SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedByUser;
+            audioPlayer.Stop();
+            audioPlayer = null;
+        }
+        currentAudioStream?.Dispose();
+        currentAudioStream = null;
+        isPlaying = false;
+        isPaused = false;
+        AudioPosition = 0;
+        AudioDuration = 0;
+        PlayPauseIcon = EFontAwesomeIcon.Solid_Play;
+    }
+
+    private void AudioPlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (audioPlayer == null)
+        {
+            if (currentAudioSourceId.HasValue)
+                PlayMediaSource(currentAudioSourceId.Value, currentAudioLabel);
+            else
+                PlaySelectedHirc_Click(sender, e);
+            return;
+        }
+
+        if (isPlaying)
+            audioPlayer.Pause();
+        else if (isPaused)
+            audioPlayer.Play(NAudio.Wave.PlaybackState.Paused, AudioVolume);
+    }
+
+    private void AudioStop_Click(object sender, RoutedEventArgs e)
+    {
+        if (audioPlayer != null)
+        {
+            audioPlayer.PlaybackStopType = SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedByUser;
+            audioPlayer.Stop();
+        }
+    }
+
+    private void AudioVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        audioPlayer?.SetVolume(AudioVolume);
+    }
+
+    private void AudioSeekSlider_MouseDown(object sender, MouseButtonEventArgs e) => isDraggingSeek = true;
+
+    private void AudioSeekSlider_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        isDraggingSeek = false;
+        audioPlayer?.SetPosition(AudioSeekSlider.Value);
+    }
+
+    private void AudioTimer_Tick(object sender, EventArgs e)
+    {
+        if (audioPlayer != null && isPlaying && !isDraggingSeek)
+            AudioPosition = audioPlayer.GetPositionInSeconds();
+    }
+
+    #endregion
+
+    #region Drag-Drop, Keyboard Shortcuts & Helpers
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files &&
+            files[0].RepresentsPackageFilePath())
+        {
+            if (ConfirmDiscardOrApplyDirtyBank())
+                LoadFile(files[0]);
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is TextBox) return;
+
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None && IsBankLoaded)
+        {
+            FrameGraph();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None && IsBankLoaded)
+        {
+            AutoLayout_Click(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control && CanEditCurrentBank && selectedHircId.HasValue)
+        {
+            CloneHirc(selectedHircId.Value, false);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.D && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && CanEditCurrentBank && selectedHircId.HasValue)
+        {
+            CloneHirc(selectedHircId.Value, true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && CanEditCurrentBank && selectedHircId.HasValue)
+        {
+            DeleteHirc(selectedHircId.Value);
+            e.Handled = true;
+        }
+    }
+
+    private IReadOnlyList<WwiseBusOption> GetBusOptions()
+    {
+        var list = new List<WwiseBusOption>();
+        var seen = new HashSet<uint> { 0 };
+        foreach (var bus in editorState.Draft?.HIRC?.Items.Where(x => x.Item is Bus) ?? [])
+        {
+            if (seen.Add(bus.Item.Id))
+                list.Add(new WwiseBusOption(bus.Item.Id, $"[Bank] {nameResolver.FormatId(bus.Item.Id)}"));
+        }
+        foreach (var kv in nameResolver.BusNames.OrderBy(k => k.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            if (seen.Add(kv.Key))
+                list.Add(new WwiseBusOption(kv.Key, $"{kv.Value} ({kv.Key})"));
+        }
+        return list;
+    }
+
+    private Dictionary<uint, ExportEntry> BuildPackageStreamMap() =>
+        packageIndex.StreamExportsById.Count > 0 || Pcc == null
+            ? packageIndex.StreamExportsById
+            : (packageIndex = BuildPackageWwiseIndex(Pcc)).StreamExportsById;
+
+    private static IEnumerable<string> GetPackageNames(IMEPackage package) =>
+        package.Names
+            .Concat(package.Exports.Select(e => e.ObjectName.Instanced))
+            .Concat(package.Imports.Select(i => i.ObjectName.Instanced));
+
+    private static T FindVisualAncestor<T>(DependencyObject obj) where T : DependencyObject
+    {
+        while (obj != null)
+        {
+            if (obj is T match) return match;
+            obj = VisualTreeHelper.GetParent(obj);
+        }
+        return null;
+    }
+
+    public void PropogateRecentsChange(string propogationSource, IEnumerable<RecentsControl.RecentItem> newRecents)
+    {
+        RecentsController.PropogateRecentsChange(false, newRecents);
+    }
+
+    public string Toolname => "WwiseBankEditor";
+
+    #endregion
 }

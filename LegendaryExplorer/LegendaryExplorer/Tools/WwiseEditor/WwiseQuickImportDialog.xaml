@@ -1,0 +1,92 @@
+<Window x:Class="LegendaryExplorer.Tools.WwiseEditor.WwiseQuickImportDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="http://schemas.fontawesome.com/icons/"
+        Title="Import Audio into SoundBank" Width="540" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <StackPanel Margin="16">
+        <TextBlock x:Name="SubtitleText" Text="Encode a WAV file natively for LE2/LE3 Vorbis and wire it into the current SoundBank."
+                   Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+        <!-- Audio Source File -->
+        <TextBlock Text="Source WAV or WEM file" FontWeight="SemiBold" Margin="0,0,0,4" />
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="FilePathBox" IsReadOnly="True" VerticalContentAlignment="Center" />
+            <Button Grid.Column="1" Content="Browse…" Click="Browse_Click" Margin="6,0,0,0" Padding="12,5" />
+        </Grid>
+
+        <!-- Encoding & Storage -->
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Storage mode" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <ComboBox x:Name="StorageModeBox" SelectionChanged="StorageModeBox_SelectionChanged">
+                    <ComboBoxItem Content="Embedded WEM in Bank" Tag="Embedded" IsSelected="True" />
+                    <ComboBoxItem Content="External AFC WwiseStream" Tag="AfcStream" />
+                    <ComboBoxItem Content="PCC-Stored WwiseStream" Tag="PccStream" />
+                </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Encoding sample rate (Hz)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <ComboBox x:Name="SampleRateBox">
+                    <ComboBoxItem Content="24000 Hz (Dialogue)" Tag="24000" />
+                    <ComboBoxItem Content="32000 Hz (SFX)" Tag="32000" />
+                    <ComboBoxItem Content="44100 Hz (Music / HQ)" Tag="44100" />
+                    <ComboBoxItem Content="48000 Hz (Standard LE)" Tag="48000" IsSelected="True" />
+                </ComboBox>
+            </StackPanel>
+        </Grid>
+
+        <!-- AFC Name (only for External AFC Stream) -->
+        <StackPanel x:Name="AfcPanel" Visibility="Collapsed" Margin="0,0,0,12">
+            <TextBlock Text="Destination AFC filename (created beside package if new)" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <TextBox x:Name="AfcNameBox" />
+        </StackPanel>
+
+        <!-- Event Creation Section -->
+        <Border x:Name="EventSection" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
+                BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="Event &amp; Routing" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <TextBlock Text="Wwise Event name (hashed with FNV-1 for Event ID)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                <TextBox x:Name="EventNameBox" TextChanged="EventNameBox_TextChanged" Margin="0,0,0,4" />
+                <TextBlock x:Name="HashPreviewText" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,0,0,10" />
+
+                <TextBlock Text="Output Audio Bus (optional override)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                <ComboBox x:Name="BusComboBox" DisplayMemberPath="Display" SelectedValuePath="Id" Margin="0,0,0,10" />
+
+                <CheckBox x:Name="CreateUeEventCheckBox" IsChecked="True"
+                          Content="Also create/update paired Unreal Engine WwiseEvent export in this package" />
+            </StackPanel>
+        </Border>
+
+        <!-- Action Buttons -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" IsCancel="True" Padding="16,6" Margin="0,0,8,0" />
+            <Button x:Name="ImportButton" Click="Import_Click" IsDefault="True" Padding="18,6"
+                    Background="{StaticResource EditorAccent}">
+                <StackPanel Orientation="Horizontal">
+                    <fa:ImageAwesome Icon="Solid_FileImport" Width="13" Margin="0,0,7,0" />
+                    <TextBlock Text="Import &amp; Encode" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -482,6 +482,16 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
+        private void OpenInWwiseBankEditor_Clicked(object sender, RoutedEventArgs e)
+        {
+            if (SoundExports_ListBox.SelectedItem is SoundplorerExport spExport && spExport.Export.ClassName == "WwiseBank")
+            {
+                var editor = new WwiseEditor.WwiseEditorWindow(spExport.Export);
+                editor.Show();
+                editor.Activate();
+            }
+        }
+
         private void ExtractBank_Clicked(object sender, RoutedEventArgs e)
         {
             SoundplorerExport spExport = (SoundplorerExport)SoundExports_ListBox.SelectedItem;
