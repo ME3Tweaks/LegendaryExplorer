@@ -31,7 +31,6 @@ namespace LegendaryExplorerCore.Unreal
         const float weightUnpackScale = 1f / 255;
         // the Mass Effect binary mesh format enforces there be a maximum of 4 bone influences per vertex
         const int MaxBoneInfluences = 4;
-        static readonly float[] displayFactors = [1.0f, 0.25f, 0.1f];
         // sqrt(2)/2 comes up repeatedly in 90 degree quaternion rotations
         private static readonly float Root2Over2 = (float)(Math.Sqrt(2) / 2);
 
@@ -90,7 +89,23 @@ namespace LegendaryExplorerCore.Unreal
         public static void ExportAnimSequenceToGltf(AnimSequence animSeq, MeshBone[] refSkeleton, string filePath, string versionInfo = null)
         {
             ArgumentNullException.ThrowIfNull(animSeq);
+            ExportAnimSetToGltf([animSeq], refSkeleton, filePath, versionInfo);
+        }
+
+        /// <summary>
+        /// Exports an entire AnimSet — every AnimSequence sharing one skeleton — as a single glTF file with
+        /// one named animation per sequence (the glTF equivalent of PSA.CreateFrom(List&lt;AnimSequence&gt;)).
+        /// Skeleton-only (no mesh geometry or textures), compatible with any identically-rigged mesh. A bone
+        /// that a sequence has no track for simply gets no channel in that animation.
+        /// </summary>
+        public static void ExportAnimSetToGltf(List<AnimSequence> animSeqs, MeshBone[] refSkeleton, string filePath, string versionInfo = null)
+        {
+            ArgumentNullException.ThrowIfNull(animSeqs);
             ArgumentNullException.ThrowIfNull(refSkeleton);
+            if (animSeqs.Count == 0)
+            {
+                throw new ArgumentException("No AnimSequences!", nameof(animSeqs));
+            }
 
             // Convert MeshBone[] → List<IntermediateBone> (same mapping used by ToIntermediateMesh)
             var bones = new List<IntermediateBone>(refSkeleton.Length);
@@ -134,7 +149,11 @@ namespace LegendaryExplorerCore.Unreal
                     skeletonNodes[parentIdx].AddNode(skeletonNodes[i]);
             }
 
-            ApplyAnimationToSkeleton(skeletonNodes, bones, animSeq, animSeq.Name.Instanced);
+            foreach (var animSeq in animSeqs)
+            {
+                ArgumentNullException.ThrowIfNull(animSeq);
+                ApplyAnimationToSkeleton(skeletonNodes, bones, animSeq, animSeq.Name.Instanced);
+            }
 
             var scene = new SceneBuilder();
             // Add only the root bone(s) — children come along via the hierarchy
@@ -204,7 +223,8 @@ namespace LegendaryExplorerCore.Unreal
                                 {
                                     Lod = lodIndex,
                                     SourceIndex = morphVertex.SourceIdx,
-                                    PositionDelta = morphVertex.PositionDelta
+                                    PositionDelta = morphVertex.PositionDelta,
+                                    NormalDelta = (Vector3)morphVertex.TangentZDelta
                                 });
                             }
                         }
@@ -251,116 +271,197 @@ namespace LegendaryExplorerCore.Unreal
                 throw new InvalidOperationException("The selected BioMorphFace does not have a valid base head mesh (m_oBaseHead).");
             }
 
-            // GetBinaryData returns a fresh copy of the binary each time, so it is safe to bake into it
-            var skelBinary = baseHeadEntry.GetBinaryData<SkeletalMesh>();
-            var bmfBinary = bioMorphFace.GetBinaryData<BinaryConverters.BioMorphFace>();
-
-            // bake the morphed vertex positions into each LOD
-            if (bmfBinary.LODs != null)
+            var textureOverrides = GetBioMorphFaceTextureOverrides(bioMorphFace, cache);
+            var intermediateMeshes = new List<IntermediateMesh>();
+            foreach (var (meshEntry, isBaseHead) in GetBioMorphFaceMeshes(bioMorphFace, cache))
             {
-                for (int lodIndex = 0; lodIndex < bmfBinary.LODs.Length && lodIndex < skelBinary.LODModels.Length; lodIndex++)
+                // GetBinaryData returns a fresh copy of the binary each time, so it is safe to bake into it
+                var skelBinary = meshEntry.GetBinaryData<SkeletalMesh>();
+                // the baked vertex data was authored against the base head's vertex layout; other meshes
+                // (hair, m_oOtherMeshes) only receive the bone offsets
+                if (isBaseHead)
                 {
-                    var morphedPositions = bmfBinary.LODs[lodIndex];
-                    if (morphedPositions == null)
-                    {
-                        continue;
-                    }
-                    var lodModel = skelBinary.LODModels[lodIndex];
-                    if (lodModel.ME1VertexBufferGPUSkin != null)
-                    {
-                        // ME1 stores skinning vertices in a different layout: SoftSkinVertex instead of GPUSkinVertex
-                        for (int i = 0; i < morphedPositions.Length && i < lodModel.ME1VertexBufferGPUSkin.Length; i++)
-                        {
-                            lodModel.ME1VertexBufferGPUSkin[i].Position = morphedPositions[i];
-                        }
-                    }
-                    else if (lodModel.VertexBufferGPUSkin != null)
-                    {
-                        for (int i = 0; i < morphedPositions.Length && i < lodModel.VertexBufferGPUSkin.VertexData.Length; i++)
-                        {
-                            lodModel.VertexBufferGPUSkin.VertexData[i].Position = morphedPositions[i];
-                        }
-                    }
+                    BakeMorphVerticesIntoMesh(bioMorphFace, skelBinary);
                 }
-            }
-
-            // bake the final bone positions; bones not listed in m_aFinalSkeleton keep their rest pose
-            var finalSkeleton = bioMorphFace.GetProperty<ArrayProperty<StructProperty>>("m_aFinalSkeleton");
-            var boneOffsets = new Dictionary<string, Vector3>();
-            if (finalSkeleton != null)
-            {
-                foreach (var boneStruct in finalSkeleton)
-                {
-                    var boneName = boneStruct.GetProp<NameProperty>("nName")?.Value.Instanced;
-                    var posStruct = boneStruct.GetProp<StructProperty>("vPos");
-                    if (boneName == null || posStruct == null)
-                    {
-                        continue;
-                    }
-                    var newPos = new Vector3(
-                        posStruct.GetProp<FloatProperty>("X")?.Value ?? 0,
-                        posStruct.GetProp<FloatProperty>("Y")?.Value ?? 0,
-                        posStruct.GetProp<FloatProperty>("Z")?.Value ?? 0);
-                    for (int i = 0; i < skelBinary.RefSkeleton.Length; i++)
-                    {
-                        if (skelBinary.RefSkeleton[i].Name.Instanced == boneName)
-                        {
-                            // remember how far this bone moves from its rest position so the vertices can be deformed to match
-                            boneOffsets[boneName] = newPos - skelBinary.RefSkeleton[i].Position;
-                            skelBinary.RefSkeleton[i].Position = newPos;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // texture overrides from the BioMorphFaceMaterialOverride; keyed by material parameter name
-            Dictionary<string, ExportEntry> textureOverrides = null;
-            var matOverrideEntry = bioMorphFace.GetProperty<ObjectProperty>("m_oMaterialOverrides")?.ResolveToExport(bioMorphFace.FileRef, cache);
-            if (matOverrideEntry != null)
-            {
-                var texOverrides = matOverrideEntry.GetProperty<ArrayProperty<StructProperty>>("m_aTextureOverrides");
-                if (texOverrides != null && texOverrides.Count > 0)
-                {
-                    textureOverrides = [];
-                    foreach (var texOverride in texOverrides)
-                    {
-                        var paramName = texOverride.GetProp<NameProperty>("nName")?.Value.Instanced;
-                        var texEntry = texOverride.GetProp<ObjectProperty>("m_pTexture")?.ResolveToExport(matOverrideEntry.FileRef, cache);
-                        if (paramName != null && texEntry != null && (texEntry.IsA("Texture2D") || texEntry.ClassName == "Texture2D"))
-                        {
-                            textureOverrides[paramName] = texEntry;
-                        }
-                    }
-                }
-            }
-
-            var intermediateMeshes = new List<IntermediateMesh>()
-            {
-                ToIntermediateMesh(skelBinary, materialSetting, textureOverrides: textureOverrides)
-            };
-            // the hair mesh is a separate skeletal mesh; export it alongside the head with the same texture overrides
-            var hairEntry = bioMorphFace.GetProperty<ObjectProperty>("m_oHairMesh")?.ResolveToExport(bioMorphFace.FileRef, cache);
-            if (hairEntry != null && (hairEntry.IsA("SkeletalMesh") || hairEntry.ClassName == "SkeletalMesh"))
-            {
-                intermediateMeshes.Add(ToIntermediateMesh(hairEntry.GetBinaryData<SkeletalMesh>(), materialSetting, textureOverrides: textureOverrides));
-            }
-
-            // The BioMorphFace LOD data only carries the morph feature (vertex) deformation. The bones listed in
-            // m_aFinalSkeleton move as well, so deform the vertices according to their skin weights for each bone
-            // offset and bake that in too - the same deformation Blender would apply when playing back a bone-offset
-            // animation on top of the mesh. Without this step the baked vertices would not follow the baked bones.
-            if (boneOffsets.Count > 0)
-            {
-                foreach (var intermediateMesh in intermediateMeshes)
+                var boneOffsets = BakeFinalSkeletonIntoMesh(bioMorphFace, skelBinary);
+                var intermediateMesh = ToIntermediateMesh(skelBinary, materialSetting, textureOverrides: textureOverrides);
+                // The BioMorphFace LOD data only carries the morph feature (vertex) deformation. The bones listed in
+                // m_aFinalSkeleton move as well, so deform the vertices according to their skin weights for each bone
+                // offset and bake that in too - the same deformation Blender would apply when playing back a bone-offset
+                // animation on top of the mesh. Without this step the baked vertices would not follow the baked bones.
+                if (boneOffsets.Count > 0)
                 {
                     ApplyBoneOffsetsToIntermediateVertices(intermediateMesh, boneOffsets);
                 }
+                intermediateMeshes.Add(intermediateMesh);
             }
 
             var gltf = ToGltf(intermediateMeshes, versionInfo);
             gltf?.Save(filePath);
         }
+
+        /// <summary>
+        /// Resolves the BioMorphFace an actor owns. Stunt actors carry it directly on MorphHead; full pawns
+        /// reach it through m_oBehavior -> m_oActorType -> m_oMorphFace, and the actor type usually lives in
+        /// another package. Returns null when the actor has no morph face.
+        /// </summary>
+        public static ExportEntry ResolveBioMorphFace(ExportEntry actor, PackageCache cache)
+        {
+            static ExportEntry Validated(ExportEntry entry) =>
+                entry != null && (entry.IsA("BioMorphFace") || entry.ClassName == "BioMorphFace") ? entry : null;
+            var direct = actor.GetProperty<ObjectProperty>("MorphHead")?.ResolveToExport(actor.FileRef, cache);
+            if (Validated(direct) is { } morphFace)
+            {
+                return morphFace;
+            }
+            var behavior = actor.GetProperty<ObjectProperty>("m_oBehavior")?.ResolveToExport(actor.FileRef, cache);
+            var actorType = behavior?.GetProperty<ObjectProperty>("m_oActorType")?.ResolveToExport(behavior.FileRef, cache);
+            return Validated(actorType?.GetProperty<ObjectProperty>("m_oMorphFace")?.ResolveToExport(actorType.FileRef, cache));
+        }
+
+        /// <summary>
+        /// Resolves the skeletal meshes a BioMorphFace owns: base head, hair mesh, and m_oOtherMeshes.
+        /// Only the base head's vertex layout matches the BioMorphFace's baked vertex data; other meshes
+        /// receive bone offsets alone.
+        /// </summary>
+        private static List<(ExportEntry Mesh, bool IsBaseHead)> GetBioMorphFaceMeshes(ExportEntry bioMorphFace, PackageCache cache)
+        {
+            var meshes = new List<(ExportEntry Mesh, bool IsBaseHead)>();
+            ExportEntry ResolveMesh(ObjectProperty prop) =>
+                prop?.ResolveToExport(bioMorphFace.FileRef, cache) is { } entry && (entry.IsA("SkeletalMesh") || entry.ClassName == "SkeletalMesh") ? entry : null;
+            var baseHead = ResolveMesh(bioMorphFace.GetProperty<ObjectProperty>("m_oBaseHead"));
+            if (baseHead != null)
+            {
+                meshes.Add((baseHead, true));
+            }
+            var hair = ResolveMesh(bioMorphFace.GetProperty<ObjectProperty>("m_oHairMesh"));
+            if (hair != null)
+            {
+                meshes.Add((hair, false));
+            }
+            var otherMeshes = bioMorphFace.GetProperty<ArrayProperty<ObjectProperty>>("m_oOtherMeshes");
+            if (otherMeshes != null)
+            {
+                foreach (var other in otherMeshes)
+                {
+                    var entry = ResolveMesh(other);
+                    if (entry != null)
+                    {
+                        meshes.Add((entry, false));
+                    }
+                }
+            }
+            return meshes;
+        }
+
+        /// <summary>
+        /// Parses the BioMorphFace's BioMaterialOverride (m_oMaterialOverrides) texture overrides into a
+        /// material-parameter-name-keyed dictionary, or null when there are none. The game applies these
+        /// pawn-wide, so exports that originate from a BioMorphFace pass them to every mesh.
+        /// </summary>
+        public static Dictionary<string, ExportEntry> GetBioMorphFaceTextureOverrides(ExportEntry bioMorphFace, PackageCache cache)
+        {
+            var matOverrideEntry = bioMorphFace.GetProperty<ObjectProperty>("m_oMaterialOverrides")?.ResolveToExport(bioMorphFace.FileRef, cache);
+            var texOverrides = matOverrideEntry?.GetProperty<ArrayProperty<StructProperty>>("m_aTextureOverrides");
+            if (texOverrides == null || texOverrides.Count == 0)
+            {
+                return null;
+            }
+            var textureOverrides = new Dictionary<string, ExportEntry>();
+            foreach (var texOverride in texOverrides)
+            {
+                var paramName = texOverride.GetProp<NameProperty>("nName")?.Value.Instanced;
+                var texEntry = texOverride.GetProp<ObjectProperty>("m_pTexture")?.ResolveToExport(matOverrideEntry.FileRef, cache);
+                if (paramName != null && texEntry != null && (texEntry.IsA("Texture2D") || texEntry.ClassName == "Texture2D"))
+                {
+                    textureOverrides[paramName] = texEntry;
+                }
+            }
+            return textureOverrides.Count > 0 ? textureOverrides : null;
+        }
+
+        /// <summary>
+        /// Bakes the BioMorphFace's morphed vertex positions (binary LODs) into the mesh binary. Only valid for
+        /// the base head mesh, whose vertex layout the baked data was authored against.
+        /// </summary>
+        private static void BakeMorphVerticesIntoMesh(ExportEntry bioMorphFace, SkeletalMesh skelBinary)
+        {
+            var bmfBinary = bioMorphFace.GetBinaryData<BinaryConverters.BioMorphFace>();
+            // bake the morphed vertex positions into each LOD
+            if (bmfBinary.LODs == null)
+            {
+                return;
+            }
+            for (int lodIndex = 0; lodIndex < bmfBinary.LODs.Length && lodIndex < skelBinary.LODModels.Length; lodIndex++)
+            {
+                var morphedPositions = bmfBinary.LODs[lodIndex];
+                if (morphedPositions == null)
+                {
+                    continue;
+                }
+                var lodModel = skelBinary.LODModels[lodIndex];
+                if (lodModel.ME1VertexBufferGPUSkin != null)
+                {
+                    // ME1 stores skinning vertices in a different layout: SoftSkinVertex instead of GPUSkinVertex
+                    for (int i = 0; i < morphedPositions.Length && i < lodModel.ME1VertexBufferGPUSkin.Length; i++)
+                    {
+                        lodModel.ME1VertexBufferGPUSkin[i].Position = morphedPositions[i];
+                    }
+                }
+                else if (lodModel.VertexBufferGPUSkin != null)
+                {
+                    for (int i = 0; i < morphedPositions.Length && i < lodModel.VertexBufferGPUSkin.VertexData.Length; i++)
+                    {
+                        lodModel.VertexBufferGPUSkin.VertexData[i].Position = morphedPositions[i];
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Bakes the BioMorphFace's final bone positions (m_aFinalSkeleton) into the mesh binary and returns the
+        /// per-bone offsets from rest pose so skinned vertices can be deformed to match. Bones not listed keep
+        /// their rest pose.
+        /// </summary>
+        private static Dictionary<string, Vector3> BakeFinalSkeletonIntoMesh(ExportEntry bioMorphFace, SkeletalMesh skelBinary)
+        {
+            var boneOffsets = new Dictionary<string, Vector3>();
+            var finalSkeleton = bioMorphFace.GetProperty<ArrayProperty<StructProperty>>("m_aFinalSkeleton");
+            if (finalSkeleton == null)
+            {
+                return boneOffsets;
+            }
+            foreach (var boneStruct in finalSkeleton)
+            {
+                var boneName = boneStruct.GetProp<NameProperty>("nName")?.Value.Instanced;
+                var posStruct = boneStruct.GetProp<StructProperty>("vPos");
+                if (boneName == null || posStruct == null)
+                {
+                    continue;
+                }
+                var newPos = new Vector3(
+                    posStruct.GetProp<FloatProperty>("X")?.Value ?? 0,
+                    posStruct.GetProp<FloatProperty>("Y")?.Value ?? 0,
+                    posStruct.GetProp<FloatProperty>("Z")?.Value ?? 0);
+                for (int i = 0; i < skelBinary.RefSkeleton.Length; i++)
+                {
+                    if (skelBinary.RefSkeleton[i].Name.Instanced == boneName)
+                    {
+                        // remember how far this bone moves from its rest position so the vertices can be deformed to match
+                        boneOffsets[boneName] = newPos - skelBinary.RefSkeleton[i].Position;
+                        skelBinary.RefSkeleton[i].Position = newPos;
+                        break;
+                    }
+                }
+            }
+            return boneOffsets;
+        }
+
+        /// <summary>
+        /// Identity of a resolved mesh export, used to dedupe meshes reachable through multiple references
+        /// (e.g. an actor's mesh component and its BioMorphFace's base head).
+        /// </summary>
+        private static (string, int) MeshIdentityKey(ExportEntry mesh) => (mesh.InstancedFullPath, mesh.UIndex);
 
         /// <summary>
         /// Deforms the vertices of an intermediate mesh according to their skin weights, for every bone that moved
@@ -463,7 +564,7 @@ namespace LegendaryExplorerCore.Unreal
             }
 
             // the properties are inconsistent across games and classes, but this should cover BioPawn from any game or SFXStuntActor
-            IEnumerable<ExportEntry> meshes = [
+            IEnumerable<ExportEntry> meshComponents = [
                 GetMeshComponent("SkeletalMeshComponent"),
                 GetMeshComponent("Mesh"),
                 GetMeshComponent("BodyMesh"),
@@ -480,13 +581,73 @@ namespace LegendaryExplorerCore.Unreal
                 ..GetMeshComponentArray("m_aoAccessories")
             ];
 
-            foreach (var meshComponent in meshes.Where(x => x != null).Distinct())
+            // The actor's BioMorphFace owns the face meshes and their material texture overrides; the game
+            // applies those overrides pawn-wide, so every exported mesh receives them.
+            var morphFace = ResolveBioMorphFace(export, cache);
+            var textureOverrides = morphFace != null ? GetBioMorphFaceTextureOverrides(morphFace, cache) : null;
+            var morphMeshes = morphFace != null ? GetBioMorphFaceMeshes(morphFace, cache) : [];
+
+            // Dedupe on the resolved mesh, not the component: a mesh referenced by both an actor component
+            // and the BioMorphFace must only be exported once. The component path runs first, so the
+            // component's own material overrides win for shared meshes.
+            var seenMeshes = new HashSet<(string, int)>();
+            foreach (var meshComponent in meshComponents.Where(x => x != null).Distinct())
             {
-                var intermediate = SkeletalMeshComponentToIntermediateMesh(meshComponent, materialSetting, cache);
-                if (intermediate != null)
+                var skelMesh = meshComponent.GetProperty<ObjectProperty>("SkeletalMesh")?.ResolveToExport(meshComponent.FileRef, cache);
+                if (skelMesh == null || !seenMeshes.Add(MeshIdentityKey(skelMesh)))
                 {
-                    yield return intermediate;
+                    continue;
                 }
+                var materials = meshComponent.GetProperty<ArrayProperty<ObjectProperty>>("Materials")?.Select(x => x.ResolveToExport(meshComponent.FileRef, cache)) ?? [];
+                var skelBinary = skelMesh.GetBinaryData<SkeletalMesh>();
+                // if the BioMorphFace owns this mesh, bake its morph deformation in (vertices for the base head,
+                // bone offsets for everything it lists)
+                var meshKey = MeshIdentityKey(skelMesh);
+                var morphEntry = morphMeshes.FirstOrDefault(m => MeshIdentityKey(m.Mesh) == meshKey);
+                Dictionary<string, Vector3> boneOffsets = [];
+                if (morphEntry.Mesh != null)
+                {
+                    if (morphEntry.IsBaseHead)
+                    {
+                        BakeMorphVerticesIntoMesh(morphFace, skelBinary);
+                    }
+                    boneOffsets = BakeFinalSkeletonIntoMesh(morphFace, skelBinary);
+                }
+                var intermediate = ToIntermediateMesh(skelBinary, materialSetting, [.. materials], textureOverrides);
+                if (intermediate == null)
+                {
+                    continue;
+                }
+                if (boneOffsets.Count > 0)
+                {
+                    ApplyBoneOffsetsToIntermediateVertices(intermediate, boneOffsets);
+                }
+                yield return intermediate;
+            }
+
+            // BioMorphFace meshes no actor component references (hair/other meshes) - export those too
+            foreach (var (morphMesh, isBaseHead) in morphMeshes)
+            {
+                if (!seenMeshes.Add(MeshIdentityKey(morphMesh)))
+                {
+                    continue;
+                }
+                var skelBinary = morphMesh.GetBinaryData<SkeletalMesh>();
+                if (isBaseHead)
+                {
+                    BakeMorphVerticesIntoMesh(morphFace, skelBinary);
+                }
+                var boneOffsets2 = BakeFinalSkeletonIntoMesh(morphFace, skelBinary);
+                var intermediate = ToIntermediateMesh(skelBinary, materialSetting, textureOverrides: textureOverrides);
+                if (intermediate == null)
+                {
+                    continue;
+                }
+                if (boneOffsets2.Count > 0)
+                {
+                    ApplyBoneOffsetsToIntermediateVertices(intermediate, boneOffsets2);
+                }
+                yield return intermediate;
             }
         }
 
@@ -1035,7 +1196,7 @@ namespace LegendaryExplorerCore.Unreal
                                         TransformVertexPositionToGltf(intermediateVert.Position),
                                         TransformDirectionToGltf(intermediateVert.Normal.Value),
                                         new Vector4(TransformDirectionToGltf(intermediateVert.Tangent.Value), intermediateVert.BiTangentDirection));
-                                    morphTargetBuilder.SetVertexDelta(geometry, TransformVertexPositionToGltf(delta.PositionDelta));
+                                    morphTargetBuilder.SetVertexDelta(geometry, (TransformVertexPositionToGltf(delta.PositionDelta), TransformNormalDeltaToGltf(delta.NormalDelta)));
                                 }
                             }
                         }
@@ -1258,6 +1419,13 @@ namespace LegendaryExplorerCore.Unreal
             return Vector3.Normalize(new Vector3(input.X, input.Z, input.Y));
         }
 
+        private static Vector3 TransformNormalDeltaToGltf(Vector3 input)
+        {
+            // same X/Z swap as positions and directions, but magnitude-preserving: this is a delta,
+            // not a unit direction, so normalizing it would break shape key blending
+            return new Vector3(input.X, input.Z, input.Y);
+        }
+
         private static Vector3 TransformBonePositionToGltf(Vector3 input)
         {
             return new Vector3(input.X, -input.Y, input.Z) / ScaleFactor;
@@ -1328,27 +1496,31 @@ namespace LegendaryExplorerCore.Unreal
                 bool isRoot = bone.ParentIndex == -1 || bone.ParentIndex == i;
                 var nb = skeletonNodes[i];
 
-                if (track.Positions is { Count: > 1 } && shouldBoneUsePositionTrack(bone.Name))
+                // PSA.CreateFrom pads tracks that are shorter than NumFrames by repeating the last key;
+                // do the same so every animation's duration matches the UE sequence exactly
+                if (animSeq.NumFrames > 0 && track.Positions is { Count: > 0 } && shouldBoneUsePositionTrack(bone.Name))
                 {
                     var ch = nb.UseTranslation(animName);
-                    for (int f = 0; f < track.Positions.Count; f++)
+                    for (int f = 0; f < animSeq.NumFrames; f++)
                     {
+                        var pos = track.Positions.Count > f ? track.Positions[f] : track.Positions[^1];
                         var p = isRoot
-                            ? TransformRootBonePositionToGltf(track.Positions[f])
-                            : TransformBonePositionToGltf(track.Positions[f]);
+                            ? TransformRootBonePositionToGltf(pos)
+                            : TransformBonePositionToGltf(pos);
                         ch.WithPoint(f * frameTime, p);
                     }
                 }
 
-                if (track.Rotations is { Count: > 1 })
+                if (animSeq.NumFrames > 0 && track.Rotations is { Count: > 0 })
                 {
                     var ch = nb.UseRotation(animName);
-                    for (int f = 0; f < track.Rotations.Count; f++)
+                    for (int f = 0; f < animSeq.NumFrames; f++)
                     {
                         // UE3 stores animation rotations conjugated relative to RefSkeleton bone orientations
                         // (see AnimSequencePlayer.ComputeSkinningMatrices). Undo that before applying the
                         // same transform the bind pose uses so the rest-pose keyframe matches bone.Orientation.
-                        var raw = -Quaternion.Conjugate(track.Rotations[f]);
+                        var rot = track.Rotations.Count > f ? track.Rotations[f] : track.Rotations[^1];
+                        var raw = -Quaternion.Conjugate(rot);
                         var q = isRoot
                             ? TransformRootBoneRotationToGltf(raw)
                             : TransformBoneRotationToGltf(raw);
@@ -1397,7 +1569,7 @@ namespace LegendaryExplorerCore.Unreal
         /// <param name="existingMesh">The existing mesh export to be replaced (optional)</param>
         /// <param name="specificMesh">the name of the mesh to use as the replacement in the case that there are more than one. (optional)</param>
         /// <exception cref="ArgumentException">If you try to replace a mesh when there are more than one mesh to replace it with without specifying which one to use, or if you specify an invalid one</exception>
-        public static void ConvertGltfToMesh(ModelRoot gltf, IMEPackage pcc, ExportEntry existingMesh = null, string specificMesh = null)
+        public static void ConvertGltfToMesh(ModelRoot gltf, IMEPackage pcc, ExportEntry existingMesh = null, string specificMesh = null, IEntry parentEntry = null)
         {
             CollectMeshes(gltf, out var skeletalMeshes, out var staticMeshes);
             if (skeletalMeshes.Count == 0 && staticMeshes.Count == 0)
@@ -1473,14 +1645,14 @@ namespace LegendaryExplorerCore.Unreal
             {
                 var intermediateMesh = ToIntermediateMesh(skelMesh.Item1, skelMesh.Item2);
                 CleanUpIntermediateMesh(intermediateMesh);
-                var exportEntry = ToSkeletalMesh(intermediateMesh, pcc, existingMesh);
+                var exportEntry = ToSkeletalMesh(intermediateMesh, pcc, existingMesh, parentEntry);
                 CalculateClothData(intermediateMesh, exportEntry);
             }
             foreach (var statMesh in staticMeshes)
             {
                 var intermediateMesh = ToIntermediateMesh(statMesh.Item1, statMesh.Item2);
                 CleanUpIntermediateMesh(intermediateMesh);
-                ToStaticMesh(intermediateMesh, pcc, existingMesh);
+                ToStaticMesh(intermediateMesh, pcc, existingMesh, parentEntry);
             }
         }
 
@@ -2507,7 +2679,7 @@ namespace LegendaryExplorerCore.Unreal
             return name;
         }
 
-        private static ExportEntry ToStaticMesh(IntermediateMesh intermediateMesh, IMEPackage package, ExportEntry existingEntry)
+        private static ExportEntry ToStaticMesh(IntermediateMesh intermediateMesh, IMEPackage package, ExportEntry existingEntry, IEntry parentEntry = null)
         {
             if (package.Game == MEGame.UDK)
             {
@@ -2629,7 +2801,7 @@ namespace LegendaryExplorerCore.Unreal
                 return lod;
             }
 
-            existingEntry ??= ExportCreator.CreateExport(package, intermediateMesh.Name, "StaticMesh");
+            existingEntry ??= ExportCreator.CreateExport(package, intermediateMesh.Name, "StaticMesh", parentEntry, indexed: false);
 
             // Collision: create or replace the RB_BodySetup export from the glTF collision hulls
             var existingBodySetup = existingEntry.GetProperty<ObjectProperty>("BodySetup");
@@ -2641,7 +2813,7 @@ namespace LegendaryExplorerCore.Unreal
             else if (intermediateMesh.CollisionMeshElements is { Count: > 0 })
             {
                 // vanilla parents the BodySetup under the StaticMesh export
-                bodySetup = ExportCreator.CreateExport(package, $"{intermediateMesh.Name}_BodySetup", "RB_BodySetup", existingEntry);
+                bodySetup = ExportCreator.CreateExport(package, $"RB_BodySetup", "RB_BodySetup", existingEntry);
             }
             if (bodySetup != null)
             {
@@ -2707,7 +2879,7 @@ namespace LegendaryExplorerCore.Unreal
             };
         }
 
-        private static ExportEntry ToSkeletalMesh(IntermediateMesh intermediateMesh, IMEPackage package, ExportEntry existingEntry)
+        private static ExportEntry ToSkeletalMesh(IntermediateMesh intermediateMesh, IMEPackage package, ExportEntry existingEntry, IEntry parentEntry = null)
         {
             if (package.Game == MEGame.UDK)
             {
@@ -2721,7 +2893,7 @@ namespace LegendaryExplorerCore.Unreal
             meshBin.LODModels = [.. intermediateMesh.LODs.Select(lod => SetupLOD(intermediateMesh, lod, meshBin))];
 
             // we now have the complete binary; get or create the export and write out properties
-            var export = existingEntry ?? ExportCreator.CreateExport(package, intermediateMesh.Name, "SkeletalMesh");
+            var export = existingEntry ?? ExportCreator.CreateExport(package, intermediateMesh.Name, "SkeletalMesh", parentEntry, indexed: false);
 
             export.WriteBinary(meshBin);
 
@@ -3182,6 +3354,8 @@ namespace LegendaryExplorerCore.Unreal
             public int SourceIndex;
             // position delta in UE space
             public Vector3 PositionDelta;
+            // normal delta in UE space (from the MorphTarget's packed TangentZDelta)
+            public Vector3 NormalDelta;
         }
 
         // a collision mesh is made up of one or more convex elements

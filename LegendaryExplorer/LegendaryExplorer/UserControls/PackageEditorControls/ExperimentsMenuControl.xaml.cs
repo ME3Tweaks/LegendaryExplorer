@@ -1703,23 +1703,10 @@ namespace LegendaryExplorer.UserControls.PackageEditorControls
         }
 
         // export mesh
-        private void ExportGltf_Click(object sender, RoutedEventArgs args)
-        {
-            PackageEditorExperimentsSquid.ExportMeshToGltf(GetPEWindow());
-        }
 
-        private void ExportGltf_Textures_Click(object sender, RoutedEventArgs args)
-        {
-            PackageEditorExperimentsSquid.ExportMeshToGltf(GetPEWindow(), GLTF.MaterialExportLevel.Basic);
-        }
         private void ExportSelectedToPsx_Click(object sender, RoutedEventArgs e)
         {
             PackageEditorExperimentsSquid.ExportSelectedToPsx(GetPEWindow());
-        }
-
-        private void ExportSelectedMaterial_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ExportTexturesFromMaterial(GetPEWindow());
         }
 
         private void ExportRonToPsx_Click(object sender, RoutedEventArgs e)
@@ -1736,10 +1723,6 @@ namespace LegendaryExplorer.UserControls.PackageEditorControls
         private void ImportPskAsNewMesh_Click(object sender, RoutedEventArgs e)
         {
             PackageEditorExperimentsSquid.ImportPskAsNewMesh(GetPEWindow());
-        }
-        private void ImportGltf_Click(object sender, RoutedEventArgs args)
-        {
-            PackageEditorExperimentsSquid.ImportGltf(GetPEWindow());
         }
 
         private void MakeHeterochromia_Click(object sender, RoutedEventArgs e)

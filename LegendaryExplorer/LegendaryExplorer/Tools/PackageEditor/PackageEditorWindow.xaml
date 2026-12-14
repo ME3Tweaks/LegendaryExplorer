@@ -90,11 +90,20 @@
                 <MenuItem Header="Embedded file(s)" Command="{Binding ExportEmbeddedFileCommand}" ToolTip="{Binding Converter={StaticResource EmbeddedFileToolTipConverter}, ConverterParameter='Export'}" SharedUI:Bindings.VisibilityToEnabled="True"/>
                 <MenuItem Header="Complete export data"  Command="{Binding ExportAllDataCommand}" ToolTip="Export all export data (properties + binary) to a .bin file. This is not for porting data across files, this is for advanced users only!"/>
                 <MenuItem Header="Binary data only"   Command="{Binding ExportBinaryDataCommand}" ToolTip="Export only binary data (bytes after properties) to a .bin file. This is not for porting data across files, this is for advanced users only!"/>
+                <Separator Visibility="{Binding ExportHelpersApplicable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                <MenuItem Header="To glTF (with textures)" Command="{Binding ExportToGltfWithTexturesCommand}" ToolTip="Export the selected mesh to a .glb file, including basic materials with diffuse and normal textures." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="To glTF (without textures)" Command="{Binding ExportToGltfWithoutTexturesCommand}" ToolTip="Export the selected mesh to a .glb file, with material names only." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="To glTF (animation)" Command="{Binding ExportAnimToGltfCommand}" ToolTip="Export the selected animation - AnimSequence, AnimSet, BioDynamicAnimSet, or BioAnimSetData - as a skeleton-only .glb, picking its reference skeleton from the asset database." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="All textures from material" Command="{Binding ExportMaterialTexturesCommand}" ToolTip="Exports every texture the selected material uses (instance chain plus base material) as PNGs to a folder." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="All textures from mesh materials" Command="{Binding ExportMeshMaterialTexturesCommand}" ToolTip="Exports the textures of every material on the selected skeletal or static mesh as PNGs to one folder." SharedUI:Bindings.VisibilityToEnabled="True"/>
             </MenuItem>
             <MenuItem Header="Import..." IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                 <MenuItem Header="Embedded file*" Command="{Binding ImportEmbeddedFileCommand}" ToolTip="{Binding Converter={StaticResource EmbeddedFileToolTipConverter}, ConverterParameter='Import'}" SharedUI:Bindings.VisibilityToEnabled="True"/>
                 <MenuItem Header="Complete export data*"  Command="{Binding ImportAllDataCommand}" ToolTip="Import a .bin file and replace the contents of this export. This does NOT relink the data - this is for advanced users only!"/>
                 <MenuItem Header="Binary data only*"  Command="{Binding ImportBinaryDataCommand}" ToolTip="Import a .bin file and replace only the binary section of this export. This does NOT relink the data - this is for advanced users only!"/>
+                <Separator Visibility="{Binding ImportHelpersApplicable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <MenuItem Header="Replace from glTF" Command="{Binding ReplaceFromGltfCommand}" ToolTip="Replace the selected mesh's data with a glTF file. Existing material references are matched by name when possible." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                    <MenuItem Header="Import new from glTF" Command="{Binding ImportNewFromGltfCommand}" ToolTip="Imports a glTF/glb file as a new skeletal or static mesh, added under the package root or a Package export used for organization." SharedUI:Bindings.VisibilityToEnabled="True"/>
             </MenuItem>
             <Separator Visibility="{Binding ShowExperiments, Converter={StaticResource BoolToVisibilityConverter}}"/>
             <MenuItem 

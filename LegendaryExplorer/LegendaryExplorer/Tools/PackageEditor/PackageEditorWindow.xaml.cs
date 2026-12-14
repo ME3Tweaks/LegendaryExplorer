@@ -182,6 +182,31 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
+        private bool _exportHelpersApplicable;
+
+        /// <summary>
+        /// True when the selected export supports any of the glTF/texture export helpers, so their context
+        /// menu items (and the divider above them) appear at all instead of sitting grayed out.
+        /// </summary>
+        public bool ExportHelpersApplicable
+        {
+            get => _exportHelpersApplicable;
+            set => SetProperty(ref _exportHelpersApplicable, value);
+        }
+
+        private bool _importHelpersApplicable;
+
+        /// <summary>
+        /// True when the selected item allows either glTF import option (replace from glTF for Skeletal/Static
+        /// meshes, import new under the package root or a Package export), so their context menu items and the
+        /// divider above them appear at all.
+        /// </summary>
+        public bool ImportHelpersApplicable
+        {
+            get => _importHelpersApplicable;
+            set => SetProperty(ref _importHelpersApplicable, value);
+        }
+
         #region Commands
         public ICommand NavigateBackCommand { get; set; }
         public ICommand NavigateForwardCommand { get; set; }
@@ -216,6 +241,13 @@ namespace LegendaryExplorer.Tools.PackageEditor
         public ICommand RebuildStreamingLevelsCommand { get; set; }
         public ICommand ExportEmbeddedFileCommand { get; set; }
         public ICommand ImportEmbeddedFileCommand { get; set; }
+        public ICommand ExportToGltfWithTexturesCommand { get; set; }
+        public ICommand ExportToGltfWithoutTexturesCommand { get; set; }
+        public ICommand ReplaceFromGltfCommand { get; set; }
+        public ICommand ImportNewFromGltfCommand { get; set; }
+        public ICommand ExportMaterialTexturesCommand { get; set; }
+        public ICommand ExportMeshMaterialTexturesCommand { get; set; }
+        public ICommand ExportAnimToGltfCommand { get; set; }
         public ICommand ReindexCommand { get; set; }
         public ICommand TrashCommand { get; set; }
         public ICommand SetIndicesInTreeToZeroCommand { get; set; }
@@ -291,6 +323,13 @@ namespace LegendaryExplorer.Tools.PackageEditor
             RebuildStreamingLevelsCommand = new GenericCommand(RebuildStreamingLevels, PackageIsLoaded);
             ExportEmbeddedFileCommand = new GenericCommand(ExportEmbeddedFilePrompt, DoesSelectedItemHaveEmbeddedFile);
             ImportEmbeddedFileCommand = new GenericCommand(ImportEmbeddedFile, DoesSelectedItemHaveEmbeddedFile);
+            ExportToGltfWithTexturesCommand = new GenericCommand(() => GltfHelper.ExportSelectedToGltf(this, SelectedItem?.Entry, GLTF.MaterialExportLevel.Basic), CanExportSelectedMeshToGltf);
+            ExportToGltfWithoutTexturesCommand = new GenericCommand(() => GltfHelper.ExportSelectedToGltf(this, SelectedItem?.Entry), CanExportSelectedMeshToGltf);
+            ExportAnimToGltfCommand = new GenericCommand(() => GltfHelper.ExportAnimToGltf(this, SelectedItem?.Entry), CanExportSelectedAnimToGltf);
+            ReplaceFromGltfCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) GltfHelper.ReplaceFromGltf(this, export); }, CanReplaceSelectedFromGltf);
+            ImportNewFromGltfCommand = new GenericCommand(() => GltfHelper.ImportNewFromGltf(this, SelectedItem?.Entry), CanImportNewFromGltf);
+            ExportMaterialTexturesCommand = new GenericCommand(() => GltfHelper.ExportMaterialTexturesToFolder(this, SelectedItem?.Entry), CanExportMaterialTextures);
+            ExportMeshMaterialTexturesCommand = new GenericCommand(() => GltfHelper.ExportMeshMaterialTexturesToFolder(this, SelectedItem?.Entry), CanExportMeshMaterialTextures);
             FindReferencesCommand = new GenericCommand(FindReferencesToObject, EntryIsSelected);
             ReindexCommand = new GenericCommand(ReindexObjectByName, ExportIsSelected);
             SetIndicesInTreeToZeroCommand = new GenericCommand(SetIndicesInTreeToZero, TreeEntryIsSelected);
@@ -3032,6 +3071,28 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private bool ExportIsSelected() => TryGetSelectedExport(out _);
 
+        private bool CanExportSelectedMeshToGltf() => TryGetSelectedExport(out var export) && GltfHelper.CanExportMeshToGltf(export);
+
+        private bool CanExportSelectedAnimToGltf() => TryGetSelectedExport(out var export) && GltfHelper.CanExportAnimToGltf(export);
+
+        private bool CanReplaceSelectedFromGltf() => TryGetSelectedExport(out var export) && GltfHelper.CanReplaceFromGltf(export);
+
+        private bool CanExportMaterialTextures() => TryGetSelectedExport(out var export) && GltfHelper.CanExportMaterialTextures(export);
+
+        private bool CanExportMeshMaterialTextures() => TryGetSelectedExport(out var export) && GltfHelper.CanExportMeshMaterialTextures(export);
+
+        private bool CanImportNewFromGltf()
+        {
+            if (Pcc is null || Pcc.Game == MEGame.UDK || SelectedItem is null)
+            {
+                return false;
+            }
+            // A new mesh can only be parented under the package root (root node selected) or a Package export
+            // (used purely to organize things), not under an arbitrary export.
+            return SelectedItem.Entry is ExportEntry { ClassName: "Package" }
+                || (SelectedItem.Entry == null && SelectedItem.PackageRef != null);
+        }
+
         private bool PackageExportIsSelected()
         {
             TryGetSelectedEntry(out IEntry entry);
@@ -3710,6 +3771,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 Dispatcher.BeginInvoke(() => GoToNumber(material));
                 return;
             }
+
+            ExportHelpersApplicable = TryGetSelectedExport(out var exportHelperTarget)
+                && (GltfHelper.CanExportToGltf(exportHelperTarget)
+                    || GltfHelper.CanExportMaterialTextures(exportHelperTarget)
+                    || GltfHelper.CanExportMeshMaterialTextures(exportHelperTarget));
+            ImportHelpersApplicable = CanReplaceSelectedFromGltf() || CanImportNewFromGltf();
 
             if (!TryGetSelectedEntry(out IEntry selectedEntry))
             {

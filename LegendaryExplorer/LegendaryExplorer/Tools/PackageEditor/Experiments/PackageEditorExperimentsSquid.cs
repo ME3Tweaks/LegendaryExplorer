@@ -590,33 +590,6 @@ $@"        {{
             }
         }
 
-        public static void ExportMeshToGltf(PackageEditorWindow pew, GLTF.MaterialExportLevel materialExportLevel = GLTF.MaterialExportLevel.NameOnly)
-        {
-            GltfHelper.ExportMeshToGltf(pew, null, pew.Pcc, pew.SelectedItem.Entry, materialExportLevel);
-        }
-
-        public static void ImportGltf(PackageEditorWindow pew)
-        {
-            if (pew.SelectedItem?.Entry != null && (pew.SelectedItem.Entry.ClassName == "SkeletalMesh" || pew.SelectedItem.Entry.ClassName == "StaticMesh"))
-            {
-                GltfHelper.ReplaceFromGltf(pew, pew.SelectedItem.Entry);
-            }
-            else
-            {
-                GltfHelper.ImportNewFromGltf(pew);
-            }
-        }
-
-        //public static void ImportNewFromGltf(PackageEditorWindow pew)
-        //{
-        //    GltfHelper.ImportNewFromGltf(pew);
-        //}
-
-        //public static void ReplaceFromGltf(PackageEditorWindow pew)
-        //{
-        //    GltfHelper.ReplaceFromGltf(pew, pew.SelectedItem.Entry);
-        //}
-
 
         private static SkeletalMesh CreateSkeletalMeshFromPsks(PackageEditorWindow pew, PSK[] psks, out ArrayProperty<StructProperty> lodInfoProp)
         {
@@ -1256,60 +1229,6 @@ $@"        {{
             }
         }
 
-        public static void ExportTexturesFromMaterial(PackageEditorWindow pew)
-        {
-            if (GetSelectedItem(pew, ["MaterialInstanceConstant", "BioMaterialInstanceConstant", "Material", "RvrEffectsMaterialUser"], out var materialExport))
-            {
-                var saveFolderDialog = new System.Windows.Forms.FolderBrowserDialog
-                {
-                    Description = "Select destination folder",
-                    UseDescriptionForTitle = true
-                };
-                if (saveFolderDialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    var saveFolder = saveFolderDialog.SelectedPath;
-                    ExportMaterialTextures(materialExport, saveFolder);
-                }
-            }
-            else
-            {
-                ShowError("You must select a MaterialInstanceConstant, BioMaterialInstanceConstant, Material, or RvrEffectsMaterialUser");
-            }
-        }
-
-        public static void ExportMaterialTextures(ExportEntry materialExport, string exportDirectory)
-        {
-            var textureExports = materialExport.GetMaterialTextures(out var baseTextures);
-
-            foreach (var tex in baseTextures)
-            {
-                if (!tex.IsA("Texture2D"))
-                {
-                    continue;
-                }
-                var texture = new Texture2D(tex);
-                var exportPath = Path.Combine(exportDirectory, $"{tex.ObjectNameString}.png");
-                if (!File.Exists(exportPath))
-                {
-                    texture.ExportToPNG(exportPath);
-                }
-            }
-
-            foreach (var tex in textureExports.Values)
-            {
-                if (!tex.IsA("Texture2D"))
-                {
-                    continue;
-                }
-                var texture = new Texture2D(tex);
-                var exportPath = Path.Combine(exportDirectory, $"{tex.ObjectNameString}.png");
-                if (!File.Exists(exportPath))
-                {
-                    texture.ExportToPNG(exportPath);
-                }
-            }
-        }
-
         private class TempVertex
         {
             public ushort Index { get; set; }
@@ -1407,7 +1326,7 @@ $@"        {{
                     if (entry != null)
                     {
                         var matExport = SharedMethods.ResolveEntryToExport(entry, new PackageCache());
-                        ExportMaterialTextures(matExport, textureDirectory);
+                        GltfHelper.ExportMaterialTextures(matExport, textureDirectory);
                     }
                 }
             }
@@ -1442,7 +1361,7 @@ $@"        {{
                     if (entry != null)
                     {
                         var matExport = SharedMethods.ResolveEntryToExport(entry, new PackageCache());
-                        ExportMaterialTextures(matExport, textureDirectory);
+                        GltfHelper.ExportMaterialTextures(matExport, textureDirectory);
                     }
                 }
             }
@@ -3382,7 +3301,7 @@ defaultproperties
                 morphTarget.WriteBinary(morphTargetBin);
             }
         }
-
+        
         private static bool ApproximatelyEqual(Vector3 first, Vector3 second)
         {
             var acceptabledelta = 0.01;

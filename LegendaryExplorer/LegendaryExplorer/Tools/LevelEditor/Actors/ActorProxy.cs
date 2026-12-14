@@ -1224,7 +1224,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     {
         if (skeletalMeshComponent is null) return;
         MorphedComponent = skeletalMeshComponent;
-        if (Properties.GetProp<ObjectProperty>("MorphHead")?.ResolveToExport(Pcc, Editor?.PackageCache) is ExportEntry morphHead)
+        if (GLTF.ResolveBioMorphFace(Export, Editor?.PackageCache) is ExportEntry morphHead)
         {
             (BonePosition[] bonePositions, Vector3[][] vertexOffsets) = LegendaryExplorerCore.Unreal.Classes.BioMorphFace.GetBoneAndVertexPositions(morphHead);
             skeletalMeshComponent.ApplyMorph(bonePositions, vertexOffsets);

@@ -175,6 +175,38 @@ namespace LegendaryExplorerCore.Helpers
             return paramTextures;
         }
 
+        /// <summary>
+        /// The texture parameter names the base material's expressions actually declare, via its
+        /// MaterialExpressionTextureSampleParameter2D and MaterialExpressionTextureSampleParameterNormal entries.
+        /// A missing ParameterName defaults to None, and None counts as a real parameter: a texture parameter
+        /// named None shows up in the game, so it is a candidate. Texture parameters the base material does not
+        /// support are ignored at render time - the game never samples them - so they must not be candidates
+        /// for glTF diff/norm picking (e.g. BioMorphFace texture overrides baked onto every BioMIC of a pawn).
+        /// </summary>
+        private static HashSet<string> GetSupportedTextureParameterNames(ExportEntry baseMaterial)
+        {
+            var names = new HashSet<string>();
+            if (baseMaterial == null)
+            {
+                return names;
+            }
+            var expressions = baseMaterial.GetProperty<ArrayProperty<ObjectProperty>>("Expressions");
+            if (expressions == null)
+            {
+                return names;
+            }
+            foreach (var expr in expressions.Select(x => x.ResolveToEntry(baseMaterial.FileRef)).OfType<ExportEntry>())
+            {
+                if (expr == null || !(expr.IsA("MaterialExpressionTextureSampleParameter2D") || expr.IsA("MaterialExpressionTextureSampleParameterNormal")))
+                {
+                    continue;
+                }
+                var paramName = expr.GetProperty<NameProperty>("ParameterName")?.Value.Instanced ?? "None";
+                names.Add(paramName);
+            }
+            return names;
+        }
+
         public static ExportEntry GetBaseMaterial(this ExportEntry materialExport, PackageCache cache = null)
         {
             switch (materialExport.ClassName)
@@ -209,6 +241,13 @@ namespace LegendaryExplorerCore.Helpers
             diffuseTexture = null;
             normalTexture = null;
             var paramTextures = material.GetMaterialTextures(out var baseTextures);
+            // keep only texture parameters the base material actually declares; parameters it ignores are never
+            // sampled at render time, so they must not be candidates (and overrides for them must not apply)
+            var supportedParams = GetSupportedTextureParameterNames(material.GetBaseMaterial());
+            if (supportedParams.Count > 0)
+            {
+                paramTextures = paramTextures.Where(kv => supportedParams.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+            }
             if (textureOverrides != null && textureOverrides.Count > 0)
             {
                 // only replace parameters that the material actually has, mirroring how BioMorphFaceMaterialOverride is applied to a MaterialInstanceConstant
