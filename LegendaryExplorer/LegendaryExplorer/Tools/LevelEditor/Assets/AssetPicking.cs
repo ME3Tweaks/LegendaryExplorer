@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 
@@ -19,6 +20,11 @@ public sealed record AssetPickRequest(string Title, IMEPackage Destination, Asse
     /// <summary>Optional filter for listed choices, without opening their packages.</summary>
     public Func<AssetChoice, bool> Filter { get; init; }
     public Func<IEntry, PackageCache, string> Problem { get; init; }
+    /// <summary>
+    /// For a use that can add a usage flag to a material it picks (by recompiling it, or a copy of it): the flag that's all an asset lacks for
+    /// <see cref="Problem"/>'s check, or null. One that lacks only that can be picked, and the requester adds it
+    /// </summary>
+    public Func<IEntry, PackageCache, string> MissingUsage { get; init; }
 }
 
 /// <summary>An asset a picker offers: an entry of the file being edited, or an asset of the game that the asset database lists</summary>
@@ -50,9 +56,10 @@ public sealed class AssetChoice
 }
 
 /// <summary>
-/// What a choice is, opened: what a pick refers to (<see cref="AssetReference"/>), the export it is (an import resolved), and why it can't be used, or null
+/// What a choice is, opened: what a pick refers to (<see cref="AssetReference"/>), the export it is (an import resolved), and why it can't be used, or null.
+/// <paramref name="MissingUsage"/> is the usage flag that's all it lacks, which the requester adds if it's picked anyway (<see cref="AssetPickRequest.MissingUsage"/>)
 /// </summary>
-public sealed record ResolvedAssetChoice(AssetReference Reference, ExportEntry Export, string Problem);
+public sealed record ResolvedAssetChoice(AssetReference Reference, ExportEntry Export, string Problem, string MissingUsage = null);
 
 public static class AssetPicking
 {
@@ -86,6 +93,18 @@ public static class AssetPicking
         _ => "MaterialInterface"
     };
 
+    /// <summary>
+    /// Whether a material is one of an LE3 effects user's (<see cref="EffectsMaterialUser"/>): its CombinedEffect materials, their instances and its
+    /// multiplexor are inside it, and are drawn only as what the user is swapped to, so they aren't offered as materials of their own
+    /// </summary>
+    private static bool IsEffectsVariant(AssetKind kind, IEntry entry)
+    {
+        if (kind is not (AssetKind.Material or AssetKind.DecalMaterial)) return false;
+        for (var outer = entry.Parent; outer is not null; outer = outer.Parent)
+            if (EffectsMaterialUser.Is(outer)) return true;
+        return false;
+    }
+
     private static bool IsHiddenTexture(AssetKind kind, string className) => kind == AssetKind.Texture
         && (string.Equals(className, "LightMapTexture2D", StringComparison.OrdinalIgnoreCase)
             || string.Equals(className, "ShadowMapTexture2D", StringComparison.OrdinalIgnoreCase));
@@ -99,7 +118,7 @@ public static class AssetPicking
     {
         string className = ClassOf(kind);
         return destination.Exports.Where(e => !e.IsDefaultObject).Cast<IEntry>().Concat(destination.Imports)
-            .Where(e => !IsHiddenTexture(kind, e.ClassName) && e.IsA(className) && ProblemOf(kind, e, cache) is null)
+            .Where(e => !IsHiddenTexture(kind, e.ClassName) && e.IsA(className) && !IsEffectsVariant(kind, e) && ProblemOf(kind, e, cache) is null)
             .Select(e => AssetChoice.InFile(e, null))
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.InstancedFullPath, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -154,7 +173,9 @@ public static class AssetPicking
             entry = export;
             reference = AssetReference.InFile(copy.File.FilePath, export.InstancedFullPath);
         }
-        return new(reference, export, ProblemOf(request.Kind, entry, cache) ?? request.Problem?.Invoke(entry, cache));
+        if (ProblemOf(request.Kind, entry, cache) is { } kindProblem) return new(reference, export, kindProblem);
+        string problem = request.Problem?.Invoke(entry, cache);
+        return new(reference, export, problem, problem is null ? null : request.MissingUsage?.Invoke(entry, cache));
     }
 }
 

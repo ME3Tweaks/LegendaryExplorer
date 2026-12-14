@@ -16,6 +16,7 @@
             <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LevelEditorStyles.xaml"/></ResourceDictionary.MergedDictionaries>
             <converters:BoolEnabledConverter x:Key="BoolEnabledConverter"/>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
             <!-- Where an asset is. A mod's is meant to be hard to miss -->
             <Style x:Key="SourceBadge" TargetType="Border">
                 <Setter Property="CornerRadius" Value="3"/>
@@ -125,6 +126,8 @@
                     <TextBlock Text="{Binding SelectedDetails}" Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     <TextBlock Text="{Binding SelectedProblem}" Foreground="#F59E8B" TextWrapping="Wrap" Margin="0,6,0,0"
                                Visibility="{Binding HasSelectedProblem, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <TextBlock Text="{Binding SelectedUsageFix}" Foreground="#81B3DD" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Visibility="{Binding SelectedUsageFix, Converter={StaticResource NullVisibilityConverter}}"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="6"
                             Visibility="{Binding IsMaterialPick, Converter={StaticResource BoolToVisibilityConverter}}">

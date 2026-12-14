@@ -51,7 +51,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         // v9: Textures now use .IsTexture() to get more texture class types. Add MaterialInstances to Materials.
         // v10: Meshes, materials and particle systems record their instanced full path, and materials their class and parent's path, for the Level Editor's asset pickers.
         // v11 Texture picks require full paths and class names.
-        public const string dbCurrentBuild = "11"; //If changes are made that invalidate old databases edit this.
+        // v12: Materials record whether they're inside an RvrEffectsMaterialUser, which the asset pickers leave out.
+        public const string dbCurrentBuild = "12"; //If changes are made that invalidate old databases edit this.
 
         private int previousView { get; set; }
         private int _currentView;

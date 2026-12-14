@@ -114,7 +114,8 @@ public sealed class AssetCatalog
                 $"{texture.SizeX} × {texture.SizeY} · {texture.CFormat}");
         var materials = db.Materials.Where(m => !string.IsNullOrEmpty(m.InstancedFullPath)).DistinctBy(m => m.InstancedFullPath, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(m => m.InstancedFullPath, StringComparer.OrdinalIgnoreCase);
-        foreach (var material in materials.Values)
+        // (one inside an effects user is drawn only as what the user is swapped to: MaterialRecord.IsEffectsVariant)
+        foreach (var material in materials.Values.Where(m => !m.IsEffectsVariant))
         {
             int kinds = 1 << (int)AssetKind.Material;
             if (IsDecalMaterial(material, materials, db.Game)) kinds |= 1 << (int)AssetKind.DecalMaterial;

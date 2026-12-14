@@ -170,6 +170,18 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     }
     public bool HasSelectedProblem => selectedProblem is not null;
 
+    //the usage flag that's all the highlighted choice lacks, which choosing it has the requester add (AssetPickRequest.MissingUsage); null if none
+    private string missingUsage;
+    /// <summary>What choosing the highlighted choice anyway does about the usage flag it lacks, or null</summary>
+    public string SelectedUsageFix => missingUsage is null ? null
+        : $"Choosing it anyway adds {missingUsage} to it. If it's a stock material or one from another file a copy of it with that flag is made.";
+
+    private void SetMissingUsage(string value)
+    {
+        missingUsage = value;
+        OnPropertyChanged(nameof(SelectedUsageFix));
+    }
+
     private bool hasPreview;
     public bool HasPreview { get => hasPreview; private set => SetProperty(ref hasPreview, value); }
 
@@ -267,6 +279,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         SelectedPath = choice?.InstancedFullPath;
         SelectedDetails = choice is null ? null : Details(choice, null);
         SelectedProblem = null;
+        SetMissingUsage(null);
         if (choice is null)
         {
             PreviewNote = "Select an asset to preview it.";
@@ -291,7 +304,8 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         if (cancellation.IsCancellationRequested || closed) return;
         SelectedDetails = Details(choice, resolved.Export);
         SelectedProblem = resolved.Problem;
-        CanUse = resolved.Problem is null;
+        SetMissingUsage(resolved.MissingUsage);
+        CanUse = resolved.Problem is null || resolved.MissingUsage is not null;
         if (CanUse) usable = resolved.Reference;
         if (resolved.Export is not { } export)
         {
@@ -368,11 +382,13 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         {
             // (another file's asset is copied, from its file read again from disk, which takes a while for a large level)
             Mouse.OverrideCursor = Cursors.Wait;
-            chosen = keep(usable);
+            //(one lacking a usage flag is given it in a copy of its own, or in place, by the requester, which copies it from where it is)
+            chosen = missingUsage is null ? keep(usable) : usable;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             SelectedProblem = $"It couldn't be used: {error.Message}";
+            SetMissingUsage(null);
             CanUse = false;
             usable = null;
             return;

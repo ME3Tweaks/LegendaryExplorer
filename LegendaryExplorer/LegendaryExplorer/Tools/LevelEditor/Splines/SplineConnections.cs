@@ -194,8 +194,15 @@ public sealed partial class SplineActorProxy
     private bool IsAsset(AssetReference asset, string className) => (asset.Entry is null || asset.Entry.FileRef == Pcc)
         && asset.Find(Editor.PackageCache)?.IsA(className) == true;
 
-    /// <summary>Why the game won't draw a material on a spline mesh, or null (<see cref="MaterialUsage.SplineMeshProblem"/>)</summary>
-    public string SplineMeshMaterialProblem(AssetReference material) => MaterialUsage.SplineMeshProblem(material?.Find(Editor.PackageCache), Editor.PackageCache);
+    /// <summary>Why the game won't draw a material on a spline mesh once committed, or null (<see cref="SplineMeshMaterialCheck"/>)</summary>
+    public string SplineMeshMaterialProblem(AssetReference material) => SplineMeshMaterialCheck(material?.Find(Editor.PackageCache), Editor.PackageCache).Problem;
+
+    /// <summary>
+    /// Why the game won't draw a material on a spline mesh, or null, and the usage flag that's all it lacks (<see cref="MaterialUsage.SplineMeshCheck"/>),
+    /// as the point's level has it once committed: one its uncommitted materials replace is checked as what replaces it (<see cref="MaterialWorkspace.CommittedOf"/>)
+    /// </summary>
+    public MaterialUsage.UsageCheck SplineMeshMaterialCheck(IEntry material, PackageCache cache) =>
+        MaterialUsage.SplineMeshCheck(OwningFile?.Materials?.CommittedOf(material, cache) ?? material, cache);
 
     /// <summary>
     /// The problems (<see cref="SplineMeshMaterialProblem"/>) with the materials the game would draw a mesh's sections with on this point's
@@ -209,7 +216,7 @@ public sealed partial class SplineActorProxy
             .Select(element => element.MaterialIndex >= 0 && element.MaterialIndex < overrides.Count && overrides[element.MaterialIndex] is { } material
                 ? material.Find(cache) : meshExport.FileRef.GetEntry(element.Material))
             //a section with no material is drawn with the default material however it's drawn
-            .Where(material => material is not null).Distinct().Select(material => MaterialUsage.SplineMeshProblem(material, Editor.PackageCache))
+            .Where(material => material is not null).Distinct().Select(material => SplineMeshMaterialCheck(material, cache).Problem)
             .Where(problem => problem is not null).Distinct();
     }
 

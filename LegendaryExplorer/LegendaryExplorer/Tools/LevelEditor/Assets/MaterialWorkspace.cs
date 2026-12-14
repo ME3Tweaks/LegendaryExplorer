@@ -435,6 +435,13 @@ public sealed class MaterialWorkspace : IDisposable
         return path is not null && published.FindExport(path) is not null ? AssetReference.InFile(Key, path) : null;
     }
 
+    /// <summary>
+    /// What the level has for <paramref name="entry"/> once committed, for deciding whether the game can draw it somewhere: what replaces it here
+    /// (<see cref="ReplacementOf"/>), as published, if it's one of the level's entries that's replaced or swapped; otherwise <paramref name="entry"/> itself
+    /// </summary>
+    public IEntry CommittedOf(IEntry entry, PackageCache cache) =>
+        entry?.FileRef == Level && ReplacementOf(entry)?.Find(cache) is { } replacement ? replacement : entry;
+
     /// <summary>The published copy (<see cref="Published"/>) of <paramref name="own"/>, one of its own, or null if it hasn't been published</summary>
     public ExportEntry PublishedCopyOf(ExportEntry own) => published.FindEntry(own.InstancedFullPath, own.ClassName) as ExportEntry;
 

@@ -347,10 +347,34 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
     private AssetReference OwnSlotMaterial(IEntry own) => AssetReference.TryOf(own, Export.FileRef, RenderContext.PackageCache);
 
     /// <summary>
-    /// For one whose materials can be chosen (<see cref="CanChooseMaterials"/>), which overrides it: why the game won't draw a material as one of its
-    /// overrides, or null (<see cref="MaterialUsage"/>). Decided now, for the materials checked with it
+    /// For one whose materials can be chosen (<see cref="CanChooseMaterials"/>), which overrides it: why the game won't draw a material, as it is, as one of
+    /// its overrides, or null, and the usage flag that's all it lacks (<see cref="MaterialUsage"/>). Decided now, for the materials checked with it
     /// </summary>
-    internal virtual Func<IEntry, PackageCache, string> MaterialProblem => throw new NotSupportedException($"{MeshLabel}'s materials can't be chosen.");
+    private protected virtual Func<IEntry, PackageCache, MaterialUsage.UsageCheck> MaterialCheck => throw new NotSupportedException($"{MeshLabel}'s materials can't be chosen.");
+
+    /// <summary>
+    /// <see cref="MaterialCheck"/> of a material as its level has it once committed: one of the level's that its uncommitted materials replace is checked
+    /// as what replaces it (<see cref="MaterialWorkspace.CommittedOf"/>)
+    /// </summary>
+    internal Func<IEntry, PackageCache, MaterialUsage.UsageCheck> CommittedMaterialCheck
+    {
+        get
+        {
+            var check = MaterialCheck;
+            var file = Actor.OwningFile;
+            return (material, cache) => check(file?.Materials?.CommittedOf(material, cache) ?? material, cache);
+        }
+    }
+
+    /// <summary>Why the game won't draw a material as one of its overrides once committed, or null (<see cref="CommittedMaterialCheck"/>)</summary>
+    internal Func<IEntry, PackageCache, string> MaterialProblem
+    {
+        get
+        {
+            var check = CommittedMaterialCheck;
+            return (material, cache) => check(material, cache).Problem;
+        }
+    }
 
     /// <summary>
     /// For one whose materials can be chosen, which overrides it: what a new material for one of its slots is marked as used with, so the game draws it

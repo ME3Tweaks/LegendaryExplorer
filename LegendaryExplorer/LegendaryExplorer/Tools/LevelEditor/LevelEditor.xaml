@@ -219,11 +219,11 @@
 
             <Border DockPanel.Dock="Bottom" Padding="8,4" BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,1,0,0" Visibility="{Binding CanEditScene, Converter={StaticResource BoolToVisibilityConverter}}">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentModeName}" Foreground="{StaticResource EditorMuted}" Margin="12,0,0,0"/>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentModeName}" Foreground="{StaticResource EditorMuted}" Margin="12,0,0,0" VerticalAlignment="Center"/>
                     <!--the selected actor(s), and file/summary info-->
-                    <TextBlock DockPanel.Dock="Right" Foreground="#81B3DD" Margin="12,0" Text="{Binding StatusBarSelectionText}" ToolTip="{Binding StatusBarSelectionToolTip}"/>
+                    <TextBlock DockPanel.Dock="Right" Foreground="#81B3DD" Margin="12,0" Text="{Binding StatusBarSelectionText}" ToolTip="{Binding StatusBarSelectionToolTip}" VerticalAlignment="Center"/>
                     <sharedToolControls:StatusBarGameIDIndicator DockPanel.Dock="Left" GameType="{Binding Game}" Visibility="{Binding HasAnyFileOpen, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,-3,8,-3"/>
-                    <TextBlock x:Name="StatusBar_LeftMostText" Text="Open a level package to begin" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="StatusBar_LeftMostText" Text="Open a level package to begin" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
 
@@ -388,6 +388,7 @@
                                 <StackPanel Margin="10,10,10,12" Visibility="{Binding IsMultiSelection, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}">
                                     <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1" Padding="8,6" CornerRadius="2"><TextBlock Text="{Binding SelectedActor.ActorName, TargetNullValue='Select an actor'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></Border>
                                     <TextBlock Text="{Binding SelectedActor.DisplayText}" Foreground="#81B3DD" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SelectedActor.OwningFileName, StringFormat='File: {0}'}" ToolTip="{Binding SelectedActor.Package.FilePath}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding SelectedActor.ExportLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageLabel}" FontWeight="SemiBold" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageReason}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,3,0,0"/>

@@ -114,7 +114,7 @@ public class SkeletalMeshComponentProxy : MeshComponentProxy
     public override string MeshPropertyName => "SkeletalMesh";
 
     /// <summary>Its base material must be marked bUsedWithSkeletalMesh (<see cref="MaterialUsage.SkeletalMeshProblem"/>)</summary>
-    internal override Func<IEntry, PackageCache, string> MaterialProblem => MaterialUsage.SkeletalMeshProblem;
+    private protected override Func<IEntry, PackageCache, MaterialUsage.UsageCheck> MaterialCheck => MaterialUsage.SkeletalMeshCheck;
 
     internal override string[] NewMaterialUsage => ["bUsedWithSkeletalMesh"];
 

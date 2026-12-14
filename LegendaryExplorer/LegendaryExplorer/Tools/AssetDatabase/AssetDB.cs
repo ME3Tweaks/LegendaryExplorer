@@ -273,6 +273,12 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         public string ParentPath { get; set; }
 
         /// <summary>
+        /// Whether it's inside an LE3 RvrEffectsMaterialUser (a CombinedEffect material, an instance of one, or the multiplexor): drawn only as what the
+        /// user is swapped to, so the Level Editor's asset pickers don't offer it as a material of its own
+        /// </summary>
+        public bool IsEffectsVariant { get; set; }
+
+        /// <summary>
         /// Containing memory package
         /// </summary>
         public string ParentPackage { get; set; }

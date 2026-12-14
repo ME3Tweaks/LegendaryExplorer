@@ -290,7 +290,9 @@ public sealed class SceneRenderControl : ContentControl, IDisposable, INotifyPro
         {
             lock (D3DImageCreationDeletionLock)
             {
-                D3DImage?.RequestRender();
+                //a modal dialog disables the windows it's over: nothing in them can be used until it closes, so their viewports draw nothing meanwhile
+                if (D3DImage is not null && WindowsAPI.IsWindowEnabled(D3DImage.WindowOwner))
+                    D3DImage.RequestRender();
             }
         }
     }
