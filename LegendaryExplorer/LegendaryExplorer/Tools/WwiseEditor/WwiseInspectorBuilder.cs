@@ -38,7 +38,8 @@ public interface IWwiseInspectorHost
     WwiseBusRouting BusRouting { get; }
     bool IsReadOnly { get; }
 
-    void CommitEdit(string description, Action<WwiserBank> edit);
+    /// <summary>Records an undoable edit; false when it failed or changed nothing.</summary>
+    bool CommitEdit(string description, Action<WwiserBank> edit);
     void SelectHircById(uint id);
     void PlayMediaSource(uint sourceId, string label);
     void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1);
@@ -768,7 +769,10 @@ public static class WwiseInspectorBuilder
         var routeCard = MakeSectionCard("Hierarchy & Bus Routing", WwisePalette.BusBrush, EFontAwesomeIcon.Solid_BroadcastTower);
         var routePanel = (StackPanel)routeCard.Child;
 
-        var parentOptions = BuildHircOptions(host, includeZero: true, filter: i => i.Item.Id != hircId && WwiseBankOperations.CanHaveChildren(i.Item));
+        var self = WwiseBankOperations.FindItem(host.DraftBank, hircId)?.Item;
+        var parentOptions = BuildHircOptions(host, includeZero: true, filter: i =>
+            i.Item.Id != hircId && self != null && WwiseBankOperations.CanParent(i.Item, self) &&
+            !WwiseBankOperations.WouldCreateCycle(host.DraftBank, hircId, i.Item.Id));
         routePanel.Children.Add(MakeIdPickerRow("Direct Parent", nbp.DirectParentId, parentOptions, !ro,
             newParentId => host.CommitEdit($"Reparent {hircId} → {newParentId}", b => WwiseBankOperations.SetDirectParent(b, hircId, newParentId)),
             nbp.DirectParentId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.DirectParentId) != null ? () => host.SelectHircById(nbp.DirectParentId) : null));
@@ -1232,7 +1236,10 @@ public static class WwiseInspectorBuilder
         addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var candidates = BuildHircOptions(host, includeZero: false, filter: i => i.Item is IHasNode && i.Item.Id != parentId);
+        var parent = WwiseBankOperations.FindItem(host.DraftBank, parentId)?.Item;
+        var candidates = BuildHircOptions(host, includeZero: false, filter: i =>
+            i.Item is IHasNode && i.Item.Id != parentId && parent != null && WwiseBankOperations.CanParent(parent, i.Item) &&
+            !WwiseBankOperations.WouldCreateCycle(host.DraftBank, i.Item.Id, parentId));
         var picker = new ComboBox { ItemsSource = candidates, DisplayMemberPath = "Label" };
         addRow.Children.Add(picker);
 

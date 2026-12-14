@@ -113,7 +113,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         InitializeComponent();
 
         ConfigureGraphGestures();
-        RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName => LoadFile(fileName));
+        RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName =>
+        {
+            if (ConfirmDiscardOrApplyDirtyBank())
+                LoadFile(fileName);
+        });
 
         editorState.StateChanged += EditorState_StateChanged;
         SelectedGraphNodes.CollectionChanged += SelectedGraphNodes_CollectionChanged;
@@ -336,18 +340,25 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     WwiseBusRouting IWwiseInspectorHost.BusRouting => busRouting;
     bool IWwiseInspectorHost.IsReadOnly => editorState.IsReadOnly;
 
-    public void CommitEdit(string description, Action<WwiserBank> edit)
+    public bool CommitEdit(string description, Action<WwiserBank> edit) => CommitEdit(description, edit, null);
+
+    /// <summary>
+    /// Records an undoable edit. Returns false when it failed or changed nothing, in which case no step was recorded.
+    /// </summary>
+    public bool CommitEdit(string description, Action<WwiserBank> edit, PendingPackageChange packageChange)
     {
-        if (!CanEditCurrentBank) return;
+        if (!CanEditCurrentBank) return false;
         CaptureCurrentGraphPositions();
         try
         {
-            editorState.PerformEdit(description, edit);
+            if (!editorState.PerformEdit(description, edit, packageChange)) return false;
             StatusText = description;
+            return true;
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, $"Edit failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
         }
     }
 
@@ -378,7 +389,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     {
         if (!CanEditCurrentBank) return;
         uint newActId = 0;
-        CommitEdit($"Add Play Action to Event {eventId}", b =>
+        bool added = CommitEdit($"Add Play Action to Event {eventId}", b =>
         {
             newActId = WwiseBankFactory.GenerateUniqueId(b);
             var act = WwiseBankFactory.CreateAction(newActId, ActionTypeValue.Play, 0,
@@ -387,19 +398,19 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             b.HIRC.Items.Add(act);
             WwiseBankOperations.LinkEventToAction(b, eventId, newActId);
         });
-        if (newActId != 0) SelectHircById(newActId);
+        if (added) SelectHircById(newActId);
     }
 
     public void CloneHirc(uint hircId, bool deepSubtree)
     {
         if (!CanEditCurrentBank) return;
         uint focusId = 0;
-        CommitEdit(deepSubtree ? $"Clone Subtree ({hircId})" : $"Clone HIRC {hircId}", b =>
+        bool cloned = CommitEdit(deepSubtree ? $"Clone Subtree ({hircId})" : $"Clone HIRC {hircId}", b =>
         {
             var clones = WwiseBankOperations.CloneItems(b, hircId, deepSubtree);
             if (clones.Count > 0) focusId = clones.Last().Item.Id;
         });
-        if (focusId != 0) SelectHircById(focusId);
+        if (cloned && focusId != 0) SelectHircById(focusId);
     }
 
     public void DeleteHirc(uint hircId)
@@ -436,8 +447,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
             var exp = WwisePackageSync.CreateOrUpdateWwiseEventExport(Pcc, editorState.BankExport, name, eventId, linkedStreams, duration);
             nameResolver.SetUserLabel(eventId, exp.ObjectName.Instanced);
-            nameResolver.SetPackageNames(GetPackageNames(Pcc));
-            packageIndex = BuildPackageWwiseIndex(Pcc);
+            RefreshPackageIndex();
             StatusText = $"Synced UE WwiseEvent #{exp.UIndex} ({exp.ObjectName.Instanced}).";
             RefreshAllViews(preserveGraphPositions: true);
         }
@@ -688,7 +698,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         try
         {
             var pkg = Pcc;
-            var resolver = nameResolver;
+            // The background build adds the bank's STID names, so it works on a copy the UI isn't reading.
+            var resolver = nameResolver.Clone();
             var index = packageIndex;
             bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
@@ -712,6 +723,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
             if (gen != loadGeneration) return;
 
+            nameResolver = resolver;
             editorState.ApplyPrepared(prepared, raiseStateChanged: false);
             NotifyEditorStateProperties();
 
@@ -796,10 +808,45 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         }
     }
 
+    private bool handlingExternalBankChange;
+
     public override void HandleUpdate(List<PackageUpdate> updates)
     {
         // Keep bank dirty highlights fresh when package changes externally
         foreach (var b in allBanks) b.RefreshModified();
+
+        var bankExport = editorState.BankExport;
+        if (bankExport == null || handlingExternalBankChange ||
+            !updates.Any(u => u.Index == bankExport.UIndex || u.Change == PackageChange.ExportRemove))
+            return;
+
+        handlingExternalBankChange = true;
+        try
+        {
+            if (bankExport.IsTrash() || bankExport.ClassName != "WwiseBank" || !Pcc.Exports.Contains(bankExport))
+            {
+                editorState.Unload();
+                RebuildBankList();
+                StatusText = $"{bankExport.ObjectName.Instanced} was removed from the package, so the editor closed it.";
+                return;
+            }
+            if (!editorState.ExportChangedOutsideEditor) return;
+
+            if (editorState.IsDirty && MessageBox.Show(this,
+                    $"'{bankExport.ObjectName.Instanced}' was changed outside the Wwise Bank Editor.\n\n" +
+                    "Reload it and discard your uncommitted edits? Choose No to keep your edits; applying them will overwrite the other change.",
+                    "Bank Changed Elsewhere", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.No)
+            {
+                editorState.AcceptExternalChange();
+                return;
+            }
+            _ = LoadSelectedBankAsync(bankExport);
+            StatusText = $"Reloaded {bankExport.ObjectName.Instanced}: it was changed outside the editor.";
+        }
+        finally
+        {
+            handlingExternalBankChange = false;
+        }
     }
 
     #endregion
@@ -1232,11 +1279,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         }
         else if (outPin.Kind == WwisePinKind.ChildrenOut && inPin.Kind == WwisePinKind.NodeIn)
         {
-            CommitEdit($"Attach {dstId} under {srcId}", bank =>
-            {
-                if (!WwiseBankOperations.SetDirectParent(bank, dstId, srcId))
-                    StatusText = "Cannot attach: would create a hierarchy cycle.";
-            });
+            var draft = editorState.Draft;
+            var parent = WwiseBankOperations.FindItem(draft, srcId);
+            var child = WwiseBankOperations.FindItem(draft, dstId);
+            if (parent != null && child != null && !WwiseBankOperations.CanParent(parent.Item, child.Item))
+                StatusText = $"Cannot attach: a {child.Type.Value} can't go under a {parent.Type.Value}.";
+            else if (WwiseBankOperations.WouldCreateCycle(draft, dstId, srcId))
+                StatusText = "Cannot attach: would create a hierarchy cycle.";
+            else
+                CommitEdit($"Attach {dstId} under {srcId}", bank => WwiseBankOperations.SetDirectParent(bank, dstId, srcId));
         }
         else if (outPin.Kind == WwisePinKind.BusOut && inPin.Kind == WwisePinKind.BusIn)
         {
@@ -1534,7 +1585,19 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
     private bool TryApplyBank()
     {
-        var issues = editorState.ApplyToPackage();
+        bool createsExports = editorState.HasPendingPackageChanges;
+        List<WwiseValidationIssue> issues;
+        try
+        {
+            issues = editorState.ApplyToPackage();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to apply bank:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            if (createsExports) RefreshAfterPackageExportsChanged();
+            return false;
+        }
+        if (createsExports) RefreshAfterPackageExportsChanged();
         var errors = issues.Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
         if (errors.Count > 0)
         {
@@ -1548,6 +1611,19 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         foreach (var b in allBanks) b.RefreshModified();
         StatusText = $"Applied changes to {editorState.BankExport.ObjectName.Instanced}. Press Ctrl+S to save the package.";
         return true;
+    }
+
+    private void RefreshPackageIndex()
+    {
+        nameResolver.SetPackageNames(GetPackageNames(Pcc));
+        packageIndex = BuildPackageWwiseIndex(Pcc);
+    }
+
+    private void RefreshAfterPackageExportsChanged()
+    {
+        RefreshPackageIndex();
+        if (editorState.IsLoaded)
+            RefreshAllViews(preserveGraphPositions: true);
     }
 
     private void RevertBank_Click(object sender, RoutedEventArgs e)
@@ -1802,34 +1878,58 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
             byte[] wemBytes = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
                 ? await File.ReadAllBytesAsync(path)
-                : await WwiseConversion.EncodeAsync(Pcc.Game == MEGame.LMP ? MEGame.LE3 : Pcc.Game, path, sampleRate);
+                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), path, sampleRate);
+            wemBytes = WwisePackageSync.PrepareMedia(Pcc.Game, wemBytes); // Rejects incomplete or foreign recordings
 
             uint mediaId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
-            ExportEntry createdStream = null;
-            StreamType.StreamTypeInner streamType;
-            uint inMemSize = 0;
+            bool embedded = storage == WwiseImportStorageMode.Embedded;
+            var streamType = embedded ? StreamType.StreamTypeInner.DataBnk : StreamType.StreamTypeInner.Streaming;
+            uint inMemSize = embedded ? (uint)wemBytes.Length : 0;
+            string streamName = Path.GetFileNameWithoutExtension(path);
+            string streamAfc = storage == WwiseImportStorageMode.AfcStream ? afcName : null;
+            var audioInfo = WwiseMedia.GetAudioInfo(wemBytes);
 
-            if (storage == WwiseImportStorageMode.Embedded)
+            if (!assignToHircId.HasValue && !createEvent)
             {
-                streamType = StreamType.StreamTypeInner.DataBnk;
-                inMemSize = (uint)wemBytes.Length;
-            }
-            else
-            {
-                streamType = StreamType.StreamTypeInner.Streaming;
-                string streamName = Path.GetFileNameWithoutExtension(path);
-                createdStream = WwisePackageSync.CreateWwiseStreamExport(Pcc, editorState.BankExport, streamName, mediaId, wemBytes,
-                    storage == WwiseImportStorageMode.AfcStream ? afcName : null);
-                nameResolver.SetPackageNames(GetPackageNames(Pcc));
-                packageIndex = BuildPackageWwiseIndex(Pcc);
+                if (embedded)
+                {
+                    CommitEdit($"Add Embedded WEM 0x{mediaId:X8}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes));
+                }
+                else
+                {
+                    // Nothing in the bank refers to a lone stream, so it's a package edit of its own.
+                    WwisePackageSync.CreateWwiseStreamExport(Pcc, editorState.BankExport, streamName, mediaId, wemBytes, streamAfc);
+                    RefreshPackageIndex();
+                    RefreshAllViews(preserveGraphPositions: true);
+                }
+                StatusText = $"Imported {Path.GetFileName(path)} (Source 0x{mediaId:X8}).";
+                return;
             }
 
-            uint focusId = 0;
+            // Exports the bank edit refers to are created when it is applied, so undoing or discarding the edit
+            // first leaves the package and its AFCs untouched.
+            uint eventId = 0;
+            bool needsUeEvent = createEvent && createUeEvent;
+            PendingPackageChange packageChange = null;
+            if (!embedded || needsUeEvent)
+            {
+                float? durSec = audioInfo != null ? (float)audioInfo.GetLength().TotalSeconds : null;
+                packageChange = new PendingPackageChange($"Create exports for {Path.GetFileName(path)}", bankExport =>
+                {
+                    var pkg = bankExport.FileRef;
+                    var stream = embedded ? null
+                        : WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, streamName, mediaId, wemBytes, streamAfc);
+                    if (needsUeEvent)
+                        WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, eventName, eventId, stream != null ? [stream] : [], durSec);
+                });
+            }
+
+            uint focusId;
             if (assignToHircId.HasValue)
             {
-                CommitEdit($"Import & assign audio to HIRC {assignToHircId.Value}", b =>
+                bool committed = CommitEdit($"Import & assign audio to HIRC {assignToHircId.Value}", b =>
                 {
-                    if (storage == WwiseImportStorageMode.Embedded)
+                    if (embedded)
                         WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
 
                     var target = WwiseBankOperations.FindItem(b, assignToHircId.Value)?.Item;
@@ -1848,56 +1948,34 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                         foreach (var clip in mt.Playlist.Where(c => c.SourceId == oldSid))
                         {
                             clip.SourceId = mediaId;
-                            var info = WwiseMedia.GetAudioInfo(wemBytes);
-                            if (info != null) clip.SrcDuration = info.GetLength().TotalMilliseconds;
+                            if (audioInfo != null) clip.SrcDuration = audioInfo.GetLength().TotalMilliseconds;
                         }
                     }
-                });
+                }, packageChange);
+                if (!committed) return;
                 focusId = assignToHircId.Value;
             }
-            else if (createEvent)
+            else
             {
-                uint eventId = 0;
-                CommitEdit($"Import WAV & Create Event '{eventName}'", b =>
+                bool committed = CommitEdit($"Import WAV & Create Event '{eventName}'", b =>
                 {
-                    if (storage == WwiseImportStorageMode.Embedded)
+                    if (embedded)
                         WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
 
                     var (evItem, _, _) = WwiseBankOperations.CreateSoundEventChain(b, eventName, mediaId, streamType, inMemSize, busId);
                     eventId = evItem.Item.Id;
-                });
-
+                }, packageChange);
+                if (!committed) return;
                 nameResolver.SetUserLabel(eventId, eventName);
-                if (createUeEvent)
-                {
-                    var info = WwiseMedia.GetAudioInfo(wemBytes);
-                    float? durSec = info != null ? (float)info.GetLength().TotalSeconds : null;
-                    WwisePackageSync.CreateOrUpdateWwiseEventExport(Pcc, editorState.BankExport, eventName, eventId,
-                        createdStream != null ? [createdStream] : [], durSec);
-                    nameResolver.SetPackageNames(GetPackageNames(Pcc));
-                    packageIndex = BuildPackageWwiseIndex(Pcc);
-                }
                 focusId = eventId;
             }
-            else
-            {
-                if (storage == WwiseImportStorageMode.Embedded)
-                {
-                    CommitEdit($"Add Embedded WEM 0x{mediaId:X8}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes));
-                }
-                else
-                {
-                    RefreshAllViews(preserveGraphPositions: true);
-                }
-            }
 
-            if (focusId != 0)
-            {
-                RefreshAllViews(preserveGraphPositions: true);
-                SelectHircById(focusId);
-                FocusNodeInGraph(focusId);
-            }
-            StatusText = $"Imported {Path.GetFileName(path)} (Source 0x{mediaId:X8}).";
+            RefreshAllViews(preserveGraphPositions: true);
+            SelectHircById(focusId);
+            FocusNodeInGraph(focusId);
+            StatusText = packageChange == null
+                ? $"Imported {Path.GetFileName(path)} (Source 0x{mediaId:X8})."
+                : $"Imported {Path.GetFileName(path)} (Source 0x{mediaId:X8}). Its package exports are created when you apply the bank.";
         }
         catch (Exception ex)
         {
@@ -1926,7 +2004,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             int sr = WwiseMedia.GetAudioInfo(entry.Data)?.SampleRate is uint existingSr and > 0 ? (int)existingSr : 48000;
             byte[] wemBytes = Path.GetExtension(dlg.FileName).Equals(".wem", StringComparison.OrdinalIgnoreCase)
                 ? await File.ReadAllBytesAsync(dlg.FileName)
-                : await WwiseConversion.EncodeAsync(Pcc.Game == MEGame.LMP ? MEGame.LE3 : Pcc.Game, dlg.FileName, sr);
+                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), dlg.FileName, sr);
+            wemBytes = WwisePackageSync.PrepareMedia(Pcc.Game, wemBytes); // Rejects incomplete or foreign recordings
 
             CommitEdit($"Replace Embedded WEM {entry.IdHex}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, entry.Id, wemBytes));
             StatusText = $"Replaced Embedded WEM {entry.IdHex} ({wemBytes.Length:N0} bytes).";

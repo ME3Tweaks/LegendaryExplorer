@@ -165,7 +165,7 @@ public static class WwiseAudio
         }
     }
 
-    private static void CopySharedAfc(string source, string destination, int appendSize)
+    internal static void CopySharedAfc(string source, string destination, int appendSize)
     {
         using var input = File.OpenRead(source);
         if (input.Length + appendSize > int.MaxValue)

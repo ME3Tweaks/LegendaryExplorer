@@ -19,13 +19,18 @@ using SpecificAction = ME3Tweaks.Wwiser.Model.Action.Specific.Action;
 
 namespace LegendaryExplorerCore.Sound.Wwise;
 
+/// <summary>
+/// The scope in the low byte of a v134 action type: the target only or every object (All), optionally
+/// excluding listed objects (AllExcept), either for the triggering game object or globally.
+/// </summary>
 public enum WwiseActionScope
 {
-    GameObject,
-    Global,
-    All,
-    AllExcept,
-    GameObjectExcept
+    GameObject,          // 0x03
+    Global,              // 0x02
+    All,                 // 0x04
+    AllOnGameObject,     // 0x05
+    AllExcept,           // 0x08
+    AllExceptOnGameObject // 0x09
 }
 
 /// <summary>
@@ -146,25 +151,29 @@ public static class WwiseBankFactory
         return Wrap(action);
     }
 
+    // Wwiser reads the on-disk element bit (0x02) as Unk4 (0x10), so 0x03 and 0x02 appear here as 0x11 and 0x10.
+    // Bit 0x01 scopes to the game object; 0x04 means all objects, 0x08 all except listed ones.
     public static ActionFlagsUnk ScopeToFlags(WwiseActionScope scope) => scope switch
     {
-        WwiseActionScope.GameObject => ActionFlagsUnk.Unk4 | ActionFlagsUnk.Unk0, // 0x03 on LE -> normalized to 0x11
-        WwiseActionScope.Global => ActionFlagsUnk.Unk4,                           // 0x02 on LE -> normalized to 0x10
+        WwiseActionScope.GameObject => ActionFlagsUnk.Unk4 | ActionFlagsUnk.Unk0,
+        WwiseActionScope.Global => ActionFlagsUnk.Unk4,
         WwiseActionScope.All => (ActionFlagsUnk)0x04,
-        WwiseActionScope.AllExcept => (ActionFlagsUnk)0x05,
-        WwiseActionScope.GameObjectExcept => (ActionFlagsUnk)0x09,
+        WwiseActionScope.AllOnGameObject => (ActionFlagsUnk)0x05,
+        WwiseActionScope.AllExcept => (ActionFlagsUnk)0x08,
+        WwiseActionScope.AllExceptOnGameObject => (ActionFlagsUnk)0x09,
         _ => ActionFlagsUnk.Unk4 | ActionFlagsUnk.Unk0
     };
 
-    public static WwiseActionScope FlagsToScope(ActionFlagsUnk flags) => (byte)flags switch
+    public static WwiseActionScope FlagsToScope(ActionFlagsUnk flags)
     {
-        (byte)(ActionFlagsUnk.Unk4 | ActionFlagsUnk.Unk0) => WwiseActionScope.GameObject,
-        (byte)ActionFlagsUnk.Unk4 => WwiseActionScope.Global,
-        0x04 => WwiseActionScope.All,
-        0x05 => WwiseActionScope.AllExcept,
-        0x09 => WwiseActionScope.GameObjectExcept,
-        _ => flags.HasFlag(ActionFlagsUnk.Unk0) ? WwiseActionScope.GameObject : WwiseActionScope.Global
-    };
+        bool onGameObject = flags.HasFlag(ActionFlagsUnk.Unk0);
+        return ((byte)flags & 0x0C) switch
+        {
+            0x08 => onGameObject ? WwiseActionScope.AllExceptOnGameObject : WwiseActionScope.AllExcept,
+            0x04 => onGameObject ? WwiseActionScope.AllOnGameObject : WwiseActionScope.All,
+            _ => onGameObject ? WwiseActionScope.GameObject : WwiseActionScope.Global
+        };
+    }
 
     public static IActionParams CreateActionParamsForType(ActionTypeValue type) => type switch
     {

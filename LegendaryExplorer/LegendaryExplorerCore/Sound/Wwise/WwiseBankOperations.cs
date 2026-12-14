@@ -48,6 +48,19 @@ public static class WwiseBankOperations
 
     public static bool CanHaveChildren(HircItem item) => GetChildrenList(item) != null;
 
+    /// <summary>
+    /// Whether Wwise allows <paramref name="child"/> directly under <paramref name="parent"/>: music and sound
+    /// hierarchies don't mix, segments hold only tracks, and actor-mixers sit only under actor-mixers.
+    /// </summary>
+    public static bool CanParent(HircItem parent, HircItem child) => parent switch
+    {
+        MusicSegment => child is MusicTrack,
+        MusicRandomSequence or MusicSwitch => child is MusicSegment or MusicRandomSequence or MusicSwitch,
+        ActorMixer => child is WwiserSound or RandSeqContainer or SwitchContainer or LayerContainer or ActorMixer,
+        RandSeqContainer or SwitchContainer or LayerContainer => child is WwiserSound or RandSeqContainer or SwitchContainer or LayerContainer,
+        _ => false
+    };
+
     public static uint GetDirectParentId(HircItem item) => item switch
     {
         IHasNode n => n.NodeBaseParameters.DirectParentId,
@@ -71,7 +84,8 @@ public static class WwiseBankOperations
 
     /// <summary>
     /// Reparents a node HIRC object, keeping both DirectParentId and the old/new parents' Children lists in sync.
-    /// Prevents self-parenting and cycles.
+    /// Prevents self-parenting, cycles, and parents that Wwise doesn't allow for the child (see <see cref="CanParent"/>).
+    /// A parent outside this bank is accepted as-is.
     /// </summary>
     public static bool SetDirectParent(ME3Tweaks.Wwiser.WwiseBank bank, uint childId, uint newParentId)
     {
@@ -79,8 +93,11 @@ public static class WwiseBankOperations
         var childContainer = FindItem(bank, childId);
         if (childContainer?.Item is not IHasNode childNode) return false;
 
-        // Cycle check
-        if (newParentId != 0 && WouldCreateCycle(bank, childId, newParentId)) return false;
+        if (newParentId != 0)
+        {
+            if (FindItem(bank, newParentId)?.Item is { } parentItem && !CanParent(parentItem, childContainer.Item)) return false;
+            if (WouldCreateCycle(bank, childId, newParentId)) return false;
+        }
 
         uint oldParentId = childNode.NodeBaseParameters.DirectParentId;
         if (oldParentId != 0 && oldParentId != newParentId)
@@ -114,20 +131,143 @@ public static class WwiseBankOperations
 
     public static void RemoveChildFromContainer(HircItem parent, uint childId)
     {
-        var children = GetChildrenList(parent);
-        if (children == null) return;
-        children.RemoveAll(id => id == childId);
+        if (GetChildrenList(parent) == null) return;
+        RemoveChildReferences(parent, id => id == childId);
+    }
 
-        if (parent is RandSeqContainer rs)
+    /// <summary>
+    /// Removes every structural reference a container holds to the matching children: its Children list and the
+    /// playlists, switch assignments, layers and decision-tree leaves that point at them.
+    /// </summary>
+    private static void RemoveChildReferences(HircItem parent, Predicate<uint> removed)
+    {
+        GetChildrenList(parent)?.RemoveAll(removed);
+        switch (parent)
         {
-            rs.Playlist.Items.RemoveAll(p => p.Id == childId);
+            case RandSeqContainer rs:
+                rs.Playlist.Items.RemoveAll(p => removed(p.Id));
+                break;
+            case SwitchContainer sc:
+                foreach (var grp in sc.SwitchGroups) grp.ItemIds.RemoveAll(removed);
+                sc.SwitchParams.RemoveAll(p => removed(p.Id));
+                break;
+            case LayerContainer lc:
+                foreach (var layer in lc.Layers) layer.AssociatedChildren.RemoveAll(ac => removed(ac.Id));
+                break;
+            case MusicRandomSequence mrs:
+                RemoveMusicPlaylistSegments(mrs.Playlist, removed);
+                break;
+            case MusicSwitch ms:
+                foreach (var leaf in DecisionTreeLeaves(ms))
+                    if (removed(leaf.AudioNodeIdOrChildren)) leaf.AudioNodeIdOrChildren = 0;
+                break;
         }
-        else if (parent is SwitchContainer sc)
+    }
+
+    /// <summary>
+    /// Removes stingers and transition-rule references to deleted music objects. These can name any segment,
+    /// not only children, so they're cleaned on delete rather than on reparent.
+    /// </summary>
+    private static void RemoveMusicLinks(HircItem item, Predicate<uint> removed)
+    {
+        switch (item)
         {
-            foreach (var grp in sc.SwitchGroups)
-                grp.ItemIds.RemoveAll(id => id == childId);
-            sc.SwitchParams.RemoveAll(p => p.Id == childId);
+            case MusicSegment seg:
+                seg.MusicNodeParams.Stingers.RemoveAll(s => removed(s.SegmentId));
+                break;
+            case MusicRandomSequence mrs:
+                RemoveMusicTransitionReferences(mrs.MusicTransNodeParams, removed);
+                break;
+            case MusicSwitch ms:
+                RemoveMusicTransitionReferences(ms.MusicTransNodeParams, removed);
+                break;
         }
+    }
+
+    private static void RemoveMusicTransitionReferences(MusicTransNodeParams trans, Predicate<uint> removed)
+    {
+        trans.MusicNodeParams.Stingers.RemoveAll(s => removed(s.SegmentId));
+        foreach (var rule in trans.Rules)
+        {
+            rule.SrcIds.RemoveAll(removed);
+            rule.DstIds.RemoveAll(removed);
+            if (removed(rule.TransObject.SegmentId)) rule.TransObject.SegmentId = 0;
+        }
+        // A rule left with no source or destination can never apply.
+        trans.Rules.RemoveAll(rule => rule.SrcIds.Count == 0 || rule.DstIds.Count == 0);
+    }
+
+    /// <summary>
+    /// Removes matching segment leaves from a music playlist, which is a pre-order tree flattened with child counts,
+    /// keeping each group's count in step.
+    /// </summary>
+    private static void RemoveMusicPlaylistSegments(List<MusicRanSeqPlaylistItem> playlist, Predicate<uint> removed)
+    {
+        if (!playlist.Any(p => p.NumChildren == 0 && removed(p.SegmentId))) return;
+        var kept = new List<MusicRanSeqPlaylistItem>(playlist.Count);
+        int index = 0;
+        while (index < playlist.Count) Copy(ref index);
+        playlist.Clear();
+        playlist.AddRange(kept);
+
+        bool Copy(ref int i)
+        {
+            var node = playlist[i++];
+            if (node.NumChildren == 0)
+            {
+                if (removed(node.SegmentId)) return false;
+                kept.Add(node);
+                return true;
+            }
+            kept.Add(node);
+            uint keptChildren = 0;
+            for (uint c = 0; c < node.NumChildren && i < playlist.Count; c++)
+                if (Copy(ref i)) keptChildren++;
+            node.NumChildren = keptChildren;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The decision tree's leaves, whose value is an audio node ID. Branch values pack child index and count instead.
+    /// </summary>
+    private static List<MusicDecisionTreeNode> DecisionTreeLeaves(MusicSwitch ms)
+    {
+        var tree = ms.DecisionTree;
+        var leaves = new List<MusicDecisionTreeNode>();
+        if (tree.Count == 0) return leaves;
+        int depth = ms.Arguments.Count;
+        var pending = new Queue<(int Index, int Depth)>();
+        pending.Enqueue((0, 0));
+        while (pending.Count > 0)
+        {
+            var (i, d) = pending.Dequeue();
+            var node = tree[i];
+            if (d >= depth)
+            {
+                leaves.Add(node);
+                continue;
+            }
+            int end = Math.Min(node.ChildrenIdx + node.ChildrenCount, tree.Count);
+            for (int c = node.ChildrenIdx; c < end; c++)
+                if (c > i) pending.Enqueue((c, d + 1));
+        }
+        return leaves;
+    }
+
+    /// <summary>
+    /// Drops every child reference a container holds. A shallow clone uses it so it doesn't claim its source's children.
+    /// </summary>
+    private static void ClearChildReferences(HircItem item)
+    {
+        if (GetChildrenList(item) is not { } children) return;
+        var all = new HashSet<uint>(children);
+        if (item is MusicRandomSequence mrs)
+            all.UnionWith(mrs.Playlist.Where(p => p.NumChildren == 0).Select(p => p.SegmentId));
+        if (item is MusicSwitch ms)
+            all.UnionWith(DecisionTreeLeaves(ms).Select(l => l.AudioNodeIdOrChildren));
+        all.Remove(0);
+        RemoveChildReferences(item, all.Contains);
     }
 
     public static bool WouldCreateCycle(ME3Tweaks.Wwiser.WwiseBank bank, uint nodeId, uint candidateParentId)
@@ -215,18 +355,21 @@ public static class WwiseBankOperations
             var clone = WwiseBankFactory.DeepCloneHircItem(orig, version, useFeedback);
             clone.Item.Id = idMap[orig.Item.Id];
             RemapReferences(clone.Item, idMap);
+            // A shallow clone of a container would otherwise list its source's children, which point back at the source.
+            if (!deepCloneSubtree) ClearChildReferences(clone.Item);
             clones.Add(clone);
         }
 
         // Insert clones cleanly into HIRC (maintaining Wwise's bottom-up order: children before parents, actions before events).
         // Reverse collected order so leaves come first.
         clones.Reverse();
+        var cloneIds = new HashSet<uint>(idMap.Values);
         foreach (var clone in clones)
         {
             bank.HIRC.Items.Add(clone);
             // If a non-deep clone (or the root of a deep clone) has a parent outside the cloned set, register it with that parent.
             if (clone.Item is IHasNode hasNode && hasNode.NodeBaseParameters.DirectParentId != 0 &&
-                !idMap.Values.Contains(hasNode.NodeBaseParameters.DirectParentId))
+                !cloneIds.Contains(hasNode.NodeBaseParameters.DirectParentId))
             {
                 AddChildToContainer(FindItem(bank, hasNode.NodeBaseParameters.DirectParentId)?.Item, clone.Item.Id);
             }
@@ -273,20 +416,32 @@ public static class WwiseBankOperations
                 break;
             case MusicSegment seg:
                 RemapList(seg.MusicNodeParams.Children.ChildrenValues, map);
+                foreach (var s in seg.MusicNodeParams.Stingers) s.SegmentId = Map(s.SegmentId);
                 break;
             case MusicRandomSequence mrs:
                 RemapList(mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, map);
-                foreach (var p in mrs.Playlist) p.SegmentId = Map(p.SegmentId);
+                foreach (var p in mrs.Playlist.Where(p => p.NumChildren == 0)) p.SegmentId = Map(p.SegmentId);
+                RemapTransitions(mrs.MusicTransNodeParams);
                 break;
             case MusicSwitch ms:
                 RemapList(ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, map);
-                foreach (var node in ms.DecisionTree)
-                    if (map.TryGetValue(node.AudioNodeIdOrChildren, out uint mapped))
-                        node.AudioNodeIdOrChildren = mapped;
+                foreach (var leaf in DecisionTreeLeaves(ms)) leaf.AudioNodeIdOrChildren = Map(leaf.AudioNodeIdOrChildren);
+                RemapTransitions(ms.MusicTransNodeParams);
                 break;
             case Bus b:
                 b.OverrideBusId = Map(b.OverrideBusId);
                 break;
+        }
+
+        void RemapTransitions(MusicTransNodeParams trans)
+        {
+            foreach (var s in trans.MusicNodeParams.Stingers) s.SegmentId = Map(s.SegmentId);
+            foreach (var rule in trans.Rules)
+            {
+                RemapList(rule.SrcIds, map);
+                RemapList(rule.DstIds, map);
+                rule.TransObject.SegmentId = Map(rule.TransObject.SegmentId);
+            }
         }
     }
 
@@ -325,36 +480,12 @@ public static class WwiseBankOperations
                 case Action act:
                     if (toDelete.Contains(act.TargetId)) act.TargetId = 0;
                     break;
-                case ActorMixer am:
-                    am.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    break;
-                case RandSeqContainer rs:
-                    rs.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    rs.Playlist.Items.RemoveAll(p => toDelete.Contains(p.Id));
-                    break;
-                case SwitchContainer sc:
-                    sc.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    foreach (var g in sc.SwitchGroups) g.ItemIds.RemoveAll(toDelete.Contains);
-                    sc.SwitchParams.RemoveAll(p => toDelete.Contains(p.Id));
-                    break;
-                case LayerContainer lc:
-                    lc.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    foreach (var l in lc.Layers) l.AssociatedChildren.RemoveAll(ac => toDelete.Contains(ac.Id));
-                    break;
-                case MusicSegment seg:
-                    seg.MusicNodeParams.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    break;
-                case MusicRandomSequence mrs:
-                    mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    mrs.Playlist.RemoveAll(p => toDelete.Contains(p.SegmentId));
-                    break;
-                case MusicSwitch ms:
-                    ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues.RemoveAll(toDelete.Contains);
-                    break;
                 case Bus b:
                     if (toDelete.Contains(b.OverrideBusId)) b.OverrideBusId = 0;
                     break;
             }
+            RemoveChildReferences(container.Item, toDelete.Contains);
+            RemoveMusicLinks(container.Item, toDelete.Contains);
         }
 
         return removed;
@@ -442,6 +573,8 @@ public static class WwiseBankOperations
 
     /// <summary>
     /// Ensures parent->child Children lists and child->parent DirectParentId fields agree across the bank.
+    /// A child's DirectParentId wins when it names a container in this bank: that container lists the child and no
+    /// other does. Otherwise a container that lists the child becomes its parent.
     /// </summary>
     public static int FixHierarchySymmetry(ME3Tweaks.Wwiser.WwiseBank bank)
     {
@@ -449,31 +582,43 @@ public static class WwiseBankOperations
         int fixes = 0;
         var byId = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First().Item);
 
+        var listedBy = new Dictionary<uint, List<HircItem>>();
         foreach (var item in byId.Values)
         {
-            if (item is IHasNode node && node.NodeBaseParameters.DirectParentId != 0 &&
-                byId.TryGetValue(node.NodeBaseParameters.DirectParentId, out var parent))
+            if (GetChildrenList(item) is not { } children) continue;
+            foreach (uint cid in children.Distinct())
             {
-                var children = GetChildrenList(parent);
-                if (children != null && !children.Contains(item.Id))
-                {
-                    AddChildToContainer(parent, item.Id);
-                    fixes++;
-                }
+                if (!listedBy.TryGetValue(cid, out var listers))
+                    listedBy[cid] = listers = [];
+                listers.Add(item);
+            }
+        }
+
+        foreach (var item in byId.Values)
+        {
+            if (item is not IHasNode node) continue;
+            var listers = listedBy.GetValueOrDefault(item.Id) ?? [];
+            uint parentId = node.NodeBaseParameters.DirectParentId;
+            HircItem parent = parentId != 0 && byId.TryGetValue(parentId, out var p) && CanHaveChildren(p) ? p : null;
+
+            if (parent == null)
+            {
+                if (listers.Count == 0) continue;
+                parent = listers[0];
+                node.NodeBaseParameters.DirectParentId = parent.Id;
+                fixes++;
+            }
+            else if (!listers.Contains(parent))
+            {
+                AddChildToContainer(parent, item.Id);
+                fixes++;
             }
 
-            var myChildren = GetChildrenList(item);
-            if (myChildren != null)
+            foreach (var other in listers)
             {
-                foreach (uint cid in myChildren)
-                {
-                    if (byId.TryGetValue(cid, out var child) && child is IHasNode childNode &&
-                        childNode.NodeBaseParameters.DirectParentId != item.Id)
-                    {
-                        childNode.NodeBaseParameters.DirectParentId = item.Id;
-                        fixes++;
-                    }
-                }
+                if (other == parent) continue;
+                RemoveChildFromContainer(other, item.Id);
+                fixes++;
             }
         }
         return fixes;
@@ -581,6 +726,20 @@ public static class WwiseBankOperations
                         issues.Add(new(WwiseValidationSeverity.Warning,
                             $"{container.Type.Value} {item.Id} sets DirectParentId={parentContainer.Item.Id}, but parent does not list it in Children.",
                             item.Id, "FixSymmetry"));
+                    }
+                }
+
+                if (GetChildrenList(item) is { } listedChildren)
+                {
+                    foreach (uint cid in listedChildren)
+                    {
+                        if (itemsById.TryGetValue(cid, out var childContainer) && childContainer.Item is IHasNode childNode &&
+                            childNode.NodeBaseParameters.DirectParentId != item.Id)
+                        {
+                            issues.Add(new(WwiseValidationSeverity.Warning,
+                                $"{container.Type.Value} {item.Id} lists child {cid} in Children, but that child sets DirectParentId={childNode.NodeBaseParameters.DirectParentId}.",
+                                item.Id, "FixSymmetry"));
+                        }
                     }
                 }
 

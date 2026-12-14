@@ -1,12 +1,26 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using EmbeddedFile = ME3Tweaks.Wwiser.EmbeddedFile;
+using WwiseBankParser = ME3Tweaks.Wwiser.WwiseBankParser;
 using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
+
+/// <summary>
+/// A package change an edit depends on, such as the WwiseStream export holding audio the edit imported.
+/// It runs when the edit is applied, so undoing or discarding the edit before then leaves the package untouched.
+/// </summary>
+public sealed class PendingPackageChange(string description, Action<ExportEntry> apply)
+{
+    public string Description { get; } = description;
+    internal Action<ExportEntry> Apply { get; } = apply;
+    public bool IsApplied { get; internal set; }
+}
 
 /// <summary>
 /// Manages an editable in-memory WwiseBank draft with full snapshot-based Undo/Redo,
@@ -14,14 +28,15 @@ namespace LegendaryExplorer.Tools.WwiseEditor;
 /// </summary>
 public sealed class WwiseBankEditorState
 {
-    public sealed record EditStep(string Description, WwiserBank Before, WwiserBank After);
+    public sealed record EditStep(string Description, WwiserBank Before, WwiserBank After, PendingPackageChange PackageChange);
 
     public sealed record PreparedBankLoad(
         ExportEntry Export,
         WwiseBank UnrealBank,
         WwiserBank Draft,
         bool IsReadOnly,
-        string ReadOnlyReason);
+        string ReadOnlyReason,
+        byte[] ExportData = null);
 
     private readonly Stack<EditStep> undoStack = new();
     private readonly Stack<EditStep> redoStack = new();
@@ -33,15 +48,32 @@ public sealed class WwiseBankEditorState
     public bool IsReadOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }
 
+    /// <summary>
+    /// Undo depth matching the package's bank, or -1 once the edits leading to that state were discarded.
+    /// </summary>
     private int savedUndoDepth;
-    private int revision;
-    private int savedRevision;
 
-    public bool IsDirty => IsLoaded && !IsReadOnly && revision != savedRevision;
+    /// <summary>The export's data as loaded or last applied, to spot changes made outside the editor.</summary>
+    private byte[] knownExportData;
+
+    public bool IsDirty => IsLoaded && !IsReadOnly && undoStack.Count != savedUndoDepth;
     public bool CanUndo => !IsReadOnly && undoStack.Count > 0;
     public bool CanRedo => !IsReadOnly && redoStack.Count > 0;
     public IEnumerable<string> UndoDescriptions => undoStack.Select(s => s.Description);
     public IEnumerable<string> RedoDescriptions => redoStack.Select(s => s.Description);
+
+    /// <summary>Whether applying will create or change package exports beside the bank.</summary>
+    public bool HasPendingPackageChanges => undoStack.Any(s => s.PackageChange is { IsApplied: false });
+
+    /// <summary>Whether something other than this editor changed the bank export since it was loaded or applied.</summary>
+    public bool ExportChangedOutsideEditor =>
+        BankExport != null && knownExportData != null && !BankExport.DataReadOnly.SequenceEqual(knownExportData);
+
+    /// <summary>Keeps the current edits over a change made outside the editor; applying will overwrite that change.</summary>
+    public void AcceptExternalChange()
+    {
+        if (BankExport != null) knownExportData = BankExport.Data;
+    }
 
     public event EventHandler StateChanged;
 
@@ -52,10 +84,9 @@ public sealed class WwiseBankEditorState
         Draft = null;
         IsReadOnly = false;
         ReadOnlyReason = null;
+        knownExportData = null;
         undoStack.Clear();
         redoStack.Clear();
-        revision = 0;
-        savedRevision = 0;
         savedUndoDepth = 0;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -68,21 +99,22 @@ public sealed class WwiseBankEditorState
         if (export == null)
             return new PreparedBankLoad(null, null, null, false, null);
 
+        byte[] exportData = export.Data;
         var unrealBank = export.GetBinaryData<WwiseBank>();
         byte[] raw = unrealBank?.BnkFile;
         if (raw == null || raw.Length < 12)
-            return new PreparedBankLoad(export, unrealBank, null, true, "This WwiseBank export has no binary SoundBank payload.");
+            return new PreparedBankLoad(export, unrealBank, null, true, "This WwiseBank export has no binary SoundBank payload.", exportData);
 
         // Skip dead OT ME2 v38 banks in LE2 without attempting full deserialization
         if (export.Game == MEGame.LE2 && raw[0] == (byte)'B' && raw[1] == (byte)'K' && raw[2] == (byte)'H' && raw[3] == (byte)'D')
         {
             uint headerVersion = BitConverter.ToUInt32(raw, 8);
             if (headerVersion == 38)
-                return new PreparedBankLoad(export, unrealBank, null, true, "Legacy LE2 soundbank (Wwise v38) — unused OT ME2 asset, skipped.");
+                return new PreparedBankLoad(export, unrealBank, null, true, "Legacy LE2 soundbank (Wwise v38) — unused OT ME2 asset, skipped.", exportData);
         }
 
         if (unrealBank.Bank == null)
-            return new PreparedBankLoad(export, unrealBank, null, true, "This WwiseBank export has no binary SoundBank payload.");
+            return new PreparedBankLoad(export, unrealBank, null, true, "This WwiseBank export has no binary SoundBank payload.", exportData);
 
         bool isReadOnly;
         string reason;
@@ -104,7 +136,7 @@ public sealed class WwiseBankEditorState
 
         // Work on a deep clone so edits remain completely isolated until Applied.
         var draft = isReadOnly ? unrealBank.Bank : WwiseBankFactory.DeepCloneBank(unrealBank.Bank);
-        return new PreparedBankLoad(export, unrealBank, draft, isReadOnly, reason);
+        return new PreparedBankLoad(export, unrealBank, draft, isReadOnly, reason, exportData);
     }
 
     public void ApplyPrepared(PreparedBankLoad prepared, bool raiseStateChanged = true)
@@ -114,10 +146,9 @@ public sealed class WwiseBankEditorState
         Draft = prepared?.Draft;
         IsReadOnly = prepared?.IsReadOnly ?? false;
         ReadOnlyReason = prepared?.ReadOnlyReason;
+        knownExportData = prepared?.ExportData;
         undoStack.Clear();
         redoStack.Clear();
-        revision = 0;
-        savedRevision = 0;
         savedUndoDepth = 0;
         if (raiseStateChanged)
             StateChanged?.Invoke(this, EventArgs.Empty);
@@ -130,45 +161,50 @@ public sealed class WwiseBankEditorState
 
     /// <summary>
     /// Runs a mutating action against the Draft bank inside a single Undo/Redo transaction.
-    /// If the action returns false, no undo step is recorded and Draft is restored.
+    /// If the action returns false, Draft is restored and no undo step is recorded. An action that leaves the bank
+    /// unchanged records no step either, unless it brings a <paramref name="packageChange"/> to run on Apply.
     /// </summary>
-    public bool PerformEdit(string description, Func<WwiserBank, bool> editAction)
+    public bool PerformEdit(string description, Func<WwiserBank, bool> editAction, PendingPackageChange packageChange = null)
     {
         if (!IsLoaded || IsReadOnly) return false;
 
-        var before = WwiseBankFactory.DeepCloneBank(Draft);
-        bool changed;
+        byte[] beforeStructure = SerializeStructure(Draft);
+        var beforeMedia = CopyMediaList(Draft.EmbeddedFiles);
+        byte[] afterStructure;
         try
         {
-            changed = editAction(Draft);
+            if (!editAction(Draft))
+            {
+                Draft = Restore(beforeStructure, beforeMedia);
+                return false;
+            }
+            afterStructure = SerializeStructure(Draft);
         }
         catch
         {
-            Draft = before;
+            Draft = Restore(beforeStructure, beforeMedia);
             throw;
         }
 
-        if (!changed)
-        {
-            Draft = before;
-            return false;
-        }
+        bool changed = !afterStructure.AsSpan().SequenceEqual(beforeStructure) || !SameMedia(beforeMedia, Draft.EmbeddedFiles);
+        if (!changed && packageChange == null) return false;
 
-        var after = WwiseBankFactory.DeepCloneBank(Draft);
-        undoStack.Push(new EditStep(description, before, after));
+        // Starting a new branch below the applied state discards the edits that led to it.
+        if (savedUndoDepth > undoStack.Count) savedUndoDepth = -1;
+        undoStack.Push(new EditStep(description, Restore(beforeStructure, beforeMedia),
+            Restore(afterStructure, Draft.EmbeddedFiles), packageChange));
         redoStack.Clear();
-        revision++;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
-    public void PerformEdit(string description, Action<WwiserBank> editAction)
+    public bool PerformEdit(string description, Action<WwiserBank> editAction, PendingPackageChange packageChange = null)
     {
-        PerformEdit(description, b =>
+        return PerformEdit(description, b =>
         {
             editAction(b);
             return true;
-        });
+        }, packageChange);
     }
 
     public bool Undo(int count = 1)
@@ -183,7 +219,6 @@ public sealed class WwiseBankEditorState
         if (last == null) return false;
 
         Draft = WwiseBankFactory.DeepCloneBank(last.Before);
-        revision = undoStack.Count == savedUndoDepth ? savedRevision : revision + 1;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -200,7 +235,6 @@ public sealed class WwiseBankEditorState
         if (last == null) return false;
 
         Draft = WwiseBankFactory.DeepCloneBank(last.After);
-        revision = undoStack.Count == savedUndoDepth ? savedRevision : revision + 1;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -212,7 +246,7 @@ public sealed class WwiseBankEditorState
     }
 
     /// <summary>
-    /// Validates and writes the current Draft bank back to the ExportEntry binary in the package.
+    /// Validates the Draft, runs the package changes its edits depend on, and writes it back to the ExportEntry binary.
     /// Does NOT save the .pcc file to disk (Ctrl+S saves the package).
     /// </summary>
     public List<WwiseValidationIssue> ApplyToPackage()
@@ -223,6 +257,15 @@ public sealed class WwiseBankEditorState
         if (issues.Any(i => i.Severity == WwiseValidationSeverity.Error))
             return issues;
 
+        foreach (var step in undoStack.Reverse())
+        {
+            if (step.PackageChange is { IsApplied: false } change)
+            {
+                change.Apply(BankExport);
+                change.IsApplied = true;
+            }
+        }
+
         UnrealBank.Bank = WwiseBankFactory.DeepCloneBank(Draft);
         BankExport.WriteBinary(UnrealBank);
 
@@ -232,9 +275,40 @@ public sealed class WwiseBankEditorState
             BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.IntProperty(unchecked((int)Draft.BKHD.SoundBankId), "Id"));
         }
 
-        savedRevision = revision;
+        knownExportData = BankExport.Data;
         savedUndoDepth = undoStack.Count;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return issues;
     }
+
+    /// <summary>Serializes the bank without its embedded media, which snapshots share by reference.</summary>
+    private static byte[] SerializeStructure(WwiserBank bank)
+    {
+        var media = bank.EmbeddedFiles;
+        try
+        {
+            bank.EmbeddedFiles = [];
+            using var ms = new MemoryStream();
+            WwiseBankParser.Serialize(bank, ms);
+            return ms.ToArray();
+        }
+        finally
+        {
+            bank.EmbeddedFiles = media;
+        }
+    }
+
+    private static WwiserBank Restore(byte[] structure, List<EmbeddedFile> media)
+    {
+        using var ms = new MemoryStream(structure, false);
+        var bank = WwiseBankParser.Deserialize(ms);
+        bank.EmbeddedFiles = CopyMediaList(media);
+        return bank;
+    }
+
+    private static List<EmbeddedFile> CopyMediaList(List<EmbeddedFile> media) =>
+        media.Select(f => new EmbeddedFile { Id = f.Id, Data = f.Data }).ToList();
+
+    private static bool SameMedia(List<EmbeddedFile> a, List<EmbeddedFile> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Id == p.Second.Id && ReferenceEquals(p.First.Data, p.Second.Data));
 }

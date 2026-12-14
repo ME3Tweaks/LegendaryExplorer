@@ -24,172 +24,87 @@ public class WwiseBankEditorTests
     [ClassInitialize]
     public static void Initialize(TestContext _) => LegendaryExplorerCoreLib.InitLib(TaskScheduler.Default);
 
+    // Core authoring operations are covered in LegendaryExplorerCore.Tests/WwiseBankAuthoringTests.cs.
+
     [TestMethod]
-    public void CreateAllSupportedHircTypes_RoundTripsCleanlyInV134Bank()
+    public void EditorState_RedoOntoADiscardedBranch_StaysDirty()
     {
-        var bank = WwiseBankFactory.CreateEmptyBank("TestAllTypes");
-        HircType[] types =
-        [
-            HircType.State,
-            HircType.Sound,
-            HircType.Action,
-            HircType.Event,
-            HircType.RandomSequenceContainer,
-            HircType.SwitchContainer,
-            HircType.ActorMixer,
-            HircType.Bus,
-            HircType.AuxiliaryBus,
-            HircType.LayerContainer,
-            HircType.MusicTrack,
-            HircType.MusicSegment,
-            HircType.MusicRandomSequence,
-            HircType.MusicSwitch,
-            HircType.Attenuation,
-            HircType.FxShareSet,
-            HircType.FxCustom
-        ];
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseDirty.pcc", MEGame.LE3);
+        var state = new WwiseBankEditorState();
+        state.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Dirty_Bank"));
 
-        uint nextId = 1000;
-        foreach (var type in types)
-        {
-            bank.HIRC.Items.Add(WwiseBankFactory.CreateItem(type, nextId++));
-        }
+        Assert.IsTrue(state.PerformEdit("A", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100))));
+        state.ApplyToPackage();
+        Assert.IsFalse(state.IsDirty);
 
-        // Also test every major v134 ActionType variant serializes cleanly
-        foreach (ActionTypeValue actType in new[]
-        {
-            ActionTypeValue.Play, ActionTypeValue.Stop, ActionTypeValue.Pause, ActionTypeValue.Resume,
-            ActionTypeValue.SetState, ActionTypeValue.SetSwitch, ActionTypeValue.BypassFX1,
-            ActionTypeValue.Seek, ActionTypeValue.SetBusVolume1, ActionTypeValue.SetGameParameter1,
-            ActionTypeValue.ResetPlaylist, ActionTypeValue.Break, ActionTypeValue.Trigger
-        })
-        {
-            bank.HIRC.Items.Add(WwiseBankFactory.CreateAction(nextId++, actType, 1001));
-        }
+        // Undo below the applied state, branch off, then come back to the applied depth on the new branch.
+        Assert.IsTrue(state.Undo());
+        Assert.IsTrue(state.PerformEdit("B", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(200))));
+        Assert.IsTrue(state.Undo());
+        Assert.IsTrue(state.Redo());
 
-        using var ms = new MemoryStream();
-        WwiseBankParser.Serialize(bank, ms);
-        byte[] serialized = ms.ToArray();
-
-        ms.Position = 0;
-        var roundTripped = WwiseBankParser.Deserialize(ms);
-
-        Assert.AreEqual(bank.HIRC.Items.Count, roundTripped.HIRC.Items.Count);
-        for (int i = 0; i < bank.HIRC.Items.Count; i++)
-        {
-            Assert.AreEqual(bank.HIRC.Items[i].Type.Value, roundTripped.HIRC.Items[i].Type.Value);
-            Assert.AreEqual(bank.HIRC.Items[i].Item.Id, roundTripped.HIRC.Items[i].Item.Id);
-        }
-
-        // Second serialization must be byte-exact
-        using var ms2 = new MemoryStream();
-        WwiseBankParser.Serialize(roundTripped, ms2);
-        CollectionAssert.AreEqual(serialized, ms2.ToArray());
+        Assert.IsTrue(state.IsDirty, "The draft holds B while the package holds A.");
     }
 
     [TestMethod]
-    public void SoundEventChain_AndEmbeddedMediaSync_ValidatesWithZeroErrors()
+    public void EditorState_EditThatChangesNothing_RecordsNoStep()
     {
-        var bank = WwiseBankFactory.CreateEmptyBank("TestMediaBank");
-        byte[] fakeWem = [0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, 0x66, 0x6D, 0x74, 0x20];
-        uint mediaId = 0x12345678;
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseNoop.pcc", MEGame.LE3);
+        var state = new WwiseBankEditorState();
+        state.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Noop_Bank"));
+        Assert.IsTrue(state.PerformEdit("Add mixer", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100))));
+        state.ApplyToPackage();
 
-        WwiseBankOperations.AddOrReplaceEmbeddedWem(bank, mediaId, fakeWem);
-        var (ev, act, snd) = WwiseBankOperations.CreateSoundEventChain(
-            bank, "Play_Custom_Beep", mediaId, StreamType.StreamTypeInner.DataBnk, (uint)fakeWem.Length, WwiseBankFactory.MasterAudioBusId);
-
-        Assert.AreEqual(WwiseHelper.GetId("Play_Custom_Beep"), ev.Item.Id);
-        Assert.AreEqual(((Action)act.Item).TargetId, snd.Item.Id);
-        Assert.AreEqual(mediaId, ((Sound)snd.Item).BankSourceData.MediaInformation.SourceId);
-        Assert.AreEqual((uint)fakeWem.Length, ((Sound)snd.Item).BankSourceData.MediaInformation.InMemoryMediaSize);
-
-        // Replace WEM with larger payload and verify InMemoryMediaSize auto-updates
-        byte[] largerWem = new byte[64];
-        WwiseBankOperations.AddOrReplaceEmbeddedWem(bank, mediaId, largerWem);
-        Assert.AreEqual(64u, ((Sound)snd.Item).BankSourceData.MediaInformation.InMemoryMediaSize);
-
-        var issues = WwiseBankOperations.Validate(bank);
-        Assert.AreEqual(0, issues.Count(i => i.Severity == WwiseValidationSeverity.Error),
-            string.Join("; ", issues.Select(i => i.Message)));
-        Assert.AreEqual(0, issues.Count(i => i.Severity == WwiseValidationSeverity.Warning),
-            string.Join("; ", issues.Select(i => i.Message)));
+        // Attaching a mixer under itself is refused, so the bank is unchanged.
+        Assert.IsFalse(state.PerformEdit("Attach", b => WwiseBankOperations.SetDirectParent(b, 100, 100)));
+        Assert.IsFalse(state.PerformEdit("Nothing", b => { }));
+        Assert.AreEqual(1, state.UndoDescriptions.Count());
+        Assert.IsFalse(state.IsDirty);
     }
 
     [TestMethod]
-    public void SetDirectParent_KeepsChildrenAndPlaylistInSync_AndPreventsCycles()
+    public void EditorState_PackageChangesRunOnApply_AndNotAfterUndo()
     {
-        var bank = WwiseBankFactory.CreateEmptyBank("TestHierarchy");
-        var mixer = WwiseBankFactory.CreateActorMixer(100);
-        var randSeq = WwiseBankFactory.CreateRandSeqContainer(200);
-        var sound = WwiseBankFactory.CreateSound(300, 999, StreamType.StreamTypeInner.Streaming, 0);
-        bank.HIRC.Items.AddRange([mixer, randSeq, sound]);
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwisePending.pcc", MEGame.LE3);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Pending_Bank");
+        var state = new WwiseBankEditorState();
+        state.Load(bankExport);
 
-        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 200, 100));
-        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 300, 200));
+        int kept = 0, undone = 0;
+        Assert.IsTrue(state.PerformEdit("Undone", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100)),
+            new PendingPackageChange("undone", _ => undone++)));
+        Assert.IsTrue(state.Undo());
+        Assert.IsTrue(state.PerformEdit("Kept", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(200)),
+            new PendingPackageChange("kept", e => { Assert.AreSame(bankExport, e); kept++; })));
+        Assert.AreEqual(0, kept, "Package changes wait for Apply.");
+        Assert.IsTrue(state.HasPendingPackageChanges);
 
-        Assert.AreEqual(100u, ((RandSeqContainer)randSeq.Item).NodeBaseParameters.DirectParentId);
-        CollectionAssert.Contains(((ActorMixer)mixer.Item).Children.ChildrenValues, 200u);
+        state.ApplyToPackage();
+        state.ApplyToPackage();
 
-        Assert.AreEqual(200u, ((Sound)sound.Item).NodeBaseParameters.DirectParentId);
-        CollectionAssert.Contains(((RandSeqContainer)randSeq.Item).Children.ChildrenValues, 300u);
-        Assert.IsTrue(((RandSeqContainer)randSeq.Item).Playlist.Items.Any(p => p.Id == 300u));
-
-        // Attempt to create a cycle: 100 -> 200 -> 100 must be rejected
-        Assert.IsFalse(WwiseBankOperations.SetDirectParent(bank, 100, 200));
-        Assert.AreEqual(0u, ((ActorMixer)mixer.Item).NodeBaseParameters.DirectParentId);
-
-        // Reparent sound directly to mixer -> removed from randSeq Children & Playlist
-        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 300, 100));
-        CollectionAssert.DoesNotContain(((RandSeqContainer)randSeq.Item).Children.ChildrenValues, 300u);
-        Assert.IsFalse(((RandSeqContainer)randSeq.Item).Playlist.Items.Any(p => p.Id == 300u));
-        CollectionAssert.Contains(((ActorMixer)mixer.Item).Children.ChildrenValues, 300u);
+        Assert.AreEqual(1, kept, "A package change runs once.");
+        Assert.AreEqual(0, undone, "An undone edit's package change never runs.");
+        Assert.IsFalse(state.HasPendingPackageChanges);
     }
 
     [TestMethod]
-    public void DeepCloneSubtree_AndDeleteWithCleanup_RemapsAndCleansReferences()
+    public void EditorState_DetectsBankChangesMadeOutsideTheEditor()
     {
-        var bank = WwiseBankFactory.CreateEmptyBank("TestCloneDelete");
-        var (ev, act, snd) = WwiseBankOperations.CreateSoundEventChain(
-            bank, "Play_Original", 777, StreamType.StreamTypeInner.Streaming, 0);
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseExternal.pcc", MEGame.LE3);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_External_Bank");
+        var state = new WwiseBankEditorState();
+        state.Load(bankExport);
+        Assert.IsTrue(state.PerformEdit("Add mixer", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100))));
+        state.ApplyToPackage();
+        Assert.IsFalse(state.ExportChangedOutsideEditor, "The editor's own Apply isn't an outside change.");
 
-        var clones = WwiseBankOperations.CloneItems(bank, ev.Item.Id, deepCloneSubtree: true);
-        Assert.AreEqual(3, clones.Count);
-        Assert.AreEqual(6, bank.HIRC.Items.Count);
+        var other = bankExport.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+        other.Bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(200));
+        bankExport.WriteBinary(other);
+        Assert.IsTrue(state.ExportChangedOutsideEditor);
 
-        var clonedEvent = clones.Select(c => c.Item).OfType<Event>().Single();
-        var clonedAction = clones.Select(c => c.Item).OfType<Action>().Single();
-        var clonedSound = clones.Select(c => c.Item).OfType<Sound>().Single();
-
-        Assert.AreNotEqual(ev.Item.Id, clonedEvent.Id);
-        Assert.AreNotEqual(act.Item.Id, clonedAction.Id);
-        Assert.AreNotEqual(snd.Item.Id, clonedSound.Id);
-        CollectionAssert.AreEqual(new[] { clonedAction.Id }, clonedEvent.ActionIds);
-        Assert.AreEqual(clonedSound.Id, clonedAction.TargetId);
-
-        // Delete clonedAction -> clonedEvent.ActionIds should be cleaned automatically
-        int removed = WwiseBankOperations.DeleteItems(bank, [clonedAction.Id], cleanReferences: true);
-        Assert.AreEqual(1, removed);
-        Assert.AreEqual(0, clonedEvent.ActionIds.Count);
-    }
-
-    [TestMethod]
-    public void FixSymmetryAndMediaSizes_RepairsBrokenBankIssues()
-    {
-        var bank = WwiseBankFactory.CreateEmptyBank("TestFixes");
-        var mixer = WwiseBankFactory.CreateActorMixer(10);
-        var snd = WwiseBankFactory.CreateSound(20, 500, StreamType.StreamTypeInner.DataBnk, 123, parentId: 10); // Deliberately not in mixer.Children & wrong size
-        bank.HIRC.Items.AddRange([mixer, snd]);
-        bank.EmbeddedFiles.Add(new EmbeddedFile { Id = 500, Data = new byte[400] });
-
-        var issuesBefore = WwiseBankOperations.Validate(bank);
-        Assert.IsTrue(issuesBefore.Any(i => i.FixAction == "FixSymmetry"));
-        Assert.IsTrue(issuesBefore.Any(i => i.FixAction == "FixMediaSizes"));
-
-        Assert.AreEqual(1, WwiseBankOperations.FixHierarchySymmetry(bank));
-        Assert.AreEqual(1, WwiseBankOperations.FixAllEmbeddedMediaSizes(bank));
-
-        var issuesAfter = WwiseBankOperations.Validate(bank);
-        Assert.IsFalse(issuesAfter.Any(i => i.Severity == WwiseValidationSeverity.Warning));
+        state.AcceptExternalChange();
+        Assert.IsFalse(state.ExportChangedOutsideEditor);
     }
 
     [TestMethod]

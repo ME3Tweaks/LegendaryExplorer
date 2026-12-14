@@ -19,6 +19,15 @@ public static class WwisePackageSync
 {
     public static bool IsSupportedGame(MEGame game) => game is MEGame.LE2 or MEGame.LE3 or MEGame.LMP;
 
+    /// <summary>The game whose media format a package uses: LMP packages carry LE3 media.</summary>
+    public static MEGame MediaGame(MEGame game) => game == MEGame.LMP ? MEGame.LE3 : game;
+
+    /// <summary>
+    /// Checks that WEM bytes are a complete recording in the package's media format and returns them ready to store.
+    /// </summary>
+    public static byte[] PrepareMedia(MEGame game, byte[] encodedWem) =>
+        WwiseMedia.PrepareReplacement(MediaGame(game), encodedWem, out _);
+
     /// <summary>
     /// Creates a brand new empty LE2/LE3 v134 WwiseBank export inside the package, linked to SFXWwise_Init.Init.
     /// </summary>
@@ -152,13 +161,24 @@ public static class WwisePackageSync
         if (string.IsNullOrWhiteSpace(eventName))
             throw new ArgumentException("Event name cannot be empty.", nameof(eventName));
 
-        var streamList = (linkedStreams ?? []).Where(e => e != null).Distinct().ToList();
         var parent = bankExport?.Parent;
         string targetPath = parent != null ? $"{parent.InstancedFullPath}.{eventName}" : eventName;
-        var eventExport = package.FindExport(targetPath)
+        var atPath = package.FindExport(targetPath);
+        if (atPath != null && atPath.ClassName != "WwiseEvent")
+            throw new InvalidOperationException($"{targetPath} already exists as a {atPath.ClassName}, not a WwiseEvent.");
+        var eventExport = atPath
                           ?? FindWwiseEventExports(package, eventId).FirstOrDefault()
                           ?? ExportCreator.CreateExport(package, eventName, "WwiseEvent", parent, indexed: false);
 
+        WriteWwiseEventExport(eventExport, bankExport, eventId, linkedStreams, durationSeconds);
+        return eventExport;
+    }
+
+    private static void WriteWwiseEventExport(ExportEntry eventExport, ExportEntry bankExport, uint eventId,
+        IEnumerable<ExportEntry> linkedStreams, float? durationSeconds)
+    {
+        var package = eventExport.FileRef;
+        var streamList = (linkedStreams ?? []).Where(e => e != null).Distinct().ToList();
         var props = eventExport.GetProperties();
         var bin = new WwiseEvent
         {
@@ -194,7 +214,6 @@ public static class WwisePackageSync
         }
 
         eventExport.WritePropertiesAndBinary(props, bin);
-        return eventExport;
     }
 
     /// <summary>
@@ -211,10 +230,8 @@ public static class WwisePackageSync
         if (!IsSupportedGame(package.Game))
             throw new NotSupportedException($"WwiseStream creation is only supported for LE2/LE3 (got {package.Game}).");
 
-        byte[] media = WwiseMedia.PrepareReplacement(package.Game, encodedWem, out _);
-        var parent = bankExport?.Parent;
+        byte[] media = PrepareMedia(package.Game, encodedWem);
         string safeName = string.IsNullOrWhiteSpace(streamName) ? $"WwiseStream_{sourceId}" : streamName.Replace('.', '_').Replace(' ', '_');
-        var streamExport = ExportCreator.CreateExport(package, safeName, "WwiseStream", parent, indexed: true);
 
         var props = new PropertyCollection
         {
@@ -228,21 +245,40 @@ public static class WwisePackageSync
             Unk2 = package.Game.IsGame2() ? 1u : 0u
         };
 
+        string afcPath = null;
+        int offset = 0;
         if (!string.IsNullOrWhiteSpace(afcName))
         {
-            string cleanAfcName = Path.GetFileNameWithoutExtension(afcName);
-            string packageDir = Path.GetDirectoryName(Path.GetFullPath(package.FilePath));
-            string afcPath = Path.IsPathRooted(afcName)
-                ? (afcName.EndsWith(".afc", StringComparison.OrdinalIgnoreCase) ? afcName : afcName + ".afc")
-                : Path.Combine(packageDir, cleanAfcName + ".afc");
+            if (string.IsNullOrEmpty(package.FilePath))
+                throw new InvalidOperationException("Save the package to disk before writing streams to an AFC beside it.");
+            string cleanAfcName = Path.GetFileName(afcName.Trim());
+            if (cleanAfcName.EndsWith(".afc", StringComparison.OrdinalIgnoreCase))
+                cleanAfcName = cleanAfcName[..^4];
+            if (string.IsNullOrWhiteSpace(cleanAfcName))
+                throw new ArgumentException("Invalid AFC name.", nameof(afcName));
+            string afcDir = Path.IsPathRooted(afcName)
+                ? Path.GetDirectoryName(afcName)
+                : Path.GetDirectoryName(Path.GetFullPath(package.FilePath));
+            afcPath = Path.Combine(afcDir, cleanAfcName + ".afc");
 
-            using var fs = new FileStream(afcPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
-            if (fs.Length + media.Length > int.MaxValue)
-                throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
-            int offset = (int)fs.Length;
-            fs.Position = offset;
-            fs.Write(media);
-            fs.Flush();
+            if (!File.Exists(afcPath))
+            {
+                // A new AFC named like an existing one would hide that AFC's recordings from every stream that
+                // still points into it, so start from a full copy, as WwiseAudio.ReplaceStream does.
+                string shared = WwiseStream.FindAfc(package, cleanAfcName);
+                if (!string.IsNullOrEmpty(shared))
+                    WwiseAudio.CopySharedAfc(shared, afcPath, media.Length);
+            }
+
+            using (var fs = new FileStream(afcPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read))
+            {
+                if (fs.Length + media.Length > int.MaxValue)
+                    throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
+                offset = (int)fs.Length;
+                fs.Position = offset;
+                fs.Write(media);
+                fs.Flush();
+            }
 
             props.AddOrReplaceProp(new NameProperty(cleanAfcName, "Filename"));
             if (package.Game == MEGame.LE2)
@@ -263,8 +299,21 @@ public static class WwisePackageSync
             ws.DataSize = media.Length;
         }
 
-        streamExport.WritePropertiesAndBinary(props, ws);
-        return streamExport;
+        try
+        {
+            var streamExport = ExportCreator.CreateExport(package, safeName, "WwiseStream", bankExport?.Parent, indexed: true);
+            streamExport.WritePropertiesAndBinary(props, ws);
+            return streamExport;
+        }
+        catch
+        {
+            if (afcPath != null)
+            {
+                using var fs = new FileStream(afcPath, FileMode.Open, FileAccess.Write, FileShare.Read);
+                fs.SetLength(offset);
+            }
+            throw;
+        }
     }
 
     /// <summary>
@@ -298,7 +347,7 @@ public static class WwisePackageSync
 
             foreach (var evExp in eventExports)
             {
-                CreateOrUpdateWwiseEventExport(package, bankExport, evExp.ObjectName.Instanced, ev.Id, streamExports, maxDurationSec);
+                WriteWwiseEventExport(evExp, bankExport, ev.Id, streamExports, maxDurationSec);
                 updated++;
             }
         }

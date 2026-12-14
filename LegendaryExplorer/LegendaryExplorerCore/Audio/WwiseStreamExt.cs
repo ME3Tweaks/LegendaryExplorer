@@ -20,17 +20,25 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             {
                 return null; //it's pcc stored. we will return null for this case since we already coded for "".
             }
+            return FindAfc(Export.FileRef, forcedFilename ?? Filename, searchGame: forcedFilename == null);
+        }
 
-            var afcFilename = (forcedFilename ?? Filename) + ".afc";
+        /// <summary>
+        /// Finds <paramref name="afcName"/>.afc beside the package, then in its top-level cooked folder, then
+        /// (with <paramref name="searchGame"/>) among the game's loaded files. Returns "" when it isn't found.
+        /// </summary>
+        public static string FindAfc(Packages.IMEPackage package, string afcName, bool searchGame = true)
+        {
+            var afcFilename = afcName + ".afc";
 
             //Look in current directory first
-            string path = Path.Combine(Path.GetDirectoryName(Export.FileRef.FilePath), afcFilename);
+            string path = Path.Combine(Path.GetDirectoryName(package.FilePath), afcFilename);
             if (File.Exists(path))
             {
                 return path; //in current directory of this pcc file
             }
 
-            var cooked = Export.FileRef.Game is Packages.MEGame.ME2 ? "CookedPC" : "CookedPCConsole";
+            var cooked = package.Game is Packages.MEGame.ME2 ? "CookedPC" : "CookedPCConsole";
             //Look in top level CookedPCConsole folder next
             if(path.Contains(cooked))
             {
@@ -39,8 +47,8 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 if (File.Exists(path)) return path;
             }
 
-            if (forcedFilename != null) return "";
-            var gameFiles = MELoadedFiles.GetFilesLoadedInGame(Export.FileRef.Game, includeAFCs: true);
+            if (!searchGame) return "";
+            var gameFiles = MELoadedFiles.GetFilesLoadedInGame(package.Game, includeAFCs: true);
             gameFiles.TryGetValue(afcFilename, out string afcPath);
             return afcPath ?? "";
         }

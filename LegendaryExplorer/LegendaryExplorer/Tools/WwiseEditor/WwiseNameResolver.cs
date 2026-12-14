@@ -16,6 +16,16 @@ namespace LegendaryExplorer.Tools.WwiseEditor
         private readonly Dictionary<uint, string> userLabels = new();
         private IReadOnlyDictionary<uint, string> busNames = new Dictionary<uint, string>();
 
+        /// <summary>An independent copy, for adding names off the UI thread while this one stays in use.</summary>
+        public WwiseNameResolver Clone()
+        {
+            var copy = new WwiseNameResolver { busNames = busNames };
+            foreach (var (id, names) in packageNames) copy.packageNames[id] = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            foreach (var (id, names) in supplementalNames) copy.supplementalNames[id] = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            foreach (var (id, label) in userLabels) copy.userLabels[id] = label;
+            return copy;
+        }
+
         public void SetBusNames(IReadOnlyDictionary<uint, string> names)
         {
             busNames = names ?? new Dictionary<uint, string>();
