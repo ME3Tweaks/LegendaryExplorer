@@ -1181,6 +1181,14 @@ public class WwiseBankEditorTests
                     .First(cb => cb.Items.Cast<object>().Any(o => o?.ToString() == "McDSP FutzBox"));
                 pluginCombo.SelectedItem = pluginCombo.Items.Cast<object>().First(o => o.ToString() == "McDSP FutzBox");
                 Assert.AreEqual(0x006E1003u, fx.Plugin.PluginId);
+                Assert.IsInstanceOfType(fx.PluginParameters.PluginParams, typeof(McDspFutzBoxPluginParams));
+                Assert.AreEqual(139u, fx.PluginParameters.ParamSize);
+
+                fxUi = WwiseInspectorBuilder.BuildInspector(host, fxItem);
+                pluginCombo = FindDescendants<System.Windows.Controls.ComboBox>(fxUi)
+                    .First(cb => cb.Items.Cast<object>().Any(o => o?.ToString() == "Wwise Time Stretch"));
+                pluginCombo.SelectedItem = pluginCombo.Items.Cast<object>().First(o => o.ToString() == "Wwise Time Stretch");
+                Assert.AreEqual(0x00820003u, fx.Plugin.PluginId);
                 Assert.IsInstanceOfType(fx.PluginParameters.PluginParams, typeof(EmptyPluginParams));
                 Assert.AreEqual(0u, fx.PluginParameters.ParamSize);
 

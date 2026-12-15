@@ -820,12 +820,21 @@ public class WwiseBankAuthoringTests
 
         var futzItem = WwiseBankFactory.CreateItem(HircType.FxShareSet, 7002);
         var futzFx = (FxShareSet)futzItem.Item;
-        futzFx.Plugin.PluginId = 0x006E1003; // McDSP FutzBox
-        byte[] rawFutz = new byte[139];
-        rawFutz[0] = 0x42;
-        futzFx.PluginParameters.PluginParams = new ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams { Data = rawFutz };
+        futzFx.Plugin.PluginId = 0x006E1003; // McDSP FutzBox (now strongly typed!)
+        futzFx.PluginParameters.PluginParams = new ME3Tweaks.Wwiser.Model.Plugins.McDspFutzBoxPluginParams
+        {
+            SimEnable = true,
+            SimType = 18,
+            OutputGain = 5f
+        };
 
-        bank.HIRC.Items.AddRange([eqItem, futzItem]);
+        var unkItem = WwiseBankFactory.CreateItem(HircType.FxShareSet, 7003);
+        var unkFx = (FxShareSet)unkItem.Item;
+        unkFx.Plugin.PluginId = 0x00820003; // Wwise Time Stretch (no typed parser -> EmptyPluginParams fallback)
+        byte[] rawUnk = [0x42, 0x01, 0x02, 0x99];
+        unkFx.PluginParameters.PluginParams = new ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams { Data = rawUnk };
+
+        bank.HIRC.Items.AddRange([eqItem, futzItem, unkItem]);
 
         byte[] bytes = Serialize(bank);
         var rt = Deserialize(bytes);
@@ -839,9 +848,16 @@ public class WwiseBankAuthoringTests
         Assert.AreEqual("Wwise Parametric EQ", WwiseBankOperations.GetKnownPluginName(rtEq.Plugin));
 
         var rtFutz = (FxShareSet)WwiseBankOperations.FindItem(rt, 7002, WwiseHircNamespace.FxShareSet).Item;
-        Assert.IsInstanceOfType(rtFutz.PluginParameters.PluginParams, typeof(ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams));
-        CollectionAssert.AreEqual(rawFutz, ((ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams)rtFutz.PluginParameters.PluginParams).Data);
+        Assert.IsInstanceOfType(rtFutz.PluginParameters.PluginParams, typeof(ME3Tweaks.Wwiser.Model.Plugins.McDspFutzBoxPluginParams));
+        var typedFutz = (ME3Tweaks.Wwiser.Model.Plugins.McDspFutzBoxPluginParams)rtFutz.PluginParameters.PluginParams;
+        Assert.IsTrue(typedFutz.SimEnable);
+        Assert.AreEqual(18, typedFutz.SimType);
+        Assert.AreEqual(5f, typedFutz.OutputGain, 1e-5f);
         Assert.AreEqual("McDSP FutzBox", WwiseBankOperations.GetKnownPluginName(rtFutz.Plugin));
+
+        var rtUnk = (FxShareSet)WwiseBankOperations.FindItem(rt, 7003, WwiseHircNamespace.FxShareSet).Item;
+        Assert.IsInstanceOfType(rtUnk.PluginParameters.PluginParams, typeof(ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams));
+        CollectionAssert.AreEqual(rawUnk, ((ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams)rtUnk.PluginParameters.PluginParams).Data);
     }
 
     [TestMethod]

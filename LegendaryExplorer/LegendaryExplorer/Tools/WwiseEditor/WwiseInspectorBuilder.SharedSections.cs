@@ -1256,6 +1256,16 @@ public static partial class WwiseInspectorBuilder
                         target.Children.Add(LabeledRow(label, MakeIntBox(Convert.ToInt32(cur), !ro,
                             v => CommitBinding(binding, v)), labelWidth: 132));
                     }
+                    else if (binding.PropType == typeof(ushort))
+                    {
+                        target.Children.Add(LabeledRow(label, MakeUShortBox(Convert.ToUInt16(cur), !ro,
+                            v => CommitBinding(binding, v)), labelWidth: 132));
+                    }
+                    else if (binding.PropType == typeof(short))
+                    {
+                        target.Children.Add(LabeledRow(label, MakeShortBox(Convert.ToInt16(cur), !ro,
+                            v => CommitBinding(binding, v)), labelWidth: 132));
+                    }
                     else if (binding.PropType == typeof(bool))
                     {
                         target.Children.Add(MakeCheckRow(binding.Label, Convert.ToBoolean(cur), !ro,
@@ -1300,6 +1310,31 @@ public static partial class WwiseInspectorBuilder
                     grpExp.Margin = new Thickness(0, 2, 0, 4);
                     container.Children.Add(grpExp);
                 }
+            }
+
+            if (typedParams is SoundSeedWindPluginParams windParams)
+            {
+                BuildSoundSeedWindCollectionsEditor(container, windParams, ro, (desc, mutate) =>
+                    commit(desc, pp =>
+                    {
+                        if (pp.PluginParams is SoundSeedWindPluginParams w)
+                        {
+                            mutate(w);
+                            pp.ParamSize = (uint)pp.GetRawBytes(bankVersion).Length;
+                        }
+                    }));
+            }
+            else if (typedParams is SoundSeedWooshPluginParams wooshParams)
+            {
+                BuildSoundSeedWooshCollectionsEditor(container, wooshParams, ro, (desc, mutate) =>
+                    commit(desc, pp =>
+                    {
+                        if (pp.PluginParams is SoundSeedWooshPluginParams w)
+                        {
+                            mutate(w);
+                            pp.ParamSize = (uint)pp.GetRawBytes(bankVersion).Length;
+                        }
+                    }));
             }
         }
         else if (rawBytes.Length == 0 && PluginParamRegistry.IsSupported(pluginId))
@@ -1482,6 +1517,245 @@ public static partial class WwiseInspectorBuilder
         exp.Content = expPanel;
         exp.Margin = new Thickness(0, 6, 0, 2);
         panel.Children.Add(exp);
+    }
+
+    private static string GetSoundSeedCurveName(uint curveId, bool isWind) => curveId switch
+    {
+        0 => isWind ? "Average Velocity" : "Object Speed",
+        3 => "Direction",
+        6 => "Variability",
+        9 => "Gustiness",
+        20 => "Frequency Scale",
+        23 => "Q Factor Scale",
+        26 => "Gain Offset",
+        _ => $"Curve #{curveId}"
+    };
+
+    private static void BuildSoundSeedCurvesExpander(
+        StackPanel parent,
+        List<SoundSeedAutomationCurve> curves,
+        bool isWind,
+        bool ro,
+        Action<string, Action<List<SoundSeedAutomationCurve>>> commitCurves)
+    {
+        var exp = MakeExpander($"Automation Curves ({curves.Count})", isExpanded: false);
+        var panel = new StackPanel();
+        if (curves.Count == 0)
+        {
+            panel.Children.Add(MutedText("No internal automation curves."));
+        }
+        else
+        {
+            for (int ci = 0; ci < curves.Count; ci++)
+            {
+                int cIdx = ci;
+                var curve = curves[ci];
+                var cCard = MakeSubCard(out var cStack);
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => commitCurves("Remove SoundSeed Curve", list => { if (cIdx < list.Count) list.RemoveAt(cIdx); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = $"{GetSoundSeedCurveName(curve.CurveId, isWind)} ({curve.Points.Count} pts)",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                cStack.Children.Add(hdr);
+
+                for (int pi = 0; pi < curve.Points.Count; pi++)
+                {
+                    int pIdx = pi;
+                    var pt = curve.Points[pi];
+                    var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var xBox = MakeFloatBox(pt.From, !ro, v => commitCurves("Edit Curve Point X", list => { if (cIdx < list.Count && pIdx < list[cIdx].Points.Count) list[cIdx].Points[pIdx].From = v; }));
+                    xBox.ToolTip = "Time / X";
+                    row.Children.Add(xBox);
+
+                    var yBox = MakeFloatBox(pt.To, !ro, v => commitCurves("Edit Curve Point Y", list => { if (cIdx < list.Count && pIdx < list[cIdx].Points.Count) list[cIdx].Points[pIdx].To = v; }));
+                    yBox.ToolTip = "Value / Y";
+                    yBox.Margin = new Thickness(3, 0, 0, 0);
+                    Grid.SetColumn(yBox, 1);
+                    row.Children.Add(yBox);
+
+                    var interpCombo = MakeEnumCombo((CurveInterpolation)pt.Interp, !ro, v => commitCurves("Edit Curve Point Interp", list => { if (cIdx < list.Count && pIdx < list[cIdx].Points.Count) list[cIdx].Points[pIdx].Interp = (uint)v; }));
+                    interpCombo.Margin = new Thickness(3, 0, 0, 0);
+                    Grid.SetColumn(interpCombo, 2);
+                    row.Children.Add(interpCombo);
+
+                    if (!ro)
+                    {
+                        var rmPt = SmallButton("✕", () => commitCurves("Remove Curve Point", list => { if (cIdx < list.Count && pIdx < list[cIdx].Points.Count) list[cIdx].Points.RemoveAt(pIdx); }));
+                        Grid.SetColumn(rmPt, 3);
+                        row.Children.Add(rmPt);
+                    }
+                    cStack.Children.Add(row);
+                }
+
+                if (!ro)
+                {
+                    var addPt = SmallButton("+ Add Point", () => commitCurves("Add Curve Point", list =>
+                    {
+                        if (cIdx >= list.Count) return;
+                        float lastX = list[cIdx].Points.Count > 0 ? list[cIdx].Points[^1].From + 1f : 0f;
+                        list[cIdx].Points.Add(new SoundSeedCurvePoint { From = lastX, To = 0f, Interp = (uint)CurveInterpolation.Linear });
+                    }));
+                    addPt.HorizontalAlignment = HorizontalAlignment.Left;
+                    addPt.Margin = new Thickness(0, 3, 0, 0);
+                    cStack.Children.Add(addPt);
+                }
+                panel.Children.Add(cCard);
+            }
+        }
+        exp.Content = panel;
+        exp.Margin = new Thickness(0, 2, 0, 4);
+        parent.Children.Add(exp);
+    }
+
+    private static void BuildSoundSeedWindCollectionsEditor(
+        StackPanel parent,
+        SoundSeedWindPluginParams wind,
+        bool ro,
+        Action<string, Action<SoundSeedWindPluginParams>> commit)
+    {
+        var defExp = MakeExpander($"Deflectors ({wind.Deflectors.Count})", isExpanded: false);
+        var defPanel = new StackPanel();
+        if (wind.Deflectors.Count == 0)
+        {
+            defPanel.Children.Add(MutedText("No deflectors defined."));
+        }
+        else
+        {
+            for (int i = 0; i < wind.Deflectors.Count; i++)
+            {
+                int idx = i;
+                var d = wind.Deflectors[i];
+                var card = MakeSubCard(out var st);
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => commit("Remove Wind Deflector", w => { if (idx < w.Deflectors.Count) w.Deflectors.RemoveAt(idx); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                hdr.Children.Add(new TextBlock { Text = $"Deflector #{i + 1} ({d.Frequency:0.#} Hz)", FontWeight = FontWeights.SemiBold, FontSize = 11.5 });
+                st.Children.Add(hdr);
+                st.Children.Add(LabeledRow("Distance (m)", MakeFloatBox(d.Distance, !ro, v => commit("Edit Deflector Distance", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].Distance = v; })), labelWidth: 96));
+                st.Children.Add(LabeledRow("Angle (°)", MakeFloatBox(d.Angle, !ro, v => commit("Edit Deflector Angle", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].Angle = v; })), labelWidth: 96));
+                st.Children.Add(LabeledRow("Frequency (Hz)", MakeFloatBox(d.Frequency, !ro, v => commit("Edit Deflector Frequency", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].Frequency = v; })), labelWidth: 96));
+                st.Children.Add(LabeledRow("Q Factor", MakeFloatBox(d.QFactor, !ro, v => commit("Edit Deflector QFactor", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].QFactor = v; })), labelWidth: 96));
+                st.Children.Add(LabeledRow("Gain (dB)", MakeFloatBox(d.Gain, !ro, v => commit("Edit Deflector Gain", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].Gain = v; })), labelWidth: 96));
+                defPanel.Children.Add(card);
+            }
+        }
+        if (!ro)
+        {
+            var addBtn = SmallButton("+ Add Deflector", () => commit("Add Wind Deflector", w => w.Deflectors.Add(new SoundSeedWindDeflector())));
+            addBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addBtn.Margin = new Thickness(0, 3, 0, 2);
+            defPanel.Children.Add(addBtn);
+        }
+        defExp.Content = defPanel;
+        defExp.Margin = new Thickness(0, 2, 0, 4);
+        parent.Children.Add(defExp);
+
+        BuildSoundSeedCurvesExpander(parent, wind.Curves, isWind: true, ro, (desc, mutate) => commit(desc, w => mutate(w.Curves)));
+    }
+
+    private static void BuildSoundSeedWooshCollectionsEditor(
+        StackPanel parent,
+        SoundSeedWooshPluginParams woosh,
+        bool ro,
+        Action<string, Action<SoundSeedWooshPluginParams>> commit)
+    {
+        var defExp = MakeExpander($"Deflectors ({woosh.Deflectors.Count})", isExpanded: false);
+        var defPanel = new StackPanel();
+        if (woosh.Deflectors.Count == 0)
+        {
+            defPanel.Children.Add(MutedText("No deflectors defined."));
+        }
+        else
+        {
+            for (int i = 0; i < woosh.Deflectors.Count; i++)
+            {
+                int idx = i;
+                var d = woosh.Deflectors[i];
+                var card = MakeSubCard(out var st);
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => commit("Remove Woosh Deflector", w => { if (idx < w.Deflectors.Count) w.Deflectors.RemoveAt(idx); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                hdr.Children.Add(new TextBlock { Text = $"Deflector #{i + 1} ({d.Frequency:0.#} Hz)", FontWeight = FontWeights.SemiBold, FontSize = 11.5 });
+                st.Children.Add(hdr);
+                st.Children.Add(LabeledRow("Frequency (Hz)", MakeFloatBox(d.Frequency, !ro, v => commit("Edit Deflector Frequency", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].Frequency = v; })), labelWidth: 96));
+                st.Children.Add(LabeledRow("Q Factor", MakeFloatBox(d.QFactor, !ro, v => commit("Edit Deflector QFactor", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].QFactor = v; })), labelWidth: 96));
+                st.Children.Add(LabeledRow("Gain (dB)", MakeFloatBox(d.Gain, !ro, v => commit("Edit Deflector Gain", w => { if (idx < w.Deflectors.Count) w.Deflectors[idx].Gain = v; })), labelWidth: 96));
+                defPanel.Children.Add(card);
+            }
+        }
+        if (!ro)
+        {
+            var addBtn = SmallButton("+ Add Deflector", () => commit("Add Woosh Deflector", w => w.Deflectors.Add(new SoundSeedWooshDeflector())));
+            addBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addBtn.Margin = new Thickness(0, 3, 0, 2);
+            defPanel.Children.Add(addBtn);
+        }
+        defExp.Content = defPanel;
+        defExp.Margin = new Thickness(0, 2, 0, 4);
+        parent.Children.Add(defExp);
+
+        BuildSoundSeedCurvesExpander(parent, woosh.Curves, isWind: false, ro, (desc, mutate) => commit(desc, w => mutate(w.Curves)));
+
+        var pathExp = MakeExpander($"Object Path Points ({woosh.PathPoints.Count})", isExpanded: false);
+        var pathPanel = new StackPanel();
+        if (woosh.PathPoints.Count == 0)
+        {
+            pathPanel.Children.Add(MutedText("No path points defined."));
+        }
+        else
+        {
+            for (int i = 0; i < woosh.PathPoints.Count; i++)
+            {
+                int idx = i;
+                var pt = woosh.PathPoints[i];
+                var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(MakeXyzFloatRow(pt.X, pt.Y, pt.Z, !ro, (x, y, z) => commit("Edit Woosh Path Point", w =>
+                {
+                    if (idx < w.PathPoints.Count) { w.PathPoints[idx].X = x; w.PathPoints[idx].Y = y; w.PathPoints[idx].Z = z; }
+                })));
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => commit("Remove Woosh Path Point", w => { if (idx < w.PathPoints.Count) w.PathPoints.RemoveAt(idx); }));
+                    Grid.SetColumn(rm, 1);
+                    row.Children.Add(rm);
+                }
+                pathPanel.Children.Add(row);
+            }
+        }
+        if (!ro)
+        {
+            var addPt = SmallButton("+ Add Path Point", () => commit("Add Woosh Path Point", w => w.PathPoints.Add(new SoundSeedPathPoint())));
+            addPt.HorizontalAlignment = HorizontalAlignment.Left;
+            addPt.Margin = new Thickness(0, 3, 0, 2);
+            pathPanel.Children.Add(addPt);
+        }
+        pathExp.Content = pathPanel;
+        pathExp.Margin = new Thickness(0, 2, 0, 4);
+        parent.Children.Add(pathExp);
     }
 
     #endregion
