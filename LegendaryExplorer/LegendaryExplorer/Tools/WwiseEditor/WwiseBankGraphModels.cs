@@ -14,11 +14,178 @@ using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using ME3Tweaks.Wwiser.Model.ParameterNode;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
 using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
+
+public enum WwiseGraphScopeMode
+{
+    SelectedFlow,
+    FullBank
+}
+
+public sealed record WwiseScopedGraphSelection(
+    HashSet<uint> HircIds,
+    uint? FocusHircId,
+    int TotalReachableCount,
+    bool WasTruncated,
+    string ScopeTitle);
+
+/// <summary>
+/// Precomputed O(V + E) adjacency and reverse-reference index for a WwiseBank,
+/// enabling sub-millisecond scoped graph traversal and Contents &amp; References queries even on 3,000+ node banks.
+/// </summary>
+public sealed class WwiseBankGraphIndex
+{
+    public static readonly WwiseBankGraphIndex Empty = new();
+
+    public Dictionary<uint, HircItemContainer> ItemsById { get; } = [];
+    public Dictionary<uint, List<uint>> EventsByActionId { get; } = [];
+    public Dictionary<uint, List<uint>> ActionsByTargetId { get; } = [];
+    public Dictionary<uint, List<uint>> ChildrenByParentId { get; } = [];
+    public Dictionary<uint, uint> ParentByChildId { get; } = [];
+    public Dictionary<uint, List<uint>> BusUsersByBusId { get; } = [];
+    public Dictionary<uint, List<uint>> ShareSetUsersById { get; } = [];
+    public Dictionary<uint, List<uint>> ItemsBySourceId { get; } = [];
+    public List<uint> EventIds { get; } = [];
+    public int TotalHircCount { get; private set; }
+
+    public static WwiseBankGraphIndex Build(WwiserBank bank)
+    {
+        var idx = new WwiseBankGraphIndex();
+        if (bank?.HIRC?.Items == null) return idx;
+        idx.TotalHircCount = bank.HIRC.Items.Count;
+
+        foreach (var c in bank.HIRC.Items)
+        {
+            idx.ItemsById.TryAdd(c.Item.Id, c);
+            if (c.Item is Event) idx.EventIds.Add(c.Item.Id);
+        }
+
+        static void AddUnique(Dictionary<uint, List<uint>> dict, uint key, uint val)
+        {
+            if (key == 0) return;
+            if (!dict.TryGetValue(key, out var list))
+                dict[key] = list = [];
+            if (!list.Contains(val)) list.Add(val);
+        }
+
+        foreach (var c in bank.HIRC.Items)
+        {
+            var item = c.Item;
+            uint id = item.Id;
+
+            switch (item)
+            {
+                case Event ev:
+                    foreach (uint aid in ev.ActionIds)
+                        AddUnique(idx.EventsByActionId, aid, id);
+                    break;
+                case Action act:
+                    if (act.TargetId != 0)
+                        AddUnique(idx.ActionsByTargetId, act.TargetId, id);
+                    break;
+                case Bus bus:
+                    if (bus.OverrideBusId != 0 && idx.ItemsById.ContainsKey(bus.OverrideBusId))
+                    {
+                        idx.ParentByChildId[id] = bus.OverrideBusId;
+                        AddUnique(idx.ChildrenByParentId, bus.OverrideBusId, id);
+                    }
+                    break;
+            }
+
+            if (item is IHasNode hasNode)
+            {
+                var nbp = hasNode.NodeBaseParameters;
+                if (nbp.DirectParentId != 0 && idx.ItemsById.ContainsKey(nbp.DirectParentId))
+                {
+                    idx.ParentByChildId[id] = nbp.DirectParentId;
+                    AddUnique(idx.ChildrenByParentId, nbp.DirectParentId, id);
+                }
+                if (nbp.OverrideBusId != 0)
+                    AddUnique(idx.BusUsersByBusId, nbp.OverrideBusId, id);
+
+                if (nbp.FxParams?.FxChunks != null)
+                {
+                    foreach (var fx in nbp.FxParams.FxChunks)
+                        if (fx.Id != 0) AddUnique(idx.ShareSetUsersById, fx.Id, id);
+                }
+                if (nbp.InitialParams62 != null)
+                {
+                    int n = Math.Min(nbp.InitialParams62.ParameterIds.Count, nbp.InitialParams62.ParameterValues.Count);
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (nbp.InitialParams62.ParameterIds[i].PropValue is PropId.AttenuationID or PropId.AttachedPluginFXID)
+                        {
+                            uint refId = nbp.InitialParams62.ParameterValues[i].RawUInt;
+                            if (refId != 0) AddUnique(idx.ShareSetUsersById, refId, id);
+                        }
+                    }
+                }
+                if (nbp.StateChunk?.GroupChunks != null)
+                {
+                    foreach (var gc in nbp.StateChunk.GroupChunks)
+                    {
+                        if (gc.StateGroup?.States == null) continue;
+                        foreach (var st in gc.StateGroup.States)
+                            if (st.StateInstanceId != 0) AddUnique(idx.ShareSetUsersById, st.StateInstanceId, id);
+                    }
+                }
+            }
+
+            var children = WwiseBankOperations.GetChildrenList(item);
+            if (children != null)
+            {
+                foreach (uint cid in children)
+                {
+                    if (idx.ItemsById.ContainsKey(cid))
+                    {
+                        AddUnique(idx.ChildrenByParentId, id, cid);
+                        idx.ParentByChildId.TryAdd(cid, id);
+                    }
+                }
+            }
+
+            foreach (var src in WwiseBankOperations.GetMediaSources(item))
+            {
+                if (src.MediaInformation.SourceId != 0)
+                    AddUnique(idx.ItemsBySourceId, src.MediaInformation.SourceId, id);
+            }
+        }
+
+        return idx;
+    }
+
+    /// <summary>Picks a sensible initial focus object when opening a bank (first Event, else first root node).</summary>
+    public uint? PickDefaultFocusId()
+    {
+        if (EventIds.Count > 0) return EventIds[0];
+        foreach (var kv in ItemsById)
+        {
+            if (!ParentByChildId.ContainsKey(kv.Key))
+                return kv.Key;
+        }
+        return ItemsById.Count > 0 ? ItemsById.Keys.First() : null;
+    }
+
+    /// <summary>Returns the ancestor chain from root down to <paramref name="hircId"/> (inclusive).</summary>
+    public List<HircItemContainer> GetBreadcrumbChain(uint hircId)
+    {
+        var chain = new List<HircItemContainer>();
+        var visited = new HashSet<uint>();
+        uint cur = hircId;
+        while (cur != 0 && visited.Add(cur) && ItemsById.TryGetValue(cur, out var container))
+        {
+            chain.Add(container);
+            ParentByChildId.TryGetValue(cur, out cur);
+        }
+        chain.Reverse();
+        return chain;
+    }
+}
 
 public enum WwisePinKind
 {
@@ -882,6 +1049,181 @@ public static class WwiseGraphAndTreeBuilder
         IsExpanded = true
     };
 
+    public static WwiseScopedGraphSelection CollectScopedHircIds(
+        WwiseBankGraphIndex index,
+        WwiseNameResolver names,
+        uint? focusHircId,
+        ExportEntry focusExport,
+        int maxDownstreamDepth = 4,
+        int maxNodes = 65,
+        bool includeBusTargets = false)
+    {
+        var result = new HashSet<uint>();
+        if (index == null || index.TotalHircCount == 0)
+            return new WwiseScopedGraphSelection(result, null, 0, false, "Empty Bank");
+
+        var seeds = new List<uint>();
+        uint? primaryFocus = null;
+        string title = "No Selection";
+
+        if (focusHircId.HasValue && index.ItemsById.TryGetValue(focusHircId.Value, out var focusContainer))
+        {
+            primaryFocus = focusHircId.Value;
+            seeds.Add(focusHircId.Value);
+            var (typeLbl, _, _) = WwiseGraphNode.GetPresentation(focusContainer.Type.Value);
+            title = names != null && names.TryResolve(focusHircId.Value, out string resolved)
+                ? resolved
+                : $"{typeLbl} {focusHircId.Value}";
+        }
+        else if (focusExport != null)
+        {
+            title = focusExport.ObjectName.Instanced;
+            uint expId = unchecked((uint)(focusExport.GetProperty<IntProperty>("Id")?.Value ?? 0));
+            if (focusExport.ClassName == "WwiseEvent")
+            {
+                uint nameHash = WwiseHelper.GetId(focusExport.ObjectName.Instanced);
+                if (expId != 0 && index.ItemsById.ContainsKey(expId)) seeds.Add(expId);
+                if (nameHash != 0 && nameHash != expId && index.ItemsById.ContainsKey(nameHash)) seeds.Add(nameHash);
+            }
+            else if (focusExport.ClassName == "WwiseStream" && expId != 0 && index.ItemsBySourceId.TryGetValue(expId, out var users))
+            {
+                seeds.AddRange(users.Take(16));
+            }
+            if (seeds.Count > 0) primaryFocus = seeds[0];
+        }
+
+        if (seeds.Count == 0)
+        {
+            primaryFocus = index.PickDefaultFocusId();
+            if (primaryFocus.HasValue && index.ItemsById.TryGetValue(primaryFocus.Value, out var defContainer))
+            {
+                seeds.Add(primaryFocus.Value);
+                var (typeLbl, _, _) = WwiseGraphNode.GetPresentation(defContainer.Type.Value);
+                title = names != null && names.TryResolve(primaryFocus.Value, out string resolved)
+                    ? resolved
+                    : $"{typeLbl} {primaryFocus.Value}";
+            }
+        }
+
+        if (seeds.Count == 0)
+            return new WwiseScopedGraphSelection(result, null, 0, false, "Empty Bank");
+
+        int cap = Math.Max(12, maxNodes);
+        int totalSeen = 0;
+        bool truncated = false;
+
+        bool TryAdd(uint id)
+        {
+            if (id == 0 || !index.ItemsById.ContainsKey(id)) return false;
+            if (result.Contains(id)) return true;
+            totalSeen++;
+            if (result.Count >= cap)
+            {
+                truncated = true;
+                return false;
+            }
+            result.Add(id);
+            return true;
+        }
+
+        // 1. Always add seeds + upstream parent chain + triggering Actions/Events
+        foreach (uint seed in seeds)
+        {
+            TryAdd(seed);
+
+            // Walk parent chain up to root so you see where the object lives
+            var chain = new List<uint>();
+            var visitedUp = new HashSet<uint> { seed };
+            uint cur = seed;
+            while (index.ParentByChildId.TryGetValue(cur, out uint parentId) && visitedUp.Add(parentId))
+            {
+                chain.Add(parentId);
+                TryAdd(parentId);
+                cur = parentId;
+            }
+
+            // Include triggering Actions & Events for the seed itself (always), and for ancestors
+            // only if the ancestor isn't a mega-hub targeted by dozens of unrelated events.
+            void IncludeIncomingTriggers(uint nodeId, int maxActionsForNode)
+            {
+                if (index.ItemsById.TryGetValue(nodeId, out var nc) && nc.Item is Action)
+                {
+                    if (index.EventsByActionId.TryGetValue(nodeId, out var evs))
+                        foreach (uint eid in evs.Take(maxActionsForNode)) TryAdd(eid);
+                    return;
+                }
+                if (!index.ActionsByTargetId.TryGetValue(nodeId, out var acts)) return;
+                if (nodeId != seed && acts.Count > maxActionsForNode) return;
+                foreach (uint aid in acts.Take(maxActionsForNode))
+                {
+                    if (!TryAdd(aid)) break;
+                    if (index.EventsByActionId.TryGetValue(aid, out var evs))
+                        foreach (uint eid in evs.Take(8)) TryAdd(eid);
+                }
+            }
+
+            IncludeIncomingTriggers(seed, maxActionsForNode: 24);
+            foreach (uint ancestorId in chain)
+                IncludeIncomingTriggers(ancestorId, maxActionsForNode: 8);
+
+            // For Buses / ShareSets / Attenuations / States, show the nodes using them
+            if (index.BusUsersByBusId.TryGetValue(seed, out var busUsers))
+            {
+                foreach (uint uid in busUsers) TryAdd(uid);
+            }
+            if (index.ShareSetUsersById.TryGetValue(seed, out var ssUsers))
+            {
+                foreach (uint uid in ssUsers) TryAdd(uid);
+            }
+        }
+
+        // 2. BFS downstream from seeds up to maxDownstreamDepth & cap
+        var bfsVisited = new HashSet<uint>(seeds);
+        var queue = new Queue<(uint Id, int Depth)>();
+        foreach (uint seed in seeds) queue.Enqueue((seed, 0));
+
+        while (queue.Count > 0)
+        {
+            var (curId, depth) = queue.Dequeue();
+            if (!index.ItemsById.TryGetValue(curId, out var container)) continue;
+
+            if (includeBusTargets && container.Item is IHasNode hn && hn.NodeBaseParameters.OverrideBusId != 0)
+                TryAdd(hn.NodeBaseParameters.OverrideBusId);
+
+            if (depth >= maxDownstreamDepth) continue;
+
+            IEnumerable<uint> nextIds = container.Item switch
+            {
+                Event ev => ev.ActionIds,
+                Action act when act.TargetId != 0 => [act.TargetId],
+                _ => index.ChildrenByParentId.TryGetValue(curId, out var kids) ? kids : []
+            };
+
+            foreach (uint nextId in nextIds)
+            {
+                if (!index.ItemsById.ContainsKey(nextId)) continue;
+                if (!bfsVisited.Add(nextId)) continue;
+
+                // Even if capped, keep counting reachable nodes so the banner reports the true count
+                if (result.Count < cap)
+                {
+                    if (result.Add(nextId)) totalSeen++;
+                    queue.Enqueue((nextId, depth + 1));
+                }
+                else
+                {
+                    truncated = true;
+                    totalSeen++;
+                    // Cap the estimate scan too so we never traverse 3,000+ nodes needlessly
+                    if (totalSeen < cap + 500)
+                        queue.Enqueue((nextId, depth + 1));
+                }
+            }
+        }
+
+        return new WwiseScopedGraphSelection(result, primaryFocus, Math.Max(result.Count, totalSeen), truncated, title);
+    }
+
     public static (List<WwiseGraphNode> Nodes, List<WwiseGraphConnection> Connections) BuildGraph(
         WwiserBank bank,
         IMEPackage package,
@@ -892,7 +1234,8 @@ public static class WwiseGraphAndTreeBuilder
         IReadOnlyDictionary<string, Point> savedLocations,
         IReadOnlyList<WwiseValidationIssue> issues,
         IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
-        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null)
+        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null,
+        HashSet<uint> allowedHircIds = null)
     {
         var nodes = new List<WwiseGraphNode>();
         var connections = new List<WwiseGraphConnection>();
@@ -938,6 +1281,7 @@ public static class WwiseGraphAndTreeBuilder
         var hircNodes = new Dictionary<uint, WwiseGraphNode>();
         foreach (var item in bank.HIRC.Items)
         {
+            if (allowedHircIds != null && !allowedHircIds.Contains(item.Item.Id)) continue;
             if (hircNodes.ContainsKey(item.Item.Id)) continue;
             var node = new WwiseGraphNode(item, names, routing, playableIds);
             if (issueLookup.TryGetValue(item.Item.Id, out string tip))
@@ -1105,7 +1449,8 @@ public static class WwiseGraphAndTreeBuilder
         IReadOnlyDictionary<string, Point> savedLocations,
         IReadOnlyList<WwiseValidationIssue> issues,
         IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
-        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null)
+        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null,
+        HashSet<uint> allowedHircIds = null)
     {
         if (bank?.HIRC == null)
         {
@@ -1163,6 +1508,7 @@ public static class WwiseGraphAndTreeBuilder
         // 1. Update existing HIRC nodes in-place or create new ones
         foreach (var item in bank.HIRC.Items)
         {
+            if (allowedHircIds != null && !allowedHircIds.Contains(item.Item.Id)) continue;
             if (hircNodes.ContainsKey(item.Item.Id)) continue;
             string key = $"HIRC:{item.Item.Id}";
             if (existingByKey.TryGetValue(key, out var existing) && !existing.IsExportNode && existing.HircType == item.Type.Value)

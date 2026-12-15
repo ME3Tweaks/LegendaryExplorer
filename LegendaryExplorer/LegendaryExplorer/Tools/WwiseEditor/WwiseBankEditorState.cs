@@ -159,9 +159,9 @@ public sealed class WwiseBankEditorState
             reason = null;
         }
 
-        // Work on a deep clone so edits remain completely isolated until Applied.
-        var draft = isReadOnly ? unrealBank.Bank : WwiseBankFactory.DeepCloneBank(unrealBank.Bank);
-        return new PreparedBankLoad(export, unrealBank, draft, isReadOnly, reason, exportData);
+        // GetBinaryData<WwiseBank>() already deserialized a fresh isolated WwiserBank from export.DataReadOnly,
+        // so Draft can use it directly without a redundant serialize + deserialize DeepCloneBank pass.
+        return new PreparedBankLoad(export, unrealBank, unrealBank.Bank, isReadOnly, reason, exportData);
     }
 
     public void ApplyPrepared(PreparedBankLoad prepared, bool raiseStateChanged = true)

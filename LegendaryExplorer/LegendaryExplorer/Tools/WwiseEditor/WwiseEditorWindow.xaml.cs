@@ -41,7 +41,7 @@ using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
 
-public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
+public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 {
     private static readonly Brush ValidStatusBrush = FreezeBrush(Color.FromRgb(0x7B, 0xC4, 0x7F));
     private static readonly Brush WarnStatusBrush = FreezeBrush(Color.FromRgb(0xE7, 0xB6, 0x5B));
@@ -67,6 +67,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     private sealed class BankViewSnapshot
     {
         public WwiseBusRouting Routing { get; init; }
+        public WwiseBankGraphIndex GraphIndex { get; init; }
+        public WwiseScopedGraphSelection ScopeSelection { get; init; }
+        public uint? InitialFocusId { get; init; }
         public List<WwiseValidationIssue> Issues { get; init; }
         public List<WwiseTreeItem> Tree { get; init; }
         public List<WwiseHircListRow> FlatHirc { get; init; }
@@ -99,6 +102,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     private PackageWwiseIndex packageIndex = PackageWwiseIndex.Empty;
     private readonly Dictionary<string, Point> savedNodePositions = new();
     private WwiseBusRouting busRouting = WwiseBusRouting.Empty;
+    private WwiseBankGraphIndex graphIndex = WwiseBankGraphIndex.Empty;
+    private WwiseGraphScopeMode graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
+    private uint? graphScopeFocusId;
+    private ExportEntry graphScopeFocusExport;
+    private readonly Stack<uint> scopeBackStack = new();
+    private int scopedMaxDepth = 4;
+    private int scopedMaxNodes = 65;
     private List<WwiseBankListItem> allBanks = [];
     private int loadGeneration;
 
@@ -240,6 +250,34 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         set => SetProperty(ref _validationBrush, value);
     }
 
+    // Scoped Flow Graph properties
+    public bool IsScopedGraphMode => graphScopeMode == WwiseGraphScopeMode.SelectedFlow;
+    public bool CanScopeBack => scopeBackStack.Count > 0;
+    public bool CanScopeParent => graphScopeMode == WwiseGraphScopeMode.SelectedFlow &&
+                                  graphScopeFocusId.HasValue &&
+                                  graphIndex.ParentByChildId.ContainsKey(graphScopeFocusId.Value);
+
+    private string _graphScopeSummary = "No SoundBank loaded";
+    public string GraphScopeSummary
+    {
+        get => _graphScopeSummary;
+        set => SetProperty(ref _graphScopeSummary, value);
+    }
+
+    private bool _isGraphScopeTruncated;
+    public bool IsGraphScopeTruncated
+    {
+        get => _isGraphScopeTruncated;
+        set => SetProperty(ref _isGraphScopeTruncated, value);
+    }
+
+    private string _graphScopeTruncationText;
+    public string GraphScopeTruncationText
+    {
+        get => _graphScopeTruncationText;
+        set => SetProperty(ref _graphScopeTruncationText, value);
+    }
+
     // Audio preview properties
     private string _nowPlayingText = "No audio loaded";
     public string NowPlayingText
@@ -296,6 +334,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     public ICommand GraphDisconnectConnectorCommand { get; private set; }
     public ICommand GraphRemoveConnectionCommand { get; private set; }
     public ICommand PlayNodeCommand { get; private set; }
+    public ICommand FocusScopeNodeCommand { get; private set; }
     public ICommand CreatePlayEventNodeCommand { get; private set; }
     public ICommand CreateStopEventNodeCommand { get; private set; }
     public ICommand CloneNodeCommand { get; private set; }
@@ -316,6 +355,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         {
             if (p is WwiseGraphNode n && n.CanPlayAudio)
                 PlayMediaSource(n.PlayableSourceId, n.Title);
+        });
+        FocusScopeNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode n)
+            {
+                if (n.IsExportNode) SetGraphScopeFocusExport(n.Export, frameAfter: true);
+                else SetGraphScopeFocus(n.Id, pushHistory: true, frameAfter: true);
+            }
         });
         CreatePlayEventNodeCommand = new RelayCommand(p =>
         {
@@ -370,6 +417,31 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     WwiseNameResolver IWwiseInspectorHost.NameResolver => nameResolver;
     WwiseBusRouting IWwiseInspectorHost.BusRouting => busRouting;
     bool IWwiseInspectorHost.IsReadOnly => editorState.IsReadOnly;
+    WwiseBankGraphIndex IWwiseContentsHost.GraphIndex => graphIndex;
+    IReadOnlyDictionary<uint, ExportEntry> IWwiseContentsHost.PackageStreamExports => packageIndex.StreamExportsById;
+    IReadOnlyDictionary<uint, List<ExportEntry>> IWwiseContentsHost.PackageEventExports => packageIndex.EventExportsById;
+
+    public void FocusInFlowGraph(uint hircId)
+    {
+        if (CenterWorkspaceTabs != null && FlowGraphTabItem != null)
+            CenterWorkspaceTabs.SelectedItem = FlowGraphTabItem;
+        SetGraphScopeFocus(hircId, pushHistory: true, frameAfter: true);
+    }
+
+    public void AddChildHirc(uint parentId, HircType childType)
+    {
+        if (!CanEditCurrentBank) return;
+        uint newId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
+        bool committed = CommitEdit($"Add {childType} under {parentId}", b =>
+        {
+            b.HIRC ??= new ME3Tweaks.Wwiser.Model.HierarchyChunk { Items = [] };
+            var item = WwiseBankFactory.CreateItem(childType, newId, parentId);
+            b.HIRC.Items.Add(item);
+            WwiseBankOperations.AddChildToContainer(WwiseBankOperations.FindItem(b, parentId)?.Item, newId);
+        });
+        if (committed)
+            SelectHircById(newId);
+    }
 
     public bool CommitEdit(string description, Action<WwiserBank> edit) => CommitEdit(description, edit, null);
 
@@ -397,8 +469,29 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     {
         selectedHircId = id;
         selectedExportNode = null;
+        MaybeRescopeForNavigation(id);
         SyncSelectionAcrossViews();
         RefreshInspector();
+        RefreshContentsView();
+    }
+
+    /// <summary>
+    /// In Selected Flow mode, re-scopes the Flow Graph when navigating to an Event, an out-of-scope node,
+    /// or a container whose children are not all shown in the current canvas; leaves leaf clicks steady.
+    /// </summary>
+    private void MaybeRescopeForNavigation(uint targetId)
+    {
+        if (graphScopeMode != WwiseGraphScopeMode.SelectedFlow || !editorState.IsLoaded) return;
+
+        bool alreadyShown = GraphNodes.Any(n => !n.IsExportNode && n.Id == targetId);
+        bool isEvent = graphIndex.ItemsById.TryGetValue(targetId, out var c) && c.Item is Event;
+        bool hasHiddenChildren = graphIndex.ChildrenByParentId.TryGetValue(targetId, out var kids) &&
+                                 kids.Any(kid => !GraphNodes.Any(n => !n.IsExportNode && n.Id == kid));
+
+        if (!alreadyShown || isEvent || hasHiddenChildren)
+        {
+            SetGraphScopeFocus(targetId, pushHistory: true, frameAfter: true);
+        }
     }
 
     public void SetUserLabel(uint id, string label)
@@ -623,6 +716,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
             bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
+            int maxDepth = scopedMaxDepth;
+            int maxNodes = scopedMaxNodes;
             string search = HircSearchBox?.Text;
             string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
 
@@ -663,7 +758,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                             resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
                         snapshot = BuildBankViewSnapshot(prepared.Draft, pkg, resolver, index,
-                            showBus, showExports, null, search, cat);
+                            showBus, showExports, null, search, cat,
+                            WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
                     }
                 }
 
@@ -779,6 +875,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             var index = packageIndex;
             bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
+            int maxDepth = scopedMaxDepth;
+            int maxNodes = scopedMaxNodes;
             string search = HircSearchBox?.Text;
             string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
 
@@ -792,7 +890,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                         resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
                     snap = BuildBankViewSnapshot(prep.Draft, pkg, resolver, index,
-                        showBus, showExports, null, search, cat);
+                        showBus, showExports, null, search, cat,
+                        WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
                 }
                 return (prep, snap);
             });
@@ -842,6 +941,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
     private void ClearLoadedBankViews()
     {
+        graphIndex = WwiseBankGraphIndex.Empty;
+        graphScopeFocusId = null;
+        graphScopeFocusExport = null;
+        scopeBackStack.Clear();
         HierarchyTree.Clear();
         FlatHircItems.Clear();
         EmbeddedMedia.Clear();
@@ -850,6 +953,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         GraphNodes.Clear();
         GraphConnections.Clear();
         InspectorHost.Content = null;
+        if (ContentsHost != null) ContentsHost.Content = null;
+        GraphScopeSummary = "No SoundBank loaded";
+        IsGraphScopeTruncated = false;
+        NotifyScopeProperties();
     }
 
     private void EditorState_StateChanged(object sender, WwiseBankStateChangedEventArgs e)
@@ -1001,9 +1108,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         bool showPackageExports,
         IReadOnlyDictionary<string, Point> savedLocations,
         string treeSearch,
-        string treeCategory)
+        string treeCategory,
+        WwiseGraphScopeMode scopeMode,
+        uint? focusHircId,
+        ExportEntry focusExport,
+        int maxDepth,
+        int maxNodes)
     {
         var routing = WwiseBusRouting.FromBank(bank);
+        var gIndex = WwiseBankGraphIndex.Build(bank);
 
         // Live validation skips full binary serialization dry-run (ApplyToPackage runs the full check)
         var issues = WwiseBankOperations.Validate(bank, pkgIndex.PackageStreamIds, pkgIndex.PackageEventIds, runSerializationCheck: false);
@@ -1064,15 +1177,34 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             });
         }
 
+        WwiseScopedGraphSelection scopeSelection = null;
+        HashSet<uint> allowedIds = null;
+        uint? initialFocus = focusHircId;
+        if (scopeMode == WwiseGraphScopeMode.SelectedFlow)
+        {
+            scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircIds(
+                gIndex, resolver, focusHircId, focusExport, maxDepth, maxNodes, showBusEdges);
+            allowedIds = scopeSelection.HircIds;
+            initialFocus = scopeSelection.FocusHircId;
+        }
+        else
+        {
+            initialFocus ??= gIndex.PickDefaultFocusId();
+        }
+
         var (graphNodes, graphConns) = WwiseGraphAndTreeBuilder.BuildGraph(
             bank, package, resolver, routing,
             showBusEdges, showPackageExports,
             savedLocations, issues,
-            pkgIndex.StreamExportsById, pkgIndex.EventExportsById);
+            pkgIndex.StreamExportsById, pkgIndex.EventExportsById,
+            allowedIds);
 
         return new BankViewSnapshot
         {
             Routing = routing,
+            GraphIndex = gIndex,
+            ScopeSelection = scopeSelection,
+            InitialFocusId = initialFocus,
             Issues = issues,
             Tree = tree,
             FlatHirc = flat,
@@ -1122,8 +1254,18 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     private void ApplyBankViewSnapshot(WwiserBank bank, BankViewSnapshot snap)
     {
         busRouting = snap.Routing;
+        graphIndex = snap.GraphIndex ?? WwiseBankGraphIndex.Build(bank);
+        graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
+        if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
+        scopeBackStack.Clear();
+        graphScopeFocusId = snap.InitialFocusId;
+        graphScopeFocusExport = null;
+        selectedHircId = snap.InitialFocusId;
+        selectedExportNode = null;
+
         UpdateValidationDisplay(snap.Issues);
         UpdateBkhdFields(bank);
+        UpdateScopeBanner(snap.ScopeSelection, snap.GraphNodes.Count);
 
         HierarchyTree.ReplaceAll(snap.Tree);
         FlatHircItems.ReplaceAll(snap.FlatHirc);
@@ -1137,6 +1279,189 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
         SyncSelectionAcrossViews();
         RefreshInspector();
+        RefreshContentsView();
+    }
+
+    private HashSet<uint> ComputeCurrentScopeFilter(out WwiseScopedGraphSelection scopeSelection)
+    {
+        if (graphScopeMode != WwiseGraphScopeMode.SelectedFlow)
+        {
+            scopeSelection = null;
+            return null;
+        }
+        scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircIds(
+            graphIndex, nameResolver, graphScopeFocusId ?? selectedHircId, graphScopeFocusExport ?? selectedExportNode,
+            scopedMaxDepth, scopedMaxNodes, ShowBusRoutingEdges);
+        if (!graphScopeFocusId.HasValue && scopeSelection.FocusHircId.HasValue)
+            graphScopeFocusId = scopeSelection.FocusHircId;
+        return scopeSelection.HircIds;
+    }
+
+    private void UpdateScopeBanner(WwiseScopedGraphSelection scopeSelection, int shownNodeCount)
+    {
+        int totalHirc = graphIndex.TotalHircCount;
+        if (graphScopeMode == WwiseGraphScopeMode.FullBank)
+        {
+            GraphScopeSummary = $"Full Bank · {shownNodeCount:N0} node{(shownNodeCount == 1 ? "" : "s")} ({totalHirc:N0} HIRC)";
+            IsGraphScopeTruncated = false;
+            GraphScopeTruncationText = null;
+        }
+        else if (scopeSelection != null)
+        {
+            GraphScopeSummary = $"Scope: {scopeSelection.ScopeTitle} · {shownNodeCount:N0} of {totalHirc:N0} objects";
+            IsGraphScopeTruncated = scopeSelection.WasTruncated;
+            GraphScopeTruncationText = scopeSelection.WasTruncated
+                ? $"Showing {scopeSelection.HircIds.Count} / {scopeSelection.TotalReachableCount}+ connected — double-click a child or use Contents tab"
+                : null;
+        }
+        else
+        {
+            GraphScopeSummary = $"{totalHirc:N0} HIRC objects";
+            IsGraphScopeTruncated = false;
+            GraphScopeTruncationText = null;
+        }
+        NotifyScopeProperties();
+    }
+
+    private void NotifyScopeProperties()
+    {
+        OnPropertyChanged(nameof(IsScopedGraphMode));
+        OnPropertyChanged(nameof(CanScopeBack));
+        OnPropertyChanged(nameof(CanScopeParent));
+    }
+
+    private void SetGraphScopeFocus(uint hircId, bool pushHistory, bool frameAfter)
+    {
+        if (!editorState.IsLoaded || !graphIndex.ItemsById.ContainsKey(hircId)) return;
+
+        if (pushHistory && graphScopeFocusId.HasValue && graphScopeFocusId.Value != hircId)
+            scopeBackStack.Push(graphScopeFocusId.Value);
+
+        graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
+        if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
+        graphScopeFocusId = hircId;
+        graphScopeFocusExport = null;
+        selectedHircId = hircId;
+        selectedExportNode = null;
+
+        savedNodePositions.Clear();
+        RebuildGraph(preservePositions: false);
+        RefreshInspector();
+        RefreshContentsView();
+        if (frameAfter)
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+    }
+
+    private void SetGraphScopeFocusExport(ExportEntry export, bool frameAfter)
+    {
+        if (!editorState.IsLoaded || export == null) return;
+        if (graphScopeFocusId.HasValue)
+            scopeBackStack.Push(graphScopeFocusId.Value);
+
+        graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
+        if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
+        graphScopeFocusId = null;
+        graphScopeFocusExport = export;
+        selectedHircId = null;
+        selectedExportNode = export;
+
+        savedNodePositions.Clear();
+        RebuildGraph(preservePositions: false);
+        RefreshInspector();
+        RefreshContentsView();
+        if (frameAfter)
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+    }
+
+    private void GraphScopeMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (!editorState.IsLoaded) return;
+        string mode = (sender as FrameworkElement)?.Tag as string;
+        var targetMode = mode == "FullBank" ? WwiseGraphScopeMode.FullBank : WwiseGraphScopeMode.SelectedFlow;
+        if (targetMode == graphScopeMode) return;
+
+        if (targetMode == WwiseGraphScopeMode.FullBank && graphIndex.TotalHircCount > 200)
+        {
+            var res = MessageBox.Show(this,
+                $"This SoundBank contains {graphIndex.TotalHircCount:N0} HIRC objects.\n\n" +
+                "Rendering the entire bank in a single graph may take several seconds and be difficult to navigate.\n" +
+                "Switch to Full Bank view anyway?",
+                "Large SoundBank Graph", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (res != MessageBoxResult.Yes)
+            {
+                if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
+                return;
+            }
+        }
+
+        graphScopeMode = targetMode;
+        savedNodePositions.Clear();
+        RebuildGraph(preservePositions: false);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+    }
+
+    private void GraphDepthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || !editorState.IsLoaded) return;
+        if (GraphDepthCombo?.SelectedItem is not ComboBoxItem item || item.Tag is not string tag) return;
+        switch (tag)
+        {
+            case "2":
+                scopedMaxDepth = 2;
+                scopedMaxNodes = 65;
+                break;
+            case "4":
+                scopedMaxDepth = 4;
+                scopedMaxNodes = 65;
+                break;
+            case "65":
+                scopedMaxDepth = int.MaxValue;
+                scopedMaxNodes = 65;
+                break;
+            case "150":
+                scopedMaxDepth = int.MaxValue;
+                scopedMaxNodes = 150;
+                break;
+        }
+        if (graphScopeMode == WwiseGraphScopeMode.SelectedFlow)
+        {
+            savedNodePositions.Clear();
+            RebuildGraph(preservePositions: false);
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+        }
+    }
+
+    private void ScopeBack_Click(object sender, RoutedEventArgs e)
+    {
+        while (scopeBackStack.Count > 0)
+        {
+            uint prev = scopeBackStack.Pop();
+            if (graphIndex.ItemsById.ContainsKey(prev))
+            {
+                SetGraphScopeFocus(prev, pushHistory: false, frameAfter: true);
+                return;
+            }
+        }
+        NotifyScopeProperties();
+    }
+
+    private void ScopeParent_Click(object sender, RoutedEventArgs e)
+    {
+        if (graphScopeFocusId.HasValue && graphIndex.ParentByChildId.TryGetValue(graphScopeFocusId.Value, out uint parentId))
+            SetGraphScopeFocus(parentId, pushHistory: true, frameAfter: true);
+    }
+
+    private void GraphCanvas_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!editorState.IsLoaded) return;
+        var container = FindVisualAncestor<ItemContainer>(e.OriginalSource as DependencyObject);
+        if (container?.DataContext is not WwiseGraphNode node) return;
+
+        if (node.IsExportNode)
+            SetGraphScopeFocusExport(node.Export, frameAfter: true);
+        else
+            SetGraphScopeFocus(node.Id, pushHistory: true, frameAfter: true);
+        e.Handled = true;
     }
 
     /// <summary>
@@ -1150,11 +1475,19 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         if (preserveGraphPositions) CaptureCurrentGraphPositions();
 
         busRouting = WwiseBusRouting.FromBank(bank);
+        graphIndex = WwiseBankGraphIndex.Build(bank);
         var issues = WwiseBankOperations.Validate(bank, packageIndex.PackageStreamIds, packageIndex.PackageEventIds, runSerializationCheck: false);
         UpdateValidationDisplay(issues);
         UpdateBkhdFields(bank);
 
+        // If our focused node was deleted or re-ID'd, fall back gracefully to the current selection or default focus
+        if (graphScopeFocusId.HasValue && !graphIndex.ItemsById.ContainsKey(graphScopeFocusId.Value))
+            graphScopeFocusId = selectedHircId.HasValue && graphIndex.ItemsById.ContainsKey(selectedHircId.Value)
+                ? selectedHircId
+                : graphIndex.PickDefaultFocusId();
+
         // 1. Reconcile graph in-place (preserving existing Nodify containers, wires, and layout)
+        var allowedIds = ComputeCurrentScopeFilter(out var scopeSelection);
         suppressingSelectionSync = true;
         if (!preserveGraphPositions)
         {
@@ -1165,8 +1498,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             GraphNodes, GraphConnections, bank, Pcc, nameResolver, busRouting,
             ShowBusRoutingEdges, ShowPackageExportsInGraph,
             preserveGraphPositions ? savedNodePositions : null,
-            issues, packageIndex.StreamExportsById, packageIndex.EventExportsById);
+            issues, packageIndex.StreamExportsById, packageIndex.EventExportsById,
+            allowedIds);
         suppressingSelectionSync = false;
+        UpdateScopeBanner(scopeSelection, GraphNodes.Count);
 
         // 2. Rebuild Hierarchy Tree only when structure or labels actually changed (preserving expansion state)
         string search = HircSearchBox?.Text;
@@ -1244,6 +1579,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             UpdateConnectionHighlights();
 
         RefreshInspector();
+        RefreshContentsView();
     }
 
     private static bool ValidationIssuesEqual(IReadOnlyList<WwiseValidationIssue> a, IReadOnlyList<WwiseValidationIssue> b)
@@ -1361,6 +1697,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         if (!editorState.IsLoaded) return;
         if (preservePositions) CaptureCurrentGraphPositions();
 
+        var allowedIds = ComputeCurrentScopeFilter(out var scopeSelection);
         suppressingSelectionSync = true;
         if (!preservePositions)
         {
@@ -1372,9 +1709,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             ShowBusRoutingEdges, ShowPackageExportsInGraph,
             preservePositions ? savedNodePositions : null,
             issues ?? ValidationIssues.ToList(),
-            packageIndex.StreamExportsById, packageIndex.EventExportsById);
+            packageIndex.StreamExportsById, packageIndex.EventExportsById,
+            allowedIds);
         suppressingSelectionSync = false;
 
+        UpdateScopeBanner(scopeSelection, GraphNodes.Count);
         SyncSelectionAcrossViews();
     }
 
@@ -1466,6 +1805,17 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         }
     }
 
+    private void RefreshContentsView()
+    {
+        if (ContentsHost == null) return;
+        if (!editorState.IsLoaded)
+        {
+            ContentsHost.Content = null;
+            return;
+        }
+        ContentsHost.Content = WwiseContentsViewBuilder.Build(this, selectedHircId, selectedExportNode);
+    }
+
     #endregion
 
     #region Graph Interactions (Connect, Disconnect, Quick-Add, Frame, Layout)
@@ -1489,6 +1839,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             selectedHircId = first.Id;
         }
         RefreshInspector();
+        RefreshContentsView();
     }
 
     /// <summary>
@@ -1811,7 +2162,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
     private void FocusSelectedInGraph_Click(object sender, RoutedEventArgs e)
     {
-        if (selectedHircId.HasValue) FocusNodeInGraph(selectedHircId.Value);
+        if (selectedHircId.HasValue) FocusInFlowGraph(selectedHircId.Value);
     }
 
     private void PlaySelectedHirc_Click(object sender, RoutedEventArgs e)
@@ -2332,10 +2683,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         if (suppressingSelectionSync) return;
         if (e.NewValue is WwiseTreeItem { HircId: uint id })
         {
-            selectedHircId = id;
-            selectedExportNode = null;
-            SyncSelectionAcrossViews();
-            RefreshInspector();
+            SelectHircById(id);
         }
     }
 
@@ -2349,10 +2697,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         if (suppressingSelectionSync) return;
         if (FlatHircListBox.SelectedItem is WwiseHircListRow row)
         {
-            selectedHircId = row.Id;
-            selectedExportNode = null;
-            SyncSelectionAcrossViews();
-            RefreshInspector();
+            SelectHircById(row.Id);
         }
     }
 

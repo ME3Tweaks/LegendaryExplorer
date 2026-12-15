@@ -441,4 +441,164 @@ public class WwiseBankEditorTests
         Assert.IsFalse(actRect.IntersectsWith(origActRect), "New Stop Action should not overlap existing Play Action.");
         Assert.IsTrue(newStopEvNode.Location.X < newStopActNode.Location.X, "New Stop Event should sit left of its Stop Action.");
     }
+
+    [TestMethod]
+    public void ScopedFlowGraph_IsolatesSingleEventAndCapsHugeContainers()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("LargeBankScopeTest");
+        var rootMixer = WwiseBankFactory.CreateActorMixer(100);
+        var sharedFx = WwiseBankFactory.CreateItem(HircType.FxShareSet, 9999);
+        bank.HIRC.Items.AddRange([rootMixer, sharedFx]);
+
+        uint nextId = 1000;
+        uint firstEventId = 0;
+        uint sampleSoundId = 0;
+        // 15 RandSeq containers x 20 sounds each = 300 sounds + 15 containers + 15 actions + 15 events = 347 items
+        for (int c = 0; c < 15; c++)
+        {
+            uint rsId = nextId++;
+            var rs = WwiseBankFactory.CreateRandSeqContainer(rsId);
+            bank.HIRC.Items.Add(rs);
+            WwiseBankOperations.SetDirectParent(bank, rsId, 100);
+
+            for (int s = 0; s < 20; s++)
+            {
+                uint sid = nextId++;
+                var snd = WwiseBankFactory.CreateSound(sid, sid + 50000, StreamType.StreamTypeInner.Streaming, 0);
+                if (c == 0 && s == 0)
+                {
+                    sampleSoundId = sid;
+                    ((Sound)snd.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk
+                    {
+                        FxIndex = 0,
+                        Id = 9999,
+                        IsShareSet = true
+                    });
+                }
+                bank.HIRC.Items.Add(snd);
+                WwiseBankOperations.SetDirectParent(bank, sid, rsId);
+            }
+
+            var (ev, _) = WwiseBankOperations.CreateEventForTarget(bank, rsId, ActionTypeValue.Play, $"Play_Impact_{c}");
+            if (c == 0) firstEventId = ev.Item.Id;
+        }
+
+        var index = WwiseBankGraphIndex.Build(bank);
+        Assert.AreEqual(bank.HIRC.Items.Count, index.TotalHircCount);
+        Assert.AreEqual(firstEventId, index.PickDefaultFocusId());
+        CollectionAssert.Contains(index.ShareSetUsersById[9999], sampleSoundId);
+
+        // Breadcrumb for sampleSoundId should be Root(100) -> RandSeq -> Sound
+        var crumbs = index.GetBreadcrumbChain(sampleSoundId);
+        Assert.AreEqual(3, crumbs.Count);
+        Assert.AreEqual(100u, crumbs[0].Item.Id);
+        Assert.AreEqual(sampleSoundId, crumbs[2].Item.Id);
+
+        var resolver = new WwiseNameResolver();
+        resolver.SetUserLabel(firstEventId, "Play_Impact_0");
+
+        // 1. Focusing on Play_Impact_0 should ONLY pull in Event + Action + RandSeq + its 20 sounds (23 nodes), NOT all 347!
+        var evScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, firstEventId, null, maxDownstreamDepth: 4, maxNodes: 65);
+        Assert.IsFalse(evScope.WasTruncated);
+        Assert.AreEqual(23, evScope.HircIds.Count);
+        Assert.IsTrue(evScope.HircIds.Contains(sampleSoundId));
+
+        var (scopedNodes, scopedConns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, null, resolver, WwiseBusRouting.FromBank(bank), false, false, null, [], allowedHircIds: evScope.HircIds);
+        Assert.AreEqual(23, scopedNodes.Count);
+        Assert.AreEqual(22, scopedConns.Count);
+
+        // 2. Focusing on the mega root ActorMixer (315 descendants) must cap cleanly at maxNodes=65 and report truncation!
+        var rootScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, 100, null, maxDownstreamDepth: 4, maxNodes: 65);
+        Assert.IsTrue(rootScope.WasTruncated);
+        Assert.AreEqual(65, rootScope.HircIds.Count);
+        Assert.IsTrue(rootScope.TotalReachableCount > 65);
+    }
+
+    [TestMethod]
+    public void ContentsViewBuilder_WithVisualHost_BuildsAndInstantiatesRowTemplate()
+    {
+        Exception caught = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var bank = WwiseBankFactory.CreateEmptyBank("ContentsViewTest");
+                var (ev, _, snd) = WwiseBankOperations.CreateSoundEventChain(
+                    bank, "Play_ContentsTest", 0x1234, StreamType.StreamTypeInner.Streaming, 0);
+
+                var host = new FakeVisualContentsHost(bank);
+                var ui = WwiseContentsViewBuilder.Build(host, ev.Item.Id, null);
+                Assert.IsNotNull(ui);
+
+                // Find the ListBox inside the built Grid and force its DataTemplate to instantiate
+                var grid = (System.Windows.Controls.Grid)ui;
+                var listBoxes = FindDescendants<System.Windows.Controls.ListBox>(grid).ToList();
+                Assert.IsTrue(listBoxes.Count >= 1, "Expected at least one ListBox in Event Contents view.");
+                foreach (var lb in listBoxes)
+                {
+                    var rowVisual = lb.ItemTemplate.LoadContent() as System.Windows.FrameworkElement;
+                    Assert.IsNotNull(rowVisual);
+                    rowVisual.DataContext = lb.Items.Cast<object>().First();
+                }
+
+                // Also build for the Sound node (verifies Referenced By rows instantiate cleanly)
+                var sndUi = WwiseContentsViewBuilder.Build(host, snd.Item.Id, null);
+                Assert.IsNotNull(sndUi);
+            }
+            catch (Exception ex)
+            {
+                caught = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (caught != null) Assert.Fail($"STA ContentsViewBuilder test threw: {caught}");
+    }
+
+    private static System.Collections.Generic.IEnumerable<T> FindDescendants<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
+    {
+        foreach (object child in System.Windows.LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is T match) yield return match;
+            if (child is System.Windows.DependencyObject dep)
+                foreach (var d in FindDescendants<T>(dep)) yield return d;
+        }
+    }
+
+    private sealed class FakeVisualContentsHost : System.Windows.FrameworkElement, IWwiseContentsHost
+    {
+        public ME3Tweaks.Wwiser.WwiseBank DraftBank { get; }
+        public IMEPackage Package => null;
+        public ExportEntry BankExport => null;
+        public WwiseNameResolver NameResolver { get; } = new();
+        public WwiseBusRouting BusRouting { get; }
+        public bool IsReadOnly => false;
+        public WwiseBankGraphIndex GraphIndex { get; }
+        public System.Collections.Generic.IReadOnlyDictionary<uint, ExportEntry> PackageStreamExports { get; } = new System.Collections.Generic.Dictionary<uint, ExportEntry>();
+        public System.Collections.Generic.IReadOnlyDictionary<uint, System.Collections.Generic.List<ExportEntry>> PackageEventExports { get; } = new System.Collections.Generic.Dictionary<uint, System.Collections.Generic.List<ExportEntry>>();
+
+        public FakeVisualContentsHost(ME3Tweaks.Wwiser.WwiseBank bank)
+        {
+            DraftBank = bank;
+            BusRouting = WwiseBusRouting.FromBank(bank);
+            GraphIndex = WwiseBankGraphIndex.Build(bank);
+        }
+
+        public bool CommitEdit(string description, System.Action<ME3Tweaks.Wwiser.WwiseBank> edit) => true;
+        public void SelectHircById(uint id) { }
+        public void PlayMediaSource(uint sourceId, string label) { }
+        public void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1) { }
+        public void CreateOrSyncUeEvent(uint eventId, string suggestedName) { }
+        public void CreateActionForEvent(uint eventId) { }
+        public void CreateEventForNode(uint targetId, ActionTypeValue actionType) { }
+        public void CloneHirc(uint hircId, bool deepSubtree) { }
+        public void DeleteHirc(uint hircId) { }
+        public void SetUserLabel(uint id, string label) { }
+        public void OpenExportInPackageEditor(ExportEntry export) { }
+        public void FocusInFlowGraph(uint hircId) { }
+        public void AddChildHirc(uint parentId, HircType childType) { }
+    }
 }

@@ -643,126 +643,188 @@
 
                         <GridSplitter x:Name="BrowserSplitter" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" />
 
-                        <!-- Column 2: Interactive Nodify Node Graph -->
-                        <Border x:Name="GraphBorder" Grid.Column="2" Background="#232529" BorderBrush="{StaticResource EditorBorder}"
+                        <!-- Column 2: Center Workspace (Scoped Flow Graph + Wwise Contents & References) -->
+                        <Border x:Name="GraphBorder" Grid.Column="2" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
                                 BorderThickness="1" ClipToBounds="True">
-                            <Grid>
-                                <mat:MaterialGraphGrid IsHitTestVisible="False"
-                                                       Origin="{Binding ViewportLocation, ElementName=GraphCanvas}"
-                                                       Zoom="{Binding ViewportZoom, ElementName=GraphCanvas}" />
-                                <nodify:NodifyEditor x:Name="GraphCanvas"
-                                                     ItemsSource="{Binding GraphNodes}"
-                                                     Connections="{Binding GraphConnections}"
-                                                     SelectedItems="{Binding SelectedGraphNodes}"
-                                                     ConnectionCompletedCommand="{Binding GraphConnectCommand}"
-                                                     DisconnectConnectorCommand="{Binding GraphDisconnectConnectorCommand}"
-                                                     RemoveConnectionCommand="{Binding GraphRemoveConnectionCommand}"
-                                                     EnableRealtimeSelection="False"
-                                                     UseLayoutRounding="False"
-                                                     Background="Transparent"
-                                                     Foreground="{StaticResource EditorText}"
-                                                     GridCellSize="10"
-                                                     MaxViewportZoom="1.8"
-                                                     MinViewportZoom="0.15"
-                                                     MouseRightButtonUp="GraphCanvas_MouseRightButtonUp">
-                                    <nodify:NodifyEditor.CuttingLineStyle>
-                                        <Style TargetType="nodify:CuttingLine">
-                                            <Setter Property="Stroke" Value="#F0524A" />
-                                            <Setter Property="StrokeThickness" Value="2" />
-                                            <Setter Property="StrokeDashArray" Value="4 3" />
-                                        </Style>
-                                    </nodify:NodifyEditor.CuttingLineStyle>
-                                    <nodify:NodifyEditor.ItemContainerStyle>
-                                        <Style TargetType="nodify:ItemContainer">
-                                            <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
-                                            <Setter Property="BorderBrush" Value="Transparent" />
-                                            <Setter Property="BorderThickness" Value="2" />
-                                            <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
-                                            <Setter Property="ContextMenu">
-                                                <Setter.Value>
-                                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                        <MenuItem Header="Play Audio" Command="{Binding Tag.PlayNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                  Visibility="{Binding DataContext.CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                                        <MenuItem Header="Create Play Event…" Command="{Binding Tag.CreatePlayEventNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                        <MenuItem Header="Create Stop Event…" Command="{Binding Tag.CreateStopEventNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                        <Separator />
-                                                        <MenuItem Header="Clone" Command="{Binding Tag.CloneNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                        <MenuItem Header="Clone Subtree" Command="{Binding Tag.CloneSubtreeNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                        <Separator />
-                                                        <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                    </ContextMenu>
-                                                </Setter.Value>
-                                            </Setter>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasIssue}" Value="True">
-                                                    <Setter Property="BorderBrush" Value="#E0705F" />
-                                                    <Setter Property="ToolTip" Value="{Binding IssueTooltip}" />
-                                                </DataTrigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter Property="BorderBrush" Value="#E9AD64" />
-                                                </Trigger>
-                                                <Trigger Property="IsPreviewingSelection" Value="True">
-                                                    <Setter Property="BorderBrush" Value="#E9AD64" />
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </nodify:NodifyEditor.ItemContainerStyle>
-                                    <nodify:NodifyEditor.PendingConnectionTemplate>
-                                        <DataTemplate>
-                                            <nodify:PendingConnection AllowOnlyConnectors="True" EnableSnapping="True"
-                                                                      Stroke="#85B9DD" StrokeThickness="2" />
-                                        </DataTemplate>
-                                    </nodify:NodifyEditor.PendingConnectionTemplate>
-                                    <nodify:NodifyEditor.ConnectionTemplate>
-                                        <DataTemplate DataType="{x:Type local:WwiseGraphConnection}">
-                                            <nodify:Connection Source="{Binding From.Anchor}" Target="{Binding To.Anchor}"
-                                                               ToolTip="{Binding ToolTipText}"
-                                                               Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}">
-                                                <nodify:Connection.Style>
-                                                    <Style TargetType="nodify:Connection">
-                                                        <Setter Property="Stroke" Value="{Binding Stroke}" />
-                                                        <Setter Property="StrokeDashArray" Value="{Binding DashArray}" />
-                                                        <Setter Property="Opacity" Value="{Binding Opacity}" />
+                            <TabControl x:Name="CenterWorkspaceTabs" Background="Transparent" BorderThickness="0">
+                                <!-- Center Tab 1: Scoped Flow Graph (Wwise Schematic View) -->
+                                <TabItem x:Name="FlowGraphTabItem" Header="Flow Graph">
+                                    <DockPanel Background="#232529">
+                                        <!-- Scope Bar -->
+                                        <Border DockPanel.Dock="Top" Background="{StaticResource EditorPanel}"
+                                                BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,0,0,1"
+                                                Padding="6,4">
+                                            <DockPanel>
+                                                <!-- Right Controls: Mode Toggle + Depth -->
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ComboBox x:Name="GraphDepthCombo" Width="118" FontSize="11" Margin="0,0,6,0"
+                                                              SelectionChanged="GraphDepthCombo_SelectionChanged"
+                                                              Visibility="{Binding IsScopedGraphMode, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                              ToolTip="How deep downstream to expand from the focused node in Selected Flow mode">
+                                                        <ComboBoxItem Content="Depth: 2" Tag="2" />
+                                                        <ComboBoxItem Content="Depth: 4 (Default)" Tag="4" IsSelected="True" />
+                                                        <ComboBoxItem Content="All (cap 65)" Tag="65" />
+                                                        <ComboBoxItem Content="All (cap 150)" Tag="150" />
+                                                    </ComboBox>
+                                                    <RadioButton x:Name="ScopeSelectedBtn" GroupName="GraphScopeMode" Content="Selected Flow"
+                                                                 IsChecked="True" Click="GraphScopeMode_Click" Tag="SelectedFlow"
+                                                                 Style="{StaticResource {x:Type ToggleButton}}" Padding="8,2" FontSize="11" Margin="0,0,2,0"
+                                                                 ToolTip="Show only the selected object's triggers, parents, and local subtree (fast on huge banks)" />
+                                                    <RadioButton x:Name="ScopeFullBankBtn" GroupName="GraphScopeMode" Content="Full Bank"
+                                                                 Click="GraphScopeMode_Click" Tag="FullBank"
+                                                                 Style="{StaticResource {x:Type ToggleButton}}" Padding="8,2" FontSize="11"
+                                                                 ToolTip="Show every HIRC object in the entire SoundBank at once" />
+                                                </StackPanel>
+
+                                                <!-- Left Controls: Back / Parent + Scope Summary + Truncation Warning -->
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Click="ScopeBack_Click" IsEnabled="{Binding CanScopeBack}"
+                                                            Padding="6,2" Margin="0,0,3,0" ToolTip="Back to previous focused object">
+                                                        <fa:ImageAwesome Icon="Solid_ArrowLeft" Width="10" Height="10" Foreground="{StaticResource EditorText}" />
+                                                    </Button>
+                                                    <Button Click="ScopeParent_Click" IsEnabled="{Binding CanScopeParent}"
+                                                            Padding="6,2" Margin="0,0,8,0" ToolTip="Focus parent container">
+                                                        <fa:ImageAwesome Icon="Solid_ArrowUp" Width="10" Height="10" Foreground="{StaticResource EditorText}" />
+                                                    </Button>
+                                                    <TextBlock Text="{Binding GraphScopeSummary}" FontSize="11.5" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource EditorText}" VerticalAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis" MaxWidth="360" />
+                                                    <Border Background="#473A1E" BorderBrush="#B89635" BorderThickness="1"
+                                                            CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                            Visibility="{Binding IsGraphScopeTruncated, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                        <TextBlock Text="{Binding GraphScopeTruncationText}" FontSize="10.5" Foreground="#F0D078" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+
+                                        <Grid>
+                                            <mat:MaterialGraphGrid IsHitTestVisible="False"
+                                                                   Origin="{Binding ViewportLocation, ElementName=GraphCanvas}"
+                                                                   Zoom="{Binding ViewportZoom, ElementName=GraphCanvas}" />
+                                            <nodify:NodifyEditor x:Name="GraphCanvas"
+                                                                 ItemsSource="{Binding GraphNodes}"
+                                                                 Connections="{Binding GraphConnections}"
+                                                                 SelectedItems="{Binding SelectedGraphNodes}"
+                                                                 ConnectionCompletedCommand="{Binding GraphConnectCommand}"
+                                                                 DisconnectConnectorCommand="{Binding GraphDisconnectConnectorCommand}"
+                                                                 RemoveConnectionCommand="{Binding GraphRemoveConnectionCommand}"
+                                                                 EnableRealtimeSelection="False"
+                                                                 UseLayoutRounding="False"
+                                                                 Background="Transparent"
+                                                                 Foreground="{StaticResource EditorText}"
+                                                                 GridCellSize="10"
+                                                                 MaxViewportZoom="1.8"
+                                                                 MinViewportZoom="0.15"
+                                                                 MouseDoubleClick="GraphCanvas_MouseDoubleClick"
+                                                                 MouseRightButtonUp="GraphCanvas_MouseRightButtonUp">
+                                                <nodify:NodifyEditor.CuttingLineStyle>
+                                                    <Style TargetType="nodify:CuttingLine">
+                                                        <Setter Property="Stroke" Value="#F0524A" />
                                                         <Setter Property="StrokeThickness" Value="2" />
-                                                        <Setter Property="OutlineBrush" Value="Transparent" />
-                                                        <Setter Property="OutlineThickness" Value="6" />
+                                                        <Setter Property="StrokeDashArray" Value="4 3" />
+                                                    </Style>
+                                                </nodify:NodifyEditor.CuttingLineStyle>
+                                                <nodify:NodifyEditor.ItemContainerStyle>
+                                                    <Style TargetType="nodify:ItemContainer">
+                                                        <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+                                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                                        <Setter Property="BorderThickness" Value="2" />
+                                                        <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
+                                                        <Setter Property="ContextMenu">
+                                                            <Setter.Value>
+                                                                <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                                                    <MenuItem Header="Focus Flow Graph Here" Command="{Binding Tag.FocusScopeNodeCommand}" CommandParameter="{Binding DataContext}" />
+                                                                    <MenuItem Header="Play Audio" Command="{Binding Tag.PlayNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                              Visibility="{Binding DataContext.CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                    <MenuItem Header="Create Play Event…" Command="{Binding Tag.CreatePlayEventNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                                    <MenuItem Header="Create Stop Event…" Command="{Binding Tag.CreateStopEventNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                                    <Separator />
+                                                                    <MenuItem Header="Clone" Command="{Binding Tag.CloneNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                                    <MenuItem Header="Clone Subtree" Command="{Binding Tag.CloneSubtreeNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                                    <Separator />
+                                                                    <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                                </ContextMenu>
+                                                            </Setter.Value>
+                                                        </Setter>
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
-                                                                <Setter Property="StrokeThickness" Value="3.2" />
+                                                            <DataTrigger Binding="{Binding HasIssue}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#E0705F" />
+                                                                <Setter Property="ToolTip" Value="{Binding IssueTooltip}" />
                                                             </DataTrigger>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="StrokeThickness" Value="3.5" />
-                                                                <Setter Property="Opacity" Value="1" />
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#E9AD64" />
                                                             </Trigger>
-                                                            <Trigger Property="nodify:CuttingLine.IsOverElement" Value="True">
-                                                                <Setter Property="Stroke" Value="#F0524A" />
-                                                                <Setter Property="StrokeThickness" Value="3.5" />
-                                                                <Setter Property="Opacity" Value="1" />
+                                                            <Trigger Property="IsPreviewingSelection" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#E9AD64" />
                                                             </Trigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </nodify:Connection.Style>
-                                                <nodify:Connection.ContextMenu>
-                                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                        <MenuItem Header="Disconnect" Command="{Binding Tag.GraphRemoveConnectionCommand}" CommandParameter="{Binding DataContext}"
-                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                    </ContextMenu>
-                                                </nodify:Connection.ContextMenu>
-                                            </nodify:Connection>
-                                        </DataTemplate>
-                                    </nodify:NodifyEditor.ConnectionTemplate>
-                                </nodify:NodifyEditor>
+                                                </nodify:NodifyEditor.ItemContainerStyle>
+                                                <nodify:NodifyEditor.PendingConnectionTemplate>
+                                                    <DataTemplate>
+                                                        <nodify:PendingConnection AllowOnlyConnectors="True" EnableSnapping="True"
+                                                                                  Stroke="#85B9DD" StrokeThickness="2" />
+                                                    </DataTemplate>
+                                                </nodify:NodifyEditor.PendingConnectionTemplate>
+                                                <nodify:NodifyEditor.ConnectionTemplate>
+                                                    <DataTemplate DataType="{x:Type local:WwiseGraphConnection}">
+                                                        <nodify:Connection Source="{Binding From.Anchor}" Target="{Binding To.Anchor}"
+                                                                           ToolTip="{Binding ToolTipText}"
+                                                                           Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}">
+                                                            <nodify:Connection.Style>
+                                                                <Style TargetType="nodify:Connection">
+                                                                    <Setter Property="Stroke" Value="{Binding Stroke}" />
+                                                                    <Setter Property="StrokeDashArray" Value="{Binding DashArray}" />
+                                                                    <Setter Property="Opacity" Value="{Binding Opacity}" />
+                                                                    <Setter Property="StrokeThickness" Value="2" />
+                                                                    <Setter Property="OutlineBrush" Value="Transparent" />
+                                                                    <Setter Property="OutlineThickness" Value="6" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                                            <Setter Property="StrokeThickness" Value="3.2" />
+                                                                        </DataTrigger>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter Property="StrokeThickness" Value="3.5" />
+                                                                            <Setter Property="Opacity" Value="1" />
+                                                                        </Trigger>
+                                                                        <Trigger Property="nodify:CuttingLine.IsOverElement" Value="True">
+                                                                            <Setter Property="Stroke" Value="#F0524A" />
+                                                                            <Setter Property="StrokeThickness" Value="3.5" />
+                                                                            <Setter Property="Opacity" Value="1" />
+                                                                        </Trigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </nodify:Connection.Style>
+                                                            <nodify:Connection.ContextMenu>
+                                                                <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                                                    <MenuItem Header="Disconnect" Command="{Binding Tag.GraphRemoveConnectionCommand}" CommandParameter="{Binding DataContext}"
+                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                                </ContextMenu>
+                                                            </nodify:Connection.ContextMenu>
+                                                        </nodify:Connection>
+                                                    </DataTemplate>
+                                                </nodify:NodifyEditor.ConnectionTemplate>
+                                            </nodify:NodifyEditor>
 
-                                <TextBlock Text="Select a SoundBank on the left to inspect and edit its hierarchy."
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Foreground="{StaticResource EditorMuted}"
-                                           Visibility="{Binding IsBankLoaded, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='Not'}" />
-                            </Grid>
+                                            <TextBlock Text="Select a SoundBank on the left to inspect and edit its hierarchy."
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource EditorMuted}"
+                                                       Visibility="{Binding IsBankLoaded, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='Not'}" />
+                                        </Grid>
+                                    </DockPanel>
+                                </TabItem>
+
+                                <!-- Center Tab 2: Wwise-Style Contents & References -->
+                                <TabItem x:Name="ContentsTabItem" Header="Contents &amp; References">
+                                    <ContentControl x:Name="ContentsHost" Background="{StaticResource EditorChrome}" />
+                                </TabItem>
+                            </TabControl>
                         </Border>
 
                         <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="Transparent" />

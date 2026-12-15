@@ -1,0 +1,934 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using FontAwesome5;
+using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Sound.Wwise;
+using LegendaryExplorerCore.Unreal;
+using ME3Tweaks.Wwiser.Model.Action;
+using ME3Tweaks.Wwiser.Model.Hierarchy;
+using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
+using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
+using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
+
+namespace LegendaryExplorer.Tools.WwiseEditor;
+
+public interface IWwiseContentsHost : IWwiseInspectorHost
+{
+    WwiseBankGraphIndex GraphIndex { get; }
+    IReadOnlyDictionary<uint, ExportEntry> PackageStreamExports { get; }
+    IReadOnlyDictionary<uint, List<ExportEntry>> PackageEventExports { get; }
+
+    void FocusInFlowGraph(uint hircId);
+    void AddChildHirc(uint parentId, HircType childType);
+}
+
+public sealed class WwiseContentsRow
+{
+    internal IWwiseContentsHost Host { get; set; }
+    internal uint ContextHircId { get; set; }
+    public uint HircId { get; init; }
+    public ExportEntry Export { get; init; }
+    public string RoleBadge { get; init; }
+    public Brush RoleBrush { get; init; }
+    public EFontAwesomeIcon Icon { get; init; }
+    public Brush AccentBrush { get; init; }
+    public string Name { get; init; }
+    public string TypeLabel { get; init; }
+    public string Detail { get; init; }
+    public bool CanPlay { get; init; }
+    public uint PlaySourceId { get; init; }
+    public bool CanDetach { get; init; }
+    public bool CanRemoveAction { get; init; }
+    public uint OwnerEventId { get; init; }
+}
+
+/// <summary>
+/// Builds a Wwise Authoring-style Contents &amp; References center view for the currently selected HIRC object:
+/// parent breadcrumbs, direct children / event actions (virtualized for huge containers), and incoming "Referenced By" links.
+/// </summary>
+public static class WwiseContentsViewBuilder
+{
+    private static readonly Brush CardBg = Freeze("#252526");
+    private static readonly Brush RowBg = Freeze("#1E1E1E");
+    private static readonly Brush BorderCol = Freeze("#3A3A3D");
+    private static readonly Brush TextCol = Freeze("#E8E8EC");
+    private static readonly Brush MutedCol = Freeze("#9A9AA6");
+    private static readonly Brush AccentBg = Freeze("#2E3A47");
+
+    private static SolidColorBrush Freeze(string hex)
+    {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
+        b.Freeze();
+        return b;
+    }
+
+    public static UIElement Build(IWwiseContentsHost host, uint? selectedHircId, ExportEntry selectedExport)
+    {
+        if (host?.DraftBank == null || host.GraphIndex == null)
+            return EmptyMessage("Open a SoundBank and select an object in the Hierarchy tree to inspect its contents and references.");
+
+        if (selectedExport != null)
+            return BuildExportContents(host, selectedExport);
+
+        if (!selectedHircId.HasValue || !host.GraphIndex.ItemsById.TryGetValue(selectedHircId.Value, out var container))
+            return EmptyMessage("Select an Event, Container, Sound, Bus, or ShareSet in the Hierarchy tree to browse its contents and references.");
+
+        var grid = new Grid { Margin = new Thickness(8) };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Breadcrumb + Header
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 120 }); // Primary Contents
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) }); // Splitter
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 100 }); // Referenced By
+
+        // Row 0: Header + Breadcrumb trail + Quick actions
+        var header = BuildHeaderCard(host, container);
+        Grid.SetRow(header, 0);
+        grid.Children.Add(header);
+
+        // Row 1: Primary Contents (Actions / Direct Children / Media Sources / Bus Users)
+        var primary = BuildPrimaryContentsCard(host, container);
+        Grid.SetRow(primary, 1);
+        grid.Children.Add(primary);
+
+        // Row 2: Splitter
+        var splitter = new GridSplitter
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Background = Brushes.Transparent
+        };
+        Grid.SetRow(splitter, 2);
+        grid.Children.Add(splitter);
+
+        // Row 3: Referenced By (Incoming links)
+        var refs = BuildReferencesCard(host, container);
+        Grid.SetRow(refs, 3);
+        grid.Children.Add(refs);
+
+        return grid;
+    }
+
+    private static UIElement EmptyMessage(string msg) => new TextBlock
+    {
+        Text = msg,
+        Foreground = MutedCol,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(24)
+    };
+
+    private static Border BuildHeaderCard(IWwiseContentsHost host, HircItemContainer container)
+    {
+        uint id = container.Item.Id;
+        var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(container.Type.Value);
+        string title = host.NameResolver.TryResolve(id, out string resolved) ? resolved : $"{typeLabel} {id}";
+
+        var stack = new StackPanel();
+
+        // 1. Clickable Breadcrumb trail (Root -> ... -> Parent -> Current)
+        var chain = host.GraphIndex.GetBreadcrumbChain(id);
+        if (chain.Count > 1)
+        {
+            var crumbs = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            for (int i = 0; i < chain.Count; i++)
+            {
+                var step = chain[i];
+                var (stLabel, stBrush, _) = WwiseGraphNode.GetPresentation(step.Type.Value);
+                string stepName = host.NameResolver.TryResolve(step.Item.Id, out string rn) ? rn : $"{stLabel} {step.Item.Id}";
+                bool isCurrent = i == chain.Count - 1;
+
+                if (isCurrent)
+                {
+                    crumbs.Children.Add(new TextBlock
+                    {
+                        Text = stepName,
+                        Foreground = TextCol,
+                        FontWeight = FontWeights.SemiBold,
+                        FontSize = 11.5,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+                else
+                {
+                    uint targetId = step.Item.Id;
+                    var btn = new Button
+                    {
+                        Content = stepName,
+                        Padding = new Thickness(5, 1, 5, 1),
+                        FontSize = 11,
+                        Foreground = stBrush,
+                        Background = Brushes.Transparent,
+                        BorderBrush = BorderCol,
+                        BorderThickness = new Thickness(1),
+                        Cursor = Cursors.Hand,
+                        ToolTip = $"Navigate to {stLabel} {targetId}"
+                    };
+                    btn.Click += (_, _) => host.SelectHircById(targetId);
+                    crumbs.Children.Add(btn);
+                    crumbs.Children.Add(new TextBlock
+                    {
+                        Text = " › ",
+                        Foreground = MutedCol,
+                        FontSize = 12,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+            }
+            stack.Children.Add(crumbs);
+        }
+
+        // 2. Main title row + action buttons
+        var topDock = new DockPanel();
+
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(actions, Dock.Right);
+
+        uint playSid = GetPrimarySourceId(container.Item);
+        if (playSid != 0 && IsPlayable(host, playSid))
+        {
+            var playBtn = MakeActionButton("Play", EFontAwesomeIcon.Solid_Play, AccentBg);
+            playBtn.Click += (_, _) => host.PlayMediaSource(playSid, title);
+            actions.Children.Add(playBtn);
+        }
+
+        var graphBtn = MakeActionButton("Show in Flow Graph", EFontAwesomeIcon.Solid_ProjectDiagram, null);
+        graphBtn.Click += (_, _) => host.FocusInFlowGraph(id);
+        actions.Children.Add(graphBtn);
+
+        if (!host.IsReadOnly)
+        {
+            if (container.Item is Event)
+            {
+                var addActBtn = MakeActionButton("+ Action", EFontAwesomeIcon.Solid_Plus, null);
+                addActBtn.Click += (_, _) => host.CreateActionForEvent(id);
+                actions.Children.Add(addActBtn);
+            }
+            else if (WwiseBankOperations.CanHaveChildren(container.Item))
+            {
+                HircType defaultChild = container.Item is MusicSegment ? HircType.MusicTrack
+                    : container.Item is MusicRandomSequence or MusicSwitch ? HircType.MusicSegment
+                    : HircType.Sound;
+                string childLabel = defaultChild switch
+                {
+                    HircType.MusicTrack => "+ Track",
+                    HircType.MusicSegment => "+ Segment",
+                    _ => "+ Sound"
+                };
+                var addChildBtn = MakeActionButton(childLabel, EFontAwesomeIcon.Solid_Plus, null);
+                addChildBtn.Click += (_, _) => host.AddChildHirc(id, defaultChild);
+                actions.Children.Add(addChildBtn);
+            }
+
+            if (container.Item is Sound)
+            {
+                var importBtn = MakeActionButton("Import Audio…", EFontAwesomeIcon.Solid_FileImport, null);
+                importBtn.Click += (_, _) => host.ImportWavForHirc(id);
+                actions.Children.Add(importBtn);
+            }
+
+            if (container.Item is IHasNode)
+            {
+                var playEvBtn = MakeActionButton("+ Play Event", EFontAwesomeIcon.Solid_Bolt, null);
+                playEvBtn.Click += (_, _) => host.CreateEventForNode(id, ActionTypeValue.Play);
+                actions.Children.Add(playEvBtn);
+
+                var stopEvBtn = MakeActionButton("+ Stop Event", EFontAwesomeIcon.Solid_StopCircle, null);
+                stopEvBtn.Click += (_, _) => host.CreateEventForNode(id, ActionTypeValue.Stop);
+                actions.Children.Add(stopEvBtn);
+            }
+        }
+
+        topDock.Children.Add(actions);
+
+        var titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        titleStack.Children.Add(new ImageAwesome
+        {
+            Icon = icon,
+            Width = 16,
+            Height = 16,
+            Foreground = accentBrush,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var nameBlock = new StackPanel();
+        nameBlock.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = TextCol,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+
+        var metaParts = new List<string> { typeLabel, $"ID {id} (0x{id:X8})" };
+        if (container.Item is IHasNode && host.BusRouting != null)
+        {
+            var (busId, isOwn) = host.BusRouting.ResolveBus(id);
+            if (busId != 0)
+            {
+                string bn = host.NameResolver.TryResolve(busId, out string bName) ? bName : busId.ToString();
+                metaParts.Add(isOwn ? $"Bus: {bn}" : $"Inherited Bus: {bn}");
+            }
+        }
+        nameBlock.Children.Add(new TextBlock
+        {
+            Text = string.Join("  ·  ", metaParts),
+            FontSize = 11,
+            Foreground = MutedCol
+        });
+        titleStack.Children.Add(nameBlock);
+        topDock.Children.Add(titleStack);
+
+        stack.Children.Add(topDock);
+
+        return new Border
+        {
+            Background = CardBg,
+            BorderBrush = BorderCol,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 6),
+            Child = stack
+        };
+    }
+
+    private static Border BuildPrimaryContentsCard(IWwiseContentsHost host, HircItemContainer container)
+    {
+        uint id = container.Item.Id;
+        var rows = new List<WwiseContentsRow>();
+        string sectionTitle;
+        string emptyHint;
+
+        switch (container.Item)
+        {
+            case Event ev:
+                sectionTitle = $"Event Actions ({ev.ActionIds.Count})";
+                emptyHint = "This Event has no Actions yet. Click '+ Action' above to add one.";
+                for (int i = 0; i < ev.ActionIds.Count; i++)
+                {
+                    uint aid = ev.ActionIds[i];
+                    if (host.GraphIndex.ItemsById.TryGetValue(aid, out var actC) && actC.Item is Action act)
+                    {
+                        string targetStr = act.TargetId == 0 ? "(No Target)" : FormatHircBrief(host, act.TargetId);
+                        var scope = WwiseBankFactory.FlagsToScope(act.Type.Data);
+                        uint targetPlaySid = act.TargetId != 0 && host.GraphIndex.ItemsById.TryGetValue(act.TargetId, out var tc)
+                            ? GetPrimarySourceId(tc.Item) : 0;
+                        rows.Add(new WwiseContentsRow
+                        {
+                            HircId = aid,
+                            RoleBadge = $"#{i + 1} {act.Type.Value}",
+                            RoleBrush = WwisePalette.ActionBrush,
+                            Icon = EFontAwesomeIcon.Solid_PlayCircle,
+                            AccentBrush = WwisePalette.ActionBrush,
+                            Name = host.NameResolver.TryResolve(aid, out string an) ? an : $"Action {aid}",
+                            TypeLabel = scope.ToString(),
+                            Detail = $"Target → {targetStr}",
+                            CanPlay = targetPlaySid != 0 && IsPlayable(host, targetPlaySid),
+                            PlaySourceId = targetPlaySid,
+                            CanRemoveAction = !host.IsReadOnly,
+                            OwnerEventId = id
+                        });
+                    }
+                    else
+                    {
+                        rows.Add(new WwiseContentsRow
+                        {
+                            HircId = aid,
+                            RoleBadge = $"#{i + 1} Missing",
+                            RoleBrush = WwisePalette.EventBrush,
+                            Icon = EFontAwesomeIcon.Solid_ExclamationTriangle,
+                            AccentBrush = WwisePalette.EventBrush,
+                            Name = $"Missing Action {aid}",
+                            TypeLabel = "External / Missing",
+                            Detail = $"ID {aid}",
+                            CanRemoveAction = !host.IsReadOnly,
+                            OwnerEventId = id
+                        });
+                    }
+                }
+                break;
+
+            case Action act:
+                sectionTitle = "Action Target";
+                emptyHint = "This Action has no TargetId set. Choose a target in the Inspector on the right.";
+                if (act.TargetId != 0)
+                {
+                    if (host.GraphIndex.ItemsById.TryGetValue(act.TargetId, out var targetC))
+                        rows.Add(MakeHircRow(host, targetC, "Target", WwisePalette.ActionBrush, canDetach: false));
+                    else
+                    {
+                        rows.Add(new WwiseContentsRow
+                        {
+                            HircId = act.TargetId,
+                            RoleBadge = "External",
+                            RoleBrush = WwisePalette.OtherBrush,
+                            Icon = EFontAwesomeIcon.Solid_ExternalLinkAlt,
+                            AccentBrush = WwisePalette.OtherBrush,
+                            Name = host.NameResolver.FormatId(act.TargetId),
+                            TypeLabel = act.IsBus ? "External Bus" : "External Object",
+                            Detail = $"Target ID {act.TargetId} (outside this bank)"
+                        });
+                    }
+                }
+                break;
+
+            case Sound snd:
+                sectionTitle = "Sound Audio Source";
+                emptyHint = "No audio source assigned.";
+                {
+                    uint sid = snd.BankSourceData.MediaInformation.SourceId;
+                    var st = snd.BankSourceData.StreamType.Value;
+                    string srcDetail = DescribeMediaSource(host, sid, st, snd.BankSourceData.MediaInformation.InMemoryMediaSize);
+                    ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
+                    rows.Add(new WwiseContentsRow
+                    {
+                        HircId = id,
+                        Export = linkedStream,
+                        RoleBadge = st == StreamType.StreamTypeInner.DataBnk ? "Embedded" : st == StreamType.StreamTypeInner.PrefetchStreaming ? "Prefetch" : "Stream",
+                        RoleBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush,
+                        Icon = EFontAwesomeIcon.Solid_FileAudio,
+                        AccentBrush = WwisePalette.StreamBrush,
+                        Name = linkedStream != null ? linkedStream.ObjectName.Instanced : $"Media Source 0x{sid:X8}",
+                        TypeLabel = linkedStream != null ? $"UE WwiseStream #{linkedStream.UIndex}" : "Bank Media",
+                        Detail = srcDetail,
+                        CanPlay = sid != 0 && IsPlayable(host, sid),
+                        PlaySourceId = sid
+                    });
+                }
+                break;
+
+            case MusicTrack mt:
+                sectionTitle = $"Music Track Sources ({mt.Sources.Count})";
+                emptyHint = "This MusicTrack has no media sources.";
+                for (int i = 0; i < mt.Sources.Count; i++)
+                {
+                    var src = mt.Sources[i];
+                    uint sid = src.MediaInformation.SourceId;
+                    var st = src.StreamType.Value;
+                    ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
+                    rows.Add(new WwiseContentsRow
+                    {
+                        HircId = id,
+                        Export = linkedStream,
+                        RoleBadge = $"Src #{i + 1}",
+                        RoleBrush = WwisePalette.MusicBrush,
+                        Icon = EFontAwesomeIcon.Solid_Music,
+                        AccentBrush = WwisePalette.MusicBrush,
+                        Name = linkedStream != null ? linkedStream.ObjectName.Instanced : $"Media Source 0x{sid:X8}",
+                        TypeLabel = st.ToString(),
+                        Detail = DescribeMediaSource(host, sid, st, src.MediaInformation.InMemoryMediaSize),
+                        CanPlay = sid != 0 && IsPlayable(host, sid),
+                        PlaySourceId = sid
+                    });
+                }
+                break;
+
+            case Bus:
+                {
+                    var childBuses = host.GraphIndex.ChildrenByParentId.TryGetValue(id, out var cb) ? cb : [];
+                    var routedNodes = host.GraphIndex.BusUsersByBusId.TryGetValue(id, out var bu) ? bu : [];
+                    sectionTitle = $"Bus Children ({childBuses.Count}) & Routed Objects ({routedNodes.Count})";
+                    emptyHint = "No child buses or objects in this bank route directly to this Bus.";
+                    foreach (uint cid in childBuses)
+                        if (host.GraphIndex.ItemsById.TryGetValue(cid, out var cc))
+                            rows.Add(MakeHircRow(host, cc, "Child Bus", WwisePalette.BusBrush, canDetach: false));
+                    foreach (uint uid in routedNodes)
+                        if (host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
+                            rows.Add(MakeHircRow(host, uc, "Routed", WwisePalette.SoundBrush, canDetach: false));
+                }
+                break;
+
+            default:
+                if (host.GraphIndex.ChildrenByParentId.TryGetValue(id, out var children) && children.Count > 0)
+                {
+                    Dictionary<uint, int> randWeights = null;
+                    if (container.Item is RandSeqContainer rs && rs.Playlist?.Items != null)
+                        randWeights = rs.Playlist.Items.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().Weight);
+
+                    sectionTitle = $"Direct Children ({children.Count})";
+                    emptyHint = "This container has no children.";
+                    foreach (uint cid in children)
+                    {
+                        if (!host.GraphIndex.ItemsById.TryGetValue(cid, out var childC)) continue;
+                        string badge = randWeights != null && randWeights.TryGetValue(cid, out int w)
+                            ? $"Weight {w}"
+                            : "Child";
+                        rows.Add(MakeHircRow(host, childC, badge, WwisePalette.ContainerBrush, canDetach: !host.IsReadOnly));
+                    }
+                }
+                else
+                {
+                    sectionTitle = WwiseBankOperations.CanHaveChildren(container.Item) ? "Direct Children (0)" : "Contents";
+                    emptyHint = WwiseBankOperations.CanHaveChildren(container.Item)
+                        ? "This container currently has no children. Use the '+ Sound' / '+ Track' / '+ Segment' button above or drag a wire in Flow Graph."
+                        : "Use the Property Inspector on the right to edit this object's parameters. Incoming references are listed below.";
+                }
+                break;
+        }
+
+        return BuildRowListCard(host, sectionTitle, emptyHint, rows, id);
+    }
+
+    private static Border BuildReferencesCard(IWwiseContentsHost host, HircItemContainer container)
+    {
+        uint id = container.Item.Id;
+        var rows = new List<WwiseContentsRow>();
+        var seenKeys = new HashSet<string>();
+
+        // 1. Direct Parent
+        if (host.GraphIndex.ParentByChildId.TryGetValue(id, out uint parentId) &&
+            host.GraphIndex.ItemsById.TryGetValue(parentId, out var parentC))
+        {
+            if (seenKeys.Add($"P:{parentId}"))
+                rows.Add(MakeHircRow(host, parentC, "Parent", WwisePalette.MixerBrush, canDetach: false));
+        }
+
+        // 2. Triggering Actions & their Events
+        if (container.Item is Action)
+        {
+            if (host.GraphIndex.EventsByActionId.TryGetValue(id, out var evIds))
+            {
+                foreach (uint eid in evIds)
+                {
+                    if (seenKeys.Add($"E:{eid}") && host.GraphIndex.ItemsById.TryGetValue(eid, out var evC))
+                        rows.Add(MakeHircRow(host, evC, "Event", WwisePalette.EventBrush, canDetach: false));
+                }
+            }
+        }
+        else if (host.GraphIndex.ActionsByTargetId.TryGetValue(id, out var actIds))
+        {
+            foreach (uint aid in actIds)
+            {
+                if (host.GraphIndex.EventsByActionId.TryGetValue(aid, out var evIds))
+                {
+                    foreach (uint eid in evIds)
+                    {
+                        if (seenKeys.Add($"E:{eid}") && host.GraphIndex.ItemsById.TryGetValue(eid, out var evC))
+                        {
+                            string actDesc = host.GraphIndex.ItemsById.TryGetValue(aid, out var ac) && ac.Item is Action a
+                                ? a.Type.Value.ToString() : "Action";
+                            rows.Add(MakeHircRow(host, evC, $"Triggers ({actDesc})", WwisePalette.EventBrush, canDetach: false));
+                        }
+                    }
+                }
+                if (seenKeys.Add($"A:{aid}") && host.GraphIndex.ItemsById.TryGetValue(aid, out var actC))
+                    rows.Add(MakeHircRow(host, actC, "Action", WwisePalette.ActionBrush, canDetach: false));
+            }
+        }
+
+        // 3. ShareSet / FX / Attenuation / State users
+        if (host.GraphIndex.ShareSetUsersById.TryGetValue(id, out var ssUsers))
+        {
+            foreach (uint uid in ssUsers)
+            {
+                if (seenKeys.Add($"U:{uid}") && host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
+                    rows.Add(MakeHircRow(host, uc, "Uses This", WwisePalette.FxBrush, canDetach: false));
+            }
+        }
+
+        // 4. Linked UE WwiseEvent exports (when inspecting an Event)
+        if (container.Item is Event && host.PackageEventExports.TryGetValue(id, out var ueEvents))
+        {
+            foreach (var ueEv in ueEvents)
+            {
+                rows.Add(new WwiseContentsRow
+                {
+                    Export = ueEv,
+                    RoleBadge = "UE Export",
+                    RoleBrush = WwisePalette.UeEventBrush,
+                    Icon = EFontAwesomeIcon.Solid_Cube,
+                    AccentBrush = WwisePalette.UeEventBrush,
+                    Name = ueEv.ObjectName.Instanced,
+                    TypeLabel = $"WwiseEvent #{ueEv.UIndex}",
+                    Detail = ueEv.InstancedFullPath
+                });
+            }
+        }
+
+        return BuildRowListCard(host, $"Referenced By ({rows.Count})",
+            "No incoming references found in this bank.", rows, id);
+    }
+
+    private static UIElement BuildExportContents(IWwiseContentsHost host, ExportEntry export)
+    {
+        bool isEvent = export.ClassName == "WwiseEvent";
+        uint expId = unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0));
+        var rows = new List<WwiseContentsRow>();
+
+        if (isEvent)
+        {
+            uint nh = WwiseHelper.GetId(export.ObjectName.Instanced);
+            foreach (uint candidate in new[] { expId, nh }.Distinct().Where(x => x != 0))
+            {
+                if (host.GraphIndex.ItemsById.TryGetValue(candidate, out var evC))
+                    rows.Add(MakeHircRow(host, evC, "HIRC Event", WwisePalette.EventBrush, canDetach: false));
+            }
+        }
+        else if (expId != 0 && host.GraphIndex.ItemsBySourceId.TryGetValue(expId, out var users))
+        {
+            foreach (uint uid in users)
+            {
+                if (host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
+                    rows.Add(MakeHircRow(host, uc, "Plays Stream", WwisePalette.SoundBrush, canDetach: false));
+            }
+        }
+
+        var dock = new DockPanel { Margin = new Thickness(8) };
+        var openBtn = MakeActionButton("Open in Package Editor", EFontAwesomeIcon.Solid_ExternalLinkAlt, AccentBg);
+        openBtn.Click += (_, _) => host.OpenExportInPackageEditor(export);
+        var hdr = new DockPanel();
+        DockPanel.SetDock(openBtn, Dock.Right);
+        hdr.Children.Add(openBtn);
+        hdr.Children.Add(new TextBlock
+        {
+            Text = $"{export.ClassName} #{export.UIndex} — {export.ObjectName.Instanced} (ID {expId})",
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = TextCol,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var hdrCard = new Border
+        {
+            Background = CardBg,
+            BorderBrush = BorderCol,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 6),
+            Child = hdr
+        };
+        DockPanel.SetDock(hdrCard, Dock.Top);
+        dock.Children.Add(hdrCard);
+        dock.Children.Add(BuildRowListCard(host, $"Linked Bank Objects ({rows.Count})",
+            "No HIRC objects in this bank reference this export.", rows, 0));
+        return dock;
+    }
+
+    private static Border BuildRowListCard(IWwiseContentsHost host, string title, string emptyHint, List<WwiseContentsRow> rows, uint contextHircId)
+    {
+        var dock = new DockPanel();
+        var titleBlock = new TextBlock
+        {
+            Text = title,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = TextCol,
+            Margin = new Thickness(10, 7, 10, 6)
+        };
+        DockPanel.SetDock(titleBlock, Dock.Top);
+        dock.Children.Add(titleBlock);
+
+        if (rows.Count == 0)
+        {
+            dock.Children.Add(new TextBlock
+            {
+                Text = emptyHint,
+                Foreground = MutedCol,
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(10, 2, 10, 10)
+            });
+        }
+        else
+        {
+            foreach (var r in rows)
+            {
+                r.Host = host;
+                r.ContextHircId = contextHircId;
+            }
+
+            var list = new ListBox
+            {
+                ItemsSource = rows,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(4, 0, 4, 4)
+            };
+            VirtualizingPanel.SetIsVirtualizing(list, true);
+            VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+
+            list.ItemTemplate = CreateRowTemplate();
+            list.MouseDoubleClick += (_, _) =>
+            {
+                if (list.SelectedItem is WwiseContentsRow r)
+                    NavigateToRow(host, r);
+            };
+            dock.Children.Add(list);
+        }
+
+        return new Border
+        {
+            Background = CardBg,
+            BorderBrush = BorderCol,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Child = dock
+        };
+    }
+
+    private static DataTemplate CreateRowTemplate()
+    {
+        var tpl = new DataTemplate(typeof(WwiseContentsRow))
+        {
+            VisualTree = new FrameworkElementFactory(typeof(WwiseContentsRowElement))
+        };
+        tpl.Seal();
+        return tpl;
+    }
+
+    internal static void NavigateToRow(IWwiseContentsHost host, WwiseContentsRow row)
+    {
+        if (row.HircId != 0 && host.GraphIndex.ItemsById.ContainsKey(row.HircId))
+            host.SelectHircById(row.HircId);
+        else if (row.Export != null)
+            host.OpenExportInPackageEditor(row.Export);
+    }
+
+    private static WwiseContentsRow MakeHircRow(IWwiseContentsHost host, HircItemContainer c, string badge, Brush badgeBrush, bool canDetach)
+    {
+        uint id = c.Item.Id;
+        var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
+        string name = host.NameResolver.TryResolve(id, out string resolved) ? resolved : $"{typeLabel} {id}";
+
+        var detailParts = new List<string> { $"ID {id}" };
+        switch (c.Item)
+        {
+            case Sound s:
+                detailParts.Add(s.BankSourceData.StreamType.Value == StreamType.StreamTypeInner.DataBnk ? "Embedded" : "Stream");
+                detailParts.Add($"Src 0x{s.BankSourceData.MediaInformation.SourceId:X8}");
+                break;
+            case Action a:
+                detailParts.Add(a.Type.Value.ToString());
+                if (a.TargetId != 0) detailParts.Add($"→ {FormatHircBrief(host, a.TargetId)}");
+                break;
+            case Event e:
+                detailParts.Add($"{e.ActionIds.Count} action(s)");
+                break;
+            default:
+                var kids = WwiseBankOperations.GetChildrenList(c.Item);
+                if (kids != null) detailParts.Add($"{kids.Count} child(ren)");
+                break;
+        }
+
+        if (c.Item is IHasNode && host.BusRouting != null)
+        {
+            var (busId, isOwn) = host.BusRouting.ResolveBus(id);
+            if (busId != 0)
+            {
+                string bn = host.NameResolver.TryResolve(busId, out string bName) ? bName : busId.ToString();
+                detailParts.Add(isOwn ? $"Bus: {bn}" : $"→ {bn}");
+            }
+        }
+
+        uint playSid = GetPrimarySourceId(c.Item);
+        return new WwiseContentsRow
+        {
+            HircId = id,
+            RoleBadge = badge,
+            RoleBrush = badgeBrush,
+            Icon = icon,
+            AccentBrush = accentBrush,
+            Name = name,
+            TypeLabel = typeLabel,
+            Detail = string.Join(" · ", detailParts),
+            CanPlay = playSid != 0 && IsPlayable(host, playSid),
+            PlaySourceId = playSid,
+            CanDetach = canDetach
+        };
+    }
+
+    private static string FormatHircBrief(IWwiseContentsHost host, uint id)
+    {
+        if (host.NameResolver.TryResolve(id, out string n)) return $"{n} ({id})";
+        if (host.GraphIndex.ItemsById.TryGetValue(id, out var c))
+        {
+            var (lbl, _, _) = WwiseGraphNode.GetPresentation(c.Type.Value);
+            return $"{lbl} {id}";
+        }
+        return id.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static uint GetPrimarySourceId(HircItem item) => item switch
+    {
+        Sound s => s.BankSourceData.MediaInformation.SourceId,
+        MusicTrack mt => mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0,
+        _ => 0
+    };
+
+    private static bool IsPlayable(IWwiseContentsHost host, uint sourceId) =>
+        sourceId != 0 && (host.DraftBank.EmbeddedFiles.Any(f => f.Id == sourceId) || host.PackageStreamExports.ContainsKey(sourceId));
+
+    private static string DescribeMediaSource(IWwiseContentsHost host, uint sourceId, StreamType.StreamTypeInner streamType, uint inMemSize)
+    {
+        if (sourceId == 0) return "No SourceId assigned";
+        var emb = host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == sourceId);
+        if (emb != null)
+            return $"Embedded WEM · {emb.Data.Length:N0} bytes (InMemorySize: {inMemSize:N0})";
+        if (host.PackageStreamExports.TryGetValue(sourceId, out var se))
+        {
+            string fn = se.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+            return string.IsNullOrEmpty(fn) ? "PCC-stored WwiseStream" : $"External AFC: {fn}.afc";
+        }
+        return $"{streamType} · Source 0x{sourceId:X8}";
+    }
+
+    private static Button MakeActionButton(string text, EFontAwesomeIcon icon, Brush bg)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        sp.Children.Add(new ImageAwesome { Icon = icon, Width = 11, Height = 11, Foreground = TextCol, Margin = new Thickness(0, 0, 5, 0) });
+        sp.Children.Add(new TextBlock { Text = text, FontSize = 11.5, Foreground = TextCol });
+        var btn = new Button
+        {
+            Content = sp,
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(4, 0, 0, 0),
+            Cursor = Cursors.Hand
+        };
+        if (bg != null) btn.Background = bg;
+        return btn;
+    }
+
+    /// <summary>
+    /// Lightweight virtualized row visual for Contents &amp; References list items.
+    /// </summary>
+    public sealed class WwiseContentsRowElement : Border
+    {
+        private readonly ImageAwesome iconElem;
+        private readonly Border roleBadge;
+        private readonly TextBlock roleText;
+        private readonly TextBlock nameText;
+        private readonly TextBlock detailText;
+        private readonly Button playBtn;
+        private readonly Button openBtn;
+        private readonly Button removeBtn;
+
+        public WwiseContentsRowElement()
+        {
+            Background = RowBg;
+            BorderBrush = BorderCol;
+            BorderThickness = new Thickness(1);
+            CornerRadius = new CornerRadius(3);
+            Padding = new Thickness(8, 5, 8, 5);
+            Margin = new Thickness(0, 0, 0, 3);
+
+            var dock = new DockPanel();
+
+            var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(rightBtns, Dock.Right);
+
+            playBtn = new Button
+            {
+                Content = new ImageAwesome { Icon = EFontAwesomeIcon.Solid_Play, Width = 10, Height = 10, Foreground = TextCol },
+                Padding = new Thickness(6, 3, 6, 3),
+                Margin = new Thickness(4, 0, 0, 0),
+                ToolTip = "Preview audio"
+            };
+            playBtn.Click += (_, _) =>
+            {
+                if (DataContext is WwiseContentsRow r && r.CanPlay)
+                    r.Host?.PlayMediaSource(r.PlaySourceId, r.Name);
+            };
+
+            openBtn = new Button
+            {
+                Content = "Open",
+                FontSize = 11,
+                Padding = new Thickness(7, 2, 7, 2),
+                Margin = new Thickness(4, 0, 0, 0),
+                ToolTip = "Navigate to this object"
+            };
+            openBtn.Click += (_, _) =>
+            {
+                if (DataContext is WwiseContentsRow r && r.Host != null)
+                    NavigateToRow(r.Host, r);
+            };
+
+            removeBtn = new Button
+            {
+                Content = "×",
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            removeBtn.Click += (_, _) =>
+            {
+                if (DataContext is not WwiseContentsRow r || r.Host == null) return;
+                if (r.CanRemoveAction && r.OwnerEventId != 0)
+                    r.Host.CommitEdit($"Unlink Action {r.HircId} from Event {r.OwnerEventId}",
+                        b => WwiseBankOperations.UnlinkEventFromAction(b, r.OwnerEventId, r.HircId));
+                else if (r.CanDetach && r.HircId != 0)
+                    r.Host.CommitEdit($"Detach {r.HircId} from {r.ContextHircId}",
+                        b => WwiseBankOperations.SetDirectParent(b, r.HircId, 0));
+            };
+
+            rightBtns.Children.Add(playBtn);
+            rightBtns.Children.Add(openBtn);
+            rightBtns.Children.Add(removeBtn);
+            dock.Children.Add(rightBtns);
+
+            roleText = new TextBlock { FontSize = 10, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold };
+            roleBadge = new Border
+            {
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = roleText
+            };
+            DockPanel.SetDock(roleBadge, Dock.Left);
+            dock.Children.Add(roleBadge);
+
+            iconElem = new ImageAwesome { Width = 13, Height = 13, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(iconElem, Dock.Left);
+            dock.Children.Add(iconElem);
+
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            nameText = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = TextCol, TextTrimming = TextTrimming.CharacterEllipsis };
+            detailText = new TextBlock { FontSize = 10.5, Foreground = MutedCol, TextTrimming = TextTrimming.CharacterEllipsis };
+            info.Children.Add(nameText);
+            info.Children.Add(detailText);
+            dock.Children.Add(info);
+
+            Child = dock;
+            DataContextChanged += (_, _) => RefreshVisual();
+        }
+
+        private void RefreshVisual()
+        {
+            if (DataContext is not WwiseContentsRow r) return;
+            iconElem.Icon = r.Icon;
+            iconElem.Foreground = r.AccentBrush ?? TextCol;
+            roleText.Text = r.RoleBadge ?? "";
+            roleBadge.Background = r.RoleBrush ?? BorderCol;
+            roleBadge.Visibility = string.IsNullOrEmpty(r.RoleBadge) ? Visibility.Collapsed : Visibility.Visible;
+            nameText.Text = r.Name ?? "";
+            detailText.Text = string.IsNullOrEmpty(r.TypeLabel) ? r.Detail : $"{r.TypeLabel} · {r.Detail}";
+            playBtn.Visibility = r.CanPlay ? Visibility.Visible : Visibility.Collapsed;
+            openBtn.Visibility = (r.HircId != 0 || r.Export != null) ? Visibility.Visible : Visibility.Collapsed;
+            if (r.CanRemoveAction)
+            {
+                removeBtn.Visibility = Visibility.Visible;
+                removeBtn.ToolTip = "Unlink action from event";
+            }
+            else if (r.CanDetach)
+            {
+                removeBtn.Visibility = Visibility.Visible;
+                removeBtn.ToolTip = "Detach child from this container";
+            }
+            else
+            {
+                removeBtn.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+}
