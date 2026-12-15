@@ -35,6 +35,7 @@ public sealed class WwiseContentsRow
     internal uint ContextHircId { get; set; }
     public uint HircId { get; init; }
     public ExportEntry Export { get; init; }
+    public ExportEntry ExternalBankExport { get; init; }
     public string RoleBadge { get; init; }
     public Brush RoleBrush { get; init; }
     public EFontAwesomeIcon Icon { get; init; }
@@ -365,17 +366,26 @@ public static class WwiseContentsViewBuilder
                         rows.Add(MakeHircRow(host, targetC, "Target", WwisePalette.ActionBrush, canDetach: false));
                     else
                     {
-                        rows.Add(new WwiseContentsRow
+                        var extRefs = host.CrossBankIndex?.FindOtherBanks(act.TargetId, host.BankExport);
+                        if (extRefs is { Count: > 0 })
                         {
-                            HircId = act.TargetId,
-                            RoleBadge = "External",
-                            RoleBrush = WwisePalette.OtherBrush,
-                            Icon = EFontAwesomeIcon.Solid_ExternalLinkAlt,
-                            AccentBrush = WwisePalette.OtherBrush,
-                            Name = host.NameResolver.FormatId(act.TargetId),
-                            TypeLabel = act.IsBus ? "External Bus" : "External Object",
-                            Detail = $"Target ID {act.TargetId} (outside this bank)"
-                        });
+                            foreach (var ext in extRefs)
+                                rows.Add(MakeExternalHircRow(host, ext, "Other Bank"));
+                        }
+                        else
+                        {
+                            rows.Add(new WwiseContentsRow
+                            {
+                                HircId = act.TargetId,
+                                RoleBadge = "External",
+                                RoleBrush = WwisePalette.OtherBrush,
+                                Icon = EFontAwesomeIcon.Solid_ExternalLinkAlt,
+                                AccentBrush = WwisePalette.OtherBrush,
+                                Name = host.NameResolver.FormatId(act.TargetId),
+                                TypeLabel = act.IsBus ? "External Bus" : "External Object",
+                                Detail = $"Target ID {act.TargetId} (not found in this package)"
+                            });
+                        }
                     }
                 }
                 break;
@@ -392,6 +402,11 @@ public static class WwiseContentsViewBuilder
                         if (sid != 0 && host.GraphIndex.ItemsById.TryGetValue(sid, out var fxC))
                         {
                             rows.Add(MakeHircRow(host, fxC, "Source Plugin", WwisePalette.FxBrush, canDetach: false));
+                        }
+                        else if (sid != 0 && host.CrossBankIndex?.FindOtherBanks(sid, host.BankExport) is { Count: > 0 } extFx)
+                        {
+                            foreach (var ext in extFx)
+                                rows.Add(MakeExternalHircRow(host, ext, "Source Plugin"));
                         }
                         else
                         {
@@ -757,10 +772,30 @@ public static class WwiseContentsViewBuilder
 
     internal static void NavigateToRow(IWwiseContentsHost host, WwiseContentsRow row)
     {
-        if (row.HircId != 0 && host.GraphIndex.ItemsById.ContainsKey(row.HircId))
+        if (row.ExternalBankExport != null && row.HircId != 0)
+            host.OpenExternalHirc(row.ExternalBankExport, row.HircId);
+        else if (row.HircId != 0 && host.GraphIndex.ItemsById.ContainsKey(row.HircId))
             host.SelectHircById(row.HircId);
         else if (row.Export != null)
             host.OpenExportInPackageEditor(row.Export);
+    }
+
+    private static WwiseContentsRow MakeExternalHircRow(IWwiseContentsHost host, WwiseExternalHircRef ext, string badge)
+    {
+        var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(ext.Type);
+        string name = host.NameResolver.TryResolve(ext.HircId, out string resolved) ? resolved : $"{typeLabel} {ext.HircId}";
+        return new WwiseContentsRow
+        {
+            HircId = ext.HircId,
+            ExternalBankExport = ext.BankExport,
+            RoleBadge = badge,
+            RoleBrush = accentBrush,
+            Icon = icon,
+            AccentBrush = accentBrush,
+            Name = name,
+            TypeLabel = $"{typeLabel} in {ext.BankExport.ObjectName.Instanced}",
+            Detail = $"ID {ext.HircId} · Bank #{ext.BankExport.UIndex} (double-click to open)"
+        };
     }
 
     private static WwiseContentsRow MakeHircRow(IWwiseContentsHost host, HircItemContainer c, string badge, Brush badgeBrush, bool canDetach)
@@ -830,11 +865,24 @@ public static class WwiseContentsViewBuilder
 
     private static string FormatHircBrief(IWwiseContentsHost host, uint id)
     {
-        if (host.NameResolver.TryResolve(id, out string n)) return $"{n} ({id})";
+        if (host.NameResolver.TryResolve(id, out string n))
+        {
+            if (!host.GraphIndex.ItemsById.ContainsKey(id) &&
+                host.CrossBankIndex?.FindOtherBanks(id, host.BankExport) is { Count: > 0 } extNamed)
+            {
+                return $"{n} ({id} · {extNamed[0].BankExport.ObjectName.Instanced})";
+            }
+            return $"{n} ({id})";
+        }
         if (host.GraphIndex.ItemsById.TryGetValue(id, out var c))
         {
             var (lbl, _, _) = WwiseGraphNode.GetPresentation(c.Type.Value);
             return $"{lbl} {id}";
+        }
+        if (host.CrossBankIndex?.FindOtherBanks(id, host.BankExport) is { Count: > 0 } extRefs)
+        {
+            var (lbl, _, _) = WwiseGraphNode.GetPresentation(extRefs[0].Type);
+            return $"{lbl} {id} ({extRefs[0].BankExport.ObjectName.Instanced})";
         }
         return id.ToString(CultureInfo.InvariantCulture);
     }
@@ -996,7 +1044,14 @@ public static class WwiseContentsViewBuilder
             nameText.Text = r.Name ?? "";
             detailText.Text = string.IsNullOrEmpty(r.TypeLabel) ? r.Detail : $"{r.TypeLabel} · {r.Detail}";
             playBtn.Visibility = r.CanPlay ? Visibility.Visible : Visibility.Collapsed;
-            openBtn.Visibility = (r.HircId != 0 || r.Export != null) ? Visibility.Visible : Visibility.Collapsed;
+            bool canOpenExternal = r.ExternalBankExport != null && r.HircId != 0;
+            bool canOpenLocal = r.HircId != 0 && r.Host?.GraphIndex.ItemsById.ContainsKey(r.HircId) == true;
+            bool canOpenExport = r.Export != null;
+            openBtn.Visibility = (canOpenExternal || canOpenLocal || canOpenExport) ? Visibility.Visible : Visibility.Collapsed;
+            openBtn.Content = canOpenExternal ? "Open Bank" : "Open";
+            openBtn.ToolTip = canOpenExternal
+                ? $"Open {r.ExternalBankExport.ObjectName.Instanced} and select ID {r.HircId}"
+                : "Navigate to this object";
             if (r.CanRemoveAction)
             {
                 removeBtn.Visibility = Visibility.Visible;

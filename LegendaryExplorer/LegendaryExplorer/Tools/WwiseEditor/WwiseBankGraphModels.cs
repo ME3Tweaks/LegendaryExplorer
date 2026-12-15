@@ -27,6 +27,142 @@ public enum WwiseGraphScopeMode
     FullBank
 }
 
+public sealed record WwiseExternalHircRef(ExportEntry BankExport, uint HircId, HircType Type);
+
+/// <summary>
+/// Fast, zero-deserialization index of all HIRC object IDs and types defined across every WwiseBank export
+/// in a package, built by scanning raw HIRC chunk headers (~1-2 ms for an entire package).
+/// Used to resolve cross-bank references such as global Stop actions or shared Bus/FX targets.
+/// </summary>
+public sealed class WwisePackageCrossBankIndex
+{
+    public static readonly WwisePackageCrossBankIndex Empty = new();
+
+    private readonly Dictionary<uint, List<WwiseExternalHircRef>> refsByHircId = [];
+
+    public IEnumerable<uint> AllHircIds => refsByHircId.Keys;
+
+    public static WwisePackageCrossBankIndex Build(IMEPackage package)
+    {
+        var idx = new WwisePackageCrossBankIndex();
+        if (package == null) return idx;
+
+        foreach (var exp in package.Exports)
+        {
+            if (exp.IsDefaultObject || exp.ClassName != "WwiseBank") continue;
+            try
+            {
+                var bin = exp.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+                byte[] data = bin?.BnkFile;
+                if (data == null || data.Length < 16) continue;
+                foreach (var (id, hType) in ScanRawBankHircHeaders(data, exp.Game))
+                {
+                    if (!idx.refsByHircId.TryGetValue(id, out var list))
+                        idx.refsByHircId[id] = list = [];
+                    if (!list.Any(r => r.BankExport == exp && r.Type == hType))
+                        list.Add(new WwiseExternalHircRef(exp, id, hType));
+                }
+            }
+            catch
+            {
+                // Skip unreadable/corrupt banks without breaking indexing of the rest of the package
+            }
+        }
+
+        return idx;
+    }
+
+    /// <summary>
+    /// Scans a raw SoundBank's HIRC chunk item headers (type + length + id) without running BinarySerializer.
+    /// Skips dead OT ME2 v38 banks in LE2 packages.
+    /// </summary>
+    public static IEnumerable<(uint Id, HircType Type)> ScanRawBankHircHeaders(byte[] data, MEGame game = MEGame.Unknown)
+    {
+        if (data == null || data.Length < 16) yield break;
+        if (data[0] != (byte)'B' || data[1] != (byte)'K' || data[2] != (byte)'H' || data[3] != (byte)'D')
+            yield break;
+
+        uint version = 0;
+        int pos = 0;
+        while (pos + 8 <= data.Length)
+        {
+            uint tag = BitConverter.ToUInt32(data, pos);
+            uint chunkSize = BitConverter.ToUInt32(data, pos + 4);
+            int payloadStart = pos + 8;
+            if (payloadStart > data.Length) yield break;
+
+            if (tag == 0x44484B42 && payloadStart + 4 <= data.Length) // "BKHD"
+            {
+                version = BitConverter.ToUInt32(data, payloadStart);
+                if (game == MEGame.LE2 && version == 38)
+                    yield break;
+            }
+            else if (tag == 0x43524948 && payloadStart + 4 <= data.Length) // "HIRC"
+            {
+                int cur = payloadStart + 4;
+                int end = (int)Math.Min(data.Length, (long)payloadStart + chunkSize);
+                while (cur + 9 <= end)
+                {
+                    var hType = (HircType)data[cur];
+                    uint itemLen = BitConverter.ToUInt32(data, cur + 1);
+                    if (itemLen < 4 || (long)cur + 5 + itemLen > end) break;
+                    uint id = BitConverter.ToUInt32(data, cur + 5);
+                    if (id != 0)
+                        yield return (id, hType);
+                    cur += 5 + (int)itemLen;
+                }
+                yield break;
+            }
+
+            long nextPos = (long)payloadStart + chunkSize;
+            if (nextPos <= pos || nextPos > data.Length) yield break;
+            pos = (int)nextPos;
+        }
+    }
+
+    public List<WwiseExternalHircRef> FindOtherBanks(uint hircId, ExportEntry excludeBank = null)
+    {
+        if (hircId == 0 || !refsByHircId.TryGetValue(hircId, out var list) || list.Count == 0)
+            return [];
+        if (excludeBank == null) return list;
+        var filtered = new List<WwiseExternalHircRef>(list.Count);
+        foreach (var r in list)
+            if (r.BankExport != excludeBank) filtered.Add(r);
+        return filtered;
+    }
+
+    public IEnumerable<WwiseExternalHircRef> GetAllOtherBankRefs(ExportEntry excludeBank = null)
+    {
+        foreach (var list in refsByHircId.Values)
+        {
+            foreach (var r in list)
+            {
+                if (excludeBank == null || r.BankExport != excludeBank)
+                    yield return r;
+            }
+        }
+    }
+
+    public string FormatExternalSummary(uint hircId, ExportEntry excludeBank = null, WwiseNameResolver names = null)
+    {
+        var matches = FindOtherBanks(hircId, excludeBank);
+        if (matches.Count == 0) return null;
+
+        var first = matches[0];
+        var (typeLabel, _, _) = WwiseGraphNode.GetPresentation(first.Type);
+        string objName = names != null && names.TryResolve(hircId, out string rn)
+            ? $"{rn} ({typeLabel} {hircId})"
+            : $"{typeLabel} {hircId}";
+
+        if (matches.Count == 1)
+            return $"{objName} in '{first.BankExport.ObjectName.Instanced}' (#{first.BankExport.UIndex})";
+
+        string banks = string.Join(", ", matches.Take(3).Select(m => $"'{m.BankExport.ObjectName.Instanced}'"));
+        if (matches.Count > 3) banks += $" +{matches.Count - 3} more";
+        return $"{objName} in {banks}";
+    }
+}
+
 public sealed record WwiseScopedGraphSelection(
     HashSet<uint> HircIds,
     uint? FocusHircId,
@@ -455,7 +591,13 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
     public WwiseGraphPin FindPin(WwisePinKind kind) =>
         Inputs.FirstOrDefault(p => p.Kind == kind) ?? Outputs.FirstOrDefault(p => p.Kind == kind);
 
-    public WwiseGraphNode(HircItemContainer container, WwiseNameResolver names, WwiseBusRouting routing, HashSet<uint> playableIds)
+    public WwiseGraphNode(
+        HircItemContainer container,
+        WwiseNameResolver names,
+        WwiseBusRouting routing,
+        HashSet<uint> playableIds,
+        WwisePackageCrossBankIndex crossBankIndex = null,
+        ExportEntry currentBankExport = null)
     {
         HircContainer = container;
         Id = container.Item.Id;
@@ -463,7 +605,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
 
         (TypeLabel, HeaderBrush, Icon) = GetPresentation(container.Type.Value);
         IconImage = WwisePalette.GetCachedWhiteIcon(Icon);
-        UpdateFrom(container, names, routing, playableIds);
+        UpdateFrom(container, names, routing, playableIds, crossBankIndex, currentBankExport);
         BuildPins(container.Item);
     }
 
@@ -471,7 +613,13 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
     /// Refreshes display text, badges, bus routing summary, and playable source info in-place without
     /// replacing the node or tearing down its Nodify container.
     /// </summary>
-    public void UpdateFrom(HircItemContainer container, WwiseNameResolver names, WwiseBusRouting routing, HashSet<uint> playableIds)
+    public void UpdateFrom(
+        HircItemContainer container,
+        WwiseNameResolver names,
+        WwiseBusRouting routing,
+        HashSet<uint> playableIds,
+        WwisePackageCrossBankIndex crossBankIndex = null,
+        ExportEntry currentBankExport = null)
     {
         HircContainer = container;
         Id = container.Item.Id;
@@ -491,6 +639,12 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 BadgeBrush = WwisePalette.ActionBrush;
                 var scope = WwiseBankFactory.FlagsToScope(act.Type.Data);
                 subtitleParts.Add(scope.ToString());
+                if (act.TargetId != 0 && crossBankIndex != null)
+                {
+                    var extRefs = crossBankIndex.FindOtherBanks(act.TargetId, currentBankExport);
+                    if (extRefs.Count > 0)
+                        subtitleParts.Add($"→ {extRefs[0].BankExport.ObjectName.Instanced}");
+                }
                 break;
             case Sound snd:
                 if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
@@ -939,7 +1093,9 @@ public static class WwiseGraphAndTreeBuilder
         WwiseNameResolver names,
         string searchFilter = null,
         string typeCategoryFilter = null,
-        WwiseBankGraphIndex graphIndex = null)
+        WwiseBankGraphIndex graphIndex = null,
+        WwisePackageCrossBankIndex crossBankIndex = null,
+        ExportEntry currentBankExport = null)
     {
         if (bank?.HIRC == null) return [];
 
@@ -1005,7 +1161,28 @@ public static class WwiseGraphAndTreeBuilder
                 referencedActionIds.Add(aid);
                 if (itemsById.TryGetValue(aid, out var actC) && actC.Item is Action act)
                 {
-                    string targetStr = act.TargetId != 0 ? $" → {names.FormatId(act.TargetId)}" : "";
+                    string targetStr = "";
+                    if (act.TargetId != 0)
+                    {
+                        if (!itemsById.ContainsKey(act.TargetId) && crossBankIndex != null)
+                        {
+                            var ext = crossBankIndex.FindOtherBanks(act.TargetId, currentBankExport);
+                            if (ext.Count > 0)
+                            {
+                                var (extLbl, _, _) = WwiseGraphNode.GetPresentation(ext[0].Type);
+                                string extName = names.TryResolve(act.TargetId, out string rn) ? rn : $"{extLbl} {act.TargetId}";
+                                targetStr = $" → {extName} ({ext[0].BankExport.ObjectName.Instanced})";
+                            }
+                            else
+                            {
+                                targetStr = $" → {names.FormatId(act.TargetId)}";
+                            }
+                        }
+                        else
+                        {
+                            targetStr = $" → {names.FormatId(act.TargetId)}";
+                        }
+                    }
                     evNode.Children.Add(MakeNodeItem(actC, $"[{act.Type.Value}]{targetStr}"));
                 }
             }
@@ -1381,7 +1558,9 @@ public static class WwiseGraphAndTreeBuilder
         IReadOnlyList<WwiseValidationIssue> issues,
         IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
         IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null,
-        HashSet<uint> allowedHircIds = null)
+        HashSet<uint> allowedHircIds = null,
+        WwisePackageCrossBankIndex crossBankIndex = null,
+        ExportEntry currentBankExport = null)
     {
         var nodes = new List<WwiseGraphNode>();
         var connections = new List<WwiseGraphConnection>();
@@ -1424,12 +1603,14 @@ public static class WwiseGraphAndTreeBuilder
             .GroupBy(i => i.ObjectId.Value)
             .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
 
+        var bankItemIds = new HashSet<uint>(bank.HIRC.Items.Select(i => i.Item.Id));
         var hircNodes = new Dictionary<uint, WwiseGraphNode>();
         foreach (var item in bank.HIRC.Items)
         {
             if (allowedHircIds != null && !allowedHircIds.Contains(item.Item.Id)) continue;
             if (hircNodes.ContainsKey(item.Item.Id)) continue;
-            var node = new WwiseGraphNode(item, names, routing, playableIds);
+            bool needCrossBank = item.Item is Action a && a.TargetId != 0 && !bankItemIds.Contains(a.TargetId);
+            var node = new WwiseGraphNode(item, names, routing, playableIds, needCrossBank ? crossBankIndex : null, currentBankExport);
             if (issueLookup.TryGetValue(item.Item.Id, out string tip))
             {
                 node.HasIssue = true;
@@ -1605,7 +1786,9 @@ public static class WwiseGraphAndTreeBuilder
         IReadOnlyList<WwiseValidationIssue> issues,
         IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
         IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null,
-        HashSet<uint> allowedHircIds = null)
+        HashSet<uint> allowedHircIds = null,
+        WwisePackageCrossBankIndex crossBankIndex = null,
+        ExportEntry currentBankExport = null)
     {
         if (bank?.HIRC == null)
         {
@@ -1660,15 +1843,19 @@ public static class WwiseGraphAndTreeBuilder
         var newlyAdded = new List<WwiseGraphNode>();
         var hircNodes = new Dictionary<uint, WwiseGraphNode>();
 
+        var bankItemIds = new HashSet<uint>(bank.HIRC.Items.Select(i => i.Item.Id));
+
         // 1. Update existing HIRC nodes in-place or create new ones
         foreach (var item in bank.HIRC.Items)
         {
             if (allowedHircIds != null && !allowedHircIds.Contains(item.Item.Id)) continue;
             if (hircNodes.ContainsKey(item.Item.Id)) continue;
             string key = $"HIRC:{item.Item.Id}";
+            bool needCrossBank = item.Item is Action a && a.TargetId != 0 && !bankItemIds.Contains(a.TargetId);
+            var cbIdx = needCrossBank ? crossBankIndex : null;
             if (existingByKey.TryGetValue(key, out var existing) && !existing.IsExportNode && existing.HircType == item.Type.Value)
             {
-                existing.UpdateFrom(item, names, routing, playableIds);
+                existing.UpdateFrom(item, names, routing, playableIds, cbIdx, currentBankExport);
                 bool hasIssue = issueLookup.TryGetValue(item.Item.Id, out string tip);
                 existing.HasIssue = hasIssue;
                 existing.IssueTooltip = hasIssue ? tip : null;
@@ -1677,7 +1864,7 @@ public static class WwiseGraphAndTreeBuilder
             }
             else
             {
-                var created = new WwiseGraphNode(item, names, routing, playableIds);
+                var created = new WwiseGraphNode(item, names, routing, playableIds, cbIdx, currentBankExport);
                 if (issueLookup.TryGetValue(item.Item.Id, out string tip))
                 {
                     created.HasIssue = true;

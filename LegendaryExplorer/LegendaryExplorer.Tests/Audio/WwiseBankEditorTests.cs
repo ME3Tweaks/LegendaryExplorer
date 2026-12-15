@@ -645,6 +645,96 @@ public class WwiseBankEditorTests
             c.To.Owner.Id == silenceFxId));
     }
 
+    [TestMethod]
+    public void PackageCrossBankIndex_ResolvesSiblingBankTargetsAndFeedsValidationAndViews()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestCrossBank.pcc", MEGame.LE3);
+        var bankAExp = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Bank_A");
+        var bankBExp = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Bank_B");
+
+        const uint musicPlaylistId = 510724897;
+        const uint missingTargetId = 61662111;
+
+        var bankB = WwiseBankFactory.CreateEmptyBank("Wwise_Bank_B");
+        bankB.HIRC.Items.Add(WwiseBankFactory.CreateItem(HircType.MusicRandomSequence, musicPlaylistId));
+        var binB = bankBExp.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+        binB.Bank = bankB;
+        bankBExp.WriteBinary(binB);
+
+        var bankA = WwiseBankFactory.CreateEmptyBank("Wwise_Bank_A");
+        var (stopKnownEv, stopKnownAct) = WwiseBankOperations.CreateEventForTarget(
+            bankA, musicPlaylistId, ActionTypeValue.Stop, "Stop_SiblingMusic", WwiseActionScope.Global);
+        var (_, stopMissingAct) = WwiseBankOperations.CreateEventForTarget(
+            bankA, missingTargetId, ActionTypeValue.Stop, "Stop_MissingMusic", WwiseActionScope.Global);
+        var binA = bankAExp.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+        binA.Bank = bankA;
+        bankAExp.WriteBinary(binA);
+
+        var crossIdx = WwisePackageCrossBankIndex.Build(pkg);
+        var matches = crossIdx.FindOtherBanks(musicPlaylistId, bankAExp);
+        Assert.AreEqual(1, matches.Count);
+        Assert.AreSame(bankBExp, matches[0].BankExport);
+        Assert.AreEqual(HircType.MusicRandomSequence, matches[0].Type);
+        Assert.AreEqual(0, crossIdx.FindOtherBanks(musicPlaylistId, bankBExp).Count);
+        Assert.AreEqual(0, crossIdx.FindOtherBanks(missingTargetId, bankAExp).Count);
+
+        var names = new WwiseNameResolver();
+        var issues = WwiseBankOperations.Validate(bankA, runSerializationCheck: false,
+            resolveExternalHirc: id => crossIdx.FormatExternalSummary(id, bankAExp, names));
+        var knownIssue = issues.Single(i => i.ObjectId == stopKnownAct.Item.Id);
+        Assert.IsTrue(knownIssue.Message.Contains("Wwise_Bank_B"), knownIssue.Message);
+        Assert.IsFalse(knownIssue.Message.Contains("missing"), knownIssue.Message);
+
+        var missingIssue = issues.Single(i => i.ObjectId == stopMissingAct.Item.Id);
+        Assert.IsTrue(missingIssue.Message.Contains("external/missing"), missingIssue.Message);
+
+        // Hierarchy tree should display sibling bank name on the Action row
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bankA, names, crossBankIndex: crossIdx, currentBankExport: bankAExp);
+        var eventsCat = tree.Single(c => c.Header.StartsWith("Events"));
+        var evNode = eventsCat.Children.Single(n => n.HircId == stopKnownEv.Item.Id);
+        var actNode = evNode.Children.Single(n => n.HircId == stopKnownAct.Item.Id);
+        Assert.IsTrue(actNode.Detail.Contains("Wwise_Bank_B"), actNode.Detail);
+
+        // Graph node subtitle should show sibling bank arrow
+        var routing = WwiseBusRouting.FromBank(bankA);
+        var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bankA, pkg, names, routing, showBusEdges: false, showPackageExports: false,
+            savedLocations: null, issues: issues, crossBankIndex: crossIdx, currentBankExport: bankAExp);
+        var graphActNode = nodes.Single(n => !n.IsExportNode && n.Id == stopKnownAct.Item.Id);
+        Assert.IsTrue(graphActNode.Subtitle.Contains("Wwise_Bank_B"), graphActNode.Subtitle);
+    }
+
+    [TestMethod]
+    public void ObjectPickerDialog_FiltersByCategoryMultiTokenAndParsesDecimalOrHexIds()
+    {
+        var items = new System.Collections.Generic.List<WwisePickerItem>
+        {
+            WwisePickerItem.Create(416426162, "Music Playlist 416426162", "Current Bank", "Music Playlist", "Current Bank",
+                FontAwesome5.EFontAwesomeIcon.Solid_ListOl, WwisePalette.MusicBrush),
+            WwisePickerItem.Create(510724897, "Music Playlist 510724897", "Other Banks", "Music Playlist", "Bank: Wwise_GUI_Generic (#53330)",
+                FontAwesome5.EFontAwesomeIcon.Solid_ListOl, WwisePalette.MusicBrush),
+            WwisePickerItem.Create(2732954577, "Slowdown and Bleedout Affected", "Known Buses", "Audio Bus", "Init.bnk / Known Bus",
+                FontAwesome5.EFontAwesomeIcon.Solid_BroadcastTower, WwisePalette.BusBrush),
+        };
+
+        Assert.AreEqual(3, WwiseObjectPickerDialog.FilterItems(items, null, "").Count);
+        Assert.AreEqual(1, WwiseObjectPickerDialog.FilterItems(items, "Other Banks", "").Count);
+
+        var guiHits = WwiseObjectPickerDialog.FilterItems(items, null, "gui playlist");
+        Assert.AreEqual(1, guiHits.Count);
+        Assert.AreEqual(510724897u, guiHits[0].Id);
+
+        var hexHits = WwiseObjectPickerDialog.FilterItems(items, null, "0x1E710B21");
+        Assert.AreEqual(1, hexHits.Count);
+        Assert.AreEqual(510724897u, hexHits[0].Id);
+
+        Assert.IsTrue(WwiseObjectPickerDialog.TryParseWwiseId("510724897", out uint decId));
+        Assert.AreEqual(510724897u, decId);
+        Assert.IsTrue(WwiseObjectPickerDialog.TryParseWwiseId("0x1E710B21", out uint hexId));
+        Assert.AreEqual(510724897u, hexId);
+        Assert.IsFalse(WwiseObjectPickerDialog.TryParseWwiseId("not_a_number", out _));
+    }
+
     private static System.Collections.Generic.IEnumerable<T> FindDescendants<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
     {
         foreach (object child in System.Windows.LogicalTreeHelper.GetChildren(root))
@@ -662,6 +752,7 @@ public class WwiseBankEditorTests
         public ExportEntry BankExport => null;
         public WwiseNameResolver NameResolver { get; } = new();
         public WwiseBusRouting BusRouting { get; }
+        public WwisePackageCrossBankIndex CrossBankIndex { get; } = WwisePackageCrossBankIndex.Empty;
         public bool IsReadOnly => false;
         public WwiseBankGraphIndex GraphIndex { get; }
         public System.Collections.Generic.IReadOnlyDictionary<uint, ExportEntry> PackageStreamExports { get; } = new System.Collections.Generic.Dictionary<uint, ExportEntry>();
@@ -676,6 +767,7 @@ public class WwiseBankEditorTests
 
         public bool CommitEdit(string description, System.Action<ME3Tweaks.Wwiser.WwiseBank> edit) => true;
         public void SelectHircById(uint id) { }
+        public void OpenExternalHirc(ExportEntry bankExport, uint hircId) { }
         public void PlayMediaSource(uint sourceId, string label) { }
         public void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1) { }
         public void CreateOrSyncUeEvent(uint eventId, string suggestedName) { }

@@ -62,6 +62,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         public HashSet<uint> PackageStreamIds { get; init; } = [];
         public HashSet<uint> PackageEventIds { get; init; } = [];
         public List<(ExportEntry Export, uint Id, string Storage)> StreamRows { get; init; } = [];
+        public WwisePackageCrossBankIndex CrossBankIndex { get; init; } = WwisePackageCrossBankIndex.Empty;
     }
 
     private sealed class BankViewSnapshot
@@ -416,10 +417,34 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     ExportEntry IWwiseInspectorHost.BankExport => editorState.BankExport;
     WwiseNameResolver IWwiseInspectorHost.NameResolver => nameResolver;
     WwiseBusRouting IWwiseInspectorHost.BusRouting => busRouting;
+    WwisePackageCrossBankIndex IWwiseInspectorHost.CrossBankIndex => packageIndex.CrossBankIndex;
     bool IWwiseInspectorHost.IsReadOnly => editorState.IsReadOnly;
     WwiseBankGraphIndex IWwiseContentsHost.GraphIndex => graphIndex;
     IReadOnlyDictionary<uint, ExportEntry> IWwiseContentsHost.PackageStreamExports => packageIndex.StreamExportsById;
     IReadOnlyDictionary<uint, List<ExportEntry>> IWwiseContentsHost.PackageEventExports => packageIndex.EventExportsById;
+
+    public void OpenExternalHirc(ExportEntry bankExport, uint hircId)
+    {
+        if (bankExport == null) return;
+        if (bankExport == editorState.BankExport)
+        {
+            SelectHircById(hircId);
+            return;
+        }
+        if (!ConfirmDiscardOrApplyDirtyBank()) return;
+
+        var bankItem = allBanks.FirstOrDefault(b => b.Export == bankExport);
+        if (bankItem != null)
+        {
+            if (!FilteredBanks.Contains(bankItem) && BankSearchBox != null && !string.IsNullOrEmpty(BankSearchBox.Text))
+                BankSearchBox.Text = "";
+            suppressingBankSwitch = true;
+            SelectedBankItem = bankItem;
+            suppressingBankSwitch = false;
+        }
+
+        _ = LoadSelectedBankAsync(bankExport, initialSelectHircId: hircId);
+    }
 
     public void FocusInFlowGraph(uint hircId)
     {
@@ -757,7 +782,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                         if (prepared.Draft.STID?.BankIdToFilename != null)
                             resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
-                        snapshot = BuildBankViewSnapshot(prepared.Draft, pkg, resolver, index,
+                        snapshot = BuildBankViewSnapshot(prepared.Draft, toSelect.Export, pkg, resolver, index,
                             showBus, showExports, null, search, cat,
                             WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
                     }
@@ -779,15 +804,23 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             nameResolver = result.resolver;
             packageIndex = result.index;
             allBanks = result.banks;
-            ApplyBankFilter();
 
             Title = $"Wwise Bank Editor - {path}";
             RecentsController.AddRecent(path, false, Pcc?.Game);
             RecentsController.SaveRecentList(true);
 
             suppressingBankSwitch = true;
-            SelectedBankItem = result.toSelect;
-            suppressingBankSwitch = false;
+            try
+            {
+                if (BankSearchBox != null && !string.IsNullOrEmpty(BankSearchBox.Text))
+                    BankSearchBox.Text = "";
+                ApplyBankFilter();
+                SelectedBankItem = result.toSelect;
+            }
+            finally
+            {
+                suppressingBankSwitch = false;
+            }
 
             if (result.prepared != null)
             {
@@ -847,12 +880,25 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             ? allBanks
             : allBanks.Where(b => b.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                                || b.UIndex.ToString().Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-        FilteredBanks.ReplaceAll(filtered);
+
+        // Replacing FilteredBanks causes WPF's ListBox to temporarily clear SelectedItem when the active
+        // bank is filtered out or replaced during a file switch; suppress bank-switch side effects so
+        // filtering/reloading never bumps loadGeneration or unloads the active bank.
+        bool prevSuppress = suppressingBankSwitch;
+        suppressingBankSwitch = true;
+        try
+        {
+            FilteredBanks.ReplaceAll(filtered);
+        }
+        finally
+        {
+            suppressingBankSwitch = prevSuppress;
+        }
     }
 
     private void BankSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyBankFilter();
 
-    private async Task LoadSelectedBankAsync(ExportEntry export)
+    private async Task LoadSelectedBankAsync(ExportEntry export, uint? initialSelectHircId = null)
     {
         int gen = ++loadGeneration;
         StopAudioPlayback();
@@ -863,6 +909,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (export == null)
         {
             editorState.Unload();
+            EndBusy();
             return;
         }
 
@@ -889,9 +936,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                     if (prep.Draft.STID?.BankIdToFilename != null)
                         resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
-                    snap = BuildBankViewSnapshot(prep.Draft, pkg, resolver, index,
+                    snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index,
                         showBus, showExports, null, search, cat,
-                        WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
+                        WwiseGraphScopeMode.SelectedFlow, initialSelectHircId, null, maxDepth, maxNodes);
                 }
                 return (prep, snap);
             });
@@ -1095,12 +1142,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             EventExportsById = events,
             PackageStreamIds = streamIds,
             PackageEventIds = eventIds,
-            StreamRows = streamRows
+            StreamRows = streamRows,
+            CrossBankIndex = WwisePackageCrossBankIndex.Build(package)
         };
     }
 
     private static BankViewSnapshot BuildBankViewSnapshot(
         WwiserBank bank,
+        ExportEntry bankExport,
         IMEPackage package,
         WwiseNameResolver resolver,
         PackageWwiseIndex pkgIndex,
@@ -1119,9 +1168,12 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var gIndex = WwiseBankGraphIndex.Build(bank);
 
         // Live validation skips full binary serialization dry-run (ApplyToPackage runs the full check)
-        var issues = WwiseBankOperations.Validate(bank, pkgIndex.PackageStreamIds, pkgIndex.PackageEventIds, runSerializationCheck: false);
+        var issues = WwiseBankOperations.Validate(bank, pkgIndex.PackageStreamIds, pkgIndex.PackageEventIds,
+            runSerializationCheck: false,
+            resolveExternalHirc: id => pkgIndex.CrossBankIndex.FormatExternalSummary(id, bankExport, resolver));
 
-        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory, gIndex);
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory,
+            gIndex, pkgIndex.CrossBankIndex, bankExport);
 
         var items = bank.HIRC?.Items ?? [];
         var flat = new List<WwiseHircListRow>(items.Count);
@@ -1203,7 +1255,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             showBusEdges, showPackageExports,
             savedLocations, issues,
             pkgIndex.StreamExportsById, pkgIndex.EventExportsById,
-            allowedIds);
+            allowedIds, pkgIndex.CrossBankIndex, bankExport);
 
         return new BankViewSnapshot
         {
@@ -1482,7 +1534,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         busRouting = WwiseBusRouting.FromBank(bank);
         graphIndex = WwiseBankGraphIndex.Build(bank);
-        var issues = WwiseBankOperations.Validate(bank, packageIndex.PackageStreamIds, packageIndex.PackageEventIds, runSerializationCheck: false);
+        var issues = WwiseBankOperations.Validate(bank, packageIndex.PackageStreamIds, packageIndex.PackageEventIds,
+            runSerializationCheck: false,
+            resolveExternalHirc: id => packageIndex.CrossBankIndex.FormatExternalSummary(id, editorState.BankExport, nameResolver));
         UpdateValidationDisplay(issues);
         UpdateBkhdFields(bank);
 
@@ -1505,14 +1559,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             ShowBusRoutingEdges, ShowPackageExportsInGraph,
             preserveGraphPositions ? savedNodePositions : null,
             issues, packageIndex.StreamExportsById, packageIndex.EventExportsById,
-            allowedIds);
+            allowedIds, packageIndex.CrossBankIndex, editorState.BankExport);
         suppressingSelectionSync = false;
         UpdateScopeBanner(scopeSelection, GraphNodes.Count);
 
         // 2. Rebuild Hierarchy Tree only when structure or labels actually changed (preserving expansion state)
         string search = HircSearchBox?.Text;
         string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
-        var newTree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, nameResolver, search, cat, graphIndex);
+        var newTree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, nameResolver, search, cat,
+            graphIndex, packageIndex.CrossBankIndex, editorState.BankExport);
         if (!TreesStructurallyEqual(HierarchyTree, newTree))
         {
             var expandedState = CaptureTreeExpansionState(HierarchyTree);
@@ -1699,7 +1754,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         string search = HircSearchBox?.Text;
         string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
         var expandedState = CaptureTreeExpansionState(HierarchyTree);
-        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(editorState.Draft, nameResolver, search, cat, graphIndex);
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(editorState.Draft, nameResolver, search, cat,
+            graphIndex, packageIndex.CrossBankIndex, editorState.BankExport);
         if (string.IsNullOrWhiteSpace(search))
             ApplyTreeExpansionState(tree, expandedState);
         HierarchyTree.ReplaceAll(tree);
@@ -1723,7 +1779,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             preservePositions ? savedNodePositions : null,
             issues ?? ValidationIssues.ToList(),
             packageIndex.StreamExportsById, packageIndex.EventExportsById,
-            allowedIds);
+            allowedIds, packageIndex.CrossBankIndex, editorState.BankExport);
         suppressingSelectionSync = false;
 
         UpdateScopeBanner(scopeSelection, GraphNodes.Count);
@@ -2428,6 +2484,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         // Gather all existing package IDs so newly generated IDs never collide with other banks in the package
         var externalIds = new HashSet<uint>(packageIndex.PackageStreamIds);
         externalIds.UnionWith(packageIndex.PackageEventIds);
+        externalIds.UnionWith(packageIndex.CrossBankIndex.AllHircIds);
 
         var options = new WwiseBankReIdOptions
         {

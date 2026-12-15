@@ -1168,7 +1168,8 @@ public static class WwiseBankOperations
         ME3Tweaks.Wwiser.WwiseBank bank,
         ISet<uint> knownPackageStreamIds = null,
         ISet<uint> knownPackageEventIds = null,
-        bool runSerializationCheck = true)
+        bool runSerializationCheck = true,
+        Func<uint, string> resolveExternalHirc = null)
     {
         var issues = new List<WwiseValidationIssue>();
         if (bank == null)
@@ -1221,8 +1222,13 @@ public static class WwiseBankOperations
                             if (act.TargetId == 0)
                                 issues.Add(new(WwiseValidationSeverity.Warning, $"Action {act.Id} ({act.Type.Value}) has TargetId = 0.", act.Id));
                             else if (!itemsById.ContainsKey(act.TargetId))
+                            {
+                                string resolved = resolveExternalHirc?.Invoke(act.TargetId);
                                 issues.Add(new(WwiseValidationSeverity.Info,
-                                    $"Action {act.Id} ({act.Type.Value}) targets external/missing object {act.TargetId}.", act.Id));
+                                    !string.IsNullOrEmpty(resolved)
+                                        ? $"Action {act.Id} ({act.Type.Value}) targets {resolved}."
+                                        : $"Action {act.Id} ({act.Type.Value}) targets external/missing object {act.TargetId}.", act.Id));
+                            }
                         }
                         break;
                 }
@@ -1263,8 +1269,11 @@ public static class WwiseBankOperations
                         // Source plugins (e.g. Wwise Silence) reference a HIRC FxCustom/FxShareSet ID via SourceId, not a WEM file.
                         if (sid != 0 && !itemsById.ContainsKey(sid))
                         {
+                            string resolved = resolveExternalHirc?.Invoke(sid);
                             issues.Add(new(WwiseValidationSeverity.Info,
-                                $"{container.Type.Value} {item.Id} references external/missing Source Plugin FX {sid}.", item.Id));
+                                !string.IsNullOrEmpty(resolved)
+                                    ? $"{container.Type.Value} {item.Id} references Source Plugin FX {resolved}."
+                                    : $"{container.Type.Value} {item.Id} references external/missing Source Plugin FX {sid}.", item.Id));
                         }
                         continue;
                     }

@@ -36,11 +36,13 @@ public interface IWwiseInspectorHost
     ExportEntry BankExport { get; }
     WwiseNameResolver NameResolver { get; }
     WwiseBusRouting BusRouting { get; }
+    WwisePackageCrossBankIndex CrossBankIndex { get; }
     bool IsReadOnly { get; }
 
     /// <summary>Records an undoable edit; false when it failed or changed nothing.</summary>
     bool CommitEdit(string description, Action<WwiserBank> edit);
     void SelectHircById(uint id);
+    void OpenExternalHirc(ExportEntry bankExport, uint hircId);
     void PlayMediaSource(uint sourceId, string label);
     void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1);
     void CreateOrSyncUeEvent(uint eventId, string suggestedName);
@@ -367,9 +369,26 @@ public static class WwiseInspectorBuilder
             int idx = i;
             uint aid = ev.ActionIds[i];
             var actItem = WwiseBankOperations.FindItem(host.DraftBank, aid)?.Item as Action;
-            string desc = actItem != null
-                ? $"{actItem.Type.Value} → {host.NameResolver.FormatId(actItem.TargetId)}"
-                : $"Missing Action ({aid})";
+            string desc;
+            if (actItem != null)
+            {
+                string targetLabel = host.NameResolver.FormatId(actItem.TargetId);
+                if (actItem.TargetId != 0 && WwiseBankOperations.FindItem(host.DraftBank, actItem.TargetId) == null)
+                {
+                    var extRefs = host.CrossBankIndex?.FindOtherBanks(actItem.TargetId, host.BankExport);
+                    if (extRefs is { Count: > 0 })
+                    {
+                        var (el, _, _) = WwiseGraphNode.GetPresentation(extRefs[0].Type);
+                        string baseName = host.NameResolver.TryResolve(actItem.TargetId, out string rn) ? rn : $"{el} {actItem.TargetId}";
+                        targetLabel = $"{baseName} [{extRefs[0].BankExport.ObjectName.Instanced}]";
+                    }
+                }
+                desc = $"{actItem.Type.Value} → {targetLabel}";
+            }
+            else
+            {
+                desc = $"Missing Action ({aid})";
+            }
 
             var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
             if (!ro)
@@ -422,33 +441,25 @@ public static class WwiseInspectorBuilder
 
         if (!ro)
         {
-            var addRow = new Grid { Margin = new Thickness(0, 8, 0, 0) };
-            addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var availableActions = host.DraftBank.HIRC?.Items
-                .Where(x => x.Item is Action)
-                .Select(x => new IdOption(x.Item.Id, $"{((Action)x.Item).Type.Value} ({x.Item.Id}) → {host.NameResolver.FormatId(((Action)x.Item).TargetId)}"))
-                .ToList() ?? [];
-
-            var picker = new ComboBox { ItemsSource = availableActions, DisplayMemberPath = "Label" };
-            addRow.Children.Add(picker);
-
-            var linkBtn = SmallButton("+ Link", () =>
+            var btnRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            Button linkBtn = null;
+            linkBtn = MakeActionButton("Link Existing Action…", EFontAwesomeIcon.Solid_Link, true, () =>
             {
-                if (picker.SelectedItem is IdOption opt)
+                var items = BuildActionPickerItems(host);
+                var dlg = new WwiseObjectPickerDialog("Link Action to Event", 0, items,
+                    defaultCategory: "Current Bank", allowClearToZero: false, allowCustomId: true)
                 {
-                    host.CommitEdit($"Link Action {opt.Id} to Event", b => WwiseBankOperations.LinkEventToAction(b, eventId, opt.Id));
-                }
+                    Owner = Window.GetWindow(linkBtn)
+                };
+                if (dlg.ShowDialog() == true && dlg.SelectedId != 0)
+                    host.CommitEdit($"Link Action {dlg.SelectedId} to Event", b => WwiseBankOperations.LinkEventToAction(b, eventId, dlg.SelectedId));
             });
-            Grid.SetColumn(linkBtn, 1);
-            addRow.Children.Add(linkBtn);
-            actPanel.Children.Add(addRow);
+            btnRow.Children.Add(linkBtn);
 
-            var createActBtn = MakeActionButton("Create New Play Action for Event", EFontAwesomeIcon.Solid_Plus, true,
+            var createActBtn = MakeActionButton("Create New Play Action", EFontAwesomeIcon.Solid_Plus, true,
                 () => host.CreateActionForEvent(eventId));
-            createActBtn.Margin = new Thickness(0, 6, 0, 0);
-            actPanel.Children.Add(createActBtn);
+            btnRow.Children.Add(createActBtn);
+            actPanel.Children.Add(btnRow);
         }
 
         root.Children.Add(actCard);
@@ -495,14 +506,42 @@ public static class WwiseInspectorBuilder
             });
         })));
 
-        // TargetId picker + manual ID + Jump
-        var targetCandidates = BuildHircOptions(host, includeZero: true, filter: i => i.Item is not Event and not Action);
-        panel.Children.Add(MakeIdPickerRow("Target", act.TargetId, targetCandidates, !ro,
-            newId => host.CommitEdit($"Set Action Target to {newId}", b =>
+        // TargetId: inline editable ID + searchable picker (Current Bank / Other Banks / Known Buses / Custom ID) + Jump
+        bool targetInBank = act.TargetId != 0 && WwiseBankOperations.FindItem(host.DraftBank, act.TargetId) != null;
+        var extTargetRefs = !targetInBank && act.TargetId != 0
+            ? host.CrossBankIndex?.FindOtherBanks(act.TargetId, host.BankExport)
+            : null;
+        panel.Children.Add(MakeIdPickerRow(
+            label: "Target",
+            currentId: act.TargetId,
+            resolvedSummary: DescribeHircOrBusId(host, act.TargetId, act.IsBus),
+            pickerTitle: "Select Action Target (Current Bank, Other Banks, Buses, or Custom ID)",
+            buildItems: () => BuildActionTargetPickerItems(host),
+            defaultCategory: act.IsBus ? "Known Buses" : "Current Bank",
+            enabled: !ro,
+            onChange: newId => host.CommitEdit($"Set Action Target to {newId}", b =>
             {
                 if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a) a.TargetId = newId;
             }),
-            act.TargetId != 0 && WwiseBankOperations.FindItem(host.DraftBank, act.TargetId) != null ? () => host.SelectHircById(act.TargetId) : null));
+            onJump: targetInBank
+                ? () => host.SelectHircById(act.TargetId)
+                : extTargetRefs is { Count: > 0 }
+                    ? () => host.OpenExternalHirc(extTargetRefs[0].BankExport, act.TargetId)
+                    : null));
+
+        if (extTargetRefs is { Count: > 0 })
+        {
+            string summary = host.CrossBankIndex.FormatExternalSummary(act.TargetId, host.BankExport, host.NameResolver);
+            panel.Children.Add(InfoBanner($"Found in sibling bank: {summary}"));
+            var jumpWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
+            foreach (var ext in extTargetRefs.Take(3))
+            {
+                var targetBank = ext.BankExport;
+                jumpWrap.Children.Add(MakeActionButton($"Open in {targetBank.ObjectName.Instanced}", EFontAwesomeIcon.Solid_ExternalLinkAlt, true,
+                    () => host.OpenExternalHirc(targetBank, act.TargetId)));
+            }
+            panel.Children.Add(jumpWrap);
+        }
 
         // IsBus & BankId
         panel.Children.Add(MakeCheckRow("Targets Bus (IsBus)", act.IsBus, !ro, val =>
@@ -685,6 +724,9 @@ public static class WwiseInspectorBuilder
         uint sid = src.MediaInformation.SourceId;
         bool isSourcePlugin = WwiseBankOperations.IsSourcePlugin(src);
         var sourcePluginHirc = isSourcePlugin && sid != 0 ? WwiseBankOperations.FindItem(host.DraftBank, sid) : null;
+        var extSourcePluginRefs = isSourcePlugin && sourcePluginHirc == null && sid != 0
+            ? host.CrossBankIndex?.FindOtherBanks(sid, host.BankExport)
+            : null;
         var embFile = !isSourcePlugin ? host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == sid) : null;
         var streamExp = !isSourcePlugin && host.Package != null ? WwisePackageSync.FindWwiseStreamExport(host.Package, sid) : null;
 
@@ -695,7 +737,9 @@ public static class WwiseInspectorBuilder
             string pluginName = WwiseBankOperations.GetKnownPluginName(src.Plugin) ?? $"Plugin 0x{src.Plugin.PluginId:X8}";
             infoText = sourcePluginHirc != null
                 ? $"Source Plugin: {pluginName} → {sourcePluginHirc.Type.Value} {sid}"
-                : $"Source Plugin: {pluginName} (FX ID {sid})";
+                : extSourcePluginRefs is { Count: > 0 }
+                    ? $"Source Plugin: {pluginName} → {host.CrossBankIndex.FormatExternalSummary(sid, host.BankExport, host.NameResolver)}"
+                    : $"Source Plugin: {pluginName} (FX ID {sid})";
         }
         else if (embFile != null)
         {
@@ -714,6 +758,12 @@ public static class WwiseInspectorBuilder
         {
             btns.Children.Add(MakeActionButton("Go to Source Plugin FX", EFontAwesomeIcon.Solid_Magic, true,
                 () => host.SelectHircById(sid)));
+        }
+        else if (extSourcePluginRefs is { Count: > 0 })
+        {
+            var extBank = extSourcePluginRefs[0].BankExport;
+            btns.Children.Add(MakeActionButton($"Open FX in {extBank.ObjectName.Instanced}", EFontAwesomeIcon.Solid_ExternalLinkAlt, true,
+                () => host.OpenExternalHirc(extBank, sid)));
         }
         if (embFile != null || streamExp != null)
         {
@@ -740,30 +790,40 @@ public static class WwiseInspectorBuilder
             });
         })));
 
-        // SourceId picker (Embedded WEMs + Package WwiseStreams)
-        var mediaOptions = new List<IdOption> { new(0, "(None / 0)") };
-        foreach (var f in host.DraftBank.EmbeddedFiles)
-            mediaOptions.Add(new(f.Id, $"[Embedded] 0x{f.Id:X8} ({f.Data.Length:N0} B)"));
-        if (host.Package != null)
-        {
-            foreach (var exp in host.Package.Exports.Where(e => e.ClassName == "WwiseStream" && !e.IsDefaultObject))
-            {
-                uint expId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                if (expId != 0 && mediaOptions.All(o => o.Id != expId))
-                    mediaOptions.Add(new(expId, $"[Stream] {exp.ObjectName.Instanced} (0x{expId:X8})"));
-            }
-        }
+        // SourceId: inline editable ID + searchable picker (Embedded WEMs / Package Streams / Source Plugin FX / Custom ID)
+        string sourceSummary = sid == 0
+            ? "(None / 0)"
+            : isSourcePlugin
+                ? infoText
+                : embFile != null
+                    ? $"Embedded WEM · {embFile.Data.Length:N0} B (0x{sid:X8})"
+                    : streamExp != null
+                        ? $"WwiseStream #{streamExp.UIndex} · {streamExp.ObjectName.Instanced}"
+                        : $"External / Custom Source ID (0x{sid:X8})";
 
-        panel.Children.Add(MakeIdPickerRow("Source ID", sid, mediaOptions, !ro, newId =>
-        {
-            commit($"Set SourceId to 0x{newId:X8}", s =>
+        panel.Children.Add(MakeIdPickerRow(
+            label: "Source ID",
+            currentId: sid,
+            resolvedSummary: sourceSummary,
+            pickerTitle: "Select Audio Source ID (Embedded WEM, WwiseStream, Source Plugin FX, or Custom ID)",
+            buildItems: () => BuildSourceIdPickerItems(host),
+            defaultCategory: isSourcePlugin ? "Source Plugin FX" : null,
+            enabled: !ro,
+            onChange: newId =>
             {
-                s.MediaInformation.SourceId = newId;
-                var emb = host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == newId);
-                if (emb != null && s.StreamType.Value != StreamType.StreamTypeInner.Streaming)
-                    s.MediaInformation.InMemoryMediaSize = (uint)emb.Data.Length;
-            });
-        }, null));
+                commit($"Set SourceId to 0x{newId:X8}", s =>
+                {
+                    s.MediaInformation.SourceId = newId;
+                    var emb = host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == newId);
+                    if (emb != null && !WwiseBankOperations.IsSourcePlugin(s) && s.StreamType.Value != StreamType.StreamTypeInner.Streaming)
+                        s.MediaInformation.InMemoryMediaSize = (uint)emb.Data.Length;
+                });
+            },
+            onJump: sourcePluginHirc != null
+                ? () => host.SelectHircById(sid)
+                : extSourcePluginRefs is { Count: > 0 }
+                    ? () => host.OpenExternalHirc(extSourcePluginRefs[0].BankExport, sid)
+                    : null));
 
         panel.Children.Add(LabeledRow("In-Memory Size", MakeUIntBox(src.MediaInformation.InMemoryMediaSize, !ro, val =>
             commit("Set InMemoryMediaSize", s => s.MediaInformation.InMemoryMediaSize = val))));
@@ -800,17 +860,43 @@ public static class WwiseInspectorBuilder
         var routePanel = (StackPanel)routeCard.Child;
 
         var self = WwiseBankOperations.FindItem(host.DraftBank, hircId)?.Item;
-        var parentOptions = BuildHircOptions(host, includeZero: true, filter: i =>
-            i.Item.Id != hircId && self != null && WwiseBankOperations.CanParent(i.Item, self) &&
-            !WwiseBankOperations.WouldCreateCycle(host.DraftBank, hircId, i.Item.Id));
-        routePanel.Children.Add(MakeIdPickerRow("Direct Parent", nbp.DirectParentId, parentOptions, !ro,
-            newParentId => host.CommitEdit($"Reparent {hircId} → {newParentId}", b => WwiseBankOperations.SetDirectParent(b, hircId, newParentId)),
-            nbp.DirectParentId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.DirectParentId) != null ? () => host.SelectHircById(nbp.DirectParentId) : null));
+        bool parentInBank = nbp.DirectParentId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.DirectParentId) != null;
+        var extParentRefs = !parentInBank && nbp.DirectParentId != 0
+            ? host.CrossBankIndex?.FindOtherBanks(nbp.DirectParentId, host.BankExport)
+            : null;
+        routePanel.Children.Add(MakeIdPickerRow(
+            label: "Direct Parent",
+            currentId: nbp.DirectParentId,
+            resolvedSummary: DescribeHircOrBusId(host, nbp.DirectParentId, isBusHint: false),
+            pickerTitle: "Select Direct Parent Container (or Custom ID)",
+            buildItems: () => BuildDirectParentPickerItems(host, hircId, self),
+            defaultCategory: "Current Bank",
+            enabled: !ro,
+            onChange: newParentId => host.CommitEdit($"Reparent {hircId} → {newParentId}", b => WwiseBankOperations.SetDirectParent(b, hircId, newParentId)),
+            onJump: parentInBank
+                ? () => host.SelectHircById(nbp.DirectParentId)
+                : extParentRefs is { Count: > 0 }
+                    ? () => host.OpenExternalHirc(extParentRefs[0].BankExport, nbp.DirectParentId)
+                    : null));
 
-        var busOptions = BuildBusIdOptions(host);
-        routePanel.Children.Add(MakeIdPickerRow("Override Bus", nbp.OverrideBusId, busOptions, !ro,
-            newBusId => CommitNode($"Set OverrideBusId to {newBusId}", n => n.OverrideBusId = newBusId),
-            nbp.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.OverrideBusId) != null ? () => host.SelectHircById(nbp.OverrideBusId) : null));
+        bool busInBank = nbp.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.OverrideBusId) != null;
+        var extBusRefs = !busInBank && nbp.OverrideBusId != 0
+            ? host.CrossBankIndex?.FindOtherBanks(nbp.OverrideBusId, host.BankExport)
+            : null;
+        routePanel.Children.Add(MakeIdPickerRow(
+            label: "Override Bus",
+            currentId: nbp.OverrideBusId,
+            resolvedSummary: DescribeHircOrBusId(host, nbp.OverrideBusId, isBusHint: true, zeroLabel: "(None / Inherit)"),
+            pickerTitle: "Select Override Bus (Bank Buses, Known Init Buses, or Custom ID)",
+            buildItems: () => BuildBusPickerItems(host),
+            defaultCategory: null,
+            enabled: !ro,
+            onChange: newBusId => CommitNode($"Set OverrideBusId to {newBusId}", n => n.OverrideBusId = newBusId),
+            onJump: busInBank
+                ? () => host.SelectHircById(nbp.OverrideBusId)
+                : extBusRefs is { Count: > 0 }
+                    ? () => host.OpenExternalHirc(extBusRefs[0].BankExport, nbp.OverrideBusId)
+                    : null));
 
         if (host.BusRouting != null)
         {
@@ -891,8 +977,21 @@ public static class WwiseInspectorBuilder
             {
                 int slot = i;
                 uint auxId = i < nbp.AuxParams.AuxId.Length ? nbp.AuxParams.AuxId[i] : 0;
-                auxPanel.Children.Add(MakeIdPickerRow($"Aux Bus {slot}", auxId, busOptions, !ro, val =>
-                    CommitNode($"Set AuxBus {slot}", n => { if (n.AuxParams.AuxId.Length < 4) n.AuxParams.AuxId = new uint[4]; n.AuxParams.AuxId[slot] = val; }), null));
+                bool auxInBank = auxId != 0 && WwiseBankOperations.FindItem(host.DraftBank, auxId) != null;
+                auxPanel.Children.Add(MakeIdPickerRow(
+                    label: $"Aux Bus {slot}",
+                    currentId: auxId,
+                    resolvedSummary: DescribeHircOrBusId(host, auxId, isBusHint: true, zeroLabel: "(None / 0)"),
+                    pickerTitle: $"Select Aux Bus {slot}",
+                    buildItems: () => BuildBusPickerItems(host),
+                    defaultCategory: null,
+                    enabled: !ro,
+                    onChange: val => CommitNode($"Set AuxBus {slot}", n =>
+                    {
+                        if (n.AuxParams.AuxId.Length < 4) n.AuxParams.AuxId = new uint[4];
+                        n.AuxParams.AuxId[slot] = val;
+                    }),
+                    onJump: auxInBank ? () => host.SelectHircById(auxId) : null));
             }
         }
         auxPanel.Children.Add(MakeCheckRow("Override Parent FX", nbp.FxParams.IsOverrideParentFx, !ro, val =>
@@ -969,11 +1068,18 @@ public static class WwiseInspectorBuilder
                 row.Children.Add(FieldLabel(pid.ToString()));
 
                 FrameworkElement editor;
-                if (pid == PropId.AttenuationID)
+                if (pid is PropId.AttenuationID or PropId.AttachedPluginFXID)
                 {
-                    var attOptions = BuildHircOptions(host, includeZero: true, filter: x => x.Item is Attenuation);
-                    editor = MakeCompactIdPicker(pval.RawUInt, attOptions, !ro, newId =>
-                        commit($"Set {pid}", p => p.ParameterValues[idx] = InitialParamsV62.ParameterValue.FromRawUInt(newId)));
+                    bool isAtt = pid == PropId.AttenuationID;
+                    uint curRefId = pval.RawUInt;
+                    bool inBank = curRefId != 0 && WwiseBankOperations.FindItem(host.DraftBank, curRefId) != null;
+                    editor = MakeCompactIdPicker(
+                        currentId: curRefId,
+                        pickerTitle: isAtt ? "Select Attenuation ShareSet (or Custom ID)" : "Select Attached FX Plugin (or Custom ID)",
+                        buildItems: () => BuildShareSetPickerItems(host, isAtt ? HircType.Attenuation : HircType.FxShareSet),
+                        enabled: !ro,
+                        onChange: newId => commit($"Set {pid}", p => p.ParameterValues[idx] = InitialParamsV62.ParameterValue.FromRawUInt(newId)),
+                        onJump: inBank ? () => host.SelectHircById(curRefId) : null);
                 }
                 else if (IsIntProp(pid))
                 {
@@ -1262,25 +1368,29 @@ public static class WwiseInspectorBuilder
     private static void AddChildPickerRow(StackPanel panel, IWwiseInspectorHost host, uint parentId, bool ro)
     {
         if (ro) return;
-        var addRow = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var parent = WwiseBankOperations.FindItem(host.DraftBank, parentId)?.Item;
-        var candidates = BuildHircOptions(host, includeZero: false, filter: i =>
-            i.Item is IHasNode && i.Item.Id != parentId && parent != null && WwiseBankOperations.CanParent(parent, i.Item) &&
-            !WwiseBankOperations.WouldCreateCycle(host.DraftBank, i.Item.Id, parentId));
-        var picker = new ComboBox { ItemsSource = candidates, DisplayMemberPath = "Label" };
-        addRow.Children.Add(picker);
-
-        var btn = SmallButton("+ Add Child", () =>
+        Button addBtn = null;
+        addBtn = MakeActionButton("Attach Existing Child…", EFontAwesomeIcon.Solid_Plus, true, () =>
         {
-            if (picker.SelectedItem is IdOption opt)
-                host.CommitEdit($"Attach {opt.Id} under {parentId}", b => WwiseBankOperations.SetDirectParent(b, opt.Id, parentId));
+            var parent = WwiseBankOperations.FindItem(host.DraftBank, parentId)?.Item;
+            var items = new List<WwisePickerItem>();
+            foreach (var item in host.DraftBank.HIRC?.Items ?? [])
+            {
+                if (item.Item is not IHasNode || item.Item.Id == parentId || parent == null) continue;
+                if (!WwiseBankOperations.CanParent(parent, item.Item)) continue;
+                if (WwiseBankOperations.WouldCreateCycle(host.DraftBank, item.Item.Id, parentId)) continue;
+                items.Add(MakePickerItemFromHirc(host, item, "Current Bank"));
+            }
+            var dlg = new WwiseObjectPickerDialog("Attach Existing Child to Container", 0, items,
+                defaultCategory: "Current Bank", allowClearToZero: false, allowCustomId: false)
+            {
+                Owner = Window.GetWindow(addBtn)
+            };
+            if (dlg.ShowDialog() == true && dlg.SelectedId != 0)
+                host.CommitEdit($"Attach {dlg.SelectedId} under {parentId}", b => WwiseBankOperations.SetDirectParent(b, dlg.SelectedId, parentId));
         });
-        Grid.SetColumn(btn, 1);
-        addRow.Children.Add(btn);
-        panel.Children.Add(addRow);
+        addBtn.Margin = new Thickness(0, 6, 0, 0);
+        addBtn.HorizontalAlignment = HorizontalAlignment.Left;
+        panel.Children.Add(addBtn);
     }
 
     #endregion
@@ -1478,10 +1588,24 @@ public static class WwiseInspectorBuilder
         var card = MakeSectionCard(isAux ? "Auxiliary Bus" : "Audio Bus", WwisePalette.BusBrush, EFontAwesomeIcon.Solid_BroadcastTower);
         var panel = (StackPanel)card.Child;
 
-        var busOptions = BuildBusIdOptions(host, excludeId: id);
-        panel.Children.Add(MakeIdPickerRow("Parent Bus", bus.OverrideBusId, busOptions, !ro,
-            newParent => CommitBus($"Set Parent Bus to {newParent}", b => b.OverrideBusId = newParent),
-            bus.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, bus.OverrideBusId) != null ? () => host.SelectHircById(bus.OverrideBusId) : null));
+        bool parentBusInBank = bus.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, bus.OverrideBusId) != null;
+        var extParentBusRefs = !parentBusInBank && bus.OverrideBusId != 0
+            ? host.CrossBankIndex?.FindOtherBanks(bus.OverrideBusId, host.BankExport)
+            : null;
+        panel.Children.Add(MakeIdPickerRow(
+            label: "Parent Bus",
+            currentId: bus.OverrideBusId,
+            resolvedSummary: DescribeHircOrBusId(host, bus.OverrideBusId, isBusHint: true, zeroLabel: "(None / Master)"),
+            pickerTitle: "Select Parent Bus (Bank Buses, Known Init Buses, or Custom ID)",
+            buildItems: () => BuildBusPickerItems(host, excludeId: id),
+            defaultCategory: null,
+            enabled: !ro,
+            onChange: newParent => CommitBus($"Set Parent Bus to {newParent}", b => b.OverrideBusId = newParent),
+            onJump: parentBusInBank
+                ? () => host.SelectHircById(bus.OverrideBusId)
+                : extParentBusRefs is { Count: > 0 }
+                    ? () => host.OpenExternalHirc(extParentBusRefs[0].BankExport, bus.OverrideBusId)
+                    : null));
 
         if (bus.OverrideBusId == 0)
             panel.Children.Add(LabeledRow("Device Shareset", MakeUIntBox(bus.IdDeviceShareset, !ro, v => CommitBus("Set DeviceShareset", b => b.IdDeviceShareset = v))));
@@ -1880,97 +2004,321 @@ public static class WwiseInspectorBuilder
 
     #region UI Helper Primitives
 
-    private sealed record IdOption(uint Id, string Label);
-
-    private static List<IdOption> BuildHircOptions(IWwiseInspectorHost host, bool includeZero, Func<HircItemContainer, bool> filter = null)
+    private static WwisePickerItem MakePickerItemFromHirc(IWwiseInspectorHost host, HircItemContainer c, string category)
     {
-        var list = new List<IdOption>();
-        if (includeZero) list.Add(new(0, "(None / 0)"));
+        var (typeLabel, brush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
+        string name = host.NameResolver.TryResolve(c.Item.Id, out string rn) ? rn : $"{typeLabel} {c.Item.Id}";
+        string subtitle = category;
+        if (c.Item is Action a)
+            subtitle = $"{a.Type.Value} → {host.NameResolver.FormatId(a.TargetId)}";
+        else if (c.Item is Sound s && WwiseBankOperations.IsSourcePlugin(s.BankSourceData))
+            subtitle = WwiseBankOperations.GetKnownPluginName(s.BankSourceData.Plugin) ?? "Source Plugin";
+        else if (c.Item is FxBase fx)
+            subtitle = WwiseBankOperations.GetKnownPluginName(fx.Plugin) ?? $"Plugin 0x{fx.Plugin.PluginId:X8}";
+        return WwisePickerItem.Create(c.Item.Id, name, category, typeLabel, subtitle, icon, brush);
+    }
+
+    private static WwisePickerItem MakePickerItemFromExternal(IWwiseInspectorHost host, WwiseExternalHircRef ext)
+    {
+        var (typeLabel, brush, icon) = WwiseGraphNode.GetPresentation(ext.Type);
+        string name = host.NameResolver.TryResolve(ext.HircId, out string rn) ? rn : $"{typeLabel} {ext.HircId}";
+        string subtitle = $"Bank: {ext.BankExport.ObjectName.Instanced} (#{ext.BankExport.UIndex})";
+        return WwisePickerItem.Create(ext.HircId, name, "Other Banks", typeLabel, subtitle, icon, brush);
+    }
+
+    private static List<WwisePickerItem> BuildActionPickerItems(IWwiseInspectorHost host)
+    {
+        var list = new List<WwisePickerItem>();
         foreach (var item in host.DraftBank.HIRC?.Items ?? [])
         {
-            if (filter != null && !filter(item)) continue;
-            list.Add(new(item.Item.Id, $"[{item.Type.Value}] {host.NameResolver.FormatId(item.Item.Id)}"));
+            if (item.Item is Action)
+                list.Add(MakePickerItemFromHirc(host, item, "Current Bank"));
         }
         return list;
     }
 
-    private static List<IdOption> BuildBusIdOptions(IWwiseInspectorHost host, uint excludeId = 0)
+    private static List<WwisePickerItem> BuildActionTargetPickerItems(IWwiseInspectorHost host)
     {
-        var list = new List<IdOption> { new(0, "(None / Inherit)") };
-        var seen = new HashSet<uint> { 0, excludeId };
-
-        foreach (var item in host.DraftBank.HIRC?.Items.Where(x => x.Item is Bus) ?? [])
+        var list = new List<WwisePickerItem>();
+        foreach (var item in host.DraftBank.HIRC?.Items ?? [])
         {
-            if (seen.Add(item.Item.Id))
-                list.Add(new(item.Item.Id, $"[Bank {item.Type.Value}] {host.NameResolver.FormatId(item.Item.Id)}"));
+            if (item.Item is Event or Action) continue;
+            list.Add(MakePickerItemFromHirc(host, item, "Current Bank"));
+        }
+
+        if (host.CrossBankIndex != null)
+        {
+            foreach (var ext in host.CrossBankIndex.GetAllOtherBankRefs(host.BankExport))
+            {
+                if (ext.Type is HircType.Event or HircType.Action or HircType.Attenuation or HircType.State) continue;
+                list.Add(MakePickerItemFromExternal(host, ext));
+            }
         }
 
         foreach (var kv in host.NameResolver.BusNames.OrderBy(k => k.Value, StringComparer.OrdinalIgnoreCase))
         {
-            if (seen.Add(kv.Key))
-                list.Add(new(kv.Key, $"{kv.Value} ({kv.Key})"));
+            list.Add(WwisePickerItem.Create(kv.Key, kv.Value, "Known Buses", "Audio Bus",
+                "Init.bnk / Known Bus", EFontAwesomeIcon.Solid_BroadcastTower, WwisePalette.BusBrush));
+        }
+
+        return list;
+    }
+
+    private static List<WwisePickerItem> BuildDirectParentPickerItems(IWwiseInspectorHost host, uint selfId, HircItem self)
+    {
+        var list = new List<WwisePickerItem>();
+        foreach (var item in host.DraftBank.HIRC?.Items ?? [])
+        {
+            if (item.Item.Id == selfId || self == null) continue;
+            if (!WwiseBankOperations.CanParent(item.Item, self)) continue;
+            if (WwiseBankOperations.WouldCreateCycle(host.DraftBank, selfId, item.Item.Id)) continue;
+            list.Add(MakePickerItemFromHirc(host, item, "Current Bank"));
+        }
+
+        if (host.CrossBankIndex != null)
+        {
+            foreach (var ext in host.CrossBankIndex.GetAllOtherBankRefs(host.BankExport))
+            {
+                if (ext.Type is HircType.ActorMixer or HircType.RandomSequenceContainer or HircType.SwitchContainer
+                    or HircType.LayerContainer or HircType.MusicSegment or HircType.MusicRandomSequence or HircType.MusicSwitch)
+                {
+                    list.Add(MakePickerItemFromExternal(host, ext));
+                }
+            }
         }
         return list;
     }
 
-    private static FrameworkElement MakeIdPickerRow(string label, uint currentId, List<IdOption> options, bool enabled,
-        Action<uint> onChange, System.Action onJump)
+    private static List<WwisePickerItem> BuildBusPickerItems(IWwiseInspectorHost host, uint excludeId = 0)
     {
-        var stack = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
+        var list = new List<WwisePickerItem>();
+        var seenBank = new HashSet<uint> { 0, excludeId };
+
+        foreach (var item in host.DraftBank.HIRC?.Items.Where(x => x.Item is Bus) ?? [])
+        {
+            if (seenBank.Add(item.Item.Id))
+                list.Add(MakePickerItemFromHirc(host, item, "Current Bank"));
+        }
+
+        foreach (var kv in host.NameResolver.BusNames.OrderBy(k => k.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            if (kv.Key == 0 || kv.Key == excludeId) continue;
+            list.Add(WwisePickerItem.Create(kv.Key, kv.Value, "Known Buses", "Audio Bus",
+                "Init.bnk / Known Bus", EFontAwesomeIcon.Solid_BroadcastTower, WwisePalette.BusBrush));
+        }
+
+        if (host.CrossBankIndex != null)
+        {
+            foreach (var ext in host.CrossBankIndex.GetAllOtherBankRefs(host.BankExport))
+            {
+                if (ext.HircId != excludeId && ext.Type is HircType.Bus or HircType.AuxiliaryBus)
+                    list.Add(MakePickerItemFromExternal(host, ext));
+            }
+        }
+        return list;
+    }
+
+    private static List<WwisePickerItem> BuildSourceIdPickerItems(IWwiseInspectorHost host)
+    {
+        var list = new List<WwisePickerItem>();
+        foreach (var f in host.DraftBank.EmbeddedFiles)
+        {
+            list.Add(WwisePickerItem.Create(f.Id, $"Embedded WEM 0x{f.Id:X8}", "Embedded WEM", "WEM",
+                $"{f.Data.Length:N0} bytes (in this bank)", EFontAwesomeIcon.Solid_FileAudio, WwisePalette.SoundBrush));
+        }
+
+        if (host.Package != null)
+        {
+            var seenStreams = new HashSet<uint>();
+            foreach (var exp in host.Package.Exports)
+            {
+                if (exp.IsDefaultObject || exp.ClassName != "WwiseStream") continue;
+                uint expId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                if (expId == 0 || !seenStreams.Add(expId)) continue;
+                string fn = exp.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+                string storage = string.IsNullOrEmpty(fn) ? "PCC-stored" : $"{fn}.afc";
+                list.Add(WwisePickerItem.Create(expId, exp.ObjectName.Instanced, "Package Stream", "Stream",
+                    $"Export #{exp.UIndex} · {storage}", EFontAwesomeIcon.Solid_FileAudio, WwisePalette.StreamBrush));
+            }
+        }
+
+        foreach (var item in host.DraftBank.HIRC?.Items ?? [])
+        {
+            if (item.Item is FxBase)
+                list.Add(MakePickerItemFromHirc(host, item, "Source Plugin FX"));
+        }
+
+        return list;
+    }
+
+    private static List<WwisePickerItem> BuildShareSetPickerItems(IWwiseInspectorHost host, HircType preferredType)
+    {
+        var list = new List<WwisePickerItem>();
+        bool wantFx = preferredType is HircType.FxShareSet or HircType.FxCustom;
+        foreach (var item in host.DraftBank.HIRC?.Items ?? [])
+        {
+            bool match = wantFx ? item.Item is FxBase : item.Type.Value == preferredType;
+            if (match)
+                list.Add(MakePickerItemFromHirc(host, item, "Current Bank"));
+        }
+
+        if (host.CrossBankIndex != null)
+        {
+            foreach (var ext in host.CrossBankIndex.GetAllOtherBankRefs(host.BankExport))
+            {
+                bool match = wantFx ? ext.Type is HircType.FxShareSet or HircType.FxCustom : ext.Type == preferredType;
+                if (match)
+                    list.Add(MakePickerItemFromExternal(host, ext));
+            }
+        }
+        return list;
+    }
+
+    private static string DescribeHircOrBusId(IWwiseInspectorHost host, uint id, bool isBusHint, string zeroLabel = "(None / 0)")
+    {
+        if (id == 0) return zeroLabel;
+        var local = WwiseBankOperations.FindItem(host.DraftBank, id);
+        if (local != null)
+        {
+            var (lbl, _, _) = WwiseGraphNode.GetPresentation(local.Type.Value);
+            return host.NameResolver.TryResolve(id, out string rn)
+                ? $"{rn} [{lbl}]"
+                : $"{lbl} {id} (in this bank)";
+        }
+
+        string extSummary = host.CrossBankIndex?.FormatExternalSummary(id, host.BankExport, host.NameResolver);
+        if (!string.IsNullOrEmpty(extSummary))
+            return extSummary;
+
+        if (host.NameResolver.TryResolve(id, out string resolved))
+            return isBusHint ? $"{resolved} (Known Bus)" : $"{resolved} (External)";
+
+        return $"External / Custom ID (0x{id:X8})";
+    }
+
+    private static FrameworkElement MakeIdPickerRow(
+        string label,
+        uint currentId,
+        string resolvedSummary,
+        string pickerTitle,
+        Func<List<WwisePickerItem>> buildItems,
+        string defaultCategory,
+        bool enabled,
+        Action<uint> onChange,
+        System.Action onJump)
+    {
+        var stack = new StackPanel { Margin = new Thickness(0, 2, 0, 5) };
         var top = new Grid();
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(94) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         top.Children.Add(FieldLabel(label));
 
-        if (options.All(o => o.Id != currentId))
-            options.Insert(Math.Min(1, options.Count), new IdOption(currentId, $"Custom ({currentId})"));
+        var idBox = MakeUIntBox(currentId, enabled, onChange);
+        idBox.FontFamily = new FontFamily("Consolas");
+        idBox.ToolTip = "Type any decimal or 0xHex Wwise ID (Enter to apply), or click Pick… to search";
+        Grid.SetColumn(idBox, 1);
+        top.Children.Add(idBox);
 
-        var combo = new ComboBox
+        if (enabled)
         {
-            ItemsSource = options,
-            DisplayMemberPath = "Label",
-            SelectedValuePath = "Id",
-            SelectedValue = currentId,
-            IsEnabled = enabled
-        };
-        combo.SelectionChanged += (_, _) =>
+            Button pickBtn = null;
+            pickBtn = SmallButton("Pick…", () =>
+            {
+                var dlg = new WwiseObjectPickerDialog(pickerTitle, currentId, buildItems(),
+                    defaultCategory: defaultCategory, allowClearToZero: true, allowCustomId: true)
+                {
+                    Owner = Window.GetWindow(pickBtn)
+                };
+                if (dlg.ShowDialog() == true && dlg.SelectedId != currentId)
+                    onChange(dlg.SelectedId);
+            });
+            pickBtn.ToolTip = "Search current bank, sibling banks, known buses, or enter/hash a custom ID";
+            Grid.SetColumn(pickBtn, 2);
+            top.Children.Add(pickBtn);
+
+            if (currentId != 0)
+            {
+                var clearBtn = SmallButton("×", () => onChange(0));
+                clearBtn.ToolTip = "Clear to 0 (None)";
+                Grid.SetColumn(clearBtn, 3);
+                top.Children.Add(clearBtn);
+            }
+        }
+
+        if (onJump != null)
         {
-            if (combo.SelectedValue is uint newId && newId != currentId)
-                onChange(newId);
-        };
-        Grid.SetColumn(combo, 1);
-        top.Children.Add(combo);
+            var go = SmallButton("Go", onJump);
+            go.ToolTip = "Jump to target object";
+            Grid.SetColumn(go, 4);
+            top.Children.Add(go);
+        }
+
+        stack.Children.Add(top);
+
+        if (!string.IsNullOrEmpty(resolvedSummary))
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = resolvedSummary,
+                Foreground = Res("EditorMuted"),
+                FontSize = 11,
+                Margin = new Thickness(94, 2, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = resolvedSummary
+            });
+        }
+
+        return stack;
+    }
+
+    private static FrameworkElement MakeCompactIdPicker(
+        uint currentId,
+        string pickerTitle,
+        Func<List<WwisePickerItem>> buildItems,
+        bool enabled,
+        Action<uint> onChange,
+        System.Action onJump)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var idBox = MakeUIntBox(currentId, enabled, onChange);
+        idBox.FontFamily = new FontFamily("Consolas");
+        idBox.ToolTip = "Enter a decimal or 0xHex ID, or click … to search";
+        grid.Children.Add(idBox);
+
+        if (enabled)
+        {
+            Button pickBtn = null;
+            pickBtn = SmallButton("…", () =>
+            {
+                var dlg = new WwiseObjectPickerDialog(pickerTitle, currentId, buildItems(),
+                    defaultCategory: "Current Bank", allowClearToZero: true, allowCustomId: true)
+                {
+                    Owner = Window.GetWindow(pickBtn)
+                };
+                if (dlg.ShowDialog() == true && dlg.SelectedId != currentId)
+                    onChange(dlg.SelectedId);
+            });
+            pickBtn.ToolTip = pickerTitle;
+            Grid.SetColumn(pickBtn, 1);
+            grid.Children.Add(pickBtn);
+        }
 
         if (onJump != null)
         {
             var go = SmallButton("Go", onJump);
             Grid.SetColumn(go, 2);
-            top.Children.Add(go);
+            grid.Children.Add(go);
         }
-        stack.Children.Add(top);
-        return stack;
-    }
 
-    private static ComboBox MakeCompactIdPicker(uint currentId, List<IdOption> options, bool enabled, Action<uint> onChange)
-    {
-        if (options.All(o => o.Id != currentId))
-            options.Insert(Math.Min(1, options.Count), new IdOption(currentId, $"ID {currentId}"));
-        var combo = new ComboBox
-        {
-            ItemsSource = options,
-            DisplayMemberPath = "Label",
-            SelectedValuePath = "Id",
-            SelectedValue = currentId,
-            IsEnabled = enabled
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (combo.SelectedValue is uint newId && newId != currentId)
-                onChange(newId);
-        };
-        return combo;
+        return grid;
     }
 
     private static ComboBox MakeEnumCombo<TEnum>(TEnum current, bool enabled, Action<TEnum> onChange) where TEnum : struct, Enum
