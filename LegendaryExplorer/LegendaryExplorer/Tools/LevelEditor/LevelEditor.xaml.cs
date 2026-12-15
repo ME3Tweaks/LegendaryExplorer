@@ -76,7 +76,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         set => SetProperty(ref _showCollision, value);
     }
 
-    private bool _showHidden = false;
+    private bool _showHidden = true;
     public bool ShowHidden
     {
         get => _showHidden;

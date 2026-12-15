@@ -212,7 +212,7 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _leveleditor_showselectionoutline;
             set => SetProperty(ref _leveleditor_showselectionoutline, value);
         }
-        private static bool _leveleditor_solidvolumes = false;
+        private static bool _leveleditor_solidvolumes = true;
         public static bool LevelEditor_SolidVolumes {
             get => _leveleditor_solidvolumes;
             set => SetProperty(ref _leveleditor_solidvolumes, value);
@@ -490,7 +490,7 @@ namespace LegendaryExplorer.Misc.AppSettings
             LevelEditor_CameraSpeed = TryGetSetting(settingsJson, "leveleditor_cameraspeed", 500);
             LevelEditor_GamepadBindings = TryGetSetting(settingsJson, "leveleditor_gamepadbindings", new Dictionary<string, string>());
             LevelEditor_ShowSelectionOutline = TryGetSetting(settingsJson, "leveleditor_showselectionoutline", false);
-            LevelEditor_SolidVolumes = TryGetSetting(settingsJson, "leveleditor_solidvolumes", false);
+            LevelEditor_SolidVolumes = TryGetSetting(settingsJson, "leveleditor_solidvolumes", true);
             LevelEditor_VolumeColors = TryGetSetting(settingsJson, "leveleditor_volumecolors", new Dictionary<string, string>());
             AssetDB_DefaultGame = TryGetSetting(settingsJson, "assetdb_defaultgame", "");
             AssetDBGame = TryGetSetting(settingsJson, "assetdbgame", "LE3");
