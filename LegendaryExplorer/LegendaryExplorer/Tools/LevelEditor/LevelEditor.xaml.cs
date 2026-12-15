@@ -205,6 +205,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             UpdatePlacementOptions();
             //(with no level open, the Terrain tab is disabled, so its tool couldn't be clicked off)
             if (OpenFiles.Count == 0) EndSculpting();
+            UpdateActorPicking();
             RefreshCommandStates();
         };
         RenderContext.SceneEditingChanged += () =>
@@ -296,6 +297,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     private void RenderScene(object sender, EventArgs e)
     {
         CheckVolumeShapeEditing();
+        UpdateActorPicking();
         ApplyActorLightingEdits();
         ApplyLightEdits();
         UpdateLightHighlights();
@@ -316,15 +318,23 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         RenderContext.ShowHidden = ShowHidden;
         RenderContext.SolidVolumes = SolidVolumes;
         outlinedHitIds.Clear();
-        if (ShowSelectionOutline)
+        //(while picking, the outline is of what a click picks)
+        if (picking is not null)
+        {
+            if (RenderContext.HoveredPick is (var hovered, null)) outlinedHitIds.Add(hovered.HitID);
+        }
+        else if (ShowSelectionOutline)
         {
             foreach (ActorProxy selected in RenderContext.SelectedActors) outlinedHitIds.Add(selected.HitID);
         }
         RenderContext.SetOutlinedHitIDs(outlinedHitIds);
         visibleActors.Clear();
+        RenderContext.PickedActors.Clear();
         foreach (ActorProxy actor in RenderContext.DrawList_3D)
         {
-            if (RenderContext.IsActorVisible(actor)) visibleActors.Add(actor);
+            if (!RenderContext.IsActorVisible(actor)) continue;
+            visibleActors.Add(actor);
+            if (picking?.IsPicked(actor) == true) RenderContext.PickedActors.Add(actor);
         }
         Span<RenderPass> passes = ShowCollision
             ? [RenderPass.Base, RenderPass.Hair, RenderPass.Lighting, RenderPass.Decals, RenderPass.Translucent, RenderPass.Collision]
@@ -350,8 +360,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             : (IEnumerable<ActorProxy>)visibleActors;
         foreach (ActorProxy actor in actors)
         {
-            int hitID = actor.HitID;
-            RenderContext.CurrentHitTestId = new Vector3((hitID & 0xFF) / 255f, ((hitID >> 8) & 0xFF) / 255f, ((hitID >> 16) & 0xFF) / 255f);
+            RenderContext.SetHitTestId(actor.HitID);
             //(not while the material editor is open: the selection is often what its edits are seen on)
             if (RenderContext.IsActorSelected(actor) && !IsMaterialEditing)
             {
@@ -770,6 +779,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         });
         foreach (var light in added.OfType<ILightProxy>()) OnLightEdited(light);
         UpdateGlobalDirtyState();
+        SelectedDecal?.RefreshFilterCandidates();
     }
 
     //the views aren't disposed: the scene edit's caller (an undo step) can attach them again. The scene edit deselected them first (Deselect)
@@ -790,6 +800,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             if (view is ILightProxy light) OnLightEdited(light);
         }
         UpdateGlobalDirtyState();
+        SelectedDecal?.RefreshFilterCandidates();
     }
 
     //without focusing the camera, which would also throw off a drag that's moving the selection
@@ -857,10 +868,11 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
                 e.Handled = true;
                 return;
             }
-            if (placing is not null || sculpting is not null)
+            if (placing is not null || sculpting is not null || picking is not null)
             {
                 EndPlacement();
                 EndSculpting();
+                EndActorPicking();
                 e.Handled = true;
                 return;
             }

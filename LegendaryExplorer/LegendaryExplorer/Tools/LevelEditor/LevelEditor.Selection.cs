@@ -383,6 +383,8 @@ public partial class LevelEditor
             OnPropertyChanged(nameof(SelectedSpline));
             OnPropertyChanged(nameof(IsSplineSelected));
             OnVolumeSelectionChanged();
+            //(a preview refresh deselects an actor whose view it replaces, then selects the new one)
+            if (!PreviewRefreshInProgress) UpdateActorPicking();
             RefreshMeshChoices();
             RefreshLightingDiagnostics();
         }

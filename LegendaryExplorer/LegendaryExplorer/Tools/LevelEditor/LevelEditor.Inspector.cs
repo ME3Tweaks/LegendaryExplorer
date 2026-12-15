@@ -236,6 +236,38 @@ public partial class LevelEditor
     internal void RefreshDecalFilter_Click(object sender, RoutedEventArgs e) => SelectedDecal?.RefreshFilterCandidates();
     internal void ClearDecalFilter_Click(object sender, RoutedEventArgs e) => SelectedDecal?.ClearFilter();
 
+    private ActorPicker decalFilterPicker;
+    /// <summary>Whether clicks in the viewport put actors in the selected decal's Filter, and take them out</summary>
+    public bool IsPickingDecalFilter
+    {
+        get => picking is not null && picking == decalFilterPicker;
+        set
+        {
+            if (value == IsPickingDecalFilter) return;
+            if (!value) EndActorPicking();
+            else if (selectedActor is DecalActorProxy { Decal.IsEditable: true, Id: var id })
+            {
+                //(by its id: a commit replaces the decal's view, and picking goes on with the new one)
+                decalFilterPicker = new ActorPicker
+                {
+                    Prompt = () => SelectedDecal.FilterMode switch
+                    {
+                        "FM_Affect" => "Click the meshes this decal may land on. Click one again to uncheck it.",
+                        "FM_Ignore" => "Click the meshes this decal shouldn't land on. Click one again to uncheck it.",
+                        _ => "Click meshes to check or uncheck them. Checked meshes have no effect while Receiving meshes is All meshes."
+                    },
+                    Refusal = actor => SelectedDecal.FilterPickRefusal(actor),
+                    IsPicked = actor => SelectedDecal.IsInFilter(actor),
+                    Pick = actor => SelectedDecal.ToggleInFilter(actor),
+                    IsCurrent = () => selectedActor is DecalActorProxy { Decal.IsEditable: true } decal && decal.Id == id
+                };
+                BeginActorPicking(decalFilterPicker);
+            }
+            //(a toggle that was refused pops back out)
+            NotifyActorPicking();
+        }
+    }
+
     internal void DecalMaterial_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedDecal is not { IsEditable: true } decal) return;

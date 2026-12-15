@@ -131,6 +131,7 @@ public partial class LevelEditor
         CancelViewportDrag();
         EndPlacement();
         EndSculpting();
+        EndActorPicking();
         sculpting = option;
         option.IsActive = true;
         sculptMode.Tool = option.Tool;

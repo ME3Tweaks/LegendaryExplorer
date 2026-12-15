@@ -1056,12 +1056,10 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         {
             if (!context.IsComponentVisible(component)) continue;
             // Meshes eligible for the selected light are tinted, and outlined after lighting so the outline survives additive light passes.
+            // Actors picked already (ActorPicker) are only tinted.
             bool highlighted = context.HighlightedComponents.Contains(component);
-            if (highlighted)
-            {
-                context.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Highlighted;
-                if (pass is RenderPass.Base) context.DrawHighlightBounds(component.GetBounds());
-            }
+            if (highlighted || context.PickedActors.Contains(this)) context.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Highlighted;
+            if (highlighted && pass is RenderPass.Base) context.DrawHighlightBounds(component.GetBounds());
             component.Render(context, pass);
             context.RenderFlags &= ~LevelEditorRenderContext.ShaderFlags.Highlighted;
         }

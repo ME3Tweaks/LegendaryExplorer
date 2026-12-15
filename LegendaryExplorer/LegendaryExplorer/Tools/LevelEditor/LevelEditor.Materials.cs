@@ -100,6 +100,7 @@ public partial class LevelEditor
             CancelViewportDrag();
             EndPlacement();
             EndSculpting();
+            EndActorPicking();
         }
         OnPropertyChanged(nameof(IsMaterialEditing));
         foreach (var file in OpenFiles) file.NotifyReadOnlyChanged();

@@ -109,15 +109,22 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
         set { if (SetProperty(ref filterSearch, value ?? "")) OnPropertyChanged(nameof(FilterCandidates)); }
     }
     public IEnumerable<DecalFilterCandidate> FilterCandidates => filterCandidates.Where(c => c.Matches(FilterSearch));
-    public string FilterSummary => $"{Settings.Filter.Actors.Count} checked. Checked collection meshes become actors when committed.";
-    /// <summary>The collection member <paramref name="entry"/> of a Filter is, or null</summary>
-    internal CollectionActorComponentProxy MemberOf(IEntry entry) => entry is ExportEntry component && DecalFilterSettings.IsMember(component)
-        ? owner.Editor?.RenderContext.FindDecalReceiver(component)?.Actor as CollectionActorComponentProxy : null;
+    public string FilterSummary => $"{ListedActors.Count()} checked. Checked collection meshes become actors when committed.";
+    //what the Filter lists, but for new actors that are out of the scene: they're listed again if undoing puts them back
+    private IEnumerable<IEntry> ListedActors => Settings.Filter.Actors.Where(e => !DecalFilterSettings.IsNew(e) || NewActorOf(e) is not null);
+    /// <summary>The new actor whose stand-in <paramref name="entry"/> of a Filter is (<see cref="DecalFilterSettings.IsNew"/>), or null if it's none's, or it's out of the scene</summary>
+    internal ActorProxy NewActorOf(IEntry entry) => DecalFilterSettings.IsNew(entry) ? ViewOf(entry) : null;
+    /// <summary>The collection member, or copy of one, <paramref name="entry"/> of a Filter is, or null</summary>
+    internal ActorProxy MemberOf(IEntry entry) => (DecalFilterSettings.IsMember(entry) || DecalFilterSettings.IsNew(entry))
+        && ViewOf(entry) is { IsCollectionMember: true } member ? member : null;
+    private ActorProxy ViewOf(IEntry component) => owner.Editor?.RenderContext.FindDecalReceiver(component as ExportEntry)?.Actor;
     /// <summary>Why <paramref name="entry"/> can't be checked in the Filter, or null</summary>
     internal string FilterRefusal(IEntry entry)
     {
+        var added = NewActorOf(entry);
+        if (added is not null && owner.DecalComponent.NewActorRefusal(added) is { } refusal) return refusal;
         if (MemberOf(entry) is not { } member) return null;
-        if (!owner.DecalComponent.CanFilter(member)) return owner.DecalComponent.FilterPackageRefusal(entry);
+        if (added is null && !owner.DecalComponent.CanFilter(member)) return owner.DecalComponent.FilterPackageRefusal(entry);
         return member.UpgradePending ? null : CollectionMemberUpgrade.ActorRefusal(member);
     }
     internal void RefreshFilterCandidateStates()
@@ -126,20 +133,32 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
     }
     public void RefreshFilterCandidates()
     {
-        var meshes = owner.Editor.RenderContext.DrawList_3D.SelectMany(a => a.Components).OfType<StaticMeshComponentProxy>()
-            .Where(c => c.Actor.Editor is not null).ToArray();
-        // A collection's meshes one by one, as a Filter of actors lists them once they're actors: never the whole collection, which a shipping Filter never lists
-        var loaded = meshes.Where(c => c.Actor is CollectionActorComponentProxy).Select(c => c.Export)
-            .Concat(meshes.Select(c => c.Export.Parent).OfType<ExportEntry>().Where(e => e.IsA("StaticMeshActor")));
-        filterCandidates = Settings.Filter.Actors.Concat(loaded).Distinct().Select(e => new DecalFilterCandidate(this, e))
+        var loaded = owner.Editor.RenderContext.DrawList_3D.Select(DecalFilterSettings.EntryOf).Where(e => e is not null);
+        filterCandidates = ListedActors.Concat(loaded).Distinct().Select(e => new DecalFilterCandidate(this, e))
             .OrderByDescending(c => c.IsChecked).ThenBy(c => c.Label).ToList();
         OnPropertyChanged(nameof(FilterCandidates));
+        OnPropertyChanged(nameof(FilterSummary));
     }
     public void SetFilterActor(IEntry actor, bool included)
     {
         if (actor is null || actor.Game != owner.Package.Game) return;
         var entries = included ? Settings.Filter.Actors.Append(actor) : Settings.Filter.Actors.Where(e => e != actor);
         Set(Settings with { Filter = new(Settings.Filter.Mode, entries) }, "Filter");
+    }
+    /// <summary>Whether the Filter lists <paramref name="actor"/></summary>
+    internal bool IsInFilter(ActorProxy actor) => DecalFilterSettings.EntryOf(actor) is { } entry && Settings.Filter.Contains(entry);
+    /// <summary>Why <paramref name="actor"/> can't be put in the Filter, or taken out of it, or null</summary>
+    internal string FilterPickRefusal(ActorProxy actor)
+    {
+        if (DecalFilterSettings.EntryOf(actor) is not { } entry) return "A decal's filter can only list static mesh actors and collection meshes.";
+        return Settings.Filter.Contains(entry) ? null : FilterRefusal(entry);
+    }
+    /// <summary>Puts <paramref name="actor"/> in the Filter, or takes it out if it's there, and lists what's checked first again</summary>
+    internal void ToggleInFilter(ActorProxy actor)
+    {
+        if (FilterPickRefusal(actor) is not null) return;
+        SetFilterActor(DecalFilterSettings.EntryOf(actor), !IsInFilter(actor));
+        RefreshFilterCandidates();
     }
     public void ClearFilter() => Set(Settings with { Filter = new(Settings.Filter.Mode, []) }, "Filter");
     public float Width { get => Settings.Width; set { if (float.IsFinite(value) && value > 0) Set(Settings with { Width = value }, nameof(Width)); } }
@@ -185,7 +204,7 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
     private void NotifyFilter()
     {
         bool added = false;
-        foreach (var entry in Settings.Filter.Actors)
+        foreach (var entry in ListedActors)
             if (!filterCandidates.Any(c => c.Actor == entry)) { filterCandidates.Add(new(this, entry)); added = true; }
         if (added) OnPropertyChanged(nameof(FilterCandidates));
         OnPropertyChanged(nameof(FilterMode));

@@ -62,6 +62,7 @@ public partial class LevelEditor
             else if (CanEditVolumeShape && CanMutateScene)
             {
                 CancelViewportDrag();
+                EndActorPicking();
                 VolumeGizmo.Begin(selectedActor);
             }
             NotifyVolumeShape();
