@@ -414,6 +414,316 @@ public class WwiseBankAuthoringTests
         }
     }
 
+    [TestMethod]
+    public void CreateEventForTarget_AndVolumeLoopHelpers_RoundTripAndValidate()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Wwise_MOD_TitleMusic");
+        const uint sourceId = 0x11223344;
+        var (playEv, _, sndContainer) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "Play_MOD_TitleMusic", sourceId, StreamType.StreamTypeInner.Streaming, 0, WwiseBankFactory.MasterAudioBusId);
+        var snd = (WwiserSound)sndContainer.Item;
+
+        WwiseBankOperations.SetNodeVolumeAndLoop(snd, volumeDb: -8.5f, loopIndefinitely: true);
+        Assert.IsTrue(WwiseBankOperations.IsLoopingIndefinitely(snd));
+
+        var (stopEv, stopAct) = WwiseBankOperations.CreateEventForTarget(
+            bank, snd.Id, ActionTypeValue.Stop, "Stop_MOD_TitleMusic");
+        Assert.AreEqual(WwiseHelper.GetId("Stop_MOD_TitleMusic"), stopEv.Item.Id);
+        Assert.AreEqual(snd.Id, ((Action)stopAct.Item).TargetId);
+
+        byte[] serialized = Serialize(bank);
+        var roundTripped = Deserialize(serialized);
+        CollectionAssert.AreEqual(serialized, Serialize(roundTripped));
+
+        var rtSnd = roundTripped.HIRC.Items.Select(i => i.Item).OfType<WwiserSound>().Single();
+        Assert.IsTrue(WwiseBankOperations.IsLoopingIndefinitely(rtSnd));
+
+        // Disabling loop removes the Loop property cleanly
+        WwiseBankOperations.SetNodeVolumeAndLoop(rtSnd, loopIndefinitely: false);
+        Assert.IsFalse(WwiseBankOperations.IsLoopingIndefinitely(rtSnd));
+
+        var issues = WwiseBankOperations.Validate(roundTripped);
+        Assert.AreEqual(0, issues.Count(i => i.Severity == WwiseValidationSeverity.Error),
+            string.Join("; ", issues.Select(i => i.Message)));
+        Assert.AreNotEqual(playEv.Item.Id, stopEv.Item.Id);
+    }
+
+    [TestMethod]
+    public void AddDialogueLinePair_NpcAndShepard_InheritsTemplateHierarchyAndFx()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("conv_test_bank");
+        var mixer = WwiseBankFactory.CreateActorMixer(100);
+        const uint helmetFxId = 7777;
+        var fx = WwiseBankFactory.CreateItem(HircType.FxShareSet, helmetFxId);
+        const uint externalDialogBus = 0x55AA1234;
+        var templateSndItem = WwiseBankFactory.CreateSound(200, 9001, StreamType.StreamTypeInner.Streaming, 0, parentId: 100, overrideBusId: externalDialogBus);
+        var templateSnd = (WwiserSound)templateSndItem.Item;
+        templateSnd.NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk
+        {
+            FxIndex = 0,
+            Id = helmetFxId,
+            IsShareSet = true,
+            IsRendered = false
+        });
+        ((ActorMixer)mixer.Item).Children.ChildrenValues.Add(200);
+        bank.HIRC.Items.AddRange([mixer, fx, templateSndItem]);
+
+        // 1. Non-Shepard (NPC) line: 1 shared Sound + 2 M/F Events
+        var npc = WwiseBankOperations.AddDialogueLinePair(
+            bank, tlkStringRef: 12345678, maleSourceId: 0xAA000001, femaleSourceId: 0, templateSoundId: 200);
+        Assert.AreEqual(WwiseHelper.GetId("VO_12345678_m_Play"), npc.MaleEvent.Item.Id);
+        Assert.AreEqual(WwiseHelper.GetId("VO_12345678_f_Play"), npc.FemaleEvent.Item.Id);
+        Assert.IsNull(npc.FemaleSound, "NPC lines should share a single Sound node.");
+        Assert.AreEqual(npc.MaleSound.Item.Id, ((Action)npc.FemaleAction.Item).TargetId, "Female event action should target the shared NPC Sound.");
+        var npcSnd = (WwiserSound)npc.MaleSound.Item;
+        Assert.AreEqual(0xAA000001u, npcSnd.BankSourceData.MediaInformation.SourceId);
+        Assert.AreEqual(100u, npcSnd.NodeBaseParameters.DirectParentId, "Should inherit template ActorMixer.");
+        Assert.AreEqual(externalDialogBus, npcSnd.NodeBaseParameters.OverrideBusId, "Should inherit template bus.");
+        Assert.AreEqual(1, npcSnd.NodeBaseParameters.FxParams.FxChunks.Count, "Should inherit template FX chunks.");
+        Assert.AreEqual(helmetFxId, npcSnd.NodeBaseParameters.FxParams.FxChunks[0].Id);
+        CollectionAssert.Contains(((ActorMixer)mixer.Item).Children.ChildrenValues, npcSnd.Id);
+
+        // 2. Shepard line: 2 distinct Sounds (M + F) + 2 M/F Events
+        var shep = WwiseBankOperations.AddDialogueLinePair(
+            bank, tlkStringRef: 87654321, maleSourceId: 0xBB000001, femaleSourceId: 0xBB000002, templateSoundId: 200);
+        Assert.IsNotNull(shep.FemaleSound);
+        Assert.AreNotSame(shep.MaleSound, shep.FemaleSound, "Shepard lines must create separate Male and Female Sound nodes.");
+        var shepM = (WwiserSound)shep.MaleSound.Item;
+        var shepF = (WwiserSound)shep.FemaleSound.Item;
+        Assert.AreEqual(0xBB000001u, shepM.BankSourceData.MediaInformation.SourceId);
+        Assert.AreEqual(0xBB000002u, shepF.BankSourceData.MediaInformation.SourceId);
+        Assert.AreEqual(100u, shepM.NodeBaseParameters.DirectParentId);
+        Assert.AreEqual(100u, shepF.NodeBaseParameters.DirectParentId);
+        Assert.AreEqual(helmetFxId, shepF.NodeBaseParameters.FxParams.FxChunks[0].Id);
+
+        // Round-trip & validate
+        byte[] bytes = Serialize(bank);
+        var rt = Deserialize(bytes);
+        CollectionAssert.AreEqual(bytes, Serialize(rt));
+        var issues = WwiseBankOperations.Validate(rt);
+        Assert.AreEqual(0, issues.Count(i => i.Severity == WwiseValidationSeverity.Error),
+            string.Join("; ", issues.Select(i => i.Message)));
+    }
+
+    [TestMethod]
+    public void ReIdBank_AndApplyToPackage_LE3_RemapsAllInternalIdsAndPreservesExternalBuses()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestReIdLE3.pcc", MEGame.LE3);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Donor_Bank");
+        var bank = WwiseBankFactory.CreateEmptyBank("Wwise_Donor_Bank");
+        bank.STID = new ME3Tweaks.Wwiser.Model.StringMappingChunk
+        {
+            StringType = ME3Tweaks.Wwiser.Model.AKBKStringType.Bank,
+            StringCount = 1,
+            BankIdToFilename =
+            [
+                new ME3Tweaks.Wwiser.Model.BankHashHeader(bank.BKHD.SoundBankId, "Wwise_Donor_Bank")
+            ]
+        };
+
+        const uint externalBusId = 0x0B05B055; // External Init.bnk bus (must be preserved)
+        const uint internalFxId = 4444;        // Internal FxShareSet (must be remapped)
+        const uint embeddedId = 0xE0000001;
+        const uint streamId = 0x57000001;
+        byte[] testWem = EncodeTestWem();
+
+        var mixer = WwiseBankFactory.CreateActorMixer(100);
+        ((ActorMixer)mixer.Item).NodeBaseParameters.OverrideBusId = externalBusId;
+        var fx = WwiseBankFactory.CreateItem(HircType.FxShareSet, internalFxId);
+        bank.HIRC.Items.AddRange([mixer, fx]);
+
+        WwiseBankOperations.AddOrReplaceEmbeddedWem(bank, embeddedId, testWem);
+        var (embEv, _, embSndItem) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "Play_Donor_Embedded", embeddedId, StreamType.StreamTypeInner.DataBnk, (uint)testWem.Length);
+        WwiseBankOperations.SetDirectParent(bank, embSndItem.Item.Id, 100);
+
+        var (strEv, _, strSndItem) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "Play_Donor_Stream", streamId, StreamType.StreamTypeInner.Streaming, 0);
+        WwiseBankOperations.SetDirectParent(bank, strSndItem.Item.Id, 100);
+        ((WwiserSound)strSndItem.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk
+        {
+            FxIndex = 0,
+            Id = internalFxId,
+            IsShareSet = true
+        });
+
+        var oldHircIds = bank.HIRC.Items.Select(i => i.Item.Id).ToHashSet();
+        uint oldEmbEvId = embEv.Item.Id;
+        uint oldStrEvId = strEv.Item.Id;
+        uint oldStrSndId = strSndItem.Item.Id;
+
+        // Write paired UE exports before Re-ID
+        var streamExp = WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, "Donor_Stream_Wav", streamId, testWem);
+        var embEvExp = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, "Play_Donor_Embedded", oldEmbEvId, []);
+        var strEvExp = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, "Play_Donor_Stream", oldStrEvId, [streamExp], 0.25f);
+
+        // Execute Re-ID with renamed events & stream
+        var eventOverrides = new Dictionary<uint, uint>
+        {
+            [oldEmbEvId] = WwiseHelper.GetId("Play_MOD_Embedded"),
+            [oldStrEvId] = WwiseHelper.GetId("Play_MOD_Stream")
+        };
+        var result = WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions
+        {
+            NewBankName = "Wwise_MOD_Reused",
+            EventIdOverrides = eventOverrides
+        });
+
+        // Write bank & apply Re-ID to package exports
+        var bin = bankExport.GetBinaryData<UnrealWwiseBank>();
+        bin.Bank = bank;
+        bankExport.WriteBinary(bin);
+
+        var (evUpdated, stUpdated) = WwisePackageSync.ApplyBankReIdToPackage(
+            pkg, bankExport, bank, result, "Wwise_MOD_Reused",
+            new Dictionary<uint, string>
+            {
+                [oldEmbEvId] = "Play_MOD_Embedded",
+                [oldStrEvId] = "Play_MOD_Stream"
+            },
+            new Dictionary<uint, string> { [streamId] = "MOD_Stream_Wav" });
+
+        Assert.AreEqual(2, evUpdated);
+        Assert.AreEqual(1, stUpdated);
+
+        // Verify Bank renamed & ID updated
+        uint expectedBankId = WwiseHelper.GetId("Wwise_MOD_Reused");
+        Assert.AreEqual("Wwise_MOD_Reused", bankExport.ObjectName.Instanced);
+        Assert.AreEqual(unchecked((int)expectedBankId), bankExport.GetProperty<IntProperty>("Id")?.Value);
+        Assert.AreEqual(expectedBankId, bank.BKHD.SoundBankId);
+        Assert.AreEqual(expectedBankId, bank.STID.BankIdToFilename[0].BankId);
+        Assert.AreEqual("Wwise_MOD_Reused", bank.STID.BankIdToFilename[0].FileName);
+
+        // Verify every internal HIRC ID changed, external bus preserved, internal FX remapped
+        var newHircIds = bank.HIRC.Items.Select(i => i.Item.Id).ToHashSet();
+        Assert.AreEqual(oldHircIds.Count, newHircIds.Count);
+        Assert.IsFalse(oldHircIds.Overlaps(newHircIds), "All internal HIRC IDs should be fresh.");
+
+        var newMixer = bank.HIRC.Items.Select(i => i.Item).OfType<ActorMixer>().Single();
+        Assert.AreEqual(externalBusId, newMixer.NodeBaseParameters.OverrideBusId, "External Init.bnk bus ID must be preserved.");
+
+        uint newFxId = result.HircIdMap[internalFxId];
+        var newStrSnd = (WwiserSound)WwiseBankOperations.FindItem(bank, result.HircIdMap[oldStrSndId]).Item;
+        Assert.AreEqual(newFxId, newStrSnd.NodeBaseParameters.FxParams.FxChunks[0].Id, "Internal FX ID must be remapped.");
+
+        // Verify embedded WEM ID & streaming SourceId remapped
+        uint newEmbeddedId = result.EmbeddedMediaIdMap[embeddedId];
+        uint newStreamId = result.StreamSourceIdMap[streamId];
+        Assert.AreNotEqual(embeddedId, newEmbeddedId);
+        Assert.AreNotEqual(streamId, newStreamId);
+        Assert.AreEqual(newEmbeddedId, bank.EmbeddedFiles.Single().Id);
+        Assert.AreEqual("MOD_Stream_Wav", streamExp.ObjectName.Instanced);
+        Assert.AreEqual(unchecked((int)newStreamId), streamExp.GetProperty<IntProperty>("Id")?.Value);
+
+        // Verify paired WwiseEvent exports renamed, hashed, and still linked to stream
+        Assert.AreEqual("Play_MOD_Embedded", embEvExp.ObjectName.Instanced);
+        Assert.AreEqual("Play_MOD_Stream", strEvExp.ObjectName.Instanced);
+        uint expectedStrEvId = WwiseHelper.GetId("Play_MOD_Stream");
+        Assert.AreEqual(unchecked((int)expectedStrEvId), strEvExp.GetProperty<IntProperty>("Id")?.Value);
+        var strEvBin = strEvExp.GetBinaryData<WwiseEvent>();
+        CollectionAssert.AreEqual(new[] { streamExp.UIndex }, strEvBin.Links[0].WwiseStreams);
+
+        // Verify round-trip & validation
+        byte[] bytes = Serialize(bank);
+        CollectionAssert.AreEqual(bytes, Serialize(Deserialize(bytes)));
+        var issues = WwiseBankOperations.Validate(bank);
+        Assert.AreEqual(0, issues.Count(i => i.Severity == WwiseValidationSeverity.Error),
+            string.Join("; ", issues.Select(i => i.Message)));
+    }
+
+    [TestMethod]
+    public void ReIdBank_AndApplyToPackage_LE2_UpdatesStreamBankNameAndEventReferences()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestReIdLE2.pcc", MEGame.LE2);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "le2_donor_conv");
+        var bank = WwiseBankFactory.CreateEmptyBank("le2_donor_conv");
+
+        const uint streamId = 0x22000001;
+        byte[] testWem = EncodeTestWem();
+        var (ev, _, _) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "VO_100001_m_Play", streamId, StreamType.StreamTypeInner.Streaming, 0);
+        uint oldEvId = ev.Item.Id;
+
+        var streamExp = WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, "en_us_npc_le2_donor_conv_00100001_m_wav", streamId, testWem);
+        Assert.AreEqual("le2_donor_conv", streamExp.GetProperty<NameProperty>("BankName")?.Value.Instanced);
+        var evExp = WwisePackageSync.CreateOrUpdateWwiseEventExport(
+            pkg, bankExport, "VO_100001_m_Play", oldEvId, [streamExp], isLocalised: true);
+        Assert.IsTrue(evExp.GetProperty<BoolProperty>("IsLocalised")?.Value);
+
+        var result = WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions
+        {
+            NewBankName = "le2_mod_conv"
+        });
+        var (evCount, stCount) = WwisePackageSync.ApplyBankReIdToPackage(pkg, bankExport, bank, result, "le2_mod_conv");
+
+        Assert.AreEqual(1, evCount);
+        Assert.AreEqual(1, stCount);
+        Assert.AreEqual("le2_mod_conv", bankExport.ObjectName.Instanced);
+        Assert.AreEqual("le2_mod_conv", streamExp.GetProperty<NameProperty>("BankName")?.Value.Instanced);
+        Assert.AreEqual(unchecked((int)result.StreamSourceIdMap[streamId]), streamExp.GetProperty<IntProperty>("Id")?.Value);
+        Assert.AreEqual(result.HircIdMap[oldEvId], evExp.GetBinaryData<WwiseEvent>().WwiseEventID);
+        Assert.IsTrue(evExp.GetProperty<BoolProperty>("IsLocalised")?.Value);
+    }
+
+    [TestMethod]
+    public void ReplaceWwiseStreamAudio_PreservesId_ForBothPccAndAfcStreams()
+    {
+        byte[] wemA = EncodeTestWem();
+        byte[] wemB = EncodeTestWem(freqHz: 660);
+
+        // 1. PCC-stored stream replacement
+        using (var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestReplacePcc.pcc", MEGame.LE3))
+        {
+            var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_RepPcc");
+            const uint sid = 0x51525354;
+            var streamExp = WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, "Stream_Pcc", sid, wemA);
+            WwisePackageSync.ReplaceWwiseStreamAudio(streamExp, wemB, afcName: null);
+
+            Assert.AreEqual(unchecked((int)sid), streamExp.GetProperty<IntProperty>("Id")?.Value);
+            var bin = streamExp.GetBinaryData<WwiseStream>();
+            Assert.IsTrue(bin.IsPCCStored);
+            CollectionAssert.AreEqual(wemB, bin.EmbeddedData);
+        }
+
+        // 2. External AFC stream replacement
+        string dir = Path.Combine(Path.GetTempPath(), "LEXWwiseReplaceTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var pkg = MEPackageHandler.CreateAndOpenPackage(Path.Combine(dir, "ReplaceAfc.pcc"), MEGame.LE3, forceLoadFromDisk: true);
+            var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_RepAfc");
+            const uint sid = 0x61626364;
+            var streamExp = WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, "Stream_Afc", sid, wemA, "ModCustomAfc");
+            WwisePackageSync.ReplaceWwiseStreamAudio(streamExp, wemB, afcName: "ModCustomAfc");
+
+            Assert.AreEqual(unchecked((int)sid), streamExp.GetProperty<IntProperty>("Id")?.Value);
+            Assert.AreEqual("ModCustomAfc", streamExp.GetProperty<NameProperty>("Filename")?.Value.Instanced);
+            var bin = streamExp.GetBinaryData<WwiseStream>();
+            Assert.IsFalse(bin.IsPCCStored);
+            Assert.AreEqual(wemA.Length, bin.DataOffset);
+            Assert.AreEqual(wemB.Length, bin.DataSize);
+            byte[] afcBytes = File.ReadAllBytes(Path.Combine(dir, "ModCustomAfc.afc"));
+            CollectionAssert.AreEqual(wemB, afcBytes.Skip(bin.DataOffset).Take(bin.DataSize).ToArray());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void FindDialogueStreamParent_FindsExistingIntPackageInLE3Conversation()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestConvParent.pcc", MEGame.LE3);
+        var convPkg = ExportCreator.CreatePackageExport(pkg, "nor_conv_d");
+        var audioPkg = ExportCreator.CreatePackageExport(pkg, "Audio", convPkg);
+        var intPkg = ExportCreator.CreatePackageExport(pkg, "Int", audioPkg);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "nor_conv", audioPkg.InstancedFullPath);
+
+        var detected = WwisePackageSync.FindDialogueStreamParent(pkg, bankExport);
+        Assert.AreSame(intPkg, detected);
+    }
+
     private static byte[] Serialize(WwiserBank bank)
     {
         using var ms = new MemoryStream();
@@ -428,7 +738,7 @@ public class WwiseBankAuthoringTests
     }
 
     /// <summary>Encodes a short sine tone as an LE3 WEM.</summary>
-    private static byte[] EncodeTestWem()
+    private static byte[] EncodeTestWem(double freqHz = 440)
     {
         const int rate = 24000;
         const int frames = rate / 4;
@@ -450,7 +760,7 @@ public class WwiseBankAuthoringTests
                 w.Write("data"u8);
                 w.Write(frames * 2);
                 for (int i = 0; i < frames; i++)
-                    w.Write((short)(Math.Sin(i * 2 * Math.PI * 440 / rate) * 8000));
+                    w.Write((short)(Math.Sin(i * 2 * Math.PI * freqHz / rate) * 8000));
             }
             return WwiseConversion.EncodeAsync(MEGame.LE3, wav, rate).GetAwaiter().GetResult();
         }

@@ -277,6 +277,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     public ICommand GraphDisconnectConnectorCommand { get; private set; }
     public ICommand GraphRemoveConnectionCommand { get; private set; }
     public ICommand PlayNodeCommand { get; private set; }
+    public ICommand CreatePlayEventNodeCommand { get; private set; }
+    public ICommand CreateStopEventNodeCommand { get; private set; }
     public ICommand CloneNodeCommand { get; private set; }
     public ICommand CloneSubtreeNodeCommand { get; private set; }
     public ICommand DeleteNodeCommand { get; private set; }
@@ -295,6 +297,16 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         {
             if (p is WwiseGraphNode n && n.CanPlayAudio)
                 PlayMediaSource(n.PlayableSourceId, n.Title);
+        });
+        CreatePlayEventNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode { IsExportNode: false } n && n.HircContainer?.Item is IHasNode)
+                CreateEventForNode(n.Id, ActionTypeValue.Play);
+        });
+        CreateStopEventNodeCommand = new RelayCommand(p =>
+        {
+            if (p is WwiseGraphNode { IsExportNode: false } n && n.HircContainer?.Item is IHasNode)
+                CreateEventForNode(n.Id, ActionTypeValue.Stop);
         });
         CloneNodeCommand = new RelayCommand(p =>
         {
@@ -399,6 +411,52 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             WwiseBankOperations.LinkEventToAction(b, eventId, newActId);
         });
         if (added) SelectHircById(newActId);
+    }
+
+    public void CreateEventForNode(uint targetId, ActionTypeValue actionType)
+    {
+        if (!CanEditCurrentBank) return;
+        string prefix = actionType == ActionTypeValue.Stop ? "Stop" : "Play";
+        string baseLabel = nameResolver.TryResolve(targetId, out string resolved)
+            ? resolved.Replace(' ', '_')
+            : $"Sound_{targetId}";
+        if (baseLabel.StartsWith("Play_", StringComparison.OrdinalIgnoreCase))
+            baseLabel = baseLabel[5..];
+        else if (baseLabel.StartsWith("Stop_", StringComparison.OrdinalIgnoreCase))
+            baseLabel = baseLabel[5..];
+
+        var dlg = new PromptDialog($"Enter a name for the new {prefix} Event (hashed with FNV-1; paired UE WwiseEvent will be created on Apply):",
+            $"Create {prefix} Event", $"{prefix}_{baseLabel}")
+        { Owner = this };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ResponseText)) return;
+
+        string eventName = dlg.ResponseText.Trim();
+        uint eventId = WwiseHelper.GetId(eventName);
+
+        var packageChange = new PendingPackageChange($"Create UE WwiseEvent '{eventName}'", bankExport =>
+        {
+            var pkg = bankExport.FileRef;
+            var streamIds = WwisePackageSync.CollectReachableStreamIds(editorState.Draft, eventId);
+            var streamById = BuildPackageStreamMap();
+            var linkedStreams = streamIds.Where(streamById.ContainsKey).Select(id => streamById[id]).ToList();
+            float? durSec = actionType == ActionTypeValue.Play
+                ? WwisePackageSync.EstimateEventDurationSeconds(editorState.Draft, eventId, streamById)
+                : null;
+            WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, eventName, eventId, linkedStreams, durSec);
+        });
+
+        bool committed = CommitEdit($"Create {prefix} Event '{eventName}'", b =>
+        {
+            var (ev, _) = WwiseBankOperations.CreateEventForTarget(b, targetId, actionType, eventName);
+            eventId = ev.Item.Id;
+        }, packageChange);
+        if (!committed) return;
+
+        nameResolver.SetUserLabel(eventId, eventName);
+        RefreshAllViews(preserveGraphPositions: true);
+        SelectHircById(eventId);
+        FocusNodeInGraph(eventId);
+        StatusText = $"Created {prefix} Event '{eventName}' (0x{eventId:X8}). Paired UE WwiseEvent will be written when you apply the bank.";
     }
 
     public void CloneHirc(uint hircId, bool deepSubtree)
@@ -1671,6 +1729,254 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         RefreshAllViews(preserveGraphPositions: true);
     }
 
+    private void ReIdBank_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank || Pcc == null || editorState.BankExport == null) return;
+
+        var bank = editorState.Draft;
+        var bankExp = editorState.BankExport;
+        var hircEventIds = new HashSet<uint>((bank.HIRC?.Items ?? []).Where(i => i.Item is Event).Select(i => i.Item.Id));
+        var bankStreamIds = new HashSet<uint>();
+        foreach (var item in bank.HIRC?.Items ?? [])
+        {
+            foreach (var src in WwiseBankOperations.GetMediaSources(item.Item))
+            {
+                if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk && src.MediaInformation.SourceId != 0)
+                    bankStreamIds.Add(src.MediaInformation.SourceId);
+            }
+        }
+
+        // Collect matched UE WwiseEvent & WwiseStream exports for preview & optional rename
+        var matchedEvents = new List<(uint Id, string Name)>();
+        var seenEventIds = new HashSet<uint>();
+        foreach (uint eid in hircEventIds)
+        {
+            foreach (var evExp in WwisePackageSync.FindWwiseEventExports(Pcc, eid))
+            {
+                if (seenEventIds.Add(eid))
+                    matchedEvents.Add((eid, evExp.ObjectName.Instanced));
+            }
+        }
+        var matchedStreams = new List<(uint Id, string Name)>();
+        foreach (uint sid in bankStreamIds)
+        {
+            var stExp = WwisePackageSync.FindWwiseStreamExport(Pcc, sid);
+            if (stExp != null) matchedStreams.Add((sid, stExp.ObjectName.Instanced));
+        }
+
+        var dlg = new WwiseReIdBankDialog(
+            bankExp.ObjectName.Instanced,
+            bank.BKHD.SoundBankId,
+            bank.HIRC?.Items.Count ?? 0,
+            bank.EmbeddedFiles.Count,
+            bankStreamIds.Count,
+            matchedEvents,
+            matchedStreams)
+        { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+
+        string newBankName = dlg.NewBankName;
+        var eventIdOverrides = new Dictionary<uint, uint>();
+        var renamedEventNames = new Dictionary<uint, string>();
+        var renamedStreamNames = new Dictionary<uint, string>();
+
+        if (dlg.RenameExports)
+        {
+            foreach (var (oldId, oldName) in matchedEvents)
+            {
+                string renamed = dlg.TransformExportName(oldName);
+                if (!string.IsNullOrWhiteSpace(renamed) && !renamed.Equals(oldName, StringComparison.Ordinal))
+                {
+                    renamedEventNames[oldId] = renamed;
+                    if (dlg.ReIdHircObjects)
+                        eventIdOverrides[oldId] = WwiseHelper.GetId(renamed);
+                }
+            }
+            foreach (var (oldId, oldName) in matchedStreams)
+            {
+                string renamed = dlg.TransformExportName(oldName);
+                if (!string.IsNullOrWhiteSpace(renamed) && !renamed.Equals(oldName, StringComparison.Ordinal))
+                    renamedStreamNames[oldId] = renamed;
+            }
+        }
+
+        // Gather all existing package IDs so newly generated IDs never collide with other banks in the package
+        var externalIds = new HashSet<uint>(packageIndex.PackageStreamIds);
+        externalIds.UnionWith(packageIndex.PackageEventIds);
+
+        var options = new WwiseBankReIdOptions
+        {
+            NewBankName = newBankName,
+            ReIdHircObjects = dlg.ReIdHircObjects,
+            ReIdEmbeddedMedia = dlg.ReIdEmbeddedMedia,
+            ReIdStreamingSources = dlg.ReIdStreamingSources,
+            EventIdOverrides = eventIdOverrides,
+            ExistingExternalIds = externalIds
+        };
+
+        WwiseBankReIdResult reIdResult = null;
+        var packageChange = new PendingPackageChange($"Rename & Re-ID exports for '{newBankName}'", targetBankExport =>
+        {
+            if (reIdResult == null) return;
+            var (evCount, stCount) = WwisePackageSync.ApplyBankReIdToPackage(
+                targetBankExport.FileRef, targetBankExport, editorState.Draft, reIdResult,
+                newBankName, renamedEventNames, renamedStreamNames);
+            StatusText = $"Applied Re-ID for '{newBankName}': updated {evCount} WwiseEvent(s) and {stCount} WwiseStream(s).";
+        });
+
+        bool committed = CommitEdit($"Rename / Re-ID Bank → '{newBankName}'", b =>
+        {
+            reIdResult = WwiseBankOperations.ReIdBank(b, options);
+        }, packageChange);
+        if (!committed || reIdResult == null) return;
+
+        foreach (var (oldId, newName) in renamedEventNames)
+        {
+            if (reIdResult.HircIdMap.TryGetValue(oldId, out uint newId))
+                nameResolver.SetUserLabel(newId, newName);
+        }
+
+        savedNodePositions.Clear();
+        RefreshAllViews(preserveGraphPositions: false);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
+        StatusText = $"Re-ID'd '{newBankName}' ({reIdResult.HircIdMap.Count} HIRC, {reIdResult.EmbeddedMediaIdMap.Count} WEM, {reIdResult.StreamSourceIdMap.Count} stream IDs). Click Apply to Package to update paired exports.";
+    }
+
+    private async void AddDialogueLine_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank || Pcc == null || editorState.BankExport == null) return;
+
+        // Gather existing Sound nodes in this bank so the user can clone a template line's ActorMixer/Bus/FX filters
+        var templateSounds = new List<WwiseTemplateSoundOption>();
+        foreach (var c in editorState.Draft.HIRC?.Items ?? [])
+        {
+            if (c.Item is not Sound snd) continue;
+            string label = nameResolver.TryResolve(snd.Id, out string n) ? n : $"Sound {snd.Id}";
+            uint pid = snd.NodeBaseParameters.DirectParentId;
+            int fxCount = snd.NodeBaseParameters.FxParams?.FxChunks?.Count ?? 0;
+            string extra = fxCount > 0 ? $" · {fxCount} FX" : "";
+            string parentInfo = pid != 0 ? $" · Parent {pid}" : "";
+            templateSounds.Add(new WwiseTemplateSoundOption(snd.Id, $"{label}{parentInfo}{extra}"));
+        }
+
+        // Detect default AFC name from existing streams referenced by this bank, falling back to <BankName>_Int
+        string defaultAfc = null;
+        foreach (var c in editorState.Draft.HIRC?.Items ?? [])
+        {
+            foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
+            {
+                if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                    packageIndex.StreamExportsById.TryGetValue(src.MediaInformation.SourceId, out var stExp))
+                {
+                    string fn = stExp.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+                    if (!string.IsNullOrWhiteSpace(fn)) { defaultAfc = fn; break; }
+                }
+            }
+            if (defaultAfc != null) break;
+        }
+        defaultAfc ??= $"{editorState.BankExport.ObjectName.Instanced}_Int";
+
+        var dlg = new WwiseAddDialogueLineDialog(defaultAfc, templateSounds, GetBusOptions()) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+
+        int tlkId = dlg.TlkStringRef;
+        string speakerTag = dlg.SpeakerTag;
+        bool isShepard = dlg.IsShepardLine;
+        string malePath = dlg.MaleFilePath;
+        string femalePath = dlg.FemaleFilePath;
+        uint templateSoundId = dlg.TemplateSoundId;
+        uint busId = dlg.OverrideBusId;
+        float volumeDb = dlg.VolumeDb;
+        int sampleRate = dlg.SampleRate;
+        string afcName = dlg.UseExternalAfc ? dlg.AfcName : null;
+        bool createUeExports = dlg.CreateUeExports;
+
+        try
+        {
+            IsBusy = true;
+            BusyText = $"Encoding dialogue WAV for TLK {tlkId} ({sampleRate} Hz)…";
+
+            byte[] maleWem = Path.GetExtension(malePath).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                ? await File.ReadAllBytesAsync(malePath)
+                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), malePath, sampleRate);
+            maleWem = WwisePackageSync.PrepareMedia(Pcc.Game, maleWem);
+
+            byte[] femaleWem = null;
+            if (isShepard)
+            {
+                BusyText = $"Encoding Female Shepard WAV for TLK {tlkId} ({sampleRate} Hz)…";
+                femaleWem = Path.GetExtension(femalePath).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                    ? await File.ReadAllBytesAsync(femalePath)
+                    : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), femalePath, sampleRate);
+                femaleWem = WwisePackageSync.PrepareMedia(Pcc.Game, femaleWem);
+            }
+
+            var usedIds = new HashSet<uint>(packageIndex.PackageStreamIds);
+            foreach (var item in editorState.Draft.HIRC?.Items ?? []) usedIds.Add(item.Item.Id);
+            uint maleSourceId = WwiseBankFactory.GenerateUniqueId(usedIds);
+            uint femaleSourceId = isShepard ? WwiseBankFactory.GenerateUniqueId(usedIds) : 0u;
+
+            string bankName = editorState.BankExport.ObjectName.Instanced;
+            string tlkPadded = tlkId.ToString("D8", CultureInfo.InvariantCulture);
+            string maleStreamName = Pcc.Game.IsGame3()
+                ? $"en-us,{speakerTag},{bankName},{tlkPadded}_m_wav"
+                : $"en_us_{speakerTag}_{bankName}_{tlkPadded}_m_wav";
+            string femaleStreamName = Pcc.Game.IsGame3()
+                ? $"en-us,{speakerTag},{bankName},{tlkPadded}_f_wav"
+                : $"en_us_{speakerTag}_{bankName}_{tlkPadded}_f_wav";
+
+            string maleEventName = $"VO_{tlkId}_m_Play";
+            string femaleEventName = $"VO_{tlkId}_f_Play";
+            uint maleEventId = WwiseHelper.GetId(maleEventName);
+            uint femaleEventId = WwiseHelper.GetId(femaleEventName);
+
+            float? maleDur = WwiseMedia.GetAudioInfo(maleWem) is { } mi ? (float)mi.GetLength().TotalSeconds : null;
+            float? femaleDur = femaleWem != null && WwiseMedia.GetAudioInfo(femaleWem) is { } fi
+                ? (float)fi.GetLength().TotalSeconds : maleDur;
+
+            PendingPackageChange packageChange = null;
+            if (createUeExports)
+            {
+                packageChange = new PendingPackageChange($"Create dialogue exports for TLK {tlkId}", targetBankExport =>
+                {
+                    var pkg = targetBankExport.FileRef;
+                    var streamParent = WwisePackageSync.FindDialogueStreamParent(pkg, targetBankExport);
+                    var maleStream = WwisePackageSync.CreateWwiseStreamExport(pkg, targetBankExport, maleStreamName, maleSourceId, maleWem, afcName, streamParent);
+                    var femaleStream = femaleWem != null
+                        ? WwisePackageSync.CreateWwiseStreamExport(pkg, targetBankExport, femaleStreamName, femaleSourceId, femaleWem, afcName, streamParent)
+                        : maleStream;
+
+                    WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, targetBankExport, maleEventName, maleEventId, [maleStream], maleDur, isLocalised: true);
+                    WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, targetBankExport, femaleEventName, femaleEventId, [femaleStream], femaleDur, isLocalised: true);
+                });
+            }
+
+            WwiseDialogueLineResult lineResult = null;
+            bool committed = CommitEdit($"Add Dialogue Line TLK {tlkId}", b =>
+            {
+                lineResult = WwiseBankOperations.AddDialogueLinePair(
+                    b, tlkId, maleSourceId, femaleSourceId, templateSoundId, busId, parentId: 0, volumeDb: volumeDb);
+            }, packageChange);
+            if (!committed || lineResult == null) return;
+
+            nameResolver.SetUserLabel(maleEventId, maleEventName);
+            nameResolver.SetUserLabel(femaleEventId, femaleEventName);
+            RefreshAllViews(preserveGraphPositions: true);
+            SelectHircById(maleEventId);
+            FocusNodeInGraph(maleEventId);
+            StatusText = $"Added dialogue line TLK {tlkId} ({maleEventName} / {femaleEventName}). Apply the bank to write paired WwiseStream & WwiseEvent exports.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to add dialogue line:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private void FixSymmetry_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditCurrentBank) return;
@@ -1866,6 +2172,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         var storage = dlg.StorageMode;
         string afcName = dlg.AfcName;
         string eventName = dlg.EventName;
+        bool createStopEvent = createEvent && dlg.CreateStopEvent;
+        string stopEventName = dlg.StopEventName;
+        float volumeDb = dlg.VolumeDb;
+        bool loopIndefinitely = dlg.LoopIndefinitely;
         uint busId = dlg.SelectedBusId;
         bool createUeEvent = dlg.CreateUeEventExport;
 
@@ -1909,6 +2219,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             // Exports the bank edit refers to are created when it is applied, so undoing or discarding the edit
             // first leaves the package and its AFCs untouched.
             uint eventId = 0;
+            uint stopEventId = 0;
             bool needsUeEvent = createEvent && createUeEvent;
             PendingPackageChange packageChange = null;
             if (!embedded || needsUeEvent)
@@ -1920,7 +2231,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                     var stream = embedded ? null
                         : WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, streamName, mediaId, wemBytes, streamAfc);
                     if (needsUeEvent)
+                    {
                         WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, eventName, eventId, stream != null ? [stream] : [], durSec);
+                        if (createStopEvent && stopEventId != 0 && !string.IsNullOrWhiteSpace(stopEventName))
+                            WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, stopEventName, stopEventId, []);
+                    }
                 });
             }
 
@@ -1962,11 +2277,22 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                     if (embedded)
                         WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
 
-                    var (evItem, _, _) = WwiseBankOperations.CreateSoundEventChain(b, eventName, mediaId, streamType, inMemSize, busId);
+                    var (evItem, _, sndItem) = WwiseBankOperations.CreateSoundEventChain(b, eventName, mediaId, streamType, inMemSize, busId);
                     eventId = evItem.Item.Id;
+                    WwiseBankOperations.SetNodeVolumeAndLoop((Sound)sndItem.Item,
+                        volumeDb: Math.Abs(volumeDb) > 0.001f ? volumeDb : null,
+                        loopIndefinitely: loopIndefinitely ? true : null);
+
+                    if (createStopEvent && !string.IsNullOrWhiteSpace(stopEventName))
+                    {
+                        var (stopEv, _) = WwiseBankOperations.CreateEventForTarget(b, sndItem.Item.Id, ActionTypeValue.Stop, stopEventName);
+                        stopEventId = stopEv.Item.Id;
+                    }
                 }, packageChange);
                 if (!committed) return;
                 nameResolver.SetUserLabel(eventId, eventName);
+                if (stopEventId != 0 && !string.IsNullOrWhiteSpace(stopEventName))
+                    nameResolver.SetUserLabel(stopEventId, stopEventName);
                 focusId = eventId;
             }
 
@@ -1980,6 +2306,58 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         catch (Exception ex)
         {
             MessageBox.Show(this, $"Audio import failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async void ReplaceSelectedStream_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditCurrentBank || PackageStreamsListBox.SelectedItem is not WwiseStreamListEntry entry) return;
+
+        string existingAfc = entry.Export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+        var initialStorage = string.IsNullOrWhiteSpace(existingAfc)
+            ? WwiseImportStorageMode.PccStream
+            : WwiseImportStorageMode.AfcStream;
+
+        var dlg = new WwiseQuickImportDialog(existingAfc ?? editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
+            createEventMode: false, initialStorage: initialStorage,
+            dialogTitle: $"Replace WwiseStream '{entry.Name}'")
+        { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+        if (dlg.StorageMode == WwiseImportStorageMode.Embedded)
+        {
+            MessageBox.Show(this, "Choose either 'External AFC WwiseStream' or 'PCC-Stored WwiseStream' to replace a WwiseStream export.",
+                Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        string path = dlg.SelectedFilePath;
+        int sampleRate = dlg.SampleRate;
+        string afcName = dlg.StorageMode == WwiseImportStorageMode.AfcStream ? dlg.AfcName : null;
+
+        try
+        {
+            IsBusy = true;
+            BusyText = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                ? $"Loading replacement WEM for {entry.Name}…"
+                : $"Encoding {Path.GetFileName(path)} ({sampleRate} Hz) for {entry.Name}…";
+
+            byte[] wemBytes = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+                ? await File.ReadAllBytesAsync(path)
+                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), path, sampleRate);
+            wemBytes = WwisePackageSync.PrepareMedia(Pcc.Game, wemBytes);
+
+            WwisePackageSync.ReplaceWwiseStreamAudio(entry.Export, wemBytes, afcName);
+            RefreshAfterPackageExportsChanged();
+            StatusText = $"Replaced audio in WwiseStream #{entry.Export.UIndex} ({entry.Name}). Press Ctrl+S to save package.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to replace WwiseStream audio:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {

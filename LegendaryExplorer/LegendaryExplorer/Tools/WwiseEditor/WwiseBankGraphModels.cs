@@ -485,18 +485,23 @@ public sealed class WwiseBankListItem : NotifyPropertyChangedBase
     public int UIndex => Export.UIndex;
     public string Name => Export.ObjectName.Instanced;
     public string ParentPath => Export.ParentFullPath;
-    public string VersionTag { get; }
-    public bool IsReadOnly { get; }
+    public string VersionTag { get; private set; }
+    public bool IsReadOnly { get; private set; }
     public bool IsModified => Export.EntryHasPendingChanges;
 
     public WwiseBankListItem(ExportEntry export)
     {
         Export = export;
+        RefreshHeaderInfo();
+    }
+
+    private void RefreshHeaderInfo()
+    {
         try
         {
             // Fast header-only peek: reads raw bulk bytes and scans 8-byte chunk headers (BKHD/HIRC/DIDX)
             // without running full BinarySerializer deserialization on every bank in the package.
-            var bin = export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+            var bin = Export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
             byte[] raw = bin.BnkFile;
             if (raw == null || raw.Length < 16)
             {
@@ -505,7 +510,7 @@ public sealed class WwiseBankListItem : NotifyPropertyChangedBase
             }
             else if (TryPeekBankHeader(raw, out uint version, out int hircCount, out int wemCount))
             {
-                if (export.Game == MEGame.LE2 && version == 38)
+                if (Export.Game == MEGame.LE2 && version == 38)
                 {
                     VersionTag = "v38 · Read-Only";
                     IsReadOnly = true;
@@ -513,7 +518,7 @@ public sealed class WwiseBankListItem : NotifyPropertyChangedBase
                 else
                 {
                     VersionTag = $"v{version} · {hircCount} HIRC · {wemCount} WEM";
-                    IsReadOnly = !WwisePackageSync.IsSupportedGame(export.Game);
+                    IsReadOnly = !WwisePackageSync.IsSupportedGame(Export.Game);
                 }
             }
             else
@@ -574,7 +579,15 @@ public sealed class WwiseBankListItem : NotifyPropertyChangedBase
         return version != 0;
     }
 
-    public void RefreshModified() => OnPropertyChanged(nameof(IsModified));
+    public void RefreshModified()
+    {
+        RefreshHeaderInfo();
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ParentPath));
+        OnPropertyChanged(nameof(VersionTag));
+        OnPropertyChanged(nameof(IsReadOnly));
+        OnPropertyChanged(nameof(IsModified));
+    }
 }
 
 /// <summary>

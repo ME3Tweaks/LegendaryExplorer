@@ -64,16 +64,39 @@
         <Border x:Name="EventSection" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
                 BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="Event &amp; Routing" FontWeight="SemiBold" Margin="0,0,0,8" />
-                <TextBlock Text="Wwise Event name (hashed with FNV-1 for Event ID)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
-                <TextBox x:Name="EventNameBox" TextChanged="EventNameBox_TextChanged" Margin="0,0,0,4" />
-                <TextBlock x:Name="HashPreviewText" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,0,0,10" />
+                <TextBlock Text="Event, Playback &amp; Routing" FontWeight="SemiBold" Margin="0,0,0,8" />
+
+                <TextBlock Text="Play Event name (hashed with FNV-1 for Event ID)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                <TextBox x:Name="EventNameBox" TextChanged="EventNameBox_TextChanged" Margin="0,0,0,3" />
+                <TextBlock x:Name="HashPreviewText" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,0,0,8" />
+
+                <CheckBox x:Name="CreateStopEventCheckBox" IsChecked="False" Checked="CreateStopEvent_Changed" Unchecked="CreateStopEvent_Changed"
+                          Content="Also create Stop Event (recommended for music and looping audio)" Margin="0,0,0,6" />
+                <StackPanel x:Name="StopEventPanel" Visibility="Collapsed" Margin="18,0,0,8">
+                    <TextBox x:Name="StopEventNameBox" TextChanged="StopEventNameBox_TextChanged" Margin="0,0,0,3" />
+                    <TextBlock x:Name="StopHashPreviewText" Foreground="{StaticResource EditorMuted}" FontSize="11" />
+                </StackPanel>
+
+                <!-- Volume & Loop -->
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Volume offset (dB)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                        <TextBox x:Name="VolumeDbBox" Text="0" ToolTip="Voice volume offset in dB (e.g. -6 for background music)" />
+                    </StackPanel>
+                    <CheckBox x:Name="LoopCheckBox" Grid.Column="2" VerticalAlignment="Bottom" Margin="0,0,0,4"
+                              Content="Loop indefinitely" ToolTip="Adds an infinite Loop property (Loop = 0) on the Sound" />
+                </Grid>
 
                 <TextBlock Text="Output Audio Bus (optional override)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
                 <ComboBox x:Name="BusComboBox" DisplayMemberPath="Display" SelectedValuePath="Id" Margin="0,0,0,10" />
 
                 <CheckBox x:Name="CreateUeEventCheckBox" IsChecked="True"
-                          Content="Also create/update paired Unreal Engine WwiseEvent export in this package" />
+                          Content="Also create/update paired Unreal Engine WwiseEvent export(s) in this package" />
             </StackPanel>
         </Border>
 

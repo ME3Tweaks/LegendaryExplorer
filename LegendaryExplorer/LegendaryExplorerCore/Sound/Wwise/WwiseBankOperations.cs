@@ -26,6 +26,44 @@ public sealed record WwiseValidationIssue(
     uint? ObjectId = null,
     string FixAction = null);
 
+public sealed class WwiseBankReIdOptions
+{
+    /// <summary>New bank name (hashed via FNV-1 to become BKHD.SoundBankId). If null/empty, keeps existing bank ID.</summary>
+    public string NewBankName { get; init; }
+
+    /// <summary>Assign fresh unique IDs to all HIRC objects defined in this bank and remap all internal references.</summary>
+    public bool ReIdHircObjects { get; init; } = true;
+
+    /// <summary>Assign fresh unique IDs to embedded WEMs (DIDX/DATA) and remap referencing Sound/MusicTrack SourceIds.</summary>
+    public bool ReIdEmbeddedMedia { get; init; } = true;
+
+    /// <summary>Assign fresh unique IDs to external/prefetch streaming SourceIds referenced by this bank.</summary>
+    public bool ReIdStreamingSources { get; init; } = true;
+
+    /// <summary>Optional explicit new Event IDs keyed by old Event ID (e.g. FNV-1 hashes of renamed WwiseEvent exports).</summary>
+    public IReadOnlyDictionary<uint, uint> EventIdOverrides { get; init; }
+
+    /// <summary>Additional IDs already in use elsewhere in the package so newly generated IDs never collide.</summary>
+    public IEnumerable<uint> ExistingExternalIds { get; init; }
+}
+
+public sealed class WwiseBankReIdResult
+{
+    public uint OldBankId { get; init; }
+    public uint NewBankId { get; init; }
+    public Dictionary<uint, uint> HircIdMap { get; init; } = [];
+    public Dictionary<uint, uint> EmbeddedMediaIdMap { get; init; } = [];
+    public Dictionary<uint, uint> StreamSourceIdMap { get; init; } = [];
+}
+
+public sealed record WwiseDialogueLineResult(
+    HircItemContainer MaleEvent,
+    HircItemContainer FemaleEvent,
+    HircItemContainer MaleAction,
+    HircItemContainer FemaleAction,
+    HircItemContainer MaleSound,
+    HircItemContainer FemaleSound);
+
 /// <summary>
 /// Structural editing, cloning, media sync, and validation operations on a Wwiser WwiseBank.
 /// </summary>
@@ -378,14 +416,16 @@ public static class WwiseBankOperations
         return clones;
     }
 
-    private static void RemapReferences(HircItem item, Dictionary<uint, uint> map)
+    private static void RemapReferences(HircItem item, Dictionary<uint, uint> map, uint? oldBankId = null, uint? newBankId = null)
     {
         uint Map(uint id) => map.TryGetValue(id, out uint mapped) ? mapped : id;
 
         if (item is IHasNode hasNode)
         {
-            hasNode.NodeBaseParameters.DirectParentId = Map(hasNode.NodeBaseParameters.DirectParentId);
-            hasNode.NodeBaseParameters.OverrideBusId = Map(hasNode.NodeBaseParameters.OverrideBusId);
+            var nbp = hasNode.NodeBaseParameters;
+            nbp.DirectParentId = Map(nbp.DirectParentId);
+            nbp.OverrideBusId = Map(nbp.OverrideBusId);
+            RemapNodeParameters(nbp, map);
         }
 
         switch (item)
@@ -396,6 +436,8 @@ public static class WwiseBankOperations
                 break;
             case Action act:
                 act.TargetId = Map(act.TargetId);
+                if (oldBankId.HasValue && newBankId.HasValue && act.BankData != null && act.BankData.BankId == oldBankId.Value)
+                    act.BankData.BankId = newBankId.Value;
                 break;
             case ActorMixer am:
                 RemapList(am.Children.ChildrenValues, map);
@@ -430,6 +472,22 @@ public static class WwiseBankOperations
                 break;
             case Bus b:
                 b.OverrideBusId = Map(b.OverrideBusId);
+                b.IdDeviceShareset = Map(b.IdDeviceShareset);
+                if (b.AuxParams?.AuxId != null)
+                {
+                    for (int i = 0; i < b.AuxParams.AuxId.Length; i++)
+                        b.AuxParams.AuxId[i] = Map(b.AuxParams.AuxId[i]);
+                }
+                if (b.Ducks != null)
+                {
+                    foreach (var d in b.Ducks) d.BusId = Map(d.BusId);
+                }
+                if (b.FxParams != null)
+                {
+                    foreach (var fx in b.FxParams.FxChunks) fx.Id = Map(fx.Id);
+                    b.FxParams.FxId0 = Map(b.FxParams.FxId0);
+                }
+                RemapStateChunk(b.StateChunk, map);
                 break;
         }
 
@@ -441,6 +499,54 @@ public static class WwiseBankOperations
                 RemapList(rule.SrcIds, map);
                 RemapList(rule.DstIds, map);
                 rule.TransObject.SegmentId = Map(rule.TransObject.SegmentId);
+            }
+        }
+    }
+
+    private static void RemapNodeParameters(NodeBaseParameters nbp, Dictionary<uint, uint> map)
+    {
+        uint Map(uint id) => map.TryGetValue(id, out uint mapped) ? mapped : id;
+
+        if (nbp.FxParams?.FxChunks != null)
+        {
+            foreach (var fx in nbp.FxParams.FxChunks)
+                fx.Id = Map(fx.Id);
+        }
+
+        if (nbp.AuxParams?.AuxId != null)
+        {
+            for (int i = 0; i < nbp.AuxParams.AuxId.Length; i++)
+                nbp.AuxParams.AuxId[i] = Map(nbp.AuxParams.AuxId[i]);
+            nbp.AuxParams.ReflectionsAuxBus = Map(nbp.AuxParams.ReflectionsAuxBus);
+        }
+
+        if (nbp.InitialParams62 != null)
+        {
+            int count = Math.Min(nbp.InitialParams62.ParameterIds.Count, nbp.InitialParams62.ParameterValues.Count);
+            for (int i = 0; i < count; i++)
+            {
+                if (nbp.InitialParams62.ParameterIds[i].PropValue is PropId.AttenuationID or PropId.AttachedPluginFXID)
+                {
+                    uint cur = nbp.InitialParams62.ParameterValues[i].RawUInt;
+                    if (map.TryGetValue(cur, out uint mapped))
+                        nbp.InitialParams62.ParameterValues[i] = InitialParamsV62.ParameterValue.FromRawUInt(mapped);
+                }
+            }
+        }
+
+        RemapStateChunk(nbp.StateChunk, map);
+    }
+
+    private static void RemapStateChunk(ME3Tweaks.Wwiser.Model.State.StateChunk stateChunk, Dictionary<uint, uint> map)
+    {
+        if (stateChunk?.GroupChunks == null) return;
+        foreach (var gc in stateChunk.GroupChunks)
+        {
+            if (gc.StateGroup?.States == null) continue;
+            foreach (var st in gc.StateGroup.States)
+            {
+                if (map.TryGetValue(st.StateInstanceId, out uint mapped))
+                    st.StateInstanceId = mapped;
             }
         }
     }
@@ -569,6 +675,323 @@ public static class WwiseBankOperations
         var eventItem = WwiseBankFactory.CreateEvent(eventId, actionId);
         bank.HIRC.Items.Add(eventItem);
         return (eventItem, actionItem, soundItem);
+    }
+
+    /// <summary>
+    /// Creates an Action + Event targeting an existing Sound, Container, or Music node (e.g. a Play or Stop event).
+    /// If an Event with the hashed name already exists, appends the new Action to it.
+    /// </summary>
+    public static (HircItemContainer EventItem, HircItemContainer ActionItem) CreateEventForTarget(
+        ME3Tweaks.Wwiser.WwiseBank bank,
+        uint targetId,
+        ActionTypeValue actionType,
+        string eventName,
+        WwiseActionScope scope = WwiseActionScope.GameObject)
+    {
+        bank.HIRC ??= new HierarchyChunk { Items = [] };
+
+        uint eventId = string.IsNullOrWhiteSpace(eventName)
+            ? WwiseBankFactory.GenerateUniqueId(bank)
+            : WwiseHelper.GetId(eventName);
+
+        uint actionId = WwiseBankFactory.GenerateUniqueId(bank);
+        uint bankId = actionType is ActionTypeValue.Play or ActionTypeValue.PlayAndContinue ? bank.BKHD.SoundBankId : 0u;
+        var actionItem = WwiseBankFactory.CreateAction(actionId, actionType, targetId, scope, bankId);
+        bank.HIRC.Items.Add(actionItem);
+
+        var existingEvent = FindItem(bank, eventId);
+        if (existingEvent?.Item is Event ev)
+        {
+            ev.ActionIds.Add(actionId);
+            return (existingEvent, actionItem);
+        }
+
+        var eventItem = WwiseBankFactory.CreateEvent(eventId, actionId);
+        bank.HIRC.Items.Add(eventItem);
+        return (eventItem, actionItem);
+    }
+
+    /// <summary>
+    /// Sets or removes Volume (dB) and infinite Loop (PropId.Loop = 0) on a node's InitialParamsV62.
+    /// </summary>
+    public static void SetNodeVolumeAndLoop(IHasNode node, float? volumeDb = null, bool? loopIndefinitely = null)
+    {
+        if (node?.NodeBaseParameters?.InitialParams62 == null) return;
+        var ip = node.NodeBaseParameters.InitialParams62;
+
+        if (volumeDb.HasValue)
+        {
+            SetOrRemoveParam(ip, PropId.Volume,
+                Math.Abs(volumeDb.Value) > 0.001f ? InitialParamsV62.ParameterValue.FromRawFloat(volumeDb.Value) : null);
+        }
+
+        if (loopIndefinitely.HasValue)
+        {
+            SetOrRemoveParam(ip, PropId.Loop,
+                loopIndefinitely.Value ? InitialParamsV62.ParameterValue.FromRawUInt(0u) : null);
+        }
+    }
+
+    public static bool IsLoopingIndefinitely(IHasNode node)
+    {
+        var ip = node?.NodeBaseParameters?.InitialParams62;
+        if (ip == null) return false;
+        int count = Math.Min(ip.ParameterIds.Count, ip.ParameterValues.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (ip.ParameterIds[i].PropValue == PropId.Loop)
+                return ip.ParameterValues[i].RawUInt == 0;
+        }
+        return false;
+    }
+
+    private static void SetOrRemoveParam(InitialParamsV62 ip, PropId propId, InitialParamsV62.ParameterValue value)
+    {
+        int count = Math.Min(ip.ParameterIds.Count, ip.ParameterValues.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (ip.ParameterIds[i].PropValue == propId)
+            {
+                if (value == null)
+                {
+                    ip.ParameterIds.RemoveAt(i);
+                    ip.ParameterValues.RemoveAt(i);
+                }
+                else
+                {
+                    ip.ParameterValues[i] = value;
+                }
+                return;
+            }
+        }
+
+        if (value != null)
+            ip.AddParameter(propId, value);
+    }
+
+    /// <summary>
+    /// Adds a complete LE2/LE3 conversation dialogue line pair (VO_&lt;tlk&gt;_m_Play and VO_&lt;tlk&gt;_f_Play)
+    /// directly into the bank. When <paramref name="templateSoundId"/> points to an existing Sound in the bank,
+    /// the new Sound(s) are cloned from it so Actor-Mixer parenting, output bus, volume, RTPCs, and FX
+    /// (such as helmet or holocomm filters) are inherited automatically.
+    /// </summary>
+    public static WwiseDialogueLineResult AddDialogueLinePair(
+        ME3Tweaks.Wwiser.WwiseBank bank,
+        int tlkStringRef,
+        uint maleSourceId,
+        uint femaleSourceId = 0,
+        uint templateSoundId = 0,
+        uint overrideBusId = 0,
+        uint parentId = 0,
+        float volumeDb = 0f)
+    {
+        if (tlkStringRef <= 0)
+            throw new ArgumentOutOfRangeException(nameof(tlkStringRef), "TLK StringRef must be a positive integer.");
+
+        bank.HIRC ??= new HierarchyChunk { Items = [] };
+        uint version = bank.BKHD.BankGeneratorVersion;
+        bool useFeedback = bank.BKHD.FeedbackInBank;
+        var templateContainer = templateSoundId != 0 ? FindItem(bank, templateSoundId) : null;
+        if (templateContainer?.Item is not WwiserSound) templateContainer = null;
+
+        HircItemContainer CreateDialogueSound(uint sourceId)
+        {
+            uint sid = WwiseBankFactory.GenerateUniqueId(bank);
+            HircItemContainer sndContainer;
+            if (templateContainer != null)
+            {
+                sndContainer = WwiseBankFactory.DeepCloneHircItem(templateContainer, version, useFeedback);
+                var snd = (WwiserSound)sndContainer.Item;
+                snd.Id = sid;
+                snd.BankSourceData.StreamType.Value = StreamType.StreamTypeInner.Streaming;
+                snd.BankSourceData.MediaInformation.SourceId = sourceId;
+                snd.BankSourceData.MediaInformation.InMemoryMediaSize = 0;
+                if (overrideBusId != 0) snd.NodeBaseParameters.OverrideBusId = overrideBusId;
+                if (parentId != 0) snd.NodeBaseParameters.DirectParentId = parentId;
+                if (Math.Abs(volumeDb) > 0.001f) SetNodeVolumeAndLoop(snd, volumeDb: volumeDb);
+            }
+            else
+            {
+                sndContainer = WwiseBankFactory.CreateSound(sid, sourceId, StreamType.StreamTypeInner.Streaming, 0, parentId, overrideBusId);
+                if (Math.Abs(volumeDb) > 0.001f) SetNodeVolumeAndLoop((WwiserSound)sndContainer.Item, volumeDb: volumeDb);
+            }
+
+            bank.HIRC.Items.Add(sndContainer);
+            uint effectiveParent = ((WwiserSound)sndContainer.Item).NodeBaseParameters.DirectParentId;
+            if (effectiveParent != 0)
+                AddChildToContainer(FindItem(bank, effectiveParent)?.Item, sid);
+            return sndContainer;
+        }
+
+        bool hasSeparateFemale = femaleSourceId != 0 && femaleSourceId != maleSourceId;
+        var maleSound = CreateDialogueSound(maleSourceId);
+        var femaleSound = hasSeparateFemale ? CreateDialogueSound(femaleSourceId) : maleSound;
+
+        string maleEventName = $"VO_{tlkStringRef}_m_Play";
+        string femaleEventName = $"VO_{tlkStringRef}_f_Play";
+
+        var (maleEv, maleAct) = CreateEventForTarget(bank, maleSound.Item.Id, ActionTypeValue.Play, maleEventName);
+        var (femaleEv, femaleAct) = CreateEventForTarget(bank, femaleSound.Item.Id, ActionTypeValue.Play, femaleEventName);
+
+        return new WwiseDialogueLineResult(maleEv, femaleEv, maleAct, femaleAct, maleSound, hasSeparateFemale ? femaleSound : null);
+    }
+
+    /// <summary>
+    /// Fully renames and re-IDs a WwiseBank so a cloned vanilla bank can be safely reused without colliding
+    /// with any vanilla Bank ID, HIRC IDs, embedded WEM IDs, or streaming Source IDs, while preserving all
+    /// external references (such as Init.bnk Audio Buses, RTPC GameParameters, and Switch/State groups).
+    /// </summary>
+    public static WwiseBankReIdResult ReIdBank(ME3Tweaks.Wwiser.WwiseBank bank, WwiseBankReIdOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(bank);
+        options ??= new WwiseBankReIdOptions();
+
+        uint oldBankId = bank.BKHD.SoundBankId;
+        uint newBankId = !string.IsNullOrWhiteSpace(options.NewBankName)
+            ? WwiseHelper.GetId(options.NewBankName.Trim())
+            : oldBankId;
+
+        var usedIds = new HashSet<uint>();
+        if (options.ExistingExternalIds != null)
+            foreach (uint id in options.ExistingExternalIds) usedIds.Add(id);
+        usedIds.Add(oldBankId);
+        usedIds.Add(newBankId);
+        if (bank.HIRC?.Items != null)
+            foreach (var item in bank.HIRC.Items) usedIds.Add(item.Item.Id);
+        foreach (var emb in bank.EmbeddedFiles) usedIds.Add(emb.Id);
+        if (bank.HIRC?.Items != null)
+            foreach (var item in bank.HIRC.Items)
+                foreach (var src in GetMediaSources(item.Item))
+                    if (src.MediaInformation.SourceId != 0) usedIds.Add(src.MediaInformation.SourceId);
+
+        if (options.EventIdOverrides != null)
+            foreach (uint ov in options.EventIdOverrides.Values) usedIds.Add(ov);
+
+        var hircIdMap = new Dictionary<uint, uint>();
+        if (options.ReIdHircObjects && bank.HIRC?.Items != null)
+        {
+            foreach (var container in bank.HIRC.Items)
+            {
+                uint oldId = container.Item.Id;
+                if (hircIdMap.ContainsKey(oldId)) continue;
+                if (container.Item is Event && options.EventIdOverrides != null &&
+                    options.EventIdOverrides.TryGetValue(oldId, out uint explicitNewId) && explicitNewId != 0)
+                {
+                    hircIdMap[oldId] = explicitNewId;
+                }
+                else
+                {
+                    hircIdMap[oldId] = WwiseBankFactory.GenerateUniqueId(usedIds);
+                }
+            }
+        }
+
+        var embeddedMap = new Dictionary<uint, uint>();
+        var embeddedIdSet = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
+        if (options.ReIdEmbeddedMedia)
+        {
+            foreach (var file in bank.EmbeddedFiles)
+            {
+                if (embeddedMap.ContainsKey(file.Id)) continue;
+                embeddedMap[file.Id] = WwiseBankFactory.GenerateUniqueId(usedIds);
+            }
+        }
+
+        var streamMap = new Dictionary<uint, uint>();
+        if (options.ReIdStreamingSources && bank.HIRC?.Items != null)
+        {
+            foreach (var container in bank.HIRC.Items)
+            {
+                foreach (var src in GetMediaSources(container.Item))
+                {
+                    uint sid = src.MediaInformation.SourceId;
+                    if (sid == 0 || streamMap.ContainsKey(sid)) continue;
+                    if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk) continue;
+                    // Prefetch streaming shares its SourceId with an embedded prefetch WEM: reuse the same new ID!
+                    if (embeddedMap.TryGetValue(sid, out uint mappedPrefetch))
+                    {
+                        streamMap[sid] = mappedPrefetch;
+                    }
+                    else if (!embeddedIdSet.Contains(sid))
+                    {
+                        streamMap[sid] = WwiseBankFactory.GenerateUniqueId(usedIds);
+                    }
+                }
+            }
+        }
+
+        // Apply bank header & STID rename
+        bank.BKHD.SoundBankId = newBankId;
+        if (!string.IsNullOrWhiteSpace(options.NewBankName) && bank.STID?.BankIdToFilename != null)
+        {
+            string cleanName = options.NewBankName.Trim();
+            foreach (var entry in bank.STID.BankIdToFilename)
+            {
+                if (entry.BankId == oldBankId)
+                {
+                    entry.BankId = newBankId;
+                    entry.FileName = cleanName;
+                    entry.StringLength = (byte)Math.Min(byte.MaxValue, cleanName.Length);
+                }
+            }
+        }
+
+        // Apply embedded media ID remapping
+        foreach (var file in bank.EmbeddedFiles)
+        {
+            if (embeddedMap.TryGetValue(file.Id, out uint newMid))
+                file.Id = newMid;
+        }
+
+        // Apply HIRC item IDs, internal references, and media source IDs
+        if (bank.HIRC?.Items != null)
+        {
+            foreach (var container in bank.HIRC.Items)
+            {
+                if (hircIdMap.TryGetValue(container.Item.Id, out uint newHircId))
+                    container.Item.Id = newHircId;
+
+                RemapReferences(container.Item, hircIdMap, oldBankId, newBankId);
+
+                foreach (var src in GetMediaSources(container.Item))
+                {
+                    uint sid = src.MediaInformation.SourceId;
+                    if (sid == 0) continue;
+                    if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk)
+                    {
+                        if (embeddedMap.TryGetValue(sid, out uint newMid))
+                            src.MediaInformation.SourceId = newMid;
+                    }
+                    else
+                    {
+                        if (streamMap.TryGetValue(sid, out uint newSid))
+                            src.MediaInformation.SourceId = newSid;
+                        else if (embeddedMap.TryGetValue(sid, out uint newMid))
+                            src.MediaInformation.SourceId = newMid;
+                    }
+                }
+
+                if (container.Item is MusicTrack mt)
+                {
+                    foreach (var clip in mt.Playlist)
+                    {
+                        if (streamMap.TryGetValue(clip.SourceId, out uint newSid))
+                            clip.SourceId = newSid;
+                        else if (embeddedMap.TryGetValue(clip.SourceId, out uint newMid))
+                            clip.SourceId = newMid;
+                    }
+                }
+            }
+        }
+
+        return new WwiseBankReIdResult
+        {
+            OldBankId = oldBankId,
+            NewBankId = newBankId,
+            HircIdMap = hircIdMap,
+            EmbeddedMediaIdMap = embeddedMap,
+            StreamSourceIdMap = streamMap
+        };
     }
 
     /// <summary>

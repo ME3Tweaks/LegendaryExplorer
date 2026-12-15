@@ -154,7 +154,8 @@ public static class WwisePackageSync
         string eventName,
         uint eventId,
         IEnumerable<ExportEntry> linkedStreams = null,
-        float? durationSeconds = null)
+        float? durationSeconds = null,
+        bool? isLocalised = null)
     {
         if (!IsSupportedGame(package.Game))
             throw new NotSupportedException($"WwiseEvent creation is only supported for LE2/LE3 (got {package.Game}).");
@@ -170,12 +171,12 @@ public static class WwisePackageSync
                           ?? FindWwiseEventExports(package, eventId).FirstOrDefault()
                           ?? ExportCreator.CreateExport(package, eventName, "WwiseEvent", parent, indexed: false);
 
-        WriteWwiseEventExport(eventExport, bankExport, eventId, linkedStreams, durationSeconds);
+        WriteWwiseEventExport(eventExport, bankExport, eventId, linkedStreams, durationSeconds, isLocalised);
         return eventExport;
     }
 
     private static void WriteWwiseEventExport(ExportEntry eventExport, ExportEntry bankExport, uint eventId,
-        IEnumerable<ExportEntry> linkedStreams, float? durationSeconds)
+        IEnumerable<ExportEntry> linkedStreams, float? durationSeconds, bool? isLocalised = null)
     {
         var package = eventExport.FileRef;
         var streamList = (linkedStreams ?? []).Where(e => e != null).Distinct().ToList();
@@ -213,7 +214,28 @@ public static class WwisePackageSync
             props.AddOrReplaceProp(references);
         }
 
+        if (isLocalised.HasValue)
+        {
+            props.AddOrReplaceProp(new BoolProperty(isLocalised.Value, "IsLocalised"));
+        }
+
         eventExport.WritePropertiesAndBinary(props, bin);
+    }
+
+    /// <summary>
+    /// Returns the preferred parent package for localized dialogue WwiseStreams under <paramref name="bankExport"/>:
+    /// uses an existing "&lt;BankParent&gt;.Int" sub-package in LE3 conversation files, otherwise falls back to <paramref name="bankExport"/>'s parent.
+    /// </summary>
+    public static IEntry FindDialogueStreamParent(IMEPackage package, ExportEntry bankExport)
+    {
+        var parent = bankExport?.Parent;
+        if (package != null && parent != null && package.Game.IsGame3())
+        {
+            var intPkg = package.FindExport($"{parent.InstancedFullPath}.Int");
+            if (intPkg != null && intPkg.ClassName == "Package")
+                return intPkg;
+        }
+        return parent;
     }
 
     /// <summary>
@@ -225,7 +247,8 @@ public static class WwisePackageSync
         string streamName,
         uint sourceId,
         byte[] encodedWem,
-        string afcName = null)
+        string afcName = null,
+        IEntry parentOverride = null)
     {
         if (!IsSupportedGame(package.Game))
             throw new NotSupportedException($"WwiseStream creation is only supported for LE2/LE3 (got {package.Game}).");
@@ -247,41 +270,15 @@ public static class WwisePackageSync
 
         string afcPath = null;
         int offset = 0;
+        if (package.Game == MEGame.LE2 && bankExport != null)
+            props.AddOrReplaceProp(new NameProperty(bankExport.ObjectName.Instanced, "BankName"));
+
         if (!string.IsNullOrWhiteSpace(afcName))
         {
-            if (string.IsNullOrEmpty(package.FilePath))
-                throw new InvalidOperationException("Save the package to disk before writing streams to an AFC beside it.");
-            string cleanAfcName = Path.GetFileName(afcName.Trim());
-            if (cleanAfcName.EndsWith(".afc", StringComparison.OrdinalIgnoreCase))
-                cleanAfcName = cleanAfcName[..^4];
-            if (string.IsNullOrWhiteSpace(cleanAfcName))
-                throw new ArgumentException("Invalid AFC name.", nameof(afcName));
-            string afcDir = Path.IsPathRooted(afcName)
-                ? Path.GetDirectoryName(afcName)
-                : Path.GetDirectoryName(Path.GetFullPath(package.FilePath));
-            afcPath = Path.Combine(afcDir, cleanAfcName + ".afc");
-
-            if (!File.Exists(afcPath))
-            {
-                // A new AFC named like an existing one would hide that AFC's recordings from every stream that
-                // still points into it, so start from a full copy, as WwiseAudio.ReplaceStream does.
-                string shared = WwiseStream.FindAfc(package, cleanAfcName);
-                if (!string.IsNullOrEmpty(shared))
-                    WwiseAudio.CopySharedAfc(shared, afcPath, media.Length);
-            }
-
-            using (var fs = new FileStream(afcPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read))
-            {
-                if (fs.Length + media.Length > int.MaxValue)
-                    throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
-                offset = (int)fs.Length;
-                fs.Position = offset;
-                fs.Write(media);
-                fs.Flush();
-            }
+            (afcPath, string cleanAfcName, offset) = AppendMediaToAfc(package, afcName, media);
 
             props.AddOrReplaceProp(new NameProperty(cleanAfcName, "Filename"));
-            if (package.Game == MEGame.LE2)
+            if (package.Game == MEGame.LE2 && bankExport == null)
                 props.AddOrReplaceProp(new NameProperty(cleanAfcName, "BankName"));
 
             ws.Filename = cleanAfcName;
@@ -301,18 +298,249 @@ public static class WwisePackageSync
 
         try
         {
-            var streamExport = ExportCreator.CreateExport(package, safeName, "WwiseStream", bankExport?.Parent, indexed: true);
+            var streamExport = ExportCreator.CreateExport(package, safeName, "WwiseStream", parentOverride ?? bankExport?.Parent, indexed: true);
             streamExport.WritePropertiesAndBinary(props, ws);
             return streamExport;
         }
         catch
         {
-            if (afcPath != null)
-            {
-                using var fs = new FileStream(afcPath, FileMode.Open, FileAccess.Write, FileShare.Read);
-                fs.SetLength(offset);
-            }
+            TruncateAfcRollback(afcPath, offset);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the audio payload of an existing WwiseStream export in place (preserving its SourceId),
+    /// storing the replacement either in an external AFC beside the package or embedded inside the PCC.
+    /// </summary>
+    public static void ReplaceWwiseStreamAudio(ExportEntry streamExport, byte[] encodedWem, string afcName = null)
+    {
+        ArgumentNullException.ThrowIfNull(streamExport);
+        var package = streamExport.FileRef;
+        if (!IsSupportedGame(package.Game))
+            throw new NotSupportedException($"Replacing WwiseStream audio is only supported for LE2/LE3 (got {package.Game}).");
+
+        byte[] media = PrepareMedia(package.Game, encodedWem);
+        var props = streamExport.GetProperties();
+        var ws = streamExport.GetBinaryData<WwiseStream>();
+
+        string afcPath = null;
+        int offset = 0;
+        if (!string.IsNullOrWhiteSpace(afcName))
+        {
+            (afcPath, string cleanAfcName, offset) = AppendMediaToAfc(package, afcName, media);
+            props.AddOrReplaceProp(new NameProperty(cleanAfcName, "Filename"));
+            ws.Filename = cleanAfcName;
+            ws.BulkDataFlags = 0x1;
+            ws.DataOffset = offset;
+            ws.DataSize = media.Length;
+            ws.EmbeddedData = null;
+        }
+        else
+        {
+            props.RemoveNamedProperty("Filename");
+            ws.Filename = null;
+            ws.BulkDataFlags = 0x0;
+            ws.EmbeddedData = media;
+            ws.DataSize = media.Length;
+            ws.DataOffset = 0;
+        }
+
+        try
+        {
+            streamExport.WritePropertiesAndBinary(props, ws);
+        }
+        catch
+        {
+            TruncateAfcRollback(afcPath, offset);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Applies a <see cref="WwiseBankReIdResult"/> to the package's WwiseBank, paired WwiseEvent exports,
+    /// and paired WwiseStream exports so all Unreal Engine exports stay 100% synchronized with the re-ID'd bank.
+    /// </summary>
+    public static (int EventsUpdated, int StreamsUpdated) ApplyBankReIdToPackage(
+        IMEPackage package,
+        ExportEntry bankExport,
+        ME3Tweaks.Wwiser.WwiseBank reIdedBank,
+        WwiseBankReIdResult reIdResult,
+        string newBankName = null,
+        IReadOnlyDictionary<uint, string> renamedEventNamesByOldId = null,
+        IReadOnlyDictionary<uint, string> renamedStreamNamesByOldId = null)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(bankExport);
+        ArgumentNullException.ThrowIfNull(reIdResult);
+
+        // 1. Rename bank export & update its Id property if requested
+        if (!string.IsNullOrWhiteSpace(newBankName))
+        {
+            string cleanBankName = newBankName.Trim();
+            if (!bankExport.ObjectName.Instanced.Equals(cleanBankName, StringComparison.Ordinal))
+                bankExport.ObjectName = new NameReference(cleanBankName);
+        }
+        if (bankExport.GetProperty<IntProperty>("Id") != null)
+        {
+            bankExport.WriteProperty(new IntProperty(unchecked((int)reIdResult.NewBankId), "Id"));
+        }
+
+        // 2. Update paired WwiseStream exports (Id property + binary Id + LE2 BankName + optional rename)
+        int streamsUpdated = 0;
+        var streamByNewId = new Dictionary<uint, ExportEntry>();
+        foreach (var exp in package.Exports)
+        {
+            if (exp.ClassName != "WwiseStream" || exp.IsDefaultObject) continue;
+            uint oldId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+            if (oldId == 0) continue;
+
+            if (reIdResult.StreamSourceIdMap.TryGetValue(oldId, out uint newId))
+            {
+                var props = exp.GetProperties();
+                props.AddOrReplaceProp(new IntProperty(unchecked((int)newId), "Id"));
+                if (package.Game == MEGame.LE2 && !string.IsNullOrWhiteSpace(newBankName) && props.ContainsNamedProp("BankName"))
+                {
+                    props.AddOrReplaceProp(new NameProperty(newBankName.Trim(), "BankName"));
+                }
+                var ws = exp.GetBinaryData<WwiseStream>();
+                ws.Id = unchecked((int)newId);
+                exp.WritePropertiesAndBinary(props, ws);
+
+                if (renamedStreamNamesByOldId != null &&
+                    renamedStreamNamesByOldId.TryGetValue(oldId, out string newStreamName) &&
+                    !string.IsNullOrWhiteSpace(newStreamName))
+                {
+                    exp.ObjectName = new NameReference(newStreamName.Trim());
+                }
+
+                streamByNewId.TryAdd(newId, exp);
+                streamsUpdated++;
+            }
+            else
+            {
+                streamByNewId.TryAdd(oldId, exp);
+            }
+        }
+
+        // 3. Update paired WwiseEvent exports (Id property + binary WwiseEventID + Relationships/Links + optional rename)
+        int eventsUpdated = 0;
+        var oldEventIdsInBank = new HashSet<uint>(reIdResult.HircIdMap.Keys);
+        foreach (var exp in package.Exports)
+        {
+            if (exp.ClassName != "WwiseEvent" || exp.IsDefaultObject) continue;
+
+            uint matchedOldId = 0;
+            uint propId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+            if (propId != 0 && oldEventIdsInBank.Contains(propId))
+            {
+                matchedOldId = propId;
+            }
+            else
+            {
+                uint nameHash = WwiseHelper.GetId(exp.ObjectName.Instanced);
+                if (nameHash != 0 && oldEventIdsInBank.Contains(nameHash))
+                {
+                    matchedOldId = nameHash;
+                }
+                else if (package.Game.IsGame2())
+                {
+                    try
+                    {
+                        uint binId = exp.GetBinaryData<WwiseEvent>().WwiseEventID;
+                        if (binId != 0 && oldEventIdsInBank.Contains(binId))
+                            matchedOldId = binId;
+                    }
+                    catch { /* ignore malformed */ }
+                }
+            }
+
+            if (matchedOldId == 0 || !reIdResult.HircIdMap.TryGetValue(matchedOldId, out uint newEventId))
+                continue;
+
+            // Only touch WwiseEvents linked to this bank (or with no bank link yet) so unrelated banks aren't affected
+            var existingBankRef = GetLinkedBankExport(exp);
+            if (existingBankRef != null && existingBankRef != bankExport)
+                continue;
+
+            if (renamedEventNamesByOldId != null &&
+                renamedEventNamesByOldId.TryGetValue(matchedOldId, out string newEvName) &&
+                !string.IsNullOrWhiteSpace(newEvName))
+            {
+                exp.ObjectName = new NameReference(newEvName.Trim());
+            }
+
+            var streamIds = reIdedBank != null ? CollectReachableStreamIds(reIdedBank, newEventId) : [];
+            var linkedStreams = streamIds.Where(streamByNewId.ContainsKey).Select(id => streamByNewId[id]).ToList();
+            float? dur = reIdedBank != null ? EstimateEventDurationSeconds(reIdedBank, newEventId, streamByNewId) : null;
+            WriteWwiseEventExport(exp, bankExport, newEventId, linkedStreams, dur);
+            eventsUpdated++;
+        }
+
+        return (eventsUpdated, streamsUpdated);
+    }
+
+    private static ExportEntry GetLinkedBankExport(ExportEntry eventExport)
+    {
+        var pkg = eventExport.FileRef;
+        if (pkg.Game.IsGame3())
+        {
+            var rel = eventExport.GetProperty<StructProperty>("Relationships");
+            var bankProp = rel?.GetProp<ObjectProperty>("Bank");
+            return bankProp != null && bankProp.Value > 0 ? pkg.GetUExport(bankProp.Value) : null;
+        }
+        else if (pkg.Game.IsGame2())
+        {
+            var refs = eventExport.GetProperty<ArrayProperty<StructProperty>>("References");
+            var firstRel = refs?.FirstOrDefault()?.GetProp<StructProperty>("Relationships");
+            var bankProp = firstRel?.GetProp<ObjectProperty>("Bank");
+            return bankProp != null && bankProp.Value > 0 ? pkg.GetUExport(bankProp.Value) : null;
+        }
+        return null;
+    }
+
+    private static (string AfcPath, string CleanAfcName, int Offset) AppendMediaToAfc(IMEPackage package, string afcName, byte[] media)
+    {
+        if (string.IsNullOrEmpty(package.FilePath))
+            throw new InvalidOperationException("Save the package to disk before writing streams to an AFC beside it.");
+        string cleanAfcName = Path.GetFileName(afcName.Trim());
+        if (cleanAfcName.EndsWith(".afc", StringComparison.OrdinalIgnoreCase))
+            cleanAfcName = cleanAfcName[..^4];
+        if (string.IsNullOrWhiteSpace(cleanAfcName))
+            throw new ArgumentException("Invalid AFC name.", nameof(afcName));
+        string afcDir = Path.IsPathRooted(afcName)
+            ? Path.GetDirectoryName(afcName)
+            : Path.GetDirectoryName(Path.GetFullPath(package.FilePath));
+        string afcPath = Path.Combine(afcDir, cleanAfcName + ".afc");
+
+        if (!File.Exists(afcPath))
+        {
+            // A new AFC named like an existing one would hide that AFC's recordings from every stream that
+            // still points into it, so start from a full copy, as WwiseAudio.ReplaceStream does.
+            string shared = WwiseStream.FindAfc(package, cleanAfcName);
+            if (!string.IsNullOrEmpty(shared))
+                WwiseAudio.CopySharedAfc(shared, afcPath, media.Length);
+        }
+
+        int offset;
+        using (var fs = new FileStream(afcPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read))
+        {
+            if (fs.Length + media.Length > int.MaxValue)
+                throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
+            offset = (int)fs.Length;
+            fs.Position = offset;
+            fs.Write(media);
+            fs.Flush();
+        }
+        return (afcPath, cleanAfcName, offset);
+    }
+
+    private static void TruncateAfcRollback(string afcPath, int offset)
+    {
+        if (afcPath != null && File.Exists(afcPath))
+        {
+            using var fs = new FileStream(afcPath, FileMode.Open, FileAccess.Write, FileShare.Read);
+            fs.SetLength(offset);
         }
     }
 

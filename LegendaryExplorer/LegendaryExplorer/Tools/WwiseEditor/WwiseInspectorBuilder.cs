@@ -45,6 +45,7 @@ public interface IWwiseInspectorHost
     void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1);
     void CreateOrSyncUeEvent(uint eventId, string suggestedName);
     void CreateActionForEvent(uint eventId);
+    void CreateEventForNode(uint targetId, ActionTypeValue actionType);
     void CloneHirc(uint hircId, bool deepSubtree);
     void DeleteHirc(uint hircId);
     void SetUserLabel(uint id, string label);
@@ -216,6 +217,13 @@ public static class WwiseInspectorBuilder
 
         if (!ro)
         {
+            if (container.Item is IHasNode)
+            {
+                btnBar.Children.Add(MakeActionButton("+ Play Event", EFontAwesomeIcon.Solid_Bolt, true,
+                    () => host.CreateEventForNode(id, ActionTypeValue.Play)));
+                btnBar.Children.Add(MakeActionButton("+ Stop Event", EFontAwesomeIcon.Solid_StopCircle, true,
+                    () => host.CreateEventForNode(id, ActionTypeValue.Stop)));
+            }
             btnBar.Children.Add(MakeActionButton("Clone", EFontAwesomeIcon.Solid_Clone, true, () => host.CloneHirc(id, false)));
             if (container.Item is Event or Action || WwiseBankOperations.CanHaveChildren(container.Item))
                 btnBar.Children.Add(MakeActionButton("Clone Subtree", EFontAwesomeIcon.Solid_Sitemap, true, () => host.CloneHirc(id, true)));
@@ -645,11 +653,19 @@ public static class WwiseInspectorBuilder
     private static void BuildSoundInspector(StackPanel root, IWwiseInspectorHost host, Sound snd, bool ro)
     {
         uint sndId = snd.Id;
-        root.Children.Add(BuildMediaSourceCard(host, "Audio Source", snd.BankSourceData, sndId, -1, ro,
+        var mediaCard = BuildMediaSourceCard(host, "Audio Source", snd.BankSourceData, sndId, -1, ro,
             (desc, mutate) => host.CommitEdit(desc, b =>
             {
                 if (WwiseBankOperations.FindItem(b, sndId)?.Item is Sound s) mutate(s.BankSourceData);
+            }));
+        var mediaPanel = (StackPanel)mediaCard.Child;
+        mediaPanel.Children.Add(MakeCheckRow("Loop Indefinitely (Loop = 0)", WwiseBankOperations.IsLoopingIndefinitely(snd), !ro, val =>
+            host.CommitEdit(val ? "Enable Infinite Loop" : "Disable Infinite Loop", b =>
+            {
+                if (WwiseBankOperations.FindItem(b, sndId)?.Item is Sound s)
+                    WwiseBankOperations.SetNodeVolumeAndLoop(s, loopIndefinitely: val);
             })));
+        root.Children.Add(mediaCard);
 
         BuildNodeBaseParametersSections(root, host, sndId, snd.NodeBaseParameters, ro);
     }

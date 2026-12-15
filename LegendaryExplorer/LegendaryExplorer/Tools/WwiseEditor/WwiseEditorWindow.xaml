@@ -128,8 +128,12 @@
 
                 <MenuItem Header="_Bank" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                     <MenuItem Header="New WwiseBank in Package…" Click="NewBank_Click" />
+                    <MenuItem Header="Rename / Re-ID Bank for Safe Reuse…" Click="ReIdBank_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
                     <MenuItem Header="Import WAV as New Sound Event…" Click="QuickImportSoundEvent_Click"
+                              IsEnabled="{Binding CanEditCurrentBank}" />
+                    <MenuItem Header="Add Conversation Dialogue Line (M/F)…" Click="AddDialogueLine_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <MenuItem Header="Import WAV as Embedded WEM…" Click="ImportEmbeddedWem_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
@@ -541,8 +545,13 @@
 
                                     <DockPanel Grid.Row="2">
                                         <DockPanel DockPanel.Dock="Top" Margin="0,2,0,4">
-                                            <Button DockPanel.Dock="Right" Content="+ Stream" Click="ImportStreamWav_Click"
-                                                    IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="+ Stream" Click="ImportStreamWav_Click"
+                                                        IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
+                                                <Button Content="Replace" Click="ReplaceSelectedStream_Click"
+                                                        IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11"
+                                                        ToolTip="Replace the selected WwiseStream's audio from a WAV or WEM file" />
+                                            </StackPanel>
                                             <TextBlock Text="Package WwiseStreams" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ListBox x:Name="PackageStreamsListBox" ItemsSource="{Binding PackageStreams}"
@@ -674,6 +683,11 @@
                                                     <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
                                                         <MenuItem Header="Play Audio" Command="{Binding Tag.PlayNodeCommand}" CommandParameter="{Binding DataContext}"
                                                                   Visibility="{Binding DataContext.CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                        <MenuItem Header="Create Play Event…" Command="{Binding Tag.CreatePlayEventNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                        <MenuItem Header="Create Stop Event…" Command="{Binding Tag.CreateStopEventNodeCommand}" CommandParameter="{Binding DataContext}"
+                                                                  IsEnabled="{Binding Tag.CanEditCurrentBank}" />
+                                                        <Separator />
                                                         <MenuItem Header="Clone" Command="{Binding Tag.CloneNodeCommand}" CommandParameter="{Binding DataContext}"
                                                                   IsEnabled="{Binding Tag.CanEditCurrentBank}" />
                                                         <MenuItem Header="Clone Subtree" Command="{Binding Tag.CloneSubtreeNodeCommand}" CommandParameter="{Binding DataContext}"

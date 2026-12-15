@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -21,6 +22,8 @@ public sealed record WwiseBusOption(uint Id, string Display);
 public partial class WwiseQuickImportDialog : Window
 {
     private readonly bool createEventMode;
+    private bool stopEventNameManuallyEdited;
+    private bool updatingStopEventName;
 
     public string SelectedFilePath => FilePathBox.Text;
     public WwiseImportStorageMode StorageMode => ((ComboBoxItem)StorageModeBox.SelectedItem)?.Tag as string switch
@@ -32,6 +35,10 @@ public partial class WwiseQuickImportDialog : Window
     public int SampleRate => int.TryParse(((ComboBoxItem)SampleRateBox.SelectedItem)?.Tag as string, out int sr) ? sr : 48000;
     public string AfcName => AfcNameBox.Text?.Trim();
     public string EventName => EventNameBox.Text?.Trim();
+    public bool CreateStopEvent => CreateStopEventCheckBox.IsChecked == true;
+    public string StopEventName => StopEventNameBox.Text?.Trim();
+    public float VolumeDb => float.TryParse(VolumeDbBox.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : 0f;
+    public bool LoopIndefinitely => LoopCheckBox.IsChecked == true;
     public uint SelectedBusId => BusComboBox.SelectedValue is uint id ? id : 0;
     public bool CreateUeEventExport => CreateUeEventCheckBox.IsChecked == true;
 
@@ -104,7 +111,46 @@ public partial class WwiseQuickImportDialog : Window
         AfcPanel.Visibility = StorageMode == WwiseImportStorageMode.AfcStream ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void EventNameBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateHashPreview();
+    private void EventNameBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!stopEventNameManuallyEdited && StopEventNameBox != null)
+        {
+            updatingStopEventName = true;
+            StopEventNameBox.Text = DeriveStopEventName(EventNameBox.Text?.Trim());
+            updatingStopEventName = false;
+        }
+        UpdateHashPreview();
+    }
+
+    private void CreateStopEvent_Changed(object sender, RoutedEventArgs e)
+    {
+        if (StopEventPanel == null) return;
+        StopEventPanel.Visibility = CreateStopEvent ? Visibility.Visible : Visibility.Collapsed;
+        if (CreateStopEvent && string.IsNullOrWhiteSpace(StopEventNameBox.Text))
+        {
+            updatingStopEventName = true;
+            StopEventNameBox.Text = DeriveStopEventName(EventNameBox.Text?.Trim());
+            updatingStopEventName = false;
+        }
+        UpdateHashPreview();
+    }
+
+    private void StopEventNameBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!updatingStopEventName)
+            stopEventNameManuallyEdited = !string.IsNullOrWhiteSpace(StopEventNameBox.Text);
+        UpdateHashPreview();
+    }
+
+    private static string DeriveStopEventName(string playName)
+    {
+        if (string.IsNullOrWhiteSpace(playName)) return "";
+        if (playName.StartsWith("Play_", StringComparison.OrdinalIgnoreCase))
+            return "Stop_" + playName[5..];
+        if (playName.EndsWith("_Play", StringComparison.OrdinalIgnoreCase))
+            return playName[..^5] + "_Stop";
+        return "Stop_" + playName;
+    }
 
     private void UpdateHashPreview()
     {
@@ -118,6 +164,20 @@ public partial class WwiseQuickImportDialog : Window
         {
             uint hash = WwiseHelper.GetId(name);
             HashPreviewText.Text = $"FNV-1 Event ID: {hash} (0x{hash:X8})";
+        }
+
+        if (StopHashPreviewText != null)
+        {
+            string stopName = StopEventNameBox?.Text?.Trim();
+            if (string.IsNullOrEmpty(stopName))
+            {
+                StopHashPreviewText.Text = "Enter a Stop event name (e.g. Stop_MyCustomMusic)";
+            }
+            else
+            {
+                uint stopHash = WwiseHelper.GetId(stopName);
+                StopHashPreviewText.Text = $"FNV-1 Stop Event ID: {stopHash} (0x{stopHash:X8})";
+            }
         }
     }
 
@@ -135,7 +195,17 @@ public partial class WwiseQuickImportDialog : Window
         }
         if (createEventMode && string.IsNullOrWhiteSpace(EventName))
         {
-            MessageBox.Show(this, "Enter an Event name.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Enter a Play Event name.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (createEventMode && CreateStopEvent && string.IsNullOrWhiteSpace(StopEventName))
+        {
+            MessageBox.Show(this, "Enter a Stop Event name (or uncheck 'Also create Stop Event').", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (createEventMode && !float.TryParse(VolumeDbBox.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+        {
+            MessageBox.Show(this, "Volume offset must be a valid number in dB (e.g. 0 or -6).", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         DialogResult = true;

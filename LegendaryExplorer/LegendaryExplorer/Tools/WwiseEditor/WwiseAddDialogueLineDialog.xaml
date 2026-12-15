@@ -1,0 +1,148 @@
+<Window x:Class="LegendaryExplorer.Tools.WwiseEditor.WwiseAddDialogueLineDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="http://schemas.fontawesome.com/icons/"
+        Title="Add Conversation Dialogue Line (M/F Pair)" Width="590" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LegendaryExplorer;component/Tools/LevelEditor/LevelEditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <StackPanel Margin="16">
+        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,12">
+            Encodes WAV dialogue natively for LE2/LE3 and creates a complete conversation line pair (VO_&lt;TLK&gt;_m_Play and VO_&lt;TLK&gt;_f_Play) directly inside this SoundBank, inheriting an existing line's Actor-Mixer, Audio Bus, and filters (such as helmet or holocomm FX).
+        </TextBlock>
+
+        <!-- TLK StringRef & Speaker Tag -->
+        <Grid Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="TLK StringRef (numeric ID)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBox x:Name="TlkIdBox" TextChanged="TlkIdBox_TextChanged" ToolTip="Mod TLK StringRef ID (e.g. 12345678)" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Speaker tag (for WwiseStream name)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBox x:Name="SpeakerTagBox" Text="npc" ToolTip="Short speaker tag used in the WwiseStream export name (e.g. hench_tali, player)" />
+            </StackPanel>
+        </Grid>
+        <TextBlock x:Name="EventPreviewText" Foreground="{StaticResource EditorMuted}" FontFamily="Consolas"
+                   FontSize="11" Margin="0,0,0,12" />
+
+        <!-- Speaker Mode -->
+        <Border Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
+                BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="Audio Files" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <RadioButton x:Name="NpcRadio" Content="NPC / Squadmate (1 WAV, shared by M &amp; F events)"
+                                 IsChecked="True" Checked="SpeakerMode_Changed" Margin="0,0,16,0" />
+                    <RadioButton x:Name="ShepardRadio" Content="Shepard (2 WAVs: Male &amp; Female)"
+                                 Checked="SpeakerMode_Changed" />
+                </StackPanel>
+
+                <TextBlock x:Name="MaleFileLabel" Text="Dialogue WAV or WEM file" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,3" />
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="MaleFileBox" IsReadOnly="True" VerticalContentAlignment="Center" />
+                    <Button Grid.Column="1" Content="Browse…" Click="BrowseMale_Click" Margin="6,0,0,0" Padding="12,4" />
+                </Grid>
+
+                <StackPanel x:Name="FemaleFilePanel" Visibility="Collapsed">
+                    <TextBlock Text="Female Shepard WAV or WEM file" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,3" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="FemaleFileBox" IsReadOnly="True" VerticalContentAlignment="Center" />
+                        <Button Grid.Column="1" Content="Browse…" Click="BrowseFemale_Click" Margin="6,0,0,0" Padding="12,4" />
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Template & Routing -->
+        <Border Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
+                BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="Bank Routing &amp; Filters" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Text="Clone settings from existing Sound (inherits Actor-Mixer, Bus, RTPCs &amp; helmet/holo FX)"
+                           Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                <ComboBox x:Name="TemplateSoundBox" DisplayMemberPath="Display" SelectedValuePath="Id"
+                          SelectionChanged="TemplateSoundBox_SelectionChanged" Margin="0,0,0,8" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="115" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Output Audio Bus override (optional)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                        <ComboBox x:Name="BusComboBox" DisplayMemberPath="Display" SelectedValuePath="Id" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Volume (dB)" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,4" />
+                        <TextBox x:Name="VolumeDbBox" Text="0" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Stream Storage -->
+        <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Stream storage" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <ComboBox x:Name="StorageModeBox" SelectionChanged="StorageMode_Changed">
+                    <ComboBoxItem Content="External AFC WwiseStream" Tag="AfcStream" IsSelected="True" />
+                    <ComboBoxItem Content="PCC-Stored WwiseStream" Tag="PccStream" />
+                </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Sample rate" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <ComboBox x:Name="SampleRateBox">
+                    <ComboBoxItem Content="24000 Hz (VO)" Tag="24000" IsSelected="True" />
+                    <ComboBoxItem Content="32000 Hz" Tag="32000" />
+                    <ComboBoxItem Content="44100 Hz" Tag="44100" />
+                    <ComboBoxItem Content="48000 Hz (HQ)" Tag="48000" />
+                </ComboBox>
+            </StackPanel>
+            <StackPanel x:Name="AfcPanel" Grid.Column="4">
+                <TextBlock Text="Destination AFC" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBox x:Name="AfcNameBox" />
+            </StackPanel>
+        </Grid>
+
+        <CheckBox x:Name="CreateUeExportsCheckBox" IsChecked="True" Margin="0,0,0,14"
+                  Content="Create paired Unreal Engine WwiseEvent (M/F, IsLocalised=True) &amp; WwiseStream exports on Apply" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" IsCancel="True" Padding="16,6" Margin="0,0,8,0" />
+            <Button Click="AddLine_Click" IsDefault="True" Padding="18,6" Background="{StaticResource EditorAccent}">
+                <StackPanel Orientation="Horizontal">
+                    <fa:ImageAwesome Icon="Solid_Comments" Width="13" Margin="0,0,7,0" />
+                    <TextBlock Text="Add Dialogue Line" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</Window>
