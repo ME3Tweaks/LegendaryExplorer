@@ -121,6 +121,46 @@ public static class WwiseBankOperations
     };
 
     /// <summary>
+    /// Returns true when <paramref name="src"/> uses a Wwise Source Plugin (PluginType == 2, e.g. Wwise Silence,
+    /// Wwise Sine, Wwise Tone Generator, Wwise Synth One) rather than a WEM audio file. For Source Plugins,
+    /// <c>MediaInformation.SourceId</c> references a HIRC <c>FxCustom</c>/<c>FxShareSet</c> object ID.
+    /// </summary>
+    public static bool IsSourcePlugin(BankSourceData src) =>
+        src?.Plugin != null && src.Plugin.PluginType == 2;
+
+    /// <summary>
+    /// Returns a human-readable name for common built-in Audiokinetic Wwise source and effect plugins, or null if unknown.
+    /// </summary>
+    public static string GetKnownPluginName(ME3Tweaks.Wwiser.Model.Plugins.Plugin plugin)
+    {
+        if (plugin == null || plugin.CompanyId != 0) return null;
+        return plugin.PluginId switch
+        {
+            0x00640002 => "Wwise Sine",
+            0x00650002 => "Wwise Silence",
+            0x00660002 => "Wwise Tone Generator",
+            0x00940002 => "Wwise Synth One",
+            0x00690003 => "Wwise Parametric EQ",
+            0x006A0003 => "Wwise Delay",
+            0x006C0003 => "Wwise Compressor",
+            0x006D0003 => "Wwise Expander",
+            0x006E0003 => "Wwise Peak Limiter",
+            0x00730003 => "Wwise Matrix Reverb",
+            0x00760003 => "Wwise RoomVerb",
+            0x007D0003 => "Wwise Flanger",
+            0x007E0003 => "Wwise Guitar Distortion",
+            0x007F0003 => "Wwise Convolution Reverb",
+            0x00810003 => "Wwise Meter",
+            0x00870003 => "Wwise Stereo Delay",
+            0x00880003 => "Wwise Pitch Shifter",
+            0x008A0003 => "Wwise Harmonizer",
+            0x008B0003 => "Wwise Gain",
+            0x008C0003 => "Wwise Tremolo",
+            _ => null
+        };
+    }
+
+    /// <summary>
     /// Reparents a node HIRC object, keeping both DirectParentId and the old/new parents' Children lists in sync.
     /// Prevents self-parenting, cycles, and parents that Wwise doesn't allow for the child (see <see cref="CanParent"/>).
     /// A parent outside this bank is accepted as-is.
@@ -436,8 +476,21 @@ public static class WwiseBankOperations
                 break;
             case Action act:
                 act.TargetId = Map(act.TargetId);
+                if (act.ActionParams is SetFX setFx)
+                    setFx.FXId = Map(setFx.FXId);
                 if (oldBankId.HasValue && newBankId.HasValue && act.BankData != null && act.BankData.BankId == oldBankId.Value)
                     act.BankData.BankId = newBankId.Value;
+                break;
+            case WwiserSound snd:
+                if (IsSourcePlugin(snd.BankSourceData))
+                    snd.BankSourceData.MediaInformation.SourceId = Map(snd.BankSourceData.MediaInformation.SourceId);
+                break;
+            case MusicTrack mt:
+                foreach (var src in mt.Sources)
+                {
+                    if (IsSourcePlugin(src))
+                        src.MediaInformation.SourceId = Map(src.MediaInformation.SourceId);
+                }
                 break;
             case ActorMixer am:
                 RemapList(am.Children.ChildrenValues, map);
@@ -487,7 +540,25 @@ public static class WwiseBankOperations
                     foreach (var fx in b.FxParams.FxChunks) fx.Id = Map(fx.Id);
                     b.FxParams.FxId0 = Map(b.FxParams.FxId0);
                 }
+                if (b.PropBundle != null)
+                {
+                    int bCount = Math.Min(b.PropBundle.ParameterIds.Count, b.PropBundle.ParameterValues.Count);
+                    for (int i = 0; i < bCount; i++)
+                    {
+                        if (b.PropBundle.ParameterIds[i].PropValue is PropId.AttenuationID or PropId.AttachedPluginFXID)
+                        {
+                            uint cur = b.PropBundle.ParameterValues[i].RawUInt;
+                            if (map.TryGetValue(cur, out uint mapped))
+                                b.PropBundle.ParameterValues[i] = InitialParamsV62.ParameterValue.FromRawUInt(mapped);
+                        }
+                    }
+                }
+                if (b.PositioningChunk != null && b.PositioningChunk.AttenuationId != 0)
+                    b.PositioningChunk.AttenuationId = Map(b.PositioningChunk.AttenuationId);
                 RemapStateChunk(b.StateChunk, map);
+                break;
+            case FxBase fxBase:
+                RemapStateChunk(fxBase.StateChunk, map);
                 break;
         }
 
@@ -533,6 +604,9 @@ public static class WwiseBankOperations
                 }
             }
         }
+
+        if (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
+            nbp.PositioningChunk.AttenuationId = Map(nbp.PositioningChunk.AttenuationId);
 
         RemapStateChunk(nbp.StateChunk, map);
     }
@@ -628,6 +702,7 @@ public static class WwiseBankOperations
         {
             foreach (var src in GetMediaSources(item.Item))
             {
+                if (IsSourcePlugin(src)) continue;
                 if (src.MediaInformation.SourceId == mediaId &&
                     src.StreamType.Value != StreamType.StreamTypeInner.Streaming)
                 {
@@ -904,8 +979,9 @@ public static class WwiseBankOperations
             {
                 foreach (var src in GetMediaSources(container.Item))
                 {
+                    if (IsSourcePlugin(src)) continue;
                     uint sid = src.MediaInformation.SourceId;
-                    if (sid == 0 || streamMap.ContainsKey(sid)) continue;
+                    if (sid == 0 || streamMap.ContainsKey(sid) || hircIdMap.ContainsKey(sid)) continue;
                     if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk) continue;
                     // Prefetch streaming shares its SourceId with an embedded prefetch WEM: reuse the same new ID!
                     if (embeddedMap.TryGetValue(sid, out uint mappedPrefetch))
@@ -955,6 +1031,8 @@ public static class WwiseBankOperations
 
                 foreach (var src in GetMediaSources(container.Item))
                 {
+                    // Source Plugin SourceIds were already remapped via hircIdMap inside RemapReferences above.
+                    if (IsSourcePlugin(src)) continue;
                     uint sid = src.MediaInformation.SourceId;
                     if (sid == 0) continue;
                     if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk)
@@ -968,6 +1046,15 @@ public static class WwiseBankOperations
                             src.MediaInformation.SourceId = newSid;
                         else if (embeddedMap.TryGetValue(sid, out uint newMid))
                             src.MediaInformation.SourceId = newMid;
+                    }
+                }
+
+                if (container.Item is FxBase fxItem && fxItem.Media != null)
+                {
+                    foreach (var m in fxItem.Media)
+                    {
+                        if (embeddedMap.TryGetValue(m.SourceId, out uint newMid))
+                            m.SourceId = newMid;
                     }
                 }
 
@@ -1059,6 +1146,7 @@ public static class WwiseBankOperations
         {
             foreach (var src in GetMediaSources(item.Item))
             {
+                if (IsSourcePlugin(src)) continue;
                 if (src.StreamType.Value != StreamType.StreamTypeInner.Streaming &&
                     sizes.TryGetValue(src.MediaInformation.SourceId, out uint expected) &&
                     src.MediaInformation.InMemoryMediaSize != expected)
@@ -1170,6 +1258,17 @@ public static class WwiseBankOperations
                 foreach (var src in GetMediaSources(item))
                 {
                     uint sid = src.MediaInformation.SourceId;
+                    if (IsSourcePlugin(src))
+                    {
+                        // Source plugins (e.g. Wwise Silence) reference a HIRC FxCustom/FxShareSet ID via SourceId, not a WEM file.
+                        if (sid != 0 && !itemsById.ContainsKey(sid))
+                        {
+                            issues.Add(new(WwiseValidationSeverity.Info,
+                                $"{container.Type.Value} {item.Id} references external/missing Source Plugin FX {sid}.", item.Id));
+                        }
+                        continue;
+                    }
+
                     if (sid == 0)
                     {
                         issues.Add(new(WwiseValidationSeverity.Warning, $"{container.Type.Value} {item.Id} has SourceId = 0.", item.Id));

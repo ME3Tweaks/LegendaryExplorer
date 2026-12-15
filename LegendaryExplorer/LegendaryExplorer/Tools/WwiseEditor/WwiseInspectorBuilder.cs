@@ -204,12 +204,12 @@ public static class WwiseInspectorBuilder
 
         // Top quick-action bar
         var btnBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        if (container.Item is Sound snd && snd.BankSourceData.MediaInformation.SourceId != 0)
+        if (container.Item is Sound snd && !WwiseBankOperations.IsSourcePlugin(snd.BankSourceData) && snd.BankSourceData.MediaInformation.SourceId != 0)
         {
             btnBar.Children.Add(MakeActionButton("Play", EFontAwesomeIcon.Solid_Play, true,
                 () => host.PlayMediaSource(snd.BankSourceData.MediaInformation.SourceId, $"Sound {id}"), accent: true));
         }
-        else if (container.Item is MusicTrack mt && mt.Sources.FirstOrDefault()?.MediaInformation.SourceId is uint msid and > 0)
+        else if (container.Item is MusicTrack mt && mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId is uint msid and > 0)
         {
             btnBar.Children.Add(MakeActionButton("Play", EFontAwesomeIcon.Solid_Play, true,
                 () => host.PlayMediaSource(msid, $"MusicTrack {id}"), accent: true));
@@ -683,12 +683,21 @@ public static class WwiseInspectorBuilder
         var panel = (StackPanel)card.Child;
 
         uint sid = src.MediaInformation.SourceId;
-        var embFile = host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == sid);
-        var streamExp = host.Package != null ? WwisePackageSync.FindWwiseStreamExport(host.Package, sid) : null;
+        bool isSourcePlugin = WwiseBankOperations.IsSourcePlugin(src);
+        var sourcePluginHirc = isSourcePlugin && sid != 0 ? WwiseBankOperations.FindItem(host.DraftBank, sid) : null;
+        var embFile = !isSourcePlugin ? host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == sid) : null;
+        var streamExp = !isSourcePlugin && host.Package != null ? WwisePackageSync.FindWwiseStreamExport(host.Package, sid) : null;
 
         // Media info banner + Play & Import buttons
         string infoText = "No matching media found in bank or package";
-        if (embFile != null)
+        if (isSourcePlugin)
+        {
+            string pluginName = WwiseBankOperations.GetKnownPluginName(src.Plugin) ?? $"Plugin 0x{src.Plugin.PluginId:X8}";
+            infoText = sourcePluginHirc != null
+                ? $"Source Plugin: {pluginName} → {sourcePluginHirc.Type.Value} {sid}"
+                : $"Source Plugin: {pluginName} (FX ID {sid})";
+        }
+        else if (embFile != null)
         {
             var info = WwiseMedia.GetAudioInfo(embFile.Data);
             string fmt = info != null ? $"{info.CodecName} · {info.SampleRate}Hz · {info.Channels}ch · {info.GetLength().TotalSeconds:0.00}s" : "Raw WEM";
@@ -701,6 +710,11 @@ public static class WwiseInspectorBuilder
         panel.Children.Add(InfoBanner(infoText));
 
         var btns = new WrapPanel { Margin = new Thickness(0, 6, 0, 8) };
+        if (sourcePluginHirc != null)
+        {
+            btns.Children.Add(MakeActionButton("Go to Source Plugin FX", EFontAwesomeIcon.Solid_Magic, true,
+                () => host.SelectHircById(sid)));
+        }
         if (embFile != null || streamExp != null)
         {
             btns.Children.Add(MakeActionButton("Play Audio", EFontAwesomeIcon.Solid_Play, true,
@@ -1736,9 +1750,23 @@ public static class WwiseInspectorBuilder
         var card = MakeSectionCard(fx.HircType.ToString(), WwisePalette.FxBrush, EFontAwesomeIcon.Solid_Magic);
         var panel = (StackPanel)card.Child;
 
+        string knownName = WwiseBankOperations.GetKnownPluginName(fx.Plugin);
+        if (!string.IsNullOrEmpty(knownName))
+            panel.Children.Add(KeyValueRow("Plugin", knownName));
         panel.Children.Add(LabeledRow("Plugin ID (Hex)", MakeHexUIntBox(fx.Plugin.PluginId, !ro, v =>
             host.CommitEdit("Edit FX PluginId", b => { if (WwiseBankOperations.FindItem(b, id)?.Item is FxBase f) f.Plugin.PluginId = v; }))));
-        panel.Children.Add(KeyValueRow("Company / Type", $"Company {fx.Plugin.CompanyId} · Type {fx.Plugin.PluginType}"));
+        string typeName = fx.Plugin.PluginType switch
+        {
+            1 => "Codec",
+            2 => "Source",
+            3 => "Effect",
+            4 => "Motion Device",
+            5 => "Motion Source",
+            6 => "Mixer",
+            7 => "Sink",
+            _ => fx.Plugin.PluginType.ToString()
+        };
+        panel.Children.Add(KeyValueRow("Company / Type", $"Company {fx.Plugin.CompanyId} · {typeName} ({fx.Plugin.PluginType})"));
         panel.Children.Add(KeyValueRow("Parameter Bytes", $"{fx.PluginParameters.ParamSize} bytes"));
         panel.Children.Add(KeyValueRow("Media Map Items", fx.Media.Count.ToString()));
         panel.Children.Add(KeyValueRow("RTPCs", fx.RtpcParameterNodeBase.Rtpcs.Count.ToString()));

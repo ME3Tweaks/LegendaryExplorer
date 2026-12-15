@@ -724,6 +724,41 @@ public class WwiseBankAuthoringTests
         Assert.AreSame(intPkg, detected);
     }
 
+    [TestMethod]
+    public void SourcePluginFx_ValidateDoesNotWarnAndReIdRemapsSourceId()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Wwise_SilenceTest");
+        const uint fxId = 85731884;
+        var fxItem = WwiseBankFactory.CreateItem(HircType.FxCustom, fxId);
+        ((FxCustom)fxItem.Item).Plugin.PluginId = 0x00650002; // Wwise Silence (Source Plugin)
+        bank.HIRC.Items.Add(fxItem);
+
+        var (evItem, _, sndItem) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "Play_Silence", fxId, StreamType.StreamTypeInner.DataBnk, 0);
+        var snd = (WwiserSound)sndItem.Item;
+        snd.BankSourceData.Plugin.PluginId = 0x00650002;
+        uint oldSndId = snd.Id;
+
+        Assert.IsTrue(WwiseBankOperations.IsSourcePlugin(snd.BankSourceData));
+        Assert.AreEqual("Wwise Silence", WwiseBankOperations.GetKnownPluginName(snd.BankSourceData.Plugin));
+
+        var issues = WwiseBankOperations.Validate(bank, runSerializationCheck: false);
+        Assert.AreEqual(0, issues.Count(i => i.Severity >= WwiseValidationSeverity.Warning),
+            string.Join("; ", issues.Select(i => i.Message)));
+
+        var reid = WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions
+        {
+            NewBankName = "Wwise_SilenceTest_Renamed"
+        });
+
+        Assert.IsTrue(reid.HircIdMap.TryGetValue(fxId, out uint newFxId));
+        Assert.AreNotEqual(fxId, newFxId);
+        Assert.AreEqual(0, reid.StreamSourceIdMap.Count, "Source Plugin SourceId must not be treated as a streaming WEM.");
+        var remappedSnd = (WwiserSound)WwiseBankOperations.FindItem(bank, reid.HircIdMap[oldSndId]).Item;
+        Assert.AreEqual(newFxId, remappedSnd.BankSourceData.MediaInformation.SourceId,
+            "Sound Source Plugin SourceId must be remapped to the new FxCustom HIRC ID.");
+    }
+
     private static byte[] Serialize(WwiserBank bank)
     {
         using var ms = new MemoryStream();

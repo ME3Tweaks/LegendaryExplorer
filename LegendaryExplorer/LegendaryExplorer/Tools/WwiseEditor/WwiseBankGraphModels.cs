@@ -87,12 +87,64 @@ public sealed class WwiseBankGraphIndex
                 case Action act:
                     if (act.TargetId != 0)
                         AddUnique(idx.ActionsByTargetId, act.TargetId, id);
+                    if (act.ActionParams is SetFX setFx && setFx.FXId != 0)
+                        AddUnique(idx.ShareSetUsersById, setFx.FXId, id);
                     break;
                 case Bus bus:
                     if (bus.OverrideBusId != 0 && idx.ItemsById.ContainsKey(bus.OverrideBusId))
                     {
                         idx.ParentByChildId[id] = bus.OverrideBusId;
                         AddUnique(idx.ChildrenByParentId, bus.OverrideBusId, id);
+                    }
+                    if (bus.IdDeviceShareset != 0)
+                        AddUnique(idx.ShareSetUsersById, bus.IdDeviceShareset, id);
+                    if (bus.FxParams != null)
+                    {
+                        if (bus.FxParams.FxChunks != null)
+                        {
+                            foreach (var fx in bus.FxParams.FxChunks)
+                                if (fx.Id != 0) AddUnique(idx.ShareSetUsersById, fx.Id, id);
+                        }
+                        if (bus.FxParams.FxId0 != 0)
+                            AddUnique(idx.ShareSetUsersById, bus.FxParams.FxId0, id);
+                    }
+                    if (bus.PropBundle != null)
+                    {
+                        int bn = Math.Min(bus.PropBundle.ParameterIds.Count, bus.PropBundle.ParameterValues.Count);
+                        for (int i = 0; i < bn; i++)
+                        {
+                            if (bus.PropBundle.ParameterIds[i].PropValue is PropId.AttenuationID or PropId.AttachedPluginFXID)
+                            {
+                                uint refId = bus.PropBundle.ParameterValues[i].RawUInt;
+                                if (refId != 0) AddUnique(idx.ShareSetUsersById, refId, id);
+                            }
+                        }
+                    }
+                    if (bus.PositioningChunk != null && bus.PositioningChunk.AttenuationId != 0)
+                        AddUnique(idx.ShareSetUsersById, bus.PositioningChunk.AttenuationId, id);
+                    if (bus.AuxParams != null)
+                    {
+                        if (bus.AuxParams.HasAux && bus.AuxParams.AuxId != null)
+                        {
+                            foreach (uint auxBusId in bus.AuxParams.AuxId)
+                                if (auxBusId != 0) AddUnique(idx.BusUsersByBusId, auxBusId, id);
+                        }
+                        if (bus.AuxParams.ReflectionsAuxBus != 0)
+                            AddUnique(idx.BusUsersByBusId, bus.AuxParams.ReflectionsAuxBus, id);
+                    }
+                    if (bus.Ducks != null)
+                    {
+                        foreach (var duck in bus.Ducks)
+                            if (duck.BusId != 0) AddUnique(idx.BusUsersByBusId, duck.BusId, id);
+                    }
+                    IndexStateChunk(bus.StateChunk, id, idx.ShareSetUsersById);
+                    break;
+                case FxBase fxBase:
+                    IndexStateChunk(fxBase.StateChunk, id, idx.ShareSetUsersById);
+                    if (fxBase.Media != null)
+                    {
+                        foreach (var m in fxBase.Media)
+                            if (m.SourceId != 0) AddUnique(idx.ItemsBySourceId, m.SourceId, id);
                     }
                     break;
             }
@@ -125,15 +177,19 @@ public sealed class WwiseBankGraphIndex
                         }
                     }
                 }
-                if (nbp.StateChunk?.GroupChunks != null)
+                if (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
+                    AddUnique(idx.ShareSetUsersById, nbp.PositioningChunk.AttenuationId, id);
+                if (nbp.AuxParams != null)
                 {
-                    foreach (var gc in nbp.StateChunk.GroupChunks)
+                    if (nbp.AuxParams.HasAux && nbp.AuxParams.AuxId != null)
                     {
-                        if (gc.StateGroup?.States == null) continue;
-                        foreach (var st in gc.StateGroup.States)
-                            if (st.StateInstanceId != 0) AddUnique(idx.ShareSetUsersById, st.StateInstanceId, id);
+                        foreach (uint auxBusId in nbp.AuxParams.AuxId)
+                            if (auxBusId != 0) AddUnique(idx.BusUsersByBusId, auxBusId, id);
                     }
+                    if (nbp.AuxParams.ReflectionsAuxBus != 0)
+                        AddUnique(idx.BusUsersByBusId, nbp.AuxParams.ReflectionsAuxBus, id);
                 }
+                IndexStateChunk(nbp.StateChunk, id, idx.ShareSetUsersById);
             }
 
             var children = WwiseBankOperations.GetChildrenList(item);
@@ -151,12 +207,44 @@ public sealed class WwiseBankGraphIndex
 
             foreach (var src in WwiseBankOperations.GetMediaSources(item))
             {
-                if (src.MediaInformation.SourceId != 0)
-                    AddUnique(idx.ItemsBySourceId, src.MediaInformation.SourceId, id);
+                uint sid = src.MediaInformation.SourceId;
+                if (sid == 0) continue;
+                if (WwiseBankOperations.IsSourcePlugin(src) ||
+                    (idx.ItemsById.TryGetValue(sid, out var srcTarget) && srcTarget.Item is FxBase))
+                {
+                    AddUnique(idx.ShareSetUsersById, sid, id);
+                }
+                else
+                {
+                    AddUnique(idx.ItemsBySourceId, sid, id);
+                }
+            }
+        }
+
+        static void IndexStateChunk(ME3Tweaks.Wwiser.Model.State.StateChunk stateChunk, uint ownerId, Dictionary<uint, List<uint>> targetDict)
+        {
+            if (stateChunk?.GroupChunks == null) return;
+            foreach (var gc in stateChunk.GroupChunks)
+            {
+                if (gc.StateGroup?.States == null) continue;
+                foreach (var st in gc.StateGroup.States)
+                    if (st.StateInstanceId != 0) AddUnique(targetDict, st.StateInstanceId, ownerId);
             }
         }
 
         return idx;
+    }
+
+    /// <summary>Returns true if any other HIRC object in this bank references <paramref name="hircId"/>.</summary>
+    public bool IsReferenced(uint hircId)
+    {
+        if (hircId == 0) return false;
+        if (ParentByChildId.ContainsKey(hircId)) return true;
+        if (EventsByActionId.TryGetValue(hircId, out var evs) && evs.Count > 0) return true;
+        if (ActionsByTargetId.TryGetValue(hircId, out var acts) && acts.Count > 0) return true;
+        if (BusUsersByBusId.TryGetValue(hircId, out var busU) && busU.Count > 0) return true;
+        if (ShareSetUsersById.TryGetValue(hircId, out var ssU) && ssU.Count > 0) return true;
+        return false;
     }
 
     /// <summary>Picks a sensible initial focus object when opening a bank (first Event, else first root node).</summary>
@@ -208,7 +296,8 @@ public enum WwiseConnectionKind
     ActionToTarget,
     ParentToChild,
     BusRoute,
-    ExportLink
+    ExportLink,
+    SourcePlugin
 }
 
 public sealed class WwiseGraphPin : NotifyPropertyChangedBase
@@ -404,17 +493,28 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 subtitleParts.Add(scope.ToString());
                 break;
             case Sound snd:
-                var st = snd.BankSourceData.StreamType.Value;
-                BadgeText = st switch
+                if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
                 {
-                    StreamType.StreamTypeInner.DataBnk => "Embedded",
-                    StreamType.StreamTypeInner.PrefetchStreaming => "Prefetch",
-                    _ => "Stream"
-                };
-                BadgeBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush;
-                playableSid = snd.BankSourceData.MediaInformation.SourceId;
-                canPlay = playableSid != 0 && playableIds.Contains(playableSid);
-                subtitleParts.Add($"Src 0x{playableSid:X8}");
+                    BadgeText = WwiseBankOperations.GetKnownPluginName(snd.BankSourceData.Plugin) ?? "Source FX";
+                    BadgeBrush = WwisePalette.FxBrush;
+                    playableSid = 0;
+                    canPlay = false;
+                    subtitleParts.Add($"FX {snd.BankSourceData.MediaInformation.SourceId}");
+                }
+                else
+                {
+                    var st = snd.BankSourceData.StreamType.Value;
+                    BadgeText = st switch
+                    {
+                        StreamType.StreamTypeInner.DataBnk => "Embedded",
+                        StreamType.StreamTypeInner.PrefetchStreaming => "Prefetch",
+                        _ => "Stream"
+                    };
+                    BadgeBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush;
+                    playableSid = snd.BankSourceData.MediaInformation.SourceId;
+                    canPlay = playableSid != 0 && playableIds.Contains(playableSid);
+                    subtitleParts.Add($"Src 0x{playableSid:X8}");
+                }
                 break;
             case RandSeqContainer rs:
                 BadgeText = $"{rs.Mode} ({rs.Children.ChildrenValues.Count})";
@@ -462,6 +562,11 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
             case State stObj:
                 BadgeText = $"{stObj.Prop.PropIds.Count} props";
                 BadgeBrush = WwisePalette.ShareSetBrush;
+                break;
+            case FxBase fxObj:
+                BadgeText = WwiseBankOperations.GetKnownPluginName(fxObj.Plugin)
+                    ?? (fxObj.Plugin.PluginType == 2 ? "Source FX" : "Effect FX");
+                BadgeBrush = WwisePalette.FxBrush;
                 break;
             default:
                 BadgeText = container.Type.Value.ToString();
@@ -620,7 +725,8 @@ public static class WwisePalette
             EFontAwesomeIcon.Solid_Magic,
             EFontAwesomeIcon.Solid_Cog,
             EFontAwesomeIcon.Solid_Cube,
-            EFontAwesomeIcon.Solid_FileAudio
+            EFontAwesomeIcon.Solid_FileAudio,
+            EFontAwesomeIcon.Solid_Archive
         ];
         foreach (var icon in icons)
             GetCachedWhiteIcon(icon);
@@ -832,11 +938,13 @@ public static class WwiseGraphAndTreeBuilder
         WwiserBank bank,
         WwiseNameResolver names,
         string searchFilter = null,
-        string typeCategoryFilter = null)
+        string typeCategoryFilter = null,
+        WwiseBankGraphIndex graphIndex = null)
     {
         if (bank?.HIRC == null) return [];
 
-        var itemsById = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First());
+        graphIndex ??= WwiseBankGraphIndex.Build(bank);
+        var itemsById = graphIndex.ItemsById;
         string query = searchFilter?.Trim();
         bool hasQuery = !string.IsNullOrEmpty(query);
 
@@ -995,8 +1103,17 @@ public static class WwiseGraphAndTreeBuilder
                 busCat.Children.Add(sub);
         }
 
-        // 5. ShareSets, Orphan Actions, & Other
+        // 5. ShareSets, Orphan Actions, & Other (genuinely unreferenced items grouped under a collapsed Unused subgroup)
         var otherCat = MakeCategory("ShareSets & Other", EFontAwesomeIcon.Solid_Cog, WwisePalette.ShareSetBrush);
+        var unusedSubCat = new WwiseTreeItem
+        {
+            Header = "Unused",
+            IsCategory = true,
+            Icon = EFontAwesomeIcon.Solid_Archive,
+            AccentBrush = WwisePalette.OtherBrush,
+            IsExpanded = hasQuery
+        };
+        int usedOtherCount = 0;
         foreach (var c in bank.HIRC.Items)
         {
             bool handled = c.Item is Event or Bus
@@ -1004,8 +1121,22 @@ public static class WwiseGraphAndTreeBuilder
                 || musicSet.Contains(c.Item.Id)
                 || (c.Item is Action && referencedActionIds.Contains(c.Item.Id));
             if (handled) continue;
-            if (MatchesFilter(c))
+            if (!MatchesFilter(c)) continue;
+
+            if (graphIndex.IsReferenced(c.Item.Id))
+            {
                 otherCat.Children.Add(MakeNodeItem(c));
+                usedOtherCount++;
+            }
+            else
+            {
+                unusedSubCat.Children.Add(MakeNodeItem(c));
+            }
+        }
+        if (unusedSubCat.Children.Count > 0)
+        {
+            unusedSubCat.Header = $"Unused ({unusedSubCat.Children.Count})";
+            otherCat.Children.Add(unusedSubCat);
         }
 
         var result = new List<WwiseTreeItem>();
@@ -1013,8 +1144,18 @@ public static class WwiseGraphAndTreeBuilder
         {
             if (cat.Children.Count > 0)
             {
-                cat.Header = $"{cat.Header} ({cat.Children.Count})";
-                cat.IsExpanded = true;
+                if (ReferenceEquals(cat, otherCat) && unusedSubCat.Children.Count > 0)
+                {
+                    cat.Header = usedOtherCount > 0
+                        ? $"ShareSets & Other ({usedOtherCount} used, {unusedSubCat.Children.Count} unused)"
+                        : $"ShareSets & Other ({unusedSubCat.Children.Count} unused)";
+                    cat.IsExpanded = usedOtherCount > 0 || hasQuery;
+                }
+                else
+                {
+                    cat.Header = $"{cat.Header} ({cat.Children.Count})";
+                    cat.IsExpanded = true;
+                }
                 result.Add(cat);
             }
         }
@@ -1196,6 +1337,11 @@ public static class WwiseGraphAndTreeBuilder
             {
                 Event ev => ev.ActionIds,
                 Action act when act.TargetId != 0 => [act.TargetId],
+                Sound snd when WwiseBankOperations.IsSourcePlugin(snd.BankSourceData) && snd.BankSourceData.MediaInformation.SourceId != 0
+                    => [snd.BankSourceData.MediaInformation.SourceId],
+                MusicTrack mt => mt.Sources
+                    .Where(s => WwiseBankOperations.IsSourcePlugin(s) && s.MediaInformation.SourceId != 0)
+                    .Select(s => s.MediaInformation.SourceId),
                 _ => index.ChildrenByParentId.TryGetValue(curId, out var kids) ? kids : []
             };
 
@@ -1349,7 +1495,13 @@ public static class WwiseGraphAndTreeBuilder
                     break;
 
                 case Sound snd:
-                    if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData) &&
+                        hircNodes.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var sndFxNode))
+                    {
+                        Connect(node.FindPin(WwisePinKind.MediaOut), sndFxNode.FindPin(WwisePinKind.NodeIn),
+                            WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Sound → Source Plugin FX", dashed: true);
+                    }
+                    else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
                         streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
                     {
                         var expNode = GetOrAddExportNode(streamExp);
@@ -1359,17 +1511,20 @@ public static class WwiseGraphAndTreeBuilder
                     break;
 
                 case MusicTrack mt:
-                    if (showPackageExports)
+                    foreach (var src in mt.Sources)
                     {
-                        foreach (var src in mt.Sources)
+                        if (WwiseBankOperations.IsSourcePlugin(src) &&
+                            hircNodes.TryGetValue(src.MediaInformation.SourceId, out var mtFxNode))
                         {
-                            if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                                streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
-                            {
-                                var expNode = GetOrAddExportNode(mStreamExp);
-                                Connect(node.FindPin(WwisePinKind.MediaOut), expNode.FindPin(WwisePinKind.MediaIn),
-                                    WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
-                            }
+                            Connect(node.FindPin(WwisePinKind.MediaOut), mtFxNode.FindPin(WwisePinKind.NodeIn),
+                                WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "MusicTrack → Source Plugin FX", dashed: true);
+                        }
+                        else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                            streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
+                        {
+                            var expNode = GetOrAddExportNode(mStreamExp);
+                            Connect(node.FindPin(WwisePinKind.MediaOut), expNode.FindPin(WwisePinKind.MediaIn),
+                                WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
                         }
                     }
                     break;
@@ -1602,7 +1757,13 @@ public static class WwiseGraphAndTreeBuilder
                     break;
 
                 case Sound snd:
-                    if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData) &&
+                        hircNodes.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var sndFxNode))
+                    {
+                        AddDesiredEdge(node, WwisePinKind.MediaOut, sndFxNode, WwisePinKind.NodeIn,
+                            WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Sound → Source Plugin FX", dashed: true);
+                    }
+                    else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
                         streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
                     {
                         var expNode = GetOrAddExportNode(streamExp);
@@ -1612,17 +1773,20 @@ public static class WwiseGraphAndTreeBuilder
                     break;
 
                 case MusicTrack mt:
-                    if (showPackageExports)
+                    foreach (var src in mt.Sources)
                     {
-                        foreach (var src in mt.Sources)
+                        if (WwiseBankOperations.IsSourcePlugin(src) &&
+                            hircNodes.TryGetValue(src.MediaInformation.SourceId, out var mtFxNode))
                         {
-                            if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                                streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
-                            {
-                                var expNode = GetOrAddExportNode(mStreamExp);
-                                AddDesiredEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
-                                    WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
-                            }
+                            AddDesiredEdge(node, WwisePinKind.MediaOut, mtFxNode, WwisePinKind.NodeIn,
+                                WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "MusicTrack → Source Plugin FX", dashed: true);
+                        }
+                        else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                            streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
+                        {
+                            var expNode = GetOrAddExportNode(mStreamExp);
+                            AddDesiredEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
+                                WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
                         }
                     }
                     break;

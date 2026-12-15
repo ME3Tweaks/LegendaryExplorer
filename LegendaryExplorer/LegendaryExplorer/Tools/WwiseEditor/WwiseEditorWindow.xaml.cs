@@ -1121,7 +1121,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         // Live validation skips full binary serialization dry-run (ApplyToPackage runs the full check)
         var issues = WwiseBankOperations.Validate(bank, pkgIndex.PackageStreamIds, pkgIndex.PackageEventIds, runSerializationCheck: false);
 
-        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory);
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory, gIndex);
 
         var items = bank.HIRC?.Items ?? [];
         var flat = new List<WwiseHircListRow>(items.Count);
@@ -1145,8 +1145,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
             {
+                if (WwiseBankOperations.IsSourcePlugin(src)) continue;
                 uint sid = src.MediaInformation.SourceId;
                 if (sid != 0) refCounts[sid] = refCounts.GetValueOrDefault(sid) + 1;
+            }
+            if (c.Item is FxBase fxItem && fxItem.Media != null)
+            {
+                foreach (var m in fxItem.Media)
+                    if (m.SourceId != 0) refCounts[m.SourceId] = refCounts.GetValueOrDefault(m.SourceId) + 1;
             }
         }
 
@@ -1506,7 +1512,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         // 2. Rebuild Hierarchy Tree only when structure or labels actually changed (preserving expansion state)
         string search = HircSearchBox?.Text;
         string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
-        var newTree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, nameResolver, search, cat);
+        var newTree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, nameResolver, search, cat, graphIndex);
         if (!TreesStructurallyEqual(HierarchyTree, newTree))
         {
             var expandedState = CaptureTreeExpansionState(HierarchyTree);
@@ -1535,8 +1541,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             });
             foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
             {
+                if (WwiseBankOperations.IsSourcePlugin(src)) continue;
                 uint sid = src.MediaInformation.SourceId;
                 if (sid != 0) refCounts[sid] = refCounts.GetValueOrDefault(sid) + 1;
+            }
+            if (c.Item is FxBase fxItem && fxItem.Media != null)
+            {
+                foreach (var m in fxItem.Media)
+                    if (m.SourceId != 0) refCounts[m.SourceId] = refCounts.GetValueOrDefault(m.SourceId) + 1;
             }
         }
         if (!FlatRowsEqual(FlatHircItems, newFlat))
@@ -1687,8 +1699,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         string search = HircSearchBox?.Text;
         string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
         var expandedState = CaptureTreeExpansionState(HierarchyTree);
-        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(editorState.Draft, nameResolver, search, cat);
-        ApplyTreeExpansionState(tree, expandedState);
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(editorState.Draft, nameResolver, search, cat, graphIndex);
+        if (string.IsNullOrWhiteSpace(search))
+            ApplyTreeExpansionState(tree, expandedState);
         HierarchyTree.ReplaceAll(tree);
     }
 

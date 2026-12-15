@@ -385,23 +385,49 @@ public static class WwiseContentsViewBuilder
                 emptyHint = "No audio source assigned.";
                 {
                     uint sid = snd.BankSourceData.MediaInformation.SourceId;
-                    var st = snd.BankSourceData.StreamType.Value;
-                    string srcDetail = DescribeMediaSource(host, sid, st, snd.BankSourceData.MediaInformation.InMemoryMediaSize);
-                    ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
-                    rows.Add(new WwiseContentsRow
+                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
                     {
-                        HircId = id,
-                        Export = linkedStream,
-                        RoleBadge = st == StreamType.StreamTypeInner.DataBnk ? "Embedded" : st == StreamType.StreamTypeInner.PrefetchStreaming ? "Prefetch" : "Stream",
-                        RoleBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush,
-                        Icon = EFontAwesomeIcon.Solid_FileAudio,
-                        AccentBrush = WwisePalette.StreamBrush,
-                        Name = linkedStream != null ? linkedStream.ObjectName.Instanced : $"Media Source 0x{sid:X8}",
-                        TypeLabel = linkedStream != null ? $"UE WwiseStream #{linkedStream.UIndex}" : "Bank Media",
-                        Detail = srcDetail,
-                        CanPlay = sid != 0 && IsPlayable(host, sid),
-                        PlaySourceId = sid
-                    });
+                        string pluginName = WwiseBankOperations.GetKnownPluginName(snd.BankSourceData.Plugin)
+                            ?? $"Plugin 0x{snd.BankSourceData.Plugin.PluginId:X8}";
+                        if (sid != 0 && host.GraphIndex.ItemsById.TryGetValue(sid, out var fxC))
+                        {
+                            rows.Add(MakeHircRow(host, fxC, "Source Plugin", WwisePalette.FxBrush, canDetach: false));
+                        }
+                        else
+                        {
+                            rows.Add(new WwiseContentsRow
+                            {
+                                HircId = sid,
+                                RoleBadge = "Source Plugin",
+                                RoleBrush = WwisePalette.FxBrush,
+                                Icon = EFontAwesomeIcon.Solid_Magic,
+                                AccentBrush = WwisePalette.FxBrush,
+                                Name = pluginName,
+                                TypeLabel = "Source Plugin FX",
+                                Detail = sid != 0 ? $"FX ID {sid} (external/missing)" : "Inline Source Plugin"
+                            });
+                        }
+                    }
+                    else
+                    {
+                        var st = snd.BankSourceData.StreamType.Value;
+                        string srcDetail = DescribeMediaSource(host, sid, st, snd.BankSourceData.MediaInformation.InMemoryMediaSize);
+                        ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
+                        rows.Add(new WwiseContentsRow
+                        {
+                            HircId = id,
+                            Export = linkedStream,
+                            RoleBadge = st == StreamType.StreamTypeInner.DataBnk ? "Embedded" : st == StreamType.StreamTypeInner.PrefetchStreaming ? "Prefetch" : "Stream",
+                            RoleBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush,
+                            Icon = EFontAwesomeIcon.Solid_FileAudio,
+                            AccentBrush = WwisePalette.StreamBrush,
+                            Name = linkedStream != null ? linkedStream.ObjectName.Instanced : $"Media Source 0x{sid:X8}",
+                            TypeLabel = linkedStream != null ? $"UE WwiseStream #{linkedStream.UIndex}" : "Bank Media",
+                            Detail = srcDetail,
+                            CanPlay = sid != 0 && IsPlayable(host, sid),
+                            PlaySourceId = sid
+                        });
+                    }
                 }
                 break;
 
@@ -412,6 +438,27 @@ public static class WwiseContentsViewBuilder
                 {
                     var src = mt.Sources[i];
                     uint sid = src.MediaInformation.SourceId;
+                    if (WwiseBankOperations.IsSourcePlugin(src))
+                    {
+                        if (sid != 0 && host.GraphIndex.ItemsById.TryGetValue(sid, out var fxC))
+                            rows.Add(MakeHircRow(host, fxC, $"Src #{i + 1} Plugin", WwisePalette.FxBrush, canDetach: false));
+                        else
+                        {
+                            string pn = WwiseBankOperations.GetKnownPluginName(src.Plugin) ?? $"Plugin 0x{src.Plugin.PluginId:X8}";
+                            rows.Add(new WwiseContentsRow
+                            {
+                                HircId = sid,
+                                RoleBadge = $"Src #{i + 1} Plugin",
+                                RoleBrush = WwisePalette.FxBrush,
+                                Icon = EFontAwesomeIcon.Solid_Magic,
+                                AccentBrush = WwisePalette.FxBrush,
+                                Name = pn,
+                                TypeLabel = "Source Plugin FX",
+                                Detail = sid != 0 ? $"FX ID {sid}" : "Inline Source Plugin"
+                            });
+                        }
+                        continue;
+                    }
                     var st = src.StreamType.Value;
                     ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
                     rows.Add(new WwiseContentsRow
@@ -431,15 +478,27 @@ public static class WwiseContentsViewBuilder
                 }
                 break;
 
-            case Bus:
+            case Bus bus:
                 {
                     var childBuses = host.GraphIndex.ChildrenByParentId.TryGetValue(id, out var cb) ? cb : [];
                     var routedNodes = host.GraphIndex.BusUsersByBusId.TryGetValue(id, out var bu) ? bu : [];
-                    sectionTitle = $"Bus Children ({childBuses.Count}) & Routed Objects ({routedNodes.Count})";
-                    emptyHint = "No child buses or objects in this bank route directly to this Bus.";
+                    var busFxIds = new List<uint>();
+                    if (bus.FxParams?.FxChunks != null)
+                        foreach (var fx in bus.FxParams.FxChunks)
+                            if (fx.Id != 0 && !busFxIds.Contains(fx.Id)) busFxIds.Add(fx.Id);
+                    if (bus.FxParams != null && bus.FxParams.FxId0 != 0 && !busFxIds.Contains(bus.FxParams.FxId0))
+                        busFxIds.Add(bus.FxParams.FxId0);
+
+                    sectionTitle = busFxIds.Count > 0
+                        ? $"Bus Children ({childBuses.Count}), FX ({busFxIds.Count}) & Routed ({routedNodes.Count})"
+                        : $"Bus Children ({childBuses.Count}) & Routed Objects ({routedNodes.Count})";
+                    emptyHint = "No child buses, FX, or objects in this bank route directly to this Bus.";
                     foreach (uint cid in childBuses)
                         if (host.GraphIndex.ItemsById.TryGetValue(cid, out var cc))
                             rows.Add(MakeHircRow(host, cc, "Child Bus", WwisePalette.BusBrush, canDetach: false));
+                    foreach (uint fxId in busFxIds)
+                        if (host.GraphIndex.ItemsById.TryGetValue(fxId, out var fc))
+                            rows.Add(MakeHircRow(host, fc, "Bus FX", WwisePalette.FxBrush, canDetach: false));
                     foreach (uint uid in routedNodes)
                         if (host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
                             rows.Add(MakeHircRow(host, uc, "Routed", WwisePalette.SoundBrush, canDetach: false));
@@ -524,13 +583,24 @@ public static class WwiseContentsViewBuilder
             }
         }
 
-        // 3. ShareSet / FX / Attenuation / State users
+        // 3. ShareSet / FX / Source Plugin / Attenuation / State users
         if (host.GraphIndex.ShareSetUsersById.TryGetValue(id, out var ssUsers))
         {
             foreach (uint uid in ssUsers)
             {
                 if (seenKeys.Add($"U:{uid}") && host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
-                    rows.Add(MakeHircRow(host, uc, "Uses This", WwisePalette.FxBrush, canDetach: false));
+                {
+                    string role = container.Item switch
+                    {
+                        Attenuation => "Uses Attenuation",
+                        State => "Uses State",
+                        FxBase when WwiseBankOperations.GetMediaSources(uc.Item).Any(s =>
+                            WwiseBankOperations.IsSourcePlugin(s) && s.MediaInformation.SourceId == id) => "Source Plugin",
+                        FxBase => "Uses FX",
+                        _ => "Uses This"
+                    };
+                    rows.Add(MakeHircRow(host, uc, role, WwisePalette.FxBrush, canDetach: false));
+                }
             }
         }
 
@@ -703,8 +773,20 @@ public static class WwiseContentsViewBuilder
         switch (c.Item)
         {
             case Sound s:
-                detailParts.Add(s.BankSourceData.StreamType.Value == StreamType.StreamTypeInner.DataBnk ? "Embedded" : "Stream");
-                detailParts.Add($"Src 0x{s.BankSourceData.MediaInformation.SourceId:X8}");
+                if (WwiseBankOperations.IsSourcePlugin(s.BankSourceData))
+                {
+                    string pn = WwiseBankOperations.GetKnownPluginName(s.BankSourceData.Plugin) ?? "Source Plugin";
+                    detailParts.Add(pn);
+                    detailParts.Add($"FX {s.BankSourceData.MediaInformation.SourceId}");
+                }
+                else
+                {
+                    detailParts.Add(s.BankSourceData.StreamType.Value == StreamType.StreamTypeInner.DataBnk ? "Embedded" : "Stream");
+                    detailParts.Add($"Src 0x{s.BankSourceData.MediaInformation.SourceId:X8}");
+                }
+                break;
+            case FxBase fx:
+                detailParts.Add(WwiseBankOperations.GetKnownPluginName(fx.Plugin) ?? $"Plugin 0x{fx.Plugin.PluginId:X8}");
                 break;
             case Action a:
                 detailParts.Add(a.Type.Value.ToString());
@@ -759,8 +841,8 @@ public static class WwiseContentsViewBuilder
 
     private static uint GetPrimarySourceId(HircItem item) => item switch
     {
-        Sound s => s.BankSourceData.MediaInformation.SourceId,
-        MusicTrack mt => mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0,
+        Sound s => WwiseBankOperations.IsSourcePlugin(s.BankSourceData) ? 0u : s.BankSourceData.MediaInformation.SourceId,
+        MusicTrack mt => mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId ?? 0,
         _ => 0
     };
 

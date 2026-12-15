@@ -558,6 +558,93 @@ public class WwiseBankEditorTests
         if (caught != null) Assert.Fail($"STA ContentsViewBuilder test threw: {caught}");
     }
 
+    [TestMethod]
+    public void GraphIndexAndTree_TracksSourcePluginsBusFxAndGroupsUnusedShareSets()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Wwise_RefTrackingTest");
+
+        // 1. Source Plugin FxCustom (Wwise Silence) referenced by Sound via SourceId
+        const uint silenceFxId = 50001;
+        var silenceFx = WwiseBankFactory.CreateItem(HircType.FxCustom, silenceFxId);
+        ((FxCustom)silenceFx.Item).Plugin.PluginId = 0x00650002;
+        bank.HIRC.Items.Add(silenceFx);
+
+        var (_, _, silenceSndItem) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "Play_Silence", silenceFxId, StreamType.StreamTypeInner.DataBnk, 0);
+        var silenceSnd = (ME3Tweaks.Wwiser.Model.Hierarchy.Sound)silenceSndItem.Item;
+        silenceSnd.BankSourceData.Plugin.PluginId = 0x00650002;
+
+        // 2. Used Attenuation referenced by silenceSnd via InitialParams62
+        const uint usedAttId = 50002;
+        bank.HIRC.Items.Add(WwiseBankFactory.CreateItem(HircType.Attenuation, usedAttId));
+        silenceSnd.NodeBaseParameters.InitialParams62.AddParameter(
+            ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(usedAttId));
+
+        // 3. Bus FX ShareSet referenced by a Bus
+        const uint busFxId = 50003;
+        const uint busId = 50004;
+        bank.HIRC.Items.Add(WwiseBankFactory.CreateItem(HircType.FxShareSet, busFxId));
+        var busItem = WwiseBankFactory.CreateItem(HircType.Bus, busId);
+        ((Bus)busItem.Item).FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk
+        {
+            FxIndex = 0,
+            Id = busFxId,
+            IsShareSet = true
+        });
+        bank.HIRC.Items.Add(busItem);
+
+        // 4. Two genuinely unused ShareSets
+        const uint unusedAttId = 60001;
+        const uint unusedFxId = 60002;
+        bank.HIRC.Items.Add(WwiseBankFactory.CreateItem(HircType.Attenuation, unusedAttId));
+        bank.HIRC.Items.Add(WwiseBankFactory.CreateItem(HircType.FxCustom, unusedFxId));
+
+        var index = WwiseBankGraphIndex.Build(bank);
+
+        CollectionAssert.Contains(index.ShareSetUsersById[silenceFxId], silenceSnd.Id);
+        CollectionAssert.Contains(index.ShareSetUsersById[usedAttId], silenceSnd.Id);
+        CollectionAssert.Contains(index.ShareSetUsersById[busFxId], busId);
+        Assert.IsTrue(index.IsReferenced(silenceFxId));
+        Assert.IsTrue(index.IsReferenced(usedAttId));
+        Assert.IsTrue(index.IsReferenced(busFxId));
+        Assert.IsFalse(index.IsReferenced(unusedAttId));
+        Assert.IsFalse(index.IsReferenced(unusedFxId));
+
+        // Hierarchy tree should place the 3 used items at top level of ShareSets & Other,
+        // and the 2 unused items inside a collapsed "Unused (2)" subgroup.
+        var names = new WwiseNameResolver();
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, names, graphIndex: index);
+        var shareCat = tree.Single(c => c.Header.StartsWith("ShareSets & Other"));
+        Assert.IsTrue(shareCat.IsExpanded);
+
+        var topUsedIds = shareCat.Children.Where(n => !n.IsCategory && n.HircId.HasValue).Select(n => n.HircId.Value).ToHashSet();
+        CollectionAssert.AreEquivalent(new uint[] { silenceFxId, usedAttId, busFxId }, topUsedIds.ToArray());
+
+        var unusedGroup = shareCat.Children.Single(n => n.IsCategory && n.Header == "Unused (2)");
+        Assert.IsFalse(unusedGroup.IsExpanded, "Unused subgroup should be collapsed by default.");
+        CollectionAssert.AreEquivalent(new uint[] { unusedAttId, unusedFxId },
+            unusedGroup.Children.Select(n => n.HircId!.Value).ToArray());
+
+        // Searching for an unused ID should automatically expand the Unused subgroup.
+        var filteredTree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, names, searchFilter: unusedAttId.ToString(), graphIndex: index);
+        var filteredUnused = filteredTree.Single(c => c.Header.StartsWith("ShareSets & Other"))
+            .Children.Single(n => n.IsCategory && n.Header == "Unused (1)");
+        Assert.IsTrue(filteredUnused.IsExpanded);
+
+        // Flow graph should connect Sound -> Source Plugin FxCustom
+        var routing = WwiseBusRouting.FromBank(bank);
+        var scope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, names, silenceSnd.Id, null);
+        Assert.IsTrue(scope.HircIds.Contains(silenceFxId), "Scoped flow from Sound should include its Source Plugin FX.");
+        var (_, conns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, null, names, routing, showBusEdges: false, showPackageExports: false,
+            savedLocations: null, issues: null, allowedHircIds: scope.HircIds);
+        Assert.IsTrue(conns.Any(c =>
+            c.Kind == WwiseConnectionKind.SourcePlugin &&
+            c.From.Owner.Id == silenceSnd.Id &&
+            c.To.Owner.Id == silenceFxId));
+    }
+
     private static System.Collections.Generic.IEnumerable<T> FindDescendants<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
     {
         foreach (object child in System.Windows.LogicalTreeHelper.GetChildren(root))
