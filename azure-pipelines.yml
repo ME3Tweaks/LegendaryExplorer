@@ -87,12 +87,13 @@ steps:
     restoreSolution: '$(solution)'
 
 # Test LegendaryExplorerCore
+# (portable PDBs: Fody's writer for Windows PDBs, which pdbonly makes, sometimes crashes the build with an access violation)
 - task: DotNetCoreCLI@2
   displayName: 'Test LEC'
   inputs:
     command: 'test'
     projects: 'LegendaryExplorer/LegendaryExplorerCore.Tests/LegendaryExplorerCore.Tests.csproj'
-    arguments: '--configuration WinAzureTest /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:DebugType=pdbonly -v normal'
+    arguments: '--configuration WinAzureTest /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:DebugType=portable -v normal'
     publishTestResults: true
 
 - task: PowerShell@2
