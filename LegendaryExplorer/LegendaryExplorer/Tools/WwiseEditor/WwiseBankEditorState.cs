@@ -22,13 +22,34 @@ public sealed class PendingPackageChange(string description, Action<ExportEntry>
     public bool IsApplied { get; internal set; }
 }
 
+/// <summary>Describes what caused <see cref="WwiseBankEditorState.StateChanged"/> to fire.</summary>
+public enum WwiseBankStateChangeKind
+{
+    Loaded,
+    Edited,
+    UndoRedo,
+    Applied,
+    Unloaded
+}
+
+public sealed class WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind kind) : EventArgs
+{
+    public WwiseBankStateChangeKind Kind { get; } = kind;
+}
+
 /// <summary>
 /// Manages an editable in-memory WwiseBank draft with full snapshot-based Undo/Redo,
 /// dirty state tracking, validation, and atomic Apply/Revert back to the Unreal ExportEntry.
 /// </summary>
 public sealed class WwiseBankEditorState
 {
-    public sealed record EditStep(string Description, WwiserBank Before, WwiserBank After, PendingPackageChange PackageChange);
+    public sealed record EditStep(
+        string Description,
+        byte[] BeforeStructure,
+        List<EmbeddedFile> BeforeMedia,
+        byte[] AfterStructure,
+        List<EmbeddedFile> AfterMedia,
+        PendingPackageChange PackageChange);
 
     public sealed record PreparedBankLoad(
         ExportEntry Export,
@@ -53,6 +74,9 @@ public sealed class WwiseBankEditorState
     /// </summary>
     private int savedUndoDepth;
 
+    /// <summary>Cached serialized structure bytes of the current Draft so consecutive edits only serialize once.</summary>
+    private byte[] currentStructureBytes;
+
     /// <summary>The export's data as loaded or last applied, to spot changes made outside the editor.</summary>
     private byte[] knownExportData;
 
@@ -75,7 +99,7 @@ public sealed class WwiseBankEditorState
         if (BankExport != null) knownExportData = BankExport.Data;
     }
 
-    public event EventHandler StateChanged;
+    public event EventHandler<WwiseBankStateChangedEventArgs> StateChanged;
 
     public void Unload()
     {
@@ -84,11 +108,12 @@ public sealed class WwiseBankEditorState
         Draft = null;
         IsReadOnly = false;
         ReadOnlyReason = null;
+        currentStructureBytes = null;
         knownExportData = null;
         undoStack.Clear();
         redoStack.Clear();
         savedUndoDepth = 0;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Unloaded));
     }
 
     /// <summary>
@@ -146,12 +171,13 @@ public sealed class WwiseBankEditorState
         Draft = prepared?.Draft;
         IsReadOnly = prepared?.IsReadOnly ?? false;
         ReadOnlyReason = prepared?.ReadOnlyReason;
+        currentStructureBytes = null;
         knownExportData = prepared?.ExportData;
         undoStack.Clear();
         redoStack.Clear();
         savedUndoDepth = 0;
         if (raiseStateChanged)
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Loaded));
     }
 
     public void Load(ExportEntry export)
@@ -168,7 +194,9 @@ public sealed class WwiseBankEditorState
     {
         if (!IsLoaded || IsReadOnly) return false;
 
-        byte[] beforeStructure = SerializeStructure(Draft);
+        // Reuse the cached structure bytes from the previous edit so consecutive edits only serialize once
+        // (and never deserialize eagerly just to push an undo entry).
+        byte[] beforeStructure = currentStructureBytes ?? SerializeStructure(Draft);
         var beforeMedia = CopyMediaList(Draft.EmbeddedFiles);
         byte[] afterStructure;
         try
@@ -176,6 +204,7 @@ public sealed class WwiseBankEditorState
             if (!editAction(Draft))
             {
                 Draft = Restore(beforeStructure, beforeMedia);
+                currentStructureBytes = beforeStructure;
                 return false;
             }
             afterStructure = SerializeStructure(Draft);
@@ -183,18 +212,29 @@ public sealed class WwiseBankEditorState
         catch
         {
             Draft = Restore(beforeStructure, beforeMedia);
+            currentStructureBytes = beforeStructure;
             throw;
         }
 
         bool changed = !afterStructure.AsSpan().SequenceEqual(beforeStructure) || !SameMedia(beforeMedia, Draft.EmbeddedFiles);
-        if (!changed && packageChange == null) return false;
+        if (!changed && packageChange == null)
+        {
+            currentStructureBytes = beforeStructure;
+            return false;
+        }
 
         // Starting a new branch below the applied state discards the edits that led to it.
         if (savedUndoDepth > undoStack.Count) savedUndoDepth = -1;
-        undoStack.Push(new EditStep(description, Restore(beforeStructure, beforeMedia),
-            Restore(afterStructure, Draft.EmbeddedFiles), packageChange));
+        currentStructureBytes = afterStructure;
+        undoStack.Push(new EditStep(
+            description,
+            beforeStructure,
+            beforeMedia,
+            afterStructure,
+            CopyMediaList(Draft.EmbeddedFiles),
+            packageChange));
         redoStack.Clear();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Edited));
         return true;
     }
 
@@ -218,8 +258,9 @@ public sealed class WwiseBankEditorState
         }
         if (last == null) return false;
 
-        Draft = WwiseBankFactory.DeepCloneBank(last.Before);
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        Draft = Restore(last.BeforeStructure, last.BeforeMedia);
+        currentStructureBytes = last.BeforeStructure;
+        StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.UndoRedo));
         return true;
     }
 
@@ -234,8 +275,9 @@ public sealed class WwiseBankEditorState
         }
         if (last == null) return false;
 
-        Draft = WwiseBankFactory.DeepCloneBank(last.After);
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        Draft = Restore(last.AfterStructure, last.AfterMedia);
+        currentStructureBytes = last.AfterStructure;
+        StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.UndoRedo));
         return true;
     }
 
@@ -266,7 +308,9 @@ public sealed class WwiseBankEditorState
             }
         }
 
-        UnrealBank.Bank = WwiseBankFactory.DeepCloneBank(Draft);
+        byte[] structureBytes = currentStructureBytes ?? SerializeStructure(Draft);
+        currentStructureBytes = structureBytes;
+        UnrealBank.Bank = Restore(structureBytes, Draft.EmbeddedFiles);
         BankExport.WriteBinary(UnrealBank);
 
         // Keep bank Id property in sync if present
@@ -277,7 +321,7 @@ public sealed class WwiseBankEditorState
 
         knownExportData = BankExport.Data;
         savedUndoDepth = undoStack.Count;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Applied));
         return issues;
     }
 

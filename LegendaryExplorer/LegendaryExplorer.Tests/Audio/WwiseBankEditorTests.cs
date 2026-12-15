@@ -364,4 +364,81 @@ public class WwiseBankEditorTests
         Assert.AreEqual(3, nodeCount);
         Assert.AreEqual(2, edgeCount);
     }
+
+    [TestMethod]
+    public void ReconcileGraph_PreservesExistingNodesAndPositions_AcrossPropertyEditsAndAdditions()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("IncrementalGraphTest");
+        var (playEv, playAct, sndItem) = WwiseBankOperations.CreateSoundEventChain(
+            bank, "Play_Theme", 0x11223344, StreamType.StreamTypeInner.Streaming, 0);
+
+        var resolver = new WwiseNameResolver();
+        resolver.SetUserLabel(playEv.Item.Id, "Play_Theme");
+        resolver.SetBusNames(new System.Collections.Generic.Dictionary<uint, string> { [0x99887766] = "NonSlowdown-Music" });
+
+        var liveNodes = new System.Collections.ObjectModel.ObservableCollection<WwiseGraphNode>();
+        var liveConns = new System.Collections.ObjectModel.ObservableCollection<WwiseGraphConnection>();
+
+        // Initial populate
+        bool initialChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
+            liveNodes, liveConns, bank, null, resolver, WwiseBusRouting.FromBank(bank),
+            false, false, null, []);
+        Assert.IsTrue(initialChanged);
+        Assert.AreEqual(3, liveNodes.Count);
+        Assert.AreEqual(2, liveConns.Count);
+
+        var origPlayNode = liveNodes.Single(n => n.Id == playEv.Item.Id);
+        var origActNode = liveNodes.Single(n => n.Id == playAct.Item.Id);
+        var origSndNode = liveNodes.Single(n => n.Id == sndItem.Item.Id);
+        var origConn0 = liveConns[0];
+        var origConn1 = liveConns[1];
+
+        // User drags nodes to custom positions
+        origPlayNode.Location = new System.Windows.Point(100, 200);
+        origActNode.Location = new System.Windows.Point(400, 200);
+        origSndNode.Location = new System.Windows.Point(700, 200);
+
+        // 1. Property-only edit on Sound (bus override + volume + loop) -> zero node/connection teardown!
+        ((Sound)sndItem.Item).NodeBaseParameters.OverrideBusId = 0x99887766;
+        WwiseBankOperations.SetNodeVolumeAndLoop((Sound)sndItem.Item, volumeDb: -6f, loopIndefinitely: true);
+
+        bool propEditTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
+            liveNodes, liveConns, bank, null, resolver, WwiseBusRouting.FromBank(bank),
+            false, false, null, []);
+        Assert.IsFalse(propEditTopologyChanged, "Property-only edit must not churn graph topology.");
+        Assert.AreSame(origPlayNode, liveNodes.Single(n => n.Id == playEv.Item.Id));
+        Assert.AreSame(origActNode, liveNodes.Single(n => n.Id == playAct.Item.Id));
+        Assert.AreSame(origSndNode, liveNodes.Single(n => n.Id == sndItem.Item.Id));
+        Assert.AreSame(origConn0, liveConns[0]);
+        Assert.AreSame(origConn1, liveConns[1]);
+        Assert.AreEqual(new System.Windows.Point(700, 200), origSndNode.Location);
+        StringAssert.Contains(origSndNode.Subtitle, "NonSlowdown-Music");
+
+        // 2. Structural edit: add Stop Event + Stop Action targeting the existing Sound -> existing nodes stay put!
+        var (stopEv, stopAct) = WwiseBankOperations.CreateEventForTarget(bank, sndItem.Item.Id, ActionTypeValue.Stop, "Stop_Theme");
+        resolver.SetUserLabel(stopEv.Item.Id, "Stop_Theme");
+
+        bool addTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
+            liveNodes, liveConns, bank, null, resolver, WwiseBusRouting.FromBank(bank),
+            false, false, null, []);
+        Assert.IsTrue(addTopologyChanged);
+        Assert.AreEqual(5, liveNodes.Count);
+        Assert.AreEqual(4, liveConns.Count);
+
+        // Existing node instances and user positions must remain completely untouched
+        Assert.AreSame(origPlayNode, liveNodes.Single(n => n.Id == playEv.Item.Id));
+        Assert.AreSame(origActNode, liveNodes.Single(n => n.Id == playAct.Item.Id));
+        Assert.AreSame(origSndNode, liveNodes.Single(n => n.Id == sndItem.Item.Id));
+        Assert.AreEqual(new System.Windows.Point(100, 200), origPlayNode.Location);
+        Assert.AreEqual(new System.Windows.Point(400, 200), origActNode.Location);
+        Assert.AreEqual(new System.Windows.Point(700, 200), origSndNode.Location);
+
+        // Newly added Stop Event and Stop Action should not overlap any existing node
+        var newStopActNode = liveNodes.Single(n => n.Id == stopAct.Item.Id);
+        var newStopEvNode = liveNodes.Single(n => n.Id == stopEv.Item.Id);
+        var actRect = new System.Windows.Rect(newStopActNode.Location, WwiseGraphLayout.EstimateNodeSize(newStopActNode));
+        var origActRect = new System.Windows.Rect(origActNode.Location, WwiseGraphLayout.EstimateNodeSize(origActNode));
+        Assert.IsFalse(actRect.IntersectsWith(origActRect), "New Stop Action should not overlap existing Play Action.");
+        Assert.IsTrue(newStopEvNode.Location.X < newStopActNode.Location.X, "New Stop Event should sit left of its Stop Action.");
+    }
 }

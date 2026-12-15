@@ -76,6 +76,24 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         public List<WwiseGraphConnection> GraphConnections { get; init; }
     }
 
+    private sealed record CachedMediaInfo(string FormatSummary, bool IsPrefetch);
+    private static readonly ConditionalWeakTable<byte[], CachedMediaInfo> MediaInfoCache = new();
+
+    private static (string FormatSummary, bool IsPrefetch) GetCachedMediaInfo(byte[] data)
+    {
+        if (data == null || data.Length == 0) return ("Raw WEM", false);
+        var entry = MediaInfoCache.GetValue(data, static bytes =>
+        {
+            var info = WwiseMedia.GetAudioInfo(bytes);
+            bool prefetch = WwiseMedia.IsPreload(bytes);
+            string fmt = info != null
+                ? $"{info.CodecName} {info.SampleRate}Hz {info.Channels}ch{(prefetch ? " (Prefetch)" : "")}"
+                : "Raw WEM";
+            return new CachedMediaInfo(fmt, prefetch);
+        });
+        return (entry.FormatSummary, entry.IsPrefetch);
+    }
+
     private readonly WwiseBankEditorState editorState = new();
     private WwiseNameResolver nameResolver = new();
     private PackageWwiseIndex packageIndex = PackageWwiseIndex.Empty;
@@ -90,6 +108,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
     private bool suppressingSelectionSync;
     private bool suppressingBankSwitch;
+    private bool suppressingStateRefresh;
     private uint? selectedHircId;
     private ExportEntry selectedExportNode;
     private Point lastGraphRightClickPos;
@@ -445,6 +464,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, eventName, eventId, linkedStreams, durSec);
         });
 
+        nameResolver.SetUserLabel(eventId, eventName);
         bool committed = CommitEdit($"Create {prefix} Event '{eventName}'", b =>
         {
             var (ev, _) = WwiseBankOperations.CreateEventForTarget(b, targetId, actionType, eventName);
@@ -452,8 +472,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         }, packageChange);
         if (!committed) return;
 
-        nameResolver.SetUserLabel(eventId, eventName);
-        RefreshAllViews(preserveGraphPositions: true);
         SelectHircById(eventId);
         FocusNodeInGraph(eventId);
         StatusText = $"Created {prefix} Event '{eventName}' (0x{eventId:X8}). Paired UE WwiseEvent will be written when you apply the bank.";
@@ -834,13 +852,19 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         InspectorHost.Content = null;
     }
 
-    private void EditorState_StateChanged(object sender, EventArgs e)
+    private void EditorState_StateChanged(object sender, WwiseBankStateChangedEventArgs e)
     {
         NotifyEditorStateProperties();
-        if (editorState.IsLoaded)
-            RefreshAllViews(preserveGraphPositions: true);
-        else
+        if (suppressingStateRefresh) return;
+        if (!editorState.IsLoaded)
+        {
             ClearLoadedBankViews();
+            return;
+        }
+        // ApplyToPackage doesn't change the Draft; callers refresh package exports if any were created.
+        if (e.Kind == WwiseBankStateChangeKind.Applied)
+            return;
+        RefreshAllViews(preserveGraphPositions: true);
     }
 
     private async void SavePackage()
@@ -1016,11 +1040,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         var mediaRows = new List<WwiseMediaEntry>(bank.EmbeddedFiles.Count);
         foreach (var file in bank.EmbeddedFiles)
         {
-            var info = WwiseMedia.GetAudioInfo(file.Data);
-            bool prefetch = WwiseMedia.IsPreload(file.Data);
-            string fmt = info != null
-                ? $"{info.CodecName} {info.SampleRate}Hz {info.Channels}ch{(prefetch ? " (Prefetch)" : "")}"
-                : "Raw WEM";
+            var (fmt, prefetch) = GetCachedMediaInfo(file.Data);
             mediaRows.Add(new WwiseMediaEntry
             {
                 Id = file.Id,
@@ -1063,13 +1083,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         };
     }
 
-    private void ApplyBankViewSnapshot(WwiserBank bank, BankViewSnapshot snap)
+    private void UpdateValidationDisplay(List<WwiseValidationIssue> issues)
     {
-        busRouting = snap.Routing;
+        if (!ValidationIssuesEqual(ValidationIssues, issues))
+            ValidationIssues.ReplaceAll(issues);
 
-        ValidationIssues.ReplaceAll(snap.Issues);
-        int errs = snap.Issues.Count(i => i.Severity == WwiseValidationSeverity.Error);
-        int warns = snap.Issues.Count(i => i.Severity == WwiseValidationSeverity.Warning);
+        int errs = issues.Count(i => i.Severity == WwiseValidationSeverity.Error);
+        int warns = issues.Count(i => i.Severity == WwiseValidationSeverity.Warning);
         if (errs > 0)
         {
             ValidationSummary = $"{errs} Error{(errs == 1 ? "" : "s")}, {warns} Warn";
@@ -1085,11 +1105,25 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             ValidationSummary = "Valid";
             ValidationBrush = ValidStatusBrush;
         }
+    }
 
-        BkhdIdBox.Text = bank.BKHD.SoundBankId.ToString(CultureInfo.InvariantCulture);
-        BkhdVersionBox.Text = bank.BKHD.BankGeneratorVersion.ToString(CultureInfo.InvariantCulture);
-        BkhdLangBox.Text = bank.BKHD.LanguageIdStringHash.ToString(CultureInfo.InvariantCulture);
-        BkhdProjectIdBox.Text = bank.BKHD.ProjectId.ToString(CultureInfo.InvariantCulture);
+    private void UpdateBkhdFields(WwiserBank bank)
+    {
+        string idText = bank.BKHD.SoundBankId.ToString(CultureInfo.InvariantCulture);
+        string verText = bank.BKHD.BankGeneratorVersion.ToString(CultureInfo.InvariantCulture);
+        string langText = bank.BKHD.LanguageIdStringHash.ToString(CultureInfo.InvariantCulture);
+        string projText = bank.BKHD.ProjectId.ToString(CultureInfo.InvariantCulture);
+        if (BkhdIdBox.Text != idText) BkhdIdBox.Text = idText;
+        if (BkhdVersionBox.Text != verText) BkhdVersionBox.Text = verText;
+        if (BkhdLangBox.Text != langText) BkhdLangBox.Text = langText;
+        if (BkhdProjectIdBox.Text != projText) BkhdProjectIdBox.Text = projText;
+    }
+
+    private void ApplyBankViewSnapshot(WwiserBank bank, BankViewSnapshot snap)
+    {
+        busRouting = snap.Routing;
+        UpdateValidationDisplay(snap.Issues);
+        UpdateBkhdFields(bank);
 
         HierarchyTree.ReplaceAll(snap.Tree);
         FlatHircItems.ReplaceAll(snap.FlatHirc);
@@ -1105,18 +1139,210 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         RefreshInspector();
     }
 
+    /// <summary>
+    /// Incrementally reconciles all views against the current draft so routine edits never tear down
+    /// Nodify graph containers, reset pan/zoom, collapse the hierarchy tree, or re-parse unchanged media.
+    /// </summary>
     private void RefreshAllViews(bool preserveGraphPositions)
     {
         if (!editorState.IsLoaded) return;
+        var bank = editorState.Draft;
         if (preserveGraphPositions) CaptureCurrentGraphPositions();
 
+        busRouting = WwiseBusRouting.FromBank(bank);
+        var issues = WwiseBankOperations.Validate(bank, packageIndex.PackageStreamIds, packageIndex.PackageEventIds, runSerializationCheck: false);
+        UpdateValidationDisplay(issues);
+        UpdateBkhdFields(bank);
+
+        // 1. Reconcile graph in-place (preserving existing Nodify containers, wires, and layout)
+        suppressingSelectionSync = true;
+        if (!preserveGraphPositions)
+        {
+            GraphConnections.Clear();
+            GraphNodes.Clear();
+        }
+        bool graphTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
+            GraphNodes, GraphConnections, bank, Pcc, nameResolver, busRouting,
+            ShowBusRoutingEdges, ShowPackageExportsInGraph,
+            preserveGraphPositions ? savedNodePositions : null,
+            issues, packageIndex.StreamExportsById, packageIndex.EventExportsById);
+        suppressingSelectionSync = false;
+
+        // 2. Rebuild Hierarchy Tree only when structure or labels actually changed (preserving expansion state)
         string search = HircSearchBox?.Text;
         string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
-        var snap = BuildBankViewSnapshot(editorState.Draft, Pcc, nameResolver, packageIndex,
-            ShowBusRoutingEdges, ShowPackageExportsInGraph,
-            preserveGraphPositions ? savedNodePositions : null, search, cat);
+        var newTree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, nameResolver, search, cat);
+        if (!TreesStructurallyEqual(HierarchyTree, newTree))
+        {
+            var expandedState = CaptureTreeExpansionState(HierarchyTree);
+            ApplyTreeExpansionState(newTree, expandedState);
+            HierarchyTree.ReplaceAll(newTree);
+        }
 
-        ApplyBankViewSnapshot(editorState.Draft, snap);
+        // 3. Rebuild Flat HIRC & Media/Stream lists only when their visible rows actually changed
+        var items = bank.HIRC?.Items ?? [];
+        var refCounts = new Dictionary<uint, int>();
+        var newFlat = new List<WwiseHircListRow>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var c = items[i];
+            var (label, brush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
+            newFlat.Add(new WwiseHircListRow
+            {
+                Index = i,
+                Id = c.Item.Id,
+                Type = c.Type.Value,
+                DisplayName = nameResolver.TryResolve(c.Item.Id, out string n) ? n : $"{label} {c.Item.Id}",
+                Summary = $"{label} · ID {c.Item.Id}",
+                AccentBrush = brush,
+                Icon = icon,
+                Container = c
+            });
+            foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
+            {
+                uint sid = src.MediaInformation.SourceId;
+                if (sid != 0) refCounts[sid] = refCounts.GetValueOrDefault(sid) + 1;
+            }
+        }
+        if (!FlatRowsEqual(FlatHircItems, newFlat))
+            FlatHircItems.ReplaceAll(newFlat);
+
+        var newMedia = new List<WwiseMediaEntry>(bank.EmbeddedFiles.Count);
+        foreach (var file in bank.EmbeddedFiles)
+        {
+            var (fmt, prefetch) = GetCachedMediaInfo(file.Data);
+            newMedia.Add(new WwiseMediaEntry
+            {
+                Id = file.Id,
+                SizeBytes = file.Data.Length,
+                FormatSummary = fmt,
+                ReferenceCount = refCounts.GetValueOrDefault(file.Id),
+                IsPrefetch = prefetch,
+                Data = file.Data
+            });
+        }
+        if (!MediaRowsEqual(EmbeddedMedia, newMedia))
+            EmbeddedMedia.ReplaceAll(newMedia);
+
+        var newStreams = new List<WwiseStreamListEntry>(packageIndex.StreamRows.Count);
+        foreach (var (exp, sid, storage) in packageIndex.StreamRows)
+        {
+            newStreams.Add(new WwiseStreamListEntry
+            {
+                Export = exp,
+                Id = sid,
+                Storage = storage,
+                ReferenceCount = refCounts.GetValueOrDefault(sid)
+            });
+        }
+        if (!StreamRowsEqual(PackageStreams, newStreams))
+            PackageStreams.ReplaceAll(newStreams);
+
+        if (graphTopologyChanged || !IsSelectionInSync())
+            SyncSelectionAcrossViews();
+        else
+            UpdateConnectionHighlights();
+
+        RefreshInspector();
+    }
+
+    private static bool ValidationIssuesEqual(IReadOnlyList<WwiseValidationIssue> a, IReadOnlyList<WwiseValidationIssue> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].Severity != b[i].Severity || a[i].ObjectId != b[i].ObjectId || a[i].Message != b[i].Message)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TreesStructurallyEqual(IReadOnlyList<WwiseTreeItem> a, IReadOnlyList<WwiseTreeItem> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].HircId != b[i].HircId || a[i].Header != b[i].Header || a[i].Detail != b[i].Detail)
+                return false;
+            if (!TreesStructurallyEqual(a[i].Children, b[i].Children))
+                return false;
+        }
+        return true;
+    }
+
+    private static Dictionary<string, bool> CaptureTreeExpansionState(IEnumerable<WwiseTreeItem> items)
+    {
+        var map = new Dictionary<string, bool>();
+        void Walk(IEnumerable<WwiseTreeItem> list)
+        {
+            foreach (var item in list)
+            {
+                string key = item.IsCategory
+                    ? "CAT:" + (item.Header?.Split(" (")[0] ?? "")
+                    : item.HircId.HasValue ? $"ID:{item.HircId.Value}" : null;
+                if (key != null) map[key] = item.IsExpanded;
+                if (item.Children.Count > 0) Walk(item.Children);
+            }
+        }
+        Walk(items);
+        return map;
+    }
+
+    private static void ApplyTreeExpansionState(IEnumerable<WwiseTreeItem> items, Dictionary<string, bool> map)
+    {
+        foreach (var item in items)
+        {
+            string key = item.IsCategory
+                ? "CAT:" + (item.Header?.Split(" (")[0] ?? "")
+                : item.HircId.HasValue ? $"ID:{item.HircId.Value}" : null;
+            if (key != null && map.TryGetValue(key, out bool expanded))
+                item.IsExpanded = expanded;
+            if (item.Children.Count > 0) ApplyTreeExpansionState(item.Children, map);
+        }
+    }
+
+    private static bool FlatRowsEqual(IReadOnlyList<WwiseHircListRow> a, IReadOnlyList<WwiseHircListRow> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].Id != b[i].Id || a[i].Type != b[i].Type || a[i].DisplayName != b[i].DisplayName || a[i].Summary != b[i].Summary)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool MediaRowsEqual(IReadOnlyList<WwiseMediaEntry> a, IReadOnlyList<WwiseMediaEntry> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].Id != b[i].Id || a[i].SizeBytes != b[i].SizeBytes || a[i].ReferenceCount != b[i].ReferenceCount
+                || !ReferenceEquals(a[i].Data, b[i].Data))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool StreamRowsEqual(IReadOnlyList<WwiseStreamListEntry> a, IReadOnlyList<WwiseStreamListEntry> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].Export != b[i].Export || a[i].Id != b[i].Id || a[i].Storage != b[i].Storage
+                || a[i].ReferenceCount != b[i].ReferenceCount || a[i].Name != b[i].Name)
+                return false;
+        }
+        return true;
+    }
+
+    private bool IsSelectionInSync()
+    {
+        if (selectedHircId.HasValue)
+            return SelectedGraphNodes.Count == 1 && !SelectedGraphNodes[0].IsExportNode && SelectedGraphNodes[0].Id == selectedHircId.Value;
+        if (selectedExportNode != null)
+            return SelectedGraphNodes.Count == 1 && SelectedGraphNodes[0].IsExportNode && SelectedGraphNodes[0].Export == selectedExportNode;
+        return SelectedGraphNodes.Count == 0;
     }
 
     private void RebuildHierarchyTree()
@@ -1124,7 +1350,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         if (!editorState.IsLoaded) return;
         string search = HircSearchBox?.Text;
         string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
+        var expandedState = CaptureTreeExpansionState(HierarchyTree);
         var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(editorState.Draft, nameResolver, search, cat);
+        ApplyTreeExpansionState(tree, expandedState);
         HierarchyTree.ReplaceAll(tree);
     }
 
@@ -1133,16 +1361,18 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         if (!editorState.IsLoaded) return;
         if (preservePositions) CaptureCurrentGraphPositions();
 
-        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(
-            editorState.Draft, Pcc, nameResolver, busRouting,
+        suppressingSelectionSync = true;
+        if (!preservePositions)
+        {
+            GraphConnections.Clear();
+            GraphNodes.Clear();
+        }
+        WwiseGraphAndTreeBuilder.ReconcileGraph(
+            GraphNodes, GraphConnections, editorState.Draft, Pcc, nameResolver, busRouting,
             ShowBusRoutingEdges, ShowPackageExportsInGraph,
             preservePositions ? savedNodePositions : null,
             issues ?? ValidationIssues.ToList(),
             packageIndex.StreamExportsById, packageIndex.EventExportsById);
-
-        suppressingSelectionSync = true;
-        GraphNodes.ReplaceAll(nodes);
-        GraphConnections.ReplaceAll(conns);
         suppressingSelectionSync = false;
 
         SyncSelectionAcrossViews();
@@ -1213,16 +1443,27 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             return;
         }
 
+        double prevScroll = InspectorScrollViewer?.VerticalOffset ?? 0;
+
         if (selectedExportNode != null)
         {
             InspectorHost.Content = WwiseInspectorBuilder.BuildExportInspector(this, selectedExportNode);
-            return;
+        }
+        else
+        {
+            var container = selectedHircId.HasValue
+                ? WwiseBankOperations.FindItem(editorState.Draft, selectedHircId.Value)
+                : null;
+            InspectorHost.Content = WwiseInspectorBuilder.BuildInspector(this, container);
         }
 
-        var container = selectedHircId.HasValue
-            ? WwiseBankOperations.FindItem(editorState.Draft, selectedHircId.Value)
-            : null;
-        InspectorHost.Content = WwiseInspectorBuilder.BuildInspector(this, container);
+        if (prevScroll > 0 && InspectorScrollViewer != null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(() =>
+            {
+                InspectorScrollViewer?.ScrollToVerticalOffset(prevScroll);
+            }));
+        }
     }
 
     #endregion
@@ -1533,10 +1774,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             }
         }
 
+        newId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
+        if (graphPosition.HasValue)
+            savedNodePositions[$"HIRC:{newId}"] = graphPosition.Value;
+
         CommitEdit($"Add {type}", b =>
         {
             b.HIRC ??= new ME3Tweaks.Wwiser.Model.HierarchyChunk { Items = [] };
-            newId = WwiseBankFactory.GenerateUniqueId(b);
             var item = WwiseBankFactory.CreateItem(type, newId, parentId);
             b.HIRC.Items.Add(item);
             if (parentId != 0)
@@ -1545,9 +1789,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
 
         if (newId != 0)
         {
-            if (graphPosition.HasValue)
-                savedNodePositions[$"HIRC:{newId}"] = graphPosition.Value;
-            RebuildGraph(preservePositions: true);
             SelectHircById(newId);
             FocusNodeInGraph(newId);
         }
@@ -1645,6 +1886,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
     {
         bool createsExports = editorState.HasPendingPackageChanges;
         List<WwiseValidationIssue> issues;
+        handlingExternalBankChange = true;
         try
         {
             issues = editorState.ApplyToPackage();
@@ -1655,7 +1897,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             if (createsExports) RefreshAfterPackageExportsChanged();
             return false;
         }
-        if (createsExports) RefreshAfterPackageExportsChanged();
+        finally
+        {
+            handlingExternalBankChange = false;
+        }
         var errors = issues.Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
         if (errors.Count > 0)
         {
@@ -1666,8 +1911,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             return false;
         }
 
-        foreach (var b in allBanks) b.RefreshModified();
-        StatusText = $"Applied changes to {editorState.BankExport.ObjectName.Instanced}. Press Ctrl+S to save the package.";
+        if (createsExports) RefreshAfterPackageExportsChanged();
+
+        var appliedExport = editorState.BankExport;
+        foreach (var b in allBanks)
+        {
+            if (b.Export == appliedExport) b.RefreshDetails();
+            else b.RefreshModified();
+        }
+        StatusText = $"Applied changes to {appliedExport.ObjectName.Instanced}. Press Ctrl+S to save the package.";
         return true;
     }
 
@@ -1711,7 +1963,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
         try
         {
             var exp = WwisePackageSync.CreateNewBankExport(Pcc, dlg.ResponseText.Trim());
-            RebuildBankList();
+            suppressingBankSwitch = true;
+            try
+            {
+                RebuildBankList();
+            }
+            finally
+            {
+                suppressingBankSwitch = false;
+            }
             SelectedBankItem = allBanks.FirstOrDefault(b => b.UIndex == exp.UIndex);
             StatusText = $"Created new WwiseBank #{exp.UIndex} ({exp.ObjectName.Instanced}).";
         }
@@ -1825,10 +2085,19 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             StatusText = $"Applied Re-ID for '{newBankName}': updated {evCount} WwiseEvent(s) and {stCount} WwiseStream(s).";
         });
 
-        bool committed = CommitEdit($"Rename / Re-ID Bank → '{newBankName}'", b =>
+        suppressingStateRefresh = true;
+        bool committed;
+        try
         {
-            reIdResult = WwiseBankOperations.ReIdBank(b, options);
-        }, packageChange);
+            committed = CommitEdit($"Rename / Re-ID Bank → '{newBankName}'", b =>
+            {
+                reIdResult = WwiseBankOperations.ReIdBank(b, options);
+            }, packageChange);
+        }
+        finally
+        {
+            suppressingStateRefresh = false;
+        }
         if (!committed || reIdResult == null) return;
 
         foreach (var (oldId, newName) in renamedEventNames)
@@ -1952,6 +2221,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                 });
             }
 
+            nameResolver.SetUserLabel(maleEventId, maleEventName);
+            nameResolver.SetUserLabel(femaleEventId, femaleEventName);
+
             WwiseDialogueLineResult lineResult = null;
             bool committed = CommitEdit($"Add Dialogue Line TLK {tlkId}", b =>
             {
@@ -1960,9 +2232,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             }, packageChange);
             if (!committed || lineResult == null) return;
 
-            nameResolver.SetUserLabel(maleEventId, maleEventName);
-            nameResolver.SetUserLabel(femaleEventId, femaleEventName);
-            RefreshAllViews(preserveGraphPositions: true);
             SelectHircById(maleEventId);
             FocusNodeInGraph(maleEventId);
             StatusText = $"Added dialogue line TLK {tlkId} ({maleEventName} / {femaleEventName}). Apply the bank to write paired WwiseStream & WwiseEvent exports.";
@@ -2272,6 +2541,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
             }
             else
             {
+                nameResolver.SetUserLabel(WwiseHelper.GetId(eventName), eventName);
+                if (createStopEvent && !string.IsNullOrWhiteSpace(stopEventName))
+                    nameResolver.SetUserLabel(WwiseHelper.GetId(stopEventName), stopEventName);
+
                 bool committed = CommitEdit($"Import WAV & Create Event '{eventName}'", b =>
                 {
                     if (embedded)
@@ -2290,13 +2563,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseInspectorHost
                     }
                 }, packageChange);
                 if (!committed) return;
-                nameResolver.SetUserLabel(eventId, eventName);
-                if (stopEventId != 0 && !string.IsNullOrWhiteSpace(stopEventName))
-                    nameResolver.SetUserLabel(stopEventId, stopEventName);
                 focusId = eventId;
             }
 
-            RefreshAllViews(preserveGraphPositions: true);
             SelectHircById(focusId);
             FocusNodeInGraph(focusId);
             StatusText = packageChange == null

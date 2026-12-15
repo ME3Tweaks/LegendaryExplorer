@@ -83,7 +83,13 @@ public sealed class WwiseGraphConnection : NotifyPropertyChangedBase
     public WwiseConnectionKind Kind { get; }
     public Brush Stroke { get; }
     public DoubleCollection DashArray { get; }
-    public string ToolTipText { get; }
+
+    private string _toolTipText;
+    public string ToolTipText
+    {
+        get => _toolTipText;
+        set => SetProperty(ref _toolTipText, value);
+    }
 
     private bool _isHighlighted;
     public bool IsHighlighted
@@ -112,23 +118,59 @@ public sealed class WwiseGraphConnection : NotifyPropertyChangedBase
 
 public sealed class WwiseGraphNode : NotifyPropertyChangedBase
 {
-    public uint Id { get; }
+    public uint Id { get; private set; }
     public bool IsExportNode { get; }
     public ExportEntry Export { get; }
-    public HircItemContainer HircContainer { get; }
+    public HircItemContainer HircContainer { get; private set; }
     public HircType HircType => HircContainer?.Type.Value ?? HircType.None;
     public string NodeKey => IsExportNode ? $"EXP:{Export.UIndex}" : $"HIRC:{Id}";
 
     public string TypeLabel { get; }
-    public string Title { get; }
-    public string Subtitle { get; }
-    public string BadgeText { get; }
     public Brush HeaderBrush { get; }
-    public Brush BadgeBrush { get; }
     public EFontAwesomeIcon Icon { get; }
     public ImageSource IconImage { get; }
-    public bool CanPlayAudio { get; }
-    public uint PlayableSourceId { get; }
+
+    private string _title;
+    public string Title
+    {
+        get => _title;
+        private set => SetProperty(ref _title, value);
+    }
+
+    private string _subtitle;
+    public string Subtitle
+    {
+        get => _subtitle;
+        private set => SetProperty(ref _subtitle, value);
+    }
+
+    private string _badgeText;
+    public string BadgeText
+    {
+        get => _badgeText;
+        private set => SetProperty(ref _badgeText, value);
+    }
+
+    private Brush _badgeBrush;
+    public Brush BadgeBrush
+    {
+        get => _badgeBrush;
+        private set => SetProperty(ref _badgeBrush, value);
+    }
+
+    private bool _canPlayAudio;
+    public bool CanPlayAudio
+    {
+        get => _canPlayAudio;
+        private set => SetProperty(ref _canPlayAudio, value);
+    }
+
+    private uint _playableSourceId;
+    public uint PlayableSourceId
+    {
+        get => _playableSourceId;
+        private set => SetProperty(ref _playableSourceId, value);
+    }
 
     public ObservableCollection<WwiseGraphPin> Inputs { get; } = [];
     public ObservableCollection<WwiseGraphPin> Outputs { get; } = [];
@@ -165,8 +207,22 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
 
         (TypeLabel, HeaderBrush, Icon) = GetPresentation(container.Type.Value);
         IconImage = WwisePalette.GetCachedWhiteIcon(Icon);
+        UpdateFrom(container, names, routing, playableIds);
+        BuildPins(container.Item);
+    }
+
+    /// <summary>
+    /// Refreshes display text, badges, bus routing summary, and playable source info in-place without
+    /// replacing the node or tearing down its Nodify container.
+    /// </summary>
+    public void UpdateFrom(HircItemContainer container, WwiseNameResolver names, WwiseBusRouting routing, HashSet<uint> playableIds)
+    {
+        HircContainer = container;
+        Id = container.Item.Id;
         Title = names.TryResolve(Id, out string resolved) ? resolved : $"{TypeLabel} {Id}";
 
+        uint playableSid = 0;
+        bool canPlay = false;
         var subtitleParts = new List<string> { $"ID {Id}" };
         switch (container.Item)
         {
@@ -189,9 +245,9 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     _ => "Stream"
                 };
                 BadgeBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush;
-                PlayableSourceId = snd.BankSourceData.MediaInformation.SourceId;
-                CanPlayAudio = PlayableSourceId != 0 && playableIds.Contains(PlayableSourceId);
-                subtitleParts.Add($"Src 0x{PlayableSourceId:X8}");
+                playableSid = snd.BankSourceData.MediaInformation.SourceId;
+                canPlay = playableSid != 0 && playableIds.Contains(playableSid);
+                subtitleParts.Add($"Src 0x{playableSid:X8}");
                 break;
             case RandSeqContainer rs:
                 BadgeText = $"{rs.Mode} ({rs.Children.ChildrenValues.Count})";
@@ -212,8 +268,8 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
             case MusicTrack mt:
                 BadgeText = $"{mt.TrackType} ({mt.Sources.Count})";
                 BadgeBrush = WwisePalette.MusicBrush;
-                PlayableSourceId = mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0;
-                CanPlayAudio = PlayableSourceId != 0 && playableIds.Contains(PlayableSourceId);
+                playableSid = mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0;
+                canPlay = playableSid != 0 && playableIds.Contains(playableSid);
                 break;
             case MusicSegment seg:
                 BadgeText = $"{seg.Duration / 1000.0:0.0}s";
@@ -246,6 +302,9 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 break;
         }
 
+        PlayableSourceId = playableSid;
+        CanPlayAudio = canPlay;
+
         if (routing != null && container.Item is IHasNode)
         {
             var (busId, isOwn) = routing.ResolveBus(Id);
@@ -257,23 +316,20 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         }
 
         Subtitle = string.Join(" · ", subtitleParts);
-        BuildPins(container.Item);
     }
 
     public WwiseGraphNode(ExportEntry export)
     {
         Export = export;
         IsExportNode = true;
-        Id = unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0));
         bool isEvent = export.ClassName == "WwiseEvent";
         TypeLabel = isEvent ? "UE WwiseEvent" : "UE WwiseStream";
-        Title = export.ObjectName.Instanced;
-        Subtitle = $"Export #{export.UIndex} · ID {Id}";
-        BadgeText = isEvent ? "Export" : "Stream";
         HeaderBrush = isEvent ? WwisePalette.UeEventBrush : WwisePalette.UeStreamBrush;
         BadgeBrush = HeaderBrush;
+        BadgeText = isEvent ? "Export" : "Stream";
         Icon = isEvent ? EFontAwesomeIcon.Solid_Cube : EFontAwesomeIcon.Solid_FileAudio;
         IconImage = WwisePalette.GetCachedWhiteIcon(Icon);
+        UpdateFromExport(export);
 
         if (isEvent)
         {
@@ -281,10 +337,18 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         }
         else
         {
-            CanPlayAudio = true;
-            PlayableSourceId = Id;
             Inputs.Add(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Stream", WwisePalette.UeStreamBrush));
         }
+    }
+
+    public void UpdateFromExport(ExportEntry export)
+    {
+        bool isEvent = export.ClassName == "WwiseEvent";
+        Id = unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0));
+        Title = export.ObjectName.Instanced;
+        Subtitle = $"Export #{export.UIndex} · ID {Id}";
+        CanPlayAudio = !isEvent;
+        PlayableSourceId = isEvent ? 0 : Id;
     }
 
     private void BuildPins(HircItem item)
@@ -579,7 +643,9 @@ public sealed class WwiseBankListItem : NotifyPropertyChangedBase
         return version != 0;
     }
 
-    public void RefreshModified()
+    public void RefreshModified() => OnPropertyChanged(nameof(IsModified));
+
+    public void RefreshDetails()
     {
         RefreshHeaderInfo();
         OnPropertyChanged(nameof(Name));
@@ -1013,6 +1079,426 @@ public static class WwiseGraphAndTreeBuilder
         }
 
         return (nodes, connections);
+    }
+
+    private readonly record struct EdgeKey(string FromKey, WwisePinKind FromPin, string ToKey, WwisePinKind ToPin, WwiseConnectionKind Kind);
+
+    private readonly record struct DesiredEdge(
+        WwiseGraphNode FromNode, WwisePinKind FromPin,
+        WwiseGraphNode ToNode, WwisePinKind ToPin,
+        WwiseConnectionKind Kind, Brush Stroke, string Tip, bool Dashed);
+
+    /// <summary>
+    /// Incrementally updates <paramref name="liveNodes"/> and <paramref name="liveConnections"/> in-place so
+    /// existing Nodify containers, wires, positions, and zoom/pan state are never torn down on routine edits.
+    /// Returns true if any nodes or connections were added or removed.
+    /// </summary>
+    public static bool ReconcileGraph(
+        IList<WwiseGraphNode> liveNodes,
+        IList<WwiseGraphConnection> liveConnections,
+        WwiserBank bank,
+        IMEPackage package,
+        WwiseNameResolver names,
+        WwiseBusRouting routing,
+        bool showBusEdges,
+        bool showPackageExports,
+        IReadOnlyDictionary<string, Point> savedLocations,
+        IReadOnlyList<WwiseValidationIssue> issues,
+        IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
+        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null)
+    {
+        if (bank?.HIRC == null)
+        {
+            bool hadAny = liveNodes.Count > 0 || liveConnections.Count > 0;
+            liveConnections.Clear();
+            liveNodes.Clear();
+            return hadAny;
+        }
+
+        IReadOnlyDictionary<uint, ExportEntry> streamExportsById = cachedStreamExports;
+        IReadOnlyDictionary<uint, List<ExportEntry>> eventExportsById = cachedEventExports;
+        if (streamExportsById == null || eventExportsById == null)
+        {
+            var streams = new Dictionary<uint, ExportEntry>();
+            var events = new Dictionary<uint, List<ExportEntry>>();
+            if (package != null)
+            {
+                foreach (var exp in package.Exports)
+                {
+                    if (exp.IsDefaultObject) continue;
+                    if (exp.ClassName == "WwiseStream")
+                    {
+                        uint sid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                        if (sid != 0) streams.TryAdd(sid, exp);
+                    }
+                    else if (exp.ClassName == "WwiseEvent")
+                    {
+                        uint eid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                        uint nh = WwiseHelper.GetId(exp.ObjectName.Instanced);
+                        if (eid != 0) AddToMulti(events, eid, exp);
+                        if (nh != 0 && nh != eid) AddToMulti(events, nh, exp);
+                    }
+                }
+            }
+            streamExportsById = streams;
+            eventExportsById = events;
+        }
+
+        var playableIds = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
+        foreach (uint sid in streamExportsById.Keys) playableIds.Add(sid);
+
+        var issueLookup = (issues ?? [])
+            .Where(i => i.ObjectId.HasValue && i.Severity != WwiseValidationSeverity.Info)
+            .GroupBy(i => i.ObjectId.Value)
+            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
+
+        var existingByKey = new Dictionary<string, WwiseGraphNode>(liveNodes.Count);
+        foreach (var n in liveNodes) existingByKey.TryAdd(n.NodeKey, n);
+
+        bool hadExistingNodes = liveNodes.Count > 0;
+        var keptKeys = new HashSet<string>();
+        var newlyAdded = new List<WwiseGraphNode>();
+        var hircNodes = new Dictionary<uint, WwiseGraphNode>();
+
+        // 1. Update existing HIRC nodes in-place or create new ones
+        foreach (var item in bank.HIRC.Items)
+        {
+            if (hircNodes.ContainsKey(item.Item.Id)) continue;
+            string key = $"HIRC:{item.Item.Id}";
+            if (existingByKey.TryGetValue(key, out var existing) && !existing.IsExportNode && existing.HircType == item.Type.Value)
+            {
+                existing.UpdateFrom(item, names, routing, playableIds);
+                bool hasIssue = issueLookup.TryGetValue(item.Item.Id, out string tip);
+                existing.HasIssue = hasIssue;
+                existing.IssueTooltip = hasIssue ? tip : null;
+                hircNodes[item.Item.Id] = existing;
+                keptKeys.Add(key);
+            }
+            else
+            {
+                var created = new WwiseGraphNode(item, names, routing, playableIds);
+                if (issueLookup.TryGetValue(item.Item.Id, out string tip))
+                {
+                    created.HasIssue = true;
+                    created.IssueTooltip = tip;
+                }
+                hircNodes[item.Item.Id] = created;
+                keptKeys.Add(key);
+                newlyAdded.Add(created);
+            }
+        }
+
+        // 2. Collect desired UE export nodes and desired edges
+        var exportNodes = new Dictionary<int, WwiseGraphNode>();
+        WwiseGraphNode GetOrAddExportNode(ExportEntry exp)
+        {
+            if (exportNodes.TryGetValue(exp.UIndex, out var cached)) return cached;
+            string key = $"EXP:{exp.UIndex}";
+            if (existingByKey.TryGetValue(key, out var existing) && existing.IsExportNode && existing.Export == exp)
+            {
+                existing.UpdateFromExport(exp);
+                exportNodes[exp.UIndex] = existing;
+                keptKeys.Add(key);
+                return existing;
+            }
+            var created = new WwiseGraphNode(exp);
+            exportNodes[exp.UIndex] = created;
+            keptKeys.Add(key);
+            newlyAdded.Add(created);
+            return created;
+        }
+
+        var desiredEdges = new List<DesiredEdge>();
+        var desiredEdgeByKey = new Dictionary<EdgeKey, DesiredEdge>();
+        void AddDesiredEdge(WwiseGraphNode fromNode, WwisePinKind fromPin, WwiseGraphNode toNode, WwisePinKind toPin,
+            WwiseConnectionKind kind, Brush stroke, string tip, bool dashed = false)
+        {
+            if (fromNode == null || toNode == null) return;
+            if (fromNode.FindPin(fromPin) == null || toNode.FindPin(toPin) == null) return;
+            var ek = new EdgeKey(fromNode.NodeKey, fromPin, toNode.NodeKey, toPin, kind);
+            if (desiredEdgeByKey.ContainsKey(ek)) return;
+            var de = new DesiredEdge(fromNode, fromPin, toNode, toPin, kind, stroke, tip, dashed);
+            desiredEdgeByKey[ek] = de;
+            desiredEdges.Add(de);
+        }
+
+        foreach (var node in hircNodes.Values)
+        {
+            var item = node.HircContainer.Item;
+            switch (item)
+            {
+                case Event ev:
+                    if (showPackageExports && eventExportsById.TryGetValue(ev.Id, out var ueEvents))
+                    {
+                        foreach (var ueEv in ueEvents)
+                        {
+                            var expNode = GetOrAddExportNode(ueEv);
+                            AddDesiredEdge(expNode, WwisePinKind.EventExportOut, node, WwisePinKind.EventIn,
+                                WwiseConnectionKind.ExportLink, WwisePalette.UeEventBrush, "UE WwiseEvent → HIRC Event", dashed: true);
+                        }
+                    }
+                    foreach (uint aid in ev.ActionIds)
+                    {
+                        if (hircNodes.TryGetValue(aid, out var actNode))
+                            AddDesiredEdge(node, WwisePinKind.EventActionsOut, actNode, WwisePinKind.ActionIn,
+                                WwiseConnectionKind.EventToAction, WwisePalette.EventBrush, "Event → Action");
+                    }
+                    break;
+
+                case Action act:
+                    if (act.TargetId != 0 && hircNodes.TryGetValue(act.TargetId, out var targetNode))
+                    {
+                        var targetPin = targetNode.FindPin(WwisePinKind.NodeIn) ?? targetNode.FindPin(WwisePinKind.BusIn);
+                        if (targetPin != null)
+                            AddDesiredEdge(node, WwisePinKind.ActionTargetOut, targetNode, targetPin.Kind,
+                                WwiseConnectionKind.ActionToTarget, WwisePalette.ActionBrush, $"Action ({act.Type.Value}) → Target");
+                    }
+                    break;
+
+                case Sound snd:
+                    if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                        streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
+                    {
+                        var expNode = GetOrAddExportNode(streamExp);
+                        AddDesiredEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
+                            WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "Sound → UE WwiseStream", dashed: true);
+                    }
+                    break;
+
+                case MusicTrack mt:
+                    if (showPackageExports)
+                    {
+                        foreach (var src in mt.Sources)
+                        {
+                            if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                                streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
+                            {
+                                var expNode = GetOrAddExportNode(mStreamExp);
+                                AddDesiredEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
+                                    WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
+                            }
+                        }
+                    }
+                    break;
+            }
+
+            var childIds = WwiseBankOperations.GetChildrenList(item);
+            if (childIds != null)
+            {
+                foreach (uint cid in childIds)
+                {
+                    if (hircNodes.TryGetValue(cid, out var childNode))
+                        AddDesiredEdge(node, WwisePinKind.ChildrenOut, childNode, WwisePinKind.NodeIn,
+                            WwiseConnectionKind.ParentToChild, node.HeaderBrush, "Parent → Child");
+                }
+            }
+
+            if (item is Bus bus && bus.OverrideBusId != 0 && hircNodes.TryGetValue(bus.OverrideBusId, out var parentBus))
+            {
+                AddDesiredEdge(node, WwisePinKind.BusOut, parentBus, WwisePinKind.BusIn,
+                    WwiseConnectionKind.BusRoute, WwisePalette.BusBrush, "Child Bus → Parent Bus");
+            }
+            else if (showBusEdges && item is IHasNode hasNode && hasNode.NodeBaseParameters.OverrideBusId != 0 &&
+                     hircNodes.TryGetValue(hasNode.NodeBaseParameters.OverrideBusId, out var targetBus))
+            {
+                AddDesiredEdge(node, WwisePinKind.BusOut, targetBus, WwisePinKind.BusIn,
+                    WwiseConnectionKind.BusRoute, WwisePalette.BusBrush, "Routes to Bus", dashed: true);
+            }
+        }
+
+        // 3. Remove obsolete connections first (before removing obsolete nodes)
+        bool topologyChanged = false;
+        var existingConnByKey = new Dictionary<EdgeKey, WwiseGraphConnection>(liveConnections.Count);
+        for (int i = liveConnections.Count - 1; i >= 0; i--)
+        {
+            var c = liveConnections[i];
+            var ek = new EdgeKey(c.From.Owner.NodeKey, c.From.Kind, c.To.Owner.NodeKey, c.To.Kind, c.Kind);
+            if (!desiredEdgeByKey.TryGetValue(ek, out var de) || !ReferenceEquals(c.From.Owner, de.FromNode) || !ReferenceEquals(c.To.Owner, de.ToNode))
+            {
+                liveConnections.RemoveAt(i);
+                topologyChanged = true;
+            }
+            else
+            {
+                c.ToolTipText = de.Tip;
+                existingConnByKey[ek] = c;
+            }
+        }
+
+        // 4. Remove obsolete nodes
+        for (int i = liveNodes.Count - 1; i >= 0; i--)
+        {
+            var n = liveNodes[i];
+            if (!keptKeys.Contains(n.NodeKey) ||
+                (!n.IsExportNode && (!hircNodes.TryGetValue(n.Id, out var kept) || !ReferenceEquals(kept, n))) ||
+                (n.IsExportNode && (!exportNodes.TryGetValue(n.Export.UIndex, out var keptExp) || !ReferenceEquals(keptExp, n))))
+            {
+                liveNodes.RemoveAt(i);
+                topologyChanged = true;
+            }
+        }
+
+        // 5. Place & add brand-new nodes
+        if (newlyAdded.Count > 0)
+        {
+            topologyChanged = true;
+            if (!hadExistingNodes || liveNodes.Count == 0)
+            {
+                foreach (var n in newlyAdded) liveNodes.Add(n);
+            }
+            else
+            {
+                PlaceNewlyAddedNodes(liveNodes, newlyAdded, desiredEdges, savedLocations);
+                foreach (var n in newlyAdded) liveNodes.Add(n);
+            }
+        }
+
+        // 6. Add brand-new connections
+        foreach (var de in desiredEdges)
+        {
+            var ek = new EdgeKey(de.FromNode.NodeKey, de.FromPin, de.ToNode.NodeKey, de.ToPin, de.Kind);
+            if (existingConnByKey.ContainsKey(ek)) continue;
+            var fromPin = de.FromNode.FindPin(de.FromPin);
+            var toPin = de.ToNode.FindPin(de.ToPin);
+            if (fromPin == null || toPin == null) continue;
+            liveConnections.Add(new WwiseGraphConnection(fromPin, toPin, de.Kind, de.Stroke, de.Tip,
+                de.Dashed ? WwisePalette.DashedStrokeArray : null));
+            topologyChanged = true;
+        }
+
+        // If the graph was completely empty before (e.g. first items in a brand-new bank or full Re-ID),
+        // run full AutoLayout once so the new graph starts neatly arranged.
+        if (!hadExistingNodes && liveNodes.Count > 0)
+        {
+            AutoLayout(liveNodes.ToList(), liveConnections.ToList());
+            if (savedLocations != null && savedLocations.Count > 0)
+            {
+                foreach (var n in liveNodes)
+                    if (savedLocations.TryGetValue(n.NodeKey, out var pt))
+                        n.Location = pt;
+            }
+        }
+
+        // 7. Refresh pin IsConnected flags only if topology changed
+        if (topologyChanged)
+        {
+            var connectedPins = new HashSet<WwiseGraphPin>();
+            foreach (var c in liveConnections)
+            {
+                connectedPins.Add(c.From);
+                connectedPins.Add(c.To);
+            }
+            foreach (var n in liveNodes)
+            {
+                foreach (var p in n.Inputs) p.IsConnected = connectedPins.Contains(p);
+                foreach (var p in n.Outputs) p.IsConnected = connectedPins.Contains(p);
+            }
+        }
+
+        return topologyChanged;
+    }
+
+    private static void PlaceNewlyAddedNodes(
+        IList<WwiseGraphNode> existingNodes,
+        List<WwiseGraphNode> newlyAdded,
+        List<DesiredEdge> edges,
+        IReadOnlyDictionary<string, Point> savedLocations)
+    {
+        const double colStep = 310;
+        const double rowStep = 135;
+
+        var placed = new HashSet<WwiseGraphNode>(existingNodes);
+        var occupied = existingNodes.Select(n => new Rect(n.Location, WwiseGraphLayout.EstimateNodeSize(n))).ToList();
+
+        Point FindFreeSpot(Point preferred, Size size)
+        {
+            var pt = preferred;
+            for (int tries = 0; tries < 40; tries++)
+            {
+                var r = new Rect(pt.X - 12, pt.Y - 10, size.Width + 24, size.Height + 20);
+                if (!occupied.Any(o => o.IntersectsWith(r)))
+                {
+                    occupied.Add(new Rect(pt, size));
+                    return pt;
+                }
+                pt = new Point(pt.X, pt.Y + rowStep);
+            }
+            occupied.Add(new Rect(pt, size));
+            return pt;
+        }
+
+        // 1. Honor explicit saved locations first (e.g. right-click canvas add)
+        foreach (var n in newlyAdded)
+        {
+            if (savedLocations != null && savedLocations.TryGetValue(n.NodeKey, out var pt))
+            {
+                n.Location = pt;
+                placed.Add(n);
+                occupied.Add(new Rect(pt, WwiseGraphLayout.EstimateNodeSize(n)));
+            }
+        }
+
+        // 2. Iteratively place new nodes beside already-placed connected neighbors (handles chains like UEEvent -> Event -> Action -> Sound)
+        for (int pass = 0; pass < 5; pass++)
+        {
+            bool progress = false;
+            foreach (var n in newlyAdded)
+            {
+                if (placed.Contains(n)) continue;
+                var size = WwiseGraphLayout.EstimateNodeSize(n);
+
+                // Prefer placing to the LEFT of a placed outgoing target (Event -> Action -> Sound)
+                var outNeighbor = edges.FirstOrDefault(e => ReferenceEquals(e.FromNode, n) && placed.Contains(e.ToNode)).ToNode;
+                if (outNeighbor != null)
+                {
+                    n.Location = FindFreeSpot(new Point(outNeighbor.Location.X - colStep, outNeighbor.Location.Y), size);
+                    placed.Add(n);
+                    progress = true;
+                    continue;
+                }
+
+                // Or place to the RIGHT of a placed incoming source (Container -> Sound, Sound -> WwiseStream)
+                var inNeighbor = edges.FirstOrDefault(e => ReferenceEquals(e.ToNode, n) && placed.Contains(e.FromNode)).FromNode;
+                if (inNeighbor != null)
+                {
+                    n.Location = FindFreeSpot(new Point(inNeighbor.Location.X + colStep, inNeighbor.Location.Y), size);
+                    placed.Add(n);
+                    progress = true;
+                }
+            }
+            if (!progress) break;
+        }
+
+        // 3. Any remaining unattached new nodes (or brand-new standalone Event->Action->Sound chains) get neatly laid out below existing nodes
+        var unplaced = newlyAdded.Where(n => !placed.Contains(n)).ToList();
+        if (unplaced.Count > 0)
+        {
+            double minX = existingNodes.Count > 0 ? existingNodes.Min(n => n.Location.X) : 40;
+            double bottomY = existingNodes.Count > 0
+                ? existingNodes.Max(n => n.Location.Y + WwiseGraphLayout.EstimateNodeSize(n).Height) + 60
+                : 40;
+
+            var unplacedSet = new HashSet<WwiseGraphNode>(unplaced);
+            var subEdges = new List<WwiseGraphConnection>();
+            foreach (var de in edges)
+            {
+                if (unplacedSet.Contains(de.FromNode) && unplacedSet.Contains(de.ToNode))
+                {
+                    var fp = de.FromNode.FindPin(de.FromPin);
+                    var tp = de.ToNode.FindPin(de.ToPin);
+                    if (fp != null && tp != null)
+                        subEdges.Add(new WwiseGraphConnection(fp, tp, de.Kind, de.Stroke, de.Tip));
+                }
+            }
+
+            AutoLayout(unplaced, subEdges);
+            double subMinX = unplaced.Min(n => n.Location.X);
+            double subMinY = unplaced.Min(n => n.Location.Y);
+            double dx = minX - subMinX;
+            double dy = bottomY - subMinY;
+            foreach (var n in unplaced)
+                n.Location = new Point(n.Location.X + dx, n.Location.Y + dy);
+        }
     }
 
     /// <summary>
