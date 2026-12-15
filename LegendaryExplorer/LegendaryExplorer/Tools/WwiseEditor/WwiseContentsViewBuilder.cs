@@ -26,6 +26,7 @@ public interface IWwiseContentsHost : IWwiseInspectorHost
     IReadOnlyDictionary<uint, List<ExportEntry>> PackageEventExports { get; }
 
     void FocusInFlowGraph(uint hircId);
+    void FocusInFlowGraph(WwiseHircKey key) => FocusInFlowGraph(key.Id);
     void AddChildHirc(uint parentId, HircType childType);
 }
 
@@ -34,6 +35,7 @@ public sealed class WwiseContentsRow
     internal IWwiseContentsHost Host { get; set; }
     internal uint ContextHircId { get; set; }
     public uint HircId { get; init; }
+    public WwiseHircKey? HircKey { get; init; }
     public ExportEntry Export { get; init; }
     public ExportEntry ExternalBankExport { get; init; }
     public string RoleBadge { get; init; }
@@ -72,13 +74,19 @@ public static class WwiseContentsViewBuilder
 
     public static UIElement Build(IWwiseContentsHost host, uint? selectedHircId, ExportEntry selectedExport)
     {
+        WwiseHircKey? key = selectedHircId.HasValue ? host?.GraphIndex?.ResolveKey(selectedHircId.Value) : null;
+        return Build(host, key, selectedExport);
+    }
+
+    public static UIElement Build(IWwiseContentsHost host, WwiseHircKey? selectedHircKey, ExportEntry selectedExport)
+    {
         if (host?.DraftBank == null || host.GraphIndex == null)
             return EmptyMessage("Open a SoundBank and select an object in the Hierarchy tree to inspect its contents and references.");
 
         if (selectedExport != null)
             return BuildExportContents(host, selectedExport);
 
-        if (!selectedHircId.HasValue || !host.GraphIndex.ItemsById.TryGetValue(selectedHircId.Value, out var container))
+        if (!selectedHircKey.HasValue || !host.GraphIndex.ItemsByKey.TryGetValue(selectedHircKey.Value, out var container))
             return EmptyMessage("Select an Event, Container, Sound, Bus, or ShareSet in the Hierarchy tree to browse its contents and references.");
 
         var grid = new Grid { Margin = new Thickness(8) };
@@ -128,19 +136,21 @@ public static class WwiseContentsViewBuilder
     private static Border BuildHeaderCard(IWwiseContentsHost host, HircItemContainer container)
     {
         uint id = container.Item.Id;
+        var key = WwiseBankOperations.GetHircKey(container);
         var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(container.Type.Value);
         string title = host.NameResolver.TryResolve(id, out string resolved) ? resolved : $"{typeLabel} {id}";
 
         var stack = new StackPanel();
 
         // 1. Clickable Breadcrumb trail (Root -> ... -> Parent -> Current)
-        var chain = host.GraphIndex.GetBreadcrumbChain(id);
+        var chain = host.GraphIndex.GetBreadcrumbChain(key);
         if (chain.Count > 1)
         {
             var crumbs = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             for (int i = 0; i < chain.Count; i++)
             {
                 var step = chain[i];
+                var stepKey = WwiseBankOperations.GetHircKey(step);
                 var (stLabel, stBrush, _) = WwiseGraphNode.GetPresentation(step.Type.Value);
                 string stepName = host.NameResolver.TryResolve(step.Item.Id, out string rn) ? rn : $"{stLabel} {step.Item.Id}";
                 bool isCurrent = i == chain.Count - 1;
@@ -158,7 +168,6 @@ public static class WwiseContentsViewBuilder
                 }
                 else
                 {
-                    uint targetId = step.Item.Id;
                     var btn = new Button
                     {
                         Content = stepName,
@@ -169,9 +178,9 @@ public static class WwiseContentsViewBuilder
                         BorderBrush = BorderCol,
                         BorderThickness = new Thickness(1),
                         Cursor = Cursors.Hand,
-                        ToolTip = $"Navigate to {stLabel} {targetId}"
+                        ToolTip = $"Navigate to {stLabel} {stepKey.Id}"
                     };
-                    btn.Click += (_, _) => host.SelectHircById(targetId);
+                    btn.Click += (_, _) => host.SelectHirc(stepKey);
                     crumbs.Children.Add(btn);
                     crumbs.Children.Add(new TextBlock
                     {
@@ -200,7 +209,7 @@ public static class WwiseContentsViewBuilder
         }
 
         var graphBtn = MakeActionButton("Show in Flow Graph", EFontAwesomeIcon.Solid_ProjectDiagram, null);
-        graphBtn.Click += (_, _) => host.FocusInFlowGraph(id);
+        graphBtn.Click += (_, _) => host.FocusInFlowGraph(key);
         actions.Children.Add(graphBtn);
 
         if (!host.IsReadOnly)
@@ -304,6 +313,7 @@ public static class WwiseContentsViewBuilder
     private static Border BuildPrimaryContentsCard(IWwiseContentsHost host, HircItemContainer container)
     {
         uint id = container.Item.Id;
+        var key = WwiseBankOperations.GetHircKey(container);
         var rows = new List<WwiseContentsRow>();
         string sectionTitle;
         string emptyHint;
@@ -316,15 +326,17 @@ public static class WwiseContentsViewBuilder
                 for (int i = 0; i < ev.ActionIds.Count; i++)
                 {
                     uint aid = ev.ActionIds[i];
-                    if (host.GraphIndex.ItemsById.TryGetValue(aid, out var actC) && actC.Item is Action act)
+                    var actKey = new WwiseHircKey(aid, WwiseHircNamespace.Action);
+                    if (host.GraphIndex.ItemsByKey.TryGetValue(actKey, out var actC) && actC.Item is Action act)
                     {
                         string targetStr = act.TargetId == 0 ? "(No Target)" : FormatHircBrief(host, act.TargetId);
                         var scope = WwiseBankFactory.FlagsToScope(act.Type.Data);
-                        uint targetPlaySid = act.TargetId != 0 && host.GraphIndex.ItemsById.TryGetValue(act.TargetId, out var tc)
+                        uint targetPlaySid = act.TargetId != 0 && host.GraphIndex.ItemsByKey.TryGetValue(new WwiseHircKey(act.TargetId, WwiseHircNamespace.AudioNode), out var tc)
                             ? GetPrimarySourceId(tc.Item) : 0;
                         rows.Add(new WwiseContentsRow
                         {
                             HircId = aid,
+                            HircKey = actKey,
                             RoleBadge = $"#{i + 1} {act.Type.Value}",
                             RoleBrush = WwisePalette.ActionBrush,
                             Icon = EFontAwesomeIcon.Solid_PlayCircle,
@@ -362,7 +374,10 @@ public static class WwiseContentsViewBuilder
                 emptyHint = "This Action has no TargetId set. Choose a target in the Inspector on the right.";
                 if (act.TargetId != 0)
                 {
-                    if (host.GraphIndex.ItemsById.TryGetValue(act.TargetId, out var targetC))
+                    var targetKey = new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode);
+                    if (!host.GraphIndex.ItemsByKey.TryGetValue(targetKey, out var targetC))
+                        host.GraphIndex.ItemsById.TryGetValue(act.TargetId, out targetC);
+                    if (targetC != null)
                         rows.Add(MakeHircRow(host, targetC, "Target", WwisePalette.ActionBrush, canDetach: false));
                     else
                     {
@@ -399,7 +414,8 @@ public static class WwiseContentsViewBuilder
                     {
                         string pluginName = WwiseBankOperations.GetKnownPluginName(snd.BankSourceData.Plugin)
                             ?? $"Plugin 0x{snd.BankSourceData.Plugin.PluginId:X8}";
-                        if (sid != 0 && host.GraphIndex.ItemsById.TryGetValue(sid, out var fxC))
+                        var fxKey = host.GraphIndex.ResolveFxKey(sid, isShareSet: false);
+                        if (fxKey.HasValue && host.GraphIndex.ItemsByKey.TryGetValue(fxKey.Value, out var fxC))
                         {
                             rows.Add(MakeHircRow(host, fxC, "Source Plugin", WwisePalette.FxBrush, canDetach: false));
                         }
@@ -431,6 +447,7 @@ public static class WwiseContentsViewBuilder
                         rows.Add(new WwiseContentsRow
                         {
                             HircId = id,
+                            HircKey = key,
                             Export = linkedStream,
                             RoleBadge = st == StreamType.StreamTypeInner.DataBnk ? "Embedded" : st == StreamType.StreamTypeInner.PrefetchStreaming ? "Prefetch" : "Stream",
                             RoleBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush,
@@ -455,7 +472,8 @@ public static class WwiseContentsViewBuilder
                     uint sid = src.MediaInformation.SourceId;
                     if (WwiseBankOperations.IsSourcePlugin(src))
                     {
-                        if (sid != 0 && host.GraphIndex.ItemsById.TryGetValue(sid, out var fxC))
+                        var fxKey = host.GraphIndex.ResolveFxKey(sid, isShareSet: false);
+                        if (fxKey.HasValue && host.GraphIndex.ItemsByKey.TryGetValue(fxKey.Value, out var fxC))
                             rows.Add(MakeHircRow(host, fxC, $"Src #{i + 1} Plugin", WwisePalette.FxBrush, canDetach: false));
                         else
                         {
@@ -479,6 +497,7 @@ public static class WwiseContentsViewBuilder
                     rows.Add(new WwiseContentsRow
                     {
                         HircId = id,
+                        HircKey = key,
                         Export = linkedStream,
                         RoleBadge = $"Src #{i + 1}",
                         RoleBrush = WwisePalette.MusicBrush,
@@ -495,33 +514,112 @@ public static class WwiseContentsViewBuilder
 
             case Bus bus:
                 {
-                    var childBuses = host.GraphIndex.ChildrenByParentId.TryGetValue(id, out var cb) ? cb : [];
-                    var routedNodes = host.GraphIndex.BusUsersByBusId.TryGetValue(id, out var bu) ? bu : [];
-                    var busFxIds = new List<uint>();
+                    var childBuses = host.GraphIndex.ChildrenByParentKey.TryGetValue(key, out var cb) ? cb : [];
+                    var routedNodes = host.GraphIndex.BusUsersByBusKey.TryGetValue(key, out var bu) ? bu : [];
+                    var busFxKeys = new List<(WwiseHircKey FxKey, string Badge)>();
                     if (bus.FxParams?.FxChunks != null)
+                    {
                         foreach (var fx in bus.FxParams.FxChunks)
-                            if (fx.Id != 0 && !busFxIds.Contains(fx.Id)) busFxIds.Add(fx.Id);
-                    if (bus.FxParams != null && bus.FxParams.FxId0 != 0 && !busFxIds.Contains(bus.FxParams.FxId0))
-                        busFxIds.Add(bus.FxParams.FxId0);
+                        {
+                            if (fx.Id != 0 && host.GraphIndex.ResolveFxKey(fx.Id, fx.IsShareSet) is { } fk)
+                                busFxKeys.Add((fk, $"FX Slot {fx.FxIndex}"));
+                        }
+                    }
+                    if (bus.FxParams != null && bus.FxParams.FxId0 != 0 &&
+                        host.GraphIndex.ResolveFxKey(bus.FxParams.FxId0, bus.FxParams.IsShareSet0) is { } fk0)
+                    {
+                        busFxKeys.Add((fk0, "Bus FX0"));
+                    }
 
-                    sectionTitle = busFxIds.Count > 0
-                        ? $"Bus Children ({childBuses.Count}), FX ({busFxIds.Count}) & Routed ({routedNodes.Count})"
-                        : $"Bus Children ({childBuses.Count}) & Routed Objects ({routedNodes.Count})";
-                    emptyHint = "No child buses, FX, or objects in this bank route directly to this Bus.";
-                    foreach (uint cid in childBuses)
-                        if (host.GraphIndex.ItemsById.TryGetValue(cid, out var cc))
+                    var stateRefs = new List<(uint GroupId, uint StateValId, uint InstanceId)>();
+                    if (bus.StateChunk?.GroupChunks != null)
+                    {
+                        foreach (var gc in bus.StateChunk.GroupChunks)
+                            foreach (var st in gc.StateGroup?.States ?? [])
+                                if (st.StateInstanceId != 0)
+                                    stateRefs.Add((gc.Id, st.Id, st.StateInstanceId));
+                    }
+
+                    var parts = new List<string>();
+                    if (childBuses.Count > 0) parts.Add($"Children ({childBuses.Count})");
+                    if (busFxKeys.Count > 0) parts.Add($"FX ({busFxKeys.Count})");
+                    if (stateRefs.Count > 0) parts.Add($"States ({stateRefs.Count})");
+                    if (bus.Ducks is { Count: > 0 }) parts.Add($"Ducks ({bus.Ducks.Count})");
+                    if (routedNodes.Count > 0) parts.Add($"Routed ({routedNodes.Count})");
+                    sectionTitle = parts.Count > 0 ? $"Bus: {string.Join(", ", parts)}" : "Bus Contents";
+                    emptyHint = "No child buses, FX, states, or routed objects in this bank.";
+
+                    foreach (var ck in childBuses)
+                        if (host.GraphIndex.ItemsByKey.TryGetValue(ck, out var cc))
                             rows.Add(MakeHircRow(host, cc, "Child Bus", WwisePalette.BusBrush, canDetach: false));
-                    foreach (uint fxId in busFxIds)
-                        if (host.GraphIndex.ItemsById.TryGetValue(fxId, out var fc))
-                            rows.Add(MakeHircRow(host, fc, "Bus FX", WwisePalette.FxBrush, canDetach: false));
-                    foreach (uint uid in routedNodes)
-                        if (host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
+                    if (bus.IdDeviceShareset != 0 && host.GraphIndex.ItemsByKey.TryGetValue(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice), out var devC))
+                        rows.Add(MakeHircRow(host, devC, "Audio Device", WwisePalette.OtherBrush, canDetach: false));
+                    foreach (var (fk, badge) in busFxKeys)
+                        if (host.GraphIndex.ItemsByKey.TryGetValue(fk, out var fc))
+                            rows.Add(MakeHircRow(host, fc, badge, WwisePalette.FxBrush, canDetach: false));
+                    foreach (var (grpId, valId, instId) in stateRefs)
+                    {
+                        var stKey = new WwiseHircKey(instId, WwiseHircNamespace.State);
+                        if (host.GraphIndex.ItemsByKey.TryGetValue(stKey, out var sc))
+                            rows.Add(MakeHircRow(host, sc, "State", WwisePalette.ShareSetBrush, canDetach: false,
+                                extraDetail: $"Group {host.NameResolver.FormatId(grpId)} · Value {host.NameResolver.FormatId(valId)}"));
+                    }
+                    foreach (var duck in bus.Ducks ?? [])
+                    {
+                        var duckKey = new WwiseHircKey(duck.BusId, WwiseHircNamespace.Bus);
+                        if (host.GraphIndex.ItemsByKey.TryGetValue(duckKey, out var dc))
+                            rows.Add(MakeHircRow(host, dc, $"Ducks {duck.DuckVolume:0.#} dB", WwisePalette.ActionBrush, canDetach: false));
+                    }
+                    foreach (var uk in routedNodes)
+                        if (host.GraphIndex.ItemsByKey.TryGetValue(uk, out var uc))
                             rows.Add(MakeHircRow(host, uc, "Routed", WwisePalette.SoundBrush, canDetach: false));
                 }
                 break;
 
+            case FxBase fxBase:
+                {
+                    var stateRefs = new List<(uint GroupId, uint StateValId, uint InstanceId)>();
+                    if (fxBase.StateChunk?.GroupChunks != null)
+                    {
+                        foreach (var gc in fxBase.StateChunk.GroupChunks)
+                            foreach (var st in gc.StateGroup?.States ?? [])
+                                if (st.StateInstanceId != 0)
+                                    stateRefs.Add((gc.Id, st.Id, st.StateInstanceId));
+                    }
+                    sectionTitle = stateRefs.Count > 0
+                        ? $"Effect FX States ({stateRefs.Count}) & Media ({fxBase.Media?.Count ?? 0})"
+                        : "Effect FX Contents";
+                    emptyHint = "Use the Property Inspector on the right to inspect plugin details and parameters. Incoming references are listed below.";
+
+                    foreach (var (grpId, valId, instId) in stateRefs)
+                    {
+                        var stKey = new WwiseHircKey(instId, WwiseHircNamespace.State);
+                        if (host.GraphIndex.ItemsByKey.TryGetValue(stKey, out var sc))
+                            rows.Add(MakeHircRow(host, sc, "State", WwisePalette.ShareSetBrush, canDetach: false,
+                                extraDetail: $"Group {host.NameResolver.FormatId(grpId)} · Value {host.NameResolver.FormatId(valId)}"));
+                    }
+                    foreach (var m in fxBase.Media ?? [])
+                    {
+                        rows.Add(new WwiseContentsRow
+                        {
+                            HircId = id,
+                            HircKey = key,
+                            RoleBadge = $"Media #{m.Index}",
+                            RoleBrush = WwisePalette.StreamBrush,
+                            Icon = EFontAwesomeIcon.Solid_FileAudio,
+                            AccentBrush = WwisePalette.StreamBrush,
+                            Name = $"Media Source 0x{m.SourceId:X8}",
+                            TypeLabel = "FX Media Map",
+                            Detail = $"Index {m.Index} · Source ID {m.SourceId}",
+                            CanPlay = m.SourceId != 0 && IsPlayable(host, m.SourceId),
+                            PlaySourceId = m.SourceId
+                        });
+                    }
+                }
+                break;
+
             default:
-                if (host.GraphIndex.ChildrenByParentId.TryGetValue(id, out var children) && children.Count > 0)
+                if (host.GraphIndex.ChildrenByParentKey.TryGetValue(key, out var children) && children.Count > 0)
                 {
                     Dictionary<uint, int> randWeights = null;
                     if (container.Item is RandSeqContainer rs && rs.Playlist?.Items != null)
@@ -529,10 +627,10 @@ public static class WwiseContentsViewBuilder
 
                     sectionTitle = $"Direct Children ({children.Count})";
                     emptyHint = "This container has no children.";
-                    foreach (uint cid in children)
+                    foreach (var ck in children)
                     {
-                        if (!host.GraphIndex.ItemsById.TryGetValue(cid, out var childC)) continue;
-                        string badge = randWeights != null && randWeights.TryGetValue(cid, out int w)
+                        if (!host.GraphIndex.ItemsByKey.TryGetValue(ck, out var childC)) continue;
+                        string badge = randWeights != null && randWeights.TryGetValue(ck.Id, out int w)
                             ? $"Weight {w}"
                             : "Child";
                         rows.Add(MakeHircRow(host, childC, badge, WwisePalette.ContainerBrush, canDetach: !host.IsReadOnly));
@@ -554,14 +652,15 @@ public static class WwiseContentsViewBuilder
     private static Border BuildReferencesCard(IWwiseContentsHost host, HircItemContainer container)
     {
         uint id = container.Item.Id;
+        var key = WwiseBankOperations.GetHircKey(container);
         var rows = new List<WwiseContentsRow>();
         var seenKeys = new HashSet<string>();
 
         // 1. Direct Parent
-        if (host.GraphIndex.ParentByChildId.TryGetValue(id, out uint parentId) &&
-            host.GraphIndex.ItemsById.TryGetValue(parentId, out var parentC))
+        if (host.GraphIndex.ParentByChildKey.TryGetValue(key, out var parentKey) &&
+            host.GraphIndex.ItemsByKey.TryGetValue(parentKey, out var parentC))
         {
-            if (seenKeys.Add($"P:{parentId}"))
+            if (seenKeys.Add($"P:{parentKey}"))
                 rows.Add(MakeHircRow(host, parentC, "Parent", WwisePalette.MixerBrush, canDetach: false));
         }
 
@@ -572,38 +671,40 @@ public static class WwiseContentsViewBuilder
             {
                 foreach (uint eid in evIds)
                 {
-                    if (seenKeys.Add($"E:{eid}") && host.GraphIndex.ItemsById.TryGetValue(eid, out var evC))
+                    var ek = new WwiseHircKey(eid, WwiseHircNamespace.Event);
+                    if (seenKeys.Add($"E:{ek}") && host.GraphIndex.ItemsByKey.TryGetValue(ek, out var evC))
                         rows.Add(MakeHircRow(host, evC, "Event", WwisePalette.EventBrush, canDetach: false));
                 }
             }
         }
-        else if (host.GraphIndex.ActionsByTargetId.TryGetValue(id, out var actIds))
+        else if (host.GraphIndex.ActionsByTargetKey.TryGetValue(key, out var actKeys))
         {
-            foreach (uint aid in actIds)
+            foreach (var actKey in actKeys)
             {
-                if (host.GraphIndex.EventsByActionId.TryGetValue(aid, out var evIds))
+                if (host.GraphIndex.EventsByActionId.TryGetValue(actKey.Id, out var evIds))
                 {
                     foreach (uint eid in evIds)
                     {
-                        if (seenKeys.Add($"E:{eid}") && host.GraphIndex.ItemsById.TryGetValue(eid, out var evC))
+                        var ek = new WwiseHircKey(eid, WwiseHircNamespace.Event);
+                        if (seenKeys.Add($"E:{ek}") && host.GraphIndex.ItemsByKey.TryGetValue(ek, out var evC))
                         {
-                            string actDesc = host.GraphIndex.ItemsById.TryGetValue(aid, out var ac) && ac.Item is Action a
+                            string actDesc = host.GraphIndex.ItemsByKey.TryGetValue(actKey, out var ac) && ac.Item is Action a
                                 ? a.Type.Value.ToString() : "Action";
                             rows.Add(MakeHircRow(host, evC, $"Triggers ({actDesc})", WwisePalette.EventBrush, canDetach: false));
                         }
                     }
                 }
-                if (seenKeys.Add($"A:{aid}") && host.GraphIndex.ItemsById.TryGetValue(aid, out var actC))
+                if (seenKeys.Add($"A:{actKey}") && host.GraphIndex.ItemsByKey.TryGetValue(actKey, out var actC))
                     rows.Add(MakeHircRow(host, actC, "Action", WwisePalette.ActionBrush, canDetach: false));
             }
         }
 
-        // 3. ShareSet / FX / Source Plugin / Attenuation / State users
-        if (host.GraphIndex.ShareSetUsersById.TryGetValue(id, out var ssUsers))
+        // 3. ShareSet / FX / Source Plugin / Attenuation / State / AudioDevice users
+        if (host.GraphIndex.ShareSetUsersByKey.TryGetValue(key, out var ssUsers))
         {
-            foreach (uint uid in ssUsers)
+            foreach (var uk in ssUsers)
             {
-                if (seenKeys.Add($"U:{uid}") && host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
+                if (seenKeys.Add($"U:{uk}") && host.GraphIndex.ItemsByKey.TryGetValue(uk, out var uc))
                 {
                     string role = container.Item switch
                     {
@@ -612,6 +713,7 @@ public static class WwiseContentsViewBuilder
                         FxBase when WwiseBankOperations.GetMediaSources(uc.Item).Any(s =>
                             WwiseBankOperations.IsSourcePlugin(s) && s.MediaInformation.SourceId == id) => "Source Plugin",
                         FxBase => "Uses FX",
+                        _ when container.Type.Value == HircType.AudioDevice => "Uses Device",
                         _ => "Uses This"
                     };
                     rows.Add(MakeHircRow(host, uc, role, WwisePalette.FxBrush, canDetach: false));
@@ -653,15 +755,15 @@ public static class WwiseContentsViewBuilder
             uint nh = WwiseHelper.GetId(export.ObjectName.Instanced);
             foreach (uint candidate in new[] { expId, nh }.Distinct().Where(x => x != 0))
             {
-                if (host.GraphIndex.ItemsById.TryGetValue(candidate, out var evC))
+                if (host.GraphIndex.ItemsByKey.TryGetValue(new WwiseHircKey(candidate, WwiseHircNamespace.Event), out var evC))
                     rows.Add(MakeHircRow(host, evC, "HIRC Event", WwisePalette.EventBrush, canDetach: false));
             }
         }
-        else if (expId != 0 && host.GraphIndex.ItemsBySourceId.TryGetValue(expId, out var users))
+        else if (expId != 0 && host.GraphIndex.ItemsBySourceKey.TryGetValue(expId, out var users))
         {
-            foreach (uint uid in users)
+            foreach (var ukey in users)
             {
-                if (host.GraphIndex.ItemsById.TryGetValue(uid, out var uc))
+                if (host.GraphIndex.ItemsByKey.TryGetValue(ukey, out var uc))
                     rows.Add(MakeHircRow(host, uc, "Plays Stream", WwisePalette.SoundBrush, canDetach: false));
             }
         }
@@ -774,6 +876,8 @@ public static class WwiseContentsViewBuilder
     {
         if (row.ExternalBankExport != null && row.HircId != 0)
             host.OpenExternalHirc(row.ExternalBankExport, row.HircId);
+        else if (row.HircKey.HasValue && host.GraphIndex.ItemsByKey.ContainsKey(row.HircKey.Value))
+            host.SelectHirc(row.HircKey.Value);
         else if (row.HircId != 0 && host.GraphIndex.ItemsById.ContainsKey(row.HircId))
             host.SelectHircById(row.HircId);
         else if (row.Export != null)
@@ -798,13 +902,16 @@ public static class WwiseContentsViewBuilder
         };
     }
 
-    private static WwiseContentsRow MakeHircRow(IWwiseContentsHost host, HircItemContainer c, string badge, Brush badgeBrush, bool canDetach)
+    private static WwiseContentsRow MakeHircRow(IWwiseContentsHost host, HircItemContainer c, string badge, Brush badgeBrush, bool canDetach, string extraDetail = null)
     {
         uint id = c.Item.Id;
+        var key = WwiseBankOperations.GetHircKey(c);
         var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
         string name = host.NameResolver.TryResolve(id, out string resolved) ? resolved : $"{typeLabel} {id}";
 
         var detailParts = new List<string> { $"ID {id}" };
+        if (!string.IsNullOrEmpty(extraDetail))
+            detailParts.Add(extraDetail);
         switch (c.Item)
         {
             case Sound s:
@@ -850,6 +957,7 @@ public static class WwiseContentsViewBuilder
         return new WwiseContentsRow
         {
             HircId = id,
+            HircKey = key,
             RoleBadge = badge,
             RoleBrush = badgeBrush,
             Icon = icon,
@@ -1045,7 +1153,8 @@ public static class WwiseContentsViewBuilder
             detailText.Text = string.IsNullOrEmpty(r.TypeLabel) ? r.Detail : $"{r.TypeLabel} · {r.Detail}";
             playBtn.Visibility = r.CanPlay ? Visibility.Visible : Visibility.Collapsed;
             bool canOpenExternal = r.ExternalBankExport != null && r.HircId != 0;
-            bool canOpenLocal = r.HircId != 0 && r.Host?.GraphIndex.ItemsById.ContainsKey(r.HircId) == true;
+            bool canOpenLocal = (r.HircKey.HasValue && r.Host?.GraphIndex.ItemsByKey.ContainsKey(r.HircKey.Value) == true)
+                                || (r.HircId != 0 && r.Host?.GraphIndex.ItemsById.ContainsKey(r.HircId) == true);
             bool canOpenExport = r.Export != null;
             openBtn.Visibility = (canOpenExternal || canOpenLocal || canOpenExport) ? Visibility.Visible : Visibility.Collapsed;
             openBtn.Content = canOpenExternal ? "Open Bank" : "Open";

@@ -193,6 +193,8 @@ public static class WwiseGraphLayout
         WwiseConnectionKind.ParentToChild => 2.1,
         WwiseConnectionKind.ActionToTarget => 1.9,
         WwiseConnectionKind.SourcePlugin => 2.2,
+        WwiseConnectionKind.EffectFx => 1.8,
+        WwiseConnectionKind.StateLink => 1.6,
         WwiseConnectionKind.BusRoute => c.From.Owner.HircType is HircType.Bus or HircType.AuxiliaryBus ? 2.1 : 0.45,
         _ => 1.0
     };

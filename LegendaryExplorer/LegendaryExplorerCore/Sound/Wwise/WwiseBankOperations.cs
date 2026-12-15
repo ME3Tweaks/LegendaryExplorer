@@ -20,11 +20,39 @@ public enum WwiseValidationSeverity
     Error
 }
 
+public enum WwiseHircNamespace
+{
+    AudioNode,
+    Bus,
+    Event,
+    Action,
+    FxShareSet,
+    FxCustom,
+    Attenuation,
+    State,
+    AudioDevice,
+    Modulator,
+    DialogueEvent,
+    Feedback,
+    Other
+}
+
+/// <summary>
+/// Uniquely identifies a HIRC object within a SoundBank. In Wwise's SoundEngine (CAkAudioLibIndex),
+/// object IDs are scoped per object registry (namespace) — for example, Init.bnk commonly has an
+/// AuxiliaryBus and an FxShareSet sharing the exact same FNV-1 name hash ID.
+/// </summary>
+public readonly record struct WwiseHircKey(uint Id, WwiseHircNamespace Namespace)
+{
+    public override string ToString() => $"{Namespace}:{Id}";
+}
+
 public sealed record WwiseValidationIssue(
     WwiseValidationSeverity Severity,
     string Message,
     uint? ObjectId = null,
-    string FixAction = null);
+    string FixAction = null,
+    WwiseHircKey? ObjectKey = null);
 
 public sealed class WwiseBankReIdOptions
 {
@@ -69,8 +97,44 @@ public sealed record WwiseDialogueLineResult(
 /// </summary>
 public static class WwiseBankOperations
 {
+    /// <summary>
+    /// Maps a HIRC object type to its Wwise SoundEngine ID namespace (CAkAudioLibIndex).
+    /// Objects in different namespaces (such as AuxiliaryBus and FxShareSet) may legitimately share an ID.
+    /// </summary>
+    public static WwiseHircNamespace GetHircNamespace(HircType type) => type switch
+    {
+        HircType.Sound or HircType.RandomSequenceContainer or HircType.SwitchContainer
+            or HircType.ActorMixer or HircType.LayerContainer
+            or HircType.MusicSegment or HircType.MusicTrack
+            or HircType.MusicSwitch or HircType.MusicRandomSequence => WwiseHircNamespace.AudioNode,
+        HircType.Bus or HircType.AuxiliaryBus => WwiseHircNamespace.Bus,
+        HircType.Event => WwiseHircNamespace.Event,
+        HircType.Action => WwiseHircNamespace.Action,
+        HircType.FxShareSet => WwiseHircNamespace.FxShareSet,
+        HircType.FxCustom => WwiseHircNamespace.FxCustom,
+        HircType.Attenuation => WwiseHircNamespace.Attenuation,
+        HircType.State => WwiseHircNamespace.State,
+        HircType.AudioDevice => WwiseHircNamespace.AudioDevice,
+        HircType.LFO or HircType.Envelope or HircType.TimeMod => WwiseHircNamespace.Modulator,
+        HircType.DialogueEvent => WwiseHircNamespace.DialogueEvent,
+        HircType.FeedbackBus or HircType.FeedbackNode => WwiseHircNamespace.Feedback,
+        _ => WwiseHircNamespace.Other
+    };
+
+    public static WwiseHircKey GetHircKey(HircItemContainer container) =>
+        new(container.Item.Id, GetHircNamespace(container.Type.Value));
+
     public static HircItemContainer FindItem(ME3Tweaks.Wwiser.WwiseBank bank, uint id) =>
         bank?.HIRC?.Items?.FirstOrDefault(i => i.Item.Id == id);
+
+    public static HircItemContainer FindItem(ME3Tweaks.Wwiser.WwiseBank bank, WwiseHircKey key) =>
+        bank?.HIRC?.Items?.FirstOrDefault(i => i.Item.Id == key.Id && GetHircNamespace(i.Type.Value) == key.Namespace);
+
+    public static HircItemContainer FindItem(ME3Tweaks.Wwiser.WwiseBank bank, uint id, HircType type) =>
+        FindItem(bank, new WwiseHircKey(id, GetHircNamespace(type)));
+
+    public static HircItemContainer FindItem(ME3Tweaks.Wwiser.WwiseBank bank, uint id, WwiseHircNamespace ns) =>
+        FindItem(bank, new WwiseHircKey(id, ns));
 
     public static List<uint> GetChildrenList(HircItem item) => item switch
     {
@@ -129,36 +193,9 @@ public static class WwiseBankOperations
         src?.Plugin != null && src.Plugin.PluginType == 2;
 
     /// <summary>
-    /// Returns a human-readable name for common built-in Audiokinetic Wwise source and effect plugins, or null if unknown.
+    /// Returns a human-readable name for common Audiokinetic built-in and certified third-party Wwise plugins, or null if unknown.
     /// </summary>
-    public static string GetKnownPluginName(ME3Tweaks.Wwiser.Model.Plugins.Plugin plugin)
-    {
-        if (plugin == null || plugin.CompanyId != 0) return null;
-        return plugin.PluginId switch
-        {
-            0x00640002 => "Wwise Sine",
-            0x00650002 => "Wwise Silence",
-            0x00660002 => "Wwise Tone Generator",
-            0x00940002 => "Wwise Synth One",
-            0x00690003 => "Wwise Parametric EQ",
-            0x006A0003 => "Wwise Delay",
-            0x006C0003 => "Wwise Compressor",
-            0x006D0003 => "Wwise Expander",
-            0x006E0003 => "Wwise Peak Limiter",
-            0x00730003 => "Wwise Matrix Reverb",
-            0x00760003 => "Wwise RoomVerb",
-            0x007D0003 => "Wwise Flanger",
-            0x007E0003 => "Wwise Guitar Distortion",
-            0x007F0003 => "Wwise Convolution Reverb",
-            0x00810003 => "Wwise Meter",
-            0x00870003 => "Wwise Stereo Delay",
-            0x00880003 => "Wwise Pitch Shifter",
-            0x008A0003 => "Wwise Harmonizer",
-            0x008B0003 => "Wwise Gain",
-            0x008C0003 => "Wwise Tremolo",
-            _ => null
-        };
-    }
+    public static string GetKnownPluginName(ME3Tweaks.Wwiser.Model.Plugins.Plugin plugin) => plugin?.KnownName;
 
     /// <summary>
     /// Reparents a node HIRC object, keeping both DirectParentId and the old/new parents' Children lists in sync.
@@ -168,19 +205,19 @@ public static class WwiseBankOperations
     public static bool SetDirectParent(ME3Tweaks.Wwiser.WwiseBank bank, uint childId, uint newParentId)
     {
         if (bank?.HIRC == null || childId == 0 || childId == newParentId) return false;
-        var childContainer = FindItem(bank, childId);
+        var childContainer = FindItem(bank, childId, WwiseHircNamespace.AudioNode);
         if (childContainer?.Item is not IHasNode childNode) return false;
 
         if (newParentId != 0)
         {
-            if (FindItem(bank, newParentId)?.Item is { } parentItem && !CanParent(parentItem, childContainer.Item)) return false;
+            if (FindItem(bank, newParentId, WwiseHircNamespace.AudioNode)?.Item is { } parentItem && !CanParent(parentItem, childContainer.Item)) return false;
             if (WouldCreateCycle(bank, childId, newParentId)) return false;
         }
 
         uint oldParentId = childNode.NodeBaseParameters.DirectParentId;
         if (oldParentId != 0 && oldParentId != newParentId)
         {
-            var oldParent = FindItem(bank, oldParentId)?.Item;
+            var oldParent = FindItem(bank, oldParentId, WwiseHircNamespace.AudioNode)?.Item;
             RemoveChildFromContainer(oldParent, childId);
         }
 
@@ -188,7 +225,7 @@ public static class WwiseBankOperations
 
         if (newParentId != 0)
         {
-            var newParent = FindItem(bank, newParentId)?.Item;
+            var newParent = FindItem(bank, newParentId, WwiseHircNamespace.AudioNode)?.Item;
             AddChildToContainer(newParent, childId);
         }
         return true;
@@ -355,7 +392,7 @@ public static class WwiseBankOperations
         while (cur != 0)
         {
             if (!visited.Add(cur)) return true;
-            var item = FindItem(bank, cur)?.Item;
+            var item = FindItem(bank, cur, WwiseHircNamespace.AudioNode)?.Item;
             cur = item is IHasNode hasNode ? hasNode.NodeBaseParameters.DirectParentId : 0;
         }
         return false;
@@ -366,7 +403,7 @@ public static class WwiseBankOperations
     /// </summary>
     public static bool LinkEventToAction(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, uint actionId)
     {
-        if (FindItem(bank, eventId)?.Item is not Event ev) return false;
+        if (FindItem(bank, eventId, WwiseHircNamespace.Event)?.Item is not Event ev) return false;
         if (!ev.ActionIds.Contains(actionId))
             ev.ActionIds.Add(actionId);
         return true;
@@ -374,7 +411,7 @@ public static class WwiseBankOperations
 
     public static bool UnlinkEventFromAction(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, uint actionId)
     {
-        if (FindItem(bank, eventId)?.Item is not Event ev) return false;
+        if (FindItem(bank, eventId, WwiseHircNamespace.Event)?.Item is not Event ev) return false;
         return ev.ActionIds.RemoveAll(id => id == actionId) > 0;
     }
 
@@ -384,32 +421,40 @@ public static class WwiseBankOperations
     /// </summary>
     public static List<HircItemContainer> CloneItems(ME3Tweaks.Wwiser.WwiseBank bank, uint rootId, bool deepCloneSubtree)
     {
-        if (bank?.HIRC == null) return [];
         var root = FindItem(bank, rootId);
+        return root == null ? [] : CloneItems(bank, GetHircKey(root), deepCloneSubtree);
+    }
+
+    public static List<HircItemContainer> CloneItems(ME3Tweaks.Wwiser.WwiseBank bank, WwiseHircKey rootKey, bool deepCloneSubtree)
+    {
+        if (bank?.HIRC == null) return [];
+        var root = FindItem(bank, rootKey);
         if (root == null) return [];
 
         var toClone = new List<HircItemContainer>();
-        var visited = new HashSet<uint>();
+        var visited = new HashSet<WwiseHircKey>();
 
         void Collect(HircItemContainer container)
         {
-            if (container == null || !visited.Add(container.Item.Id)) return;
+            if (container == null || !visited.Add(GetHircKey(container))) return;
             toClone.Add(container);
             if (!deepCloneSubtree) return;
 
             switch (container.Item)
             {
                 case Event ev:
-                    foreach (uint aid in ev.ActionIds) Collect(FindItem(bank, aid));
+                    foreach (uint aid in ev.ActionIds) Collect(FindItem(bank, aid, WwiseHircNamespace.Action));
                     break;
                 case Action act:
-                    if (act.TargetId != 0) Collect(FindItem(bank, act.TargetId));
+                    if (act.TargetId != 0)
+                        Collect(FindItem(bank, act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode)
+                            ?? FindItem(bank, act.TargetId));
                     break;
                 default:
                     var children = GetChildrenList(container.Item);
                     if (children != null)
                     {
-                        foreach (uint cid in children) Collect(FindItem(bank, cid));
+                        foreach (uint cid in children) Collect(FindItem(bank, cid, WwiseHircNamespace.AudioNode));
                     }
                     break;
             }
@@ -422,7 +467,10 @@ public static class WwiseBankOperations
 
         var idMap = new Dictionary<uint, uint>();
         foreach (var orig in toClone)
-            idMap[orig.Item.Id] = WwiseBankFactory.GenerateUniqueId(usedIds);
+        {
+            if (!idMap.ContainsKey(orig.Item.Id))
+                idMap[orig.Item.Id] = WwiseBankFactory.GenerateUniqueId(usedIds);
+        }
 
         uint version = bank.BKHD.BankGeneratorVersion;
         bool useFeedback = bank.BKHD.FeedbackInBank;
@@ -449,7 +497,7 @@ public static class WwiseBankOperations
             if (clone.Item is IHasNode hasNode && hasNode.NodeBaseParameters.DirectParentId != 0 &&
                 !cloneIds.Contains(hasNode.NodeBaseParameters.DirectParentId))
             {
-                AddChildToContainer(FindItem(bank, hasNode.NodeBaseParameters.DirectParentId)?.Item, clone.Item.Id);
+                AddChildToContainer(FindItem(bank, hasNode.NodeBaseParameters.DirectParentId, WwiseHircNamespace.AudioNode)?.Item, clone.Item.Id);
             }
         }
 
@@ -638,37 +686,145 @@ public static class WwiseBankOperations
     public static int DeleteItems(ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable<uint> ids, bool cleanReferences = true)
     {
         if (bank?.HIRC == null) return 0;
-        var toDelete = new HashSet<uint>(ids);
-        int removed = bank.HIRC.Items.RemoveAll(i => toDelete.Contains(i.Item.Id));
+        var idSet = new HashSet<uint>(ids);
+        var keys = bank.HIRC.Items.Where(i => idSet.Contains(i.Item.Id)).Select(GetHircKey).ToList();
+        return DeleteItems(bank, keys, cleanReferences);
+    }
+
+    public static int DeleteItems(ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable<WwiseHircKey> keys, bool cleanReferences = true)
+    {
+        if (bank?.HIRC == null) return 0;
+        var toDelete = new HashSet<WwiseHircKey>(keys);
+        int removed = bank.HIRC.Items.RemoveAll(i => toDelete.Contains(GetHircKey(i)));
         if (removed == 0 || !cleanReferences) return removed;
+
+        bool IsDeleted(uint id, WwiseHircNamespace ns) => id != 0 && toDelete.Contains(new WwiseHircKey(id, ns));
 
         foreach (var container in bank.HIRC.Items)
         {
             if (container.Item is IHasNode hasNode)
             {
-                if (toDelete.Contains(hasNode.NodeBaseParameters.DirectParentId))
+                if (IsDeleted(hasNode.NodeBaseParameters.DirectParentId, WwiseHircNamespace.AudioNode))
                     hasNode.NodeBaseParameters.DirectParentId = 0;
-                if (toDelete.Contains(hasNode.NodeBaseParameters.OverrideBusId))
+                if (IsDeleted(hasNode.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus))
                     hasNode.NodeBaseParameters.OverrideBusId = 0;
+                CleanAuxParams(hasNode.NodeBaseParameters.AuxParams, id => IsDeleted(id, WwiseHircNamespace.Bus));
+                if (hasNode.NodeBaseParameters.PositioningChunk != null &&
+                    IsDeleted(hasNode.NodeBaseParameters.PositioningChunk.AttenuationId, WwiseHircNamespace.Attenuation))
+                    hasNode.NodeBaseParameters.PositioningChunk.AttenuationId = 0;
+                CleanPropList(hasNode.NodeBaseParameters.InitialParams62?.ParameterIds, hasNode.NodeBaseParameters.InitialParams62?.ParameterValues);
+                if (hasNode.NodeBaseParameters.FxParams?.FxChunks != null)
+                {
+                    hasNode.NodeBaseParameters.FxParams.FxChunks.RemoveAll(fx =>
+                        IsDeleted(fx.Id, fx.IsShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom));
+                }
+                CleanStateChunk(hasNode.NodeBaseParameters.StateChunk, id => IsDeleted(id, WwiseHircNamespace.State));
             }
 
             switch (container.Item)
             {
                 case Event ev:
-                    ev.ActionIds.RemoveAll(toDelete.Contains);
+                    ev.ActionIds.RemoveAll(aid => IsDeleted(aid, WwiseHircNamespace.Action));
                     break;
                 case Action act:
-                    if (toDelete.Contains(act.TargetId)) act.TargetId = 0;
+                    if (IsDeleted(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode))
+                        act.TargetId = 0;
+                    switch (act.ActionParams)
+                    {
+                        case ME3Tweaks.Wwiser.Model.Action.Active active:
+                            CleanExceptParams(active.ExceptParams);
+                            break;
+                        case ME3Tweaks.Wwiser.Model.Action.Seek seek:
+                            CleanExceptParams(seek.ExceptParams);
+                            break;
+                        case ME3Tweaks.Wwiser.Model.Action.BypassFX bfx:
+                            CleanExceptParams(bfx.ExceptParams);
+                            break;
+                        case ME3Tweaks.Wwiser.Model.Action.SetFX sfx:
+                            if (IsDeleted(sfx.FXId, sfx.IsShared ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom))
+                                sfx.FXId = 0;
+                            CleanExceptParams(sfx.ExceptParams);
+                            break;
+                    }
                     break;
                 case Bus b:
-                    if (toDelete.Contains(b.OverrideBusId)) b.OverrideBusId = 0;
+                    if (IsDeleted(b.OverrideBusId, WwiseHircNamespace.Bus)) b.OverrideBusId = 0;
+                    if (IsDeleted(b.IdDeviceShareset, WwiseHircNamespace.AudioDevice)) b.IdDeviceShareset = 0;
+                    CleanAuxParams(b.AuxParams, id => IsDeleted(id, WwiseHircNamespace.Bus));
+                    CleanPropList(b.PropBundle?.ParameterIds, b.PropBundle?.ParameterValues);
+                    b.Ducks?.RemoveAll(d => IsDeleted(d.BusId, WwiseHircNamespace.Bus));
+                    if (b.FxParams?.FxChunks != null)
+                    {
+                        b.FxParams.FxChunks.RemoveAll(fx =>
+                            IsDeleted(fx.Id, fx.IsShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom));
+                    }
+                    if (b.FxParams != null && IsDeleted(b.FxParams.FxId0, b.FxParams.IsShareSet0 ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom))
+                        b.FxParams.FxId0 = 0;
+                    CleanStateChunk(b.StateChunk, id => IsDeleted(id, WwiseHircNamespace.State));
+                    break;
+                case FxBase fxBase:
+                    CleanStateChunk(fxBase.StateChunk, id => IsDeleted(id, WwiseHircNamespace.State));
                     break;
             }
-            RemoveChildReferences(container.Item, toDelete.Contains);
-            RemoveMusicLinks(container.Item, toDelete.Contains);
+
+            foreach (var src in GetMediaSources(container.Item))
+            {
+                if (IsSourcePlugin(src) &&
+                    (IsDeleted(src.MediaInformation.SourceId, WwiseHircNamespace.FxShareSet) ||
+                     IsDeleted(src.MediaInformation.SourceId, WwiseHircNamespace.FxCustom)))
+                {
+                    src.MediaInformation.SourceId = 0;
+                }
+            }
+
+            RemoveChildReferences(container.Item, cid => IsDeleted(cid, WwiseHircNamespace.AudioNode));
+            RemoveMusicLinks(container.Item, cid => IsDeleted(cid, WwiseHircNamespace.AudioNode));
         }
 
         return removed;
+
+        void CleanExceptParams(ME3Tweaks.Wwiser.Model.Action.ExceptParams exceptParams)
+        {
+            exceptParams?.Exceptions?.RemoveAll(ex =>
+                IsDeleted(ex.Id, ex.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode));
+        }
+
+        void CleanPropList(List<SmartPropId> ids, List<InitialParamsV62.ParameterValue> values)
+        {
+            if (ids == null || values == null) return;
+            for (int i = Math.Min(ids.Count, values.Count) - 1; i >= 0; i--)
+            {
+                var prop = ids[i].PropValue;
+                uint val = values[i].RawUInt;
+                bool remove = (prop == PropId.AttenuationID && IsDeleted(val, WwiseHircNamespace.Attenuation)) ||
+                              (prop == PropId.AttachedPluginFXID &&
+                               (IsDeleted(val, WwiseHircNamespace.FxShareSet) || IsDeleted(val, WwiseHircNamespace.FxCustom)));
+                if (remove)
+                {
+                    ids.RemoveAt(i);
+                    values.RemoveAt(i);
+                }
+            }
+        }
+
+        static void CleanAuxParams(AuxParams aux, Predicate<uint> removedBus)
+        {
+            if (aux == null) return;
+            if (aux.AuxId != null)
+            {
+                for (int i = 0; i < aux.AuxId.Length; i++)
+                    if (removedBus(aux.AuxId[i])) aux.AuxId[i] = 0;
+            }
+            if (removedBus(aux.ReflectionsAuxBus))
+                aux.ReflectionsAuxBus = 0;
+        }
+
+        static void CleanStateChunk(ME3Tweaks.Wwiser.Model.State.StateChunk stateChunk, Predicate<uint> removedState)
+        {
+            if (stateChunk?.GroupChunks == null) return;
+            foreach (var gc in stateChunk.GroupChunks)
+                gc.StateGroup?.States?.RemoveAll(st => removedState(st.StateInstanceId));
+        }
     }
 
     /// <summary>
@@ -732,7 +888,7 @@ public static class WwiseBankOperations
         var soundItem = WwiseBankFactory.CreateSound(soundId, sourceId, streamType, inMemoryMediaSize, parentId, overrideBusId);
         bank.HIRC.Items.Add(soundItem);
         if (parentId != 0)
-            AddChildToContainer(FindItem(bank, parentId)?.Item, soundId);
+            AddChildToContainer(FindItem(bank, parentId, WwiseHircNamespace.AudioNode)?.Item, soundId);
 
         uint actionId = WwiseBankFactory.GenerateUniqueId(bank);
         var actionItem = WwiseBankFactory.CreateAction(actionId, ActionTypeValue.Play, soundId,
@@ -740,7 +896,7 @@ public static class WwiseBankOperations
         bank.HIRC.Items.Add(actionItem);
 
         // If an event with this hashed name already exists, append the action to it instead of duplicating its ID.
-        var existingEvent = FindItem(bank, eventId);
+        var existingEvent = FindItem(bank, eventId, WwiseHircNamespace.Event);
         if (existingEvent?.Item is Event ev)
         {
             ev.ActionIds.Add(actionId);
@@ -774,7 +930,7 @@ public static class WwiseBankOperations
         var actionItem = WwiseBankFactory.CreateAction(actionId, actionType, targetId, scope, bankId);
         bank.HIRC.Items.Add(actionItem);
 
-        var existingEvent = FindItem(bank, eventId);
+        var existingEvent = FindItem(bank, eventId, WwiseHircNamespace.Event);
         if (existingEvent?.Item is Event ev)
         {
             ev.ActionIds.Add(actionId);
@@ -866,7 +1022,7 @@ public static class WwiseBankOperations
         bank.HIRC ??= new HierarchyChunk { Items = [] };
         uint version = bank.BKHD.BankGeneratorVersion;
         bool useFeedback = bank.BKHD.FeedbackInBank;
-        var templateContainer = templateSoundId != 0 ? FindItem(bank, templateSoundId) : null;
+        var templateContainer = templateSoundId != 0 ? FindItem(bank, templateSoundId, WwiseHircNamespace.AudioNode) : null;
         if (templateContainer?.Item is not WwiserSound) templateContainer = null;
 
         HircItemContainer CreateDialogueSound(uint sourceId)
@@ -894,7 +1050,7 @@ public static class WwiseBankOperations
             bank.HIRC.Items.Add(sndContainer);
             uint effectiveParent = ((WwiserSound)sndContainer.Item).NodeBaseParameters.DirectParentId;
             if (effectiveParent != 0)
-                AddChildToContainer(FindItem(bank, effectiveParent)?.Item, sid);
+                AddChildToContainer(FindItem(bank, effectiveParent, WwiseHircNamespace.AudioNode)?.Item, sid);
             return sndContainer;
         }
 
@@ -945,19 +1101,23 @@ public static class WwiseBankOperations
         var hircIdMap = new Dictionary<uint, uint>();
         if (options.ReIdHircObjects && bank.HIRC?.Items != null)
         {
+            // Assign explicit Event overrides first so an earlier non-Event sharing the same ID cannot shadow them.
+            if (options.EventIdOverrides != null)
+            {
+                foreach (var container in bank.HIRC.Items)
+                {
+                    if (container.Item is not Event) continue;
+                    uint oldId = container.Item.Id;
+                    if (options.EventIdOverrides.TryGetValue(oldId, out uint explicitNewId) && explicitNewId != 0)
+                        hircIdMap[oldId] = explicitNewId;
+                }
+            }
+
             foreach (var container in bank.HIRC.Items)
             {
                 uint oldId = container.Item.Id;
                 if (hircIdMap.ContainsKey(oldId)) continue;
-                if (container.Item is Event && options.EventIdOverrides != null &&
-                    options.EventIdOverrides.TryGetValue(oldId, out uint explicitNewId) && explicitNewId != 0)
-                {
-                    hircIdMap[oldId] = explicitNewId;
-                }
-                else
-                {
-                    hircIdMap[oldId] = WwiseBankFactory.GenerateUniqueId(usedIds);
-                }
+                hircIdMap[oldId] = WwiseBankFactory.GenerateUniqueId(usedIds);
             }
         }
 
@@ -1090,7 +1250,10 @@ public static class WwiseBankOperations
     {
         if (bank?.HIRC == null) return 0;
         int fixes = 0;
-        var byId = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First().Item);
+        var byId = bank.HIRC.Items
+            .Where(i => GetHircNamespace(i.Type.Value) == WwiseHircNamespace.AudioNode)
+            .GroupBy(i => i.Item.Id)
+            .ToDictionary(g => g.Key, g => g.First().Item);
 
         var listedBy = new Dictionary<uint, List<HircItem>>();
         foreach (var item in byId.Values)
@@ -1189,60 +1352,71 @@ public static class WwiseBankOperations
 
         if (bank.HIRC?.Items != null)
         {
-            // Duplicate HIRC IDs
-            foreach (var grp in bank.HIRC.Items.GroupBy(i => i.Item.Id).Where(g => g.Count() > 1))
+            // Duplicate HIRC IDs within the same Wwise object namespace (CAkAudioLibIndex).
+            // Objects in distinct namespaces (e.g., AuxiliaryBus and FxShareSet sharing an FNV-1 name hash
+            // in Init.bnk) are completely valid in Wwise and must not be flagged as duplicates.
+            foreach (var grp in bank.HIRC.Items.GroupBy(GetHircKey).Where(g => g.Count() > 1))
             {
                 issues.Add(new(WwiseValidationSeverity.Error,
-                    $"Duplicate HIRC ID {grp.Key} ({grp.Count()} items of types {string.Join(", ", grp.Select(x => x.Type.Value))}).", grp.Key));
+                    $"Duplicate HIRC ID {grp.Key.Id} in {grp.Key.Namespace} namespace ({grp.Count()} items of types {string.Join(", ", grp.Select(x => x.Type.Value))}).",
+                    grp.Key.Id, ObjectKey: grp.Key));
             }
 
-            var itemsById = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First());
+            var itemsByKey = new Dictionary<WwiseHircKey, HircItemContainer>(bank.HIRC.Items.Count);
+            var anyIds = new HashSet<uint>(bank.HIRC.Items.Count);
+            foreach (var c in bank.HIRC.Items)
+            {
+                itemsByKey.TryAdd(GetHircKey(c), c);
+                anyIds.Add(c.Item.Id);
+            }
 
             foreach (var container in bank.HIRC.Items)
             {
                 var item = container.Item;
+                var key = GetHircKey(container);
                 switch (item)
                 {
                     case Event ev:
                         if (ev.ActionIds.Count == 0)
-                            issues.Add(new(WwiseValidationSeverity.Warning, $"Event {ev.Id} has no actions.", ev.Id));
+                            issues.Add(new(WwiseValidationSeverity.Warning, $"Event {ev.Id} has no actions.", ev.Id, ObjectKey: key));
                         foreach (uint aid in ev.ActionIds)
                         {
-                            if (!itemsById.ContainsKey(aid))
-                                issues.Add(new(WwiseValidationSeverity.Warning, $"Event {ev.Id} references missing Action {aid}.", ev.Id));
+                            if (!itemsByKey.ContainsKey(new WwiseHircKey(aid, WwiseHircNamespace.Action)))
+                                issues.Add(new(WwiseValidationSeverity.Warning, $"Event {ev.Id} references missing Action {aid}.", ev.Id, ObjectKey: key));
                         }
                         if (knownPackageEventIds != null && !knownPackageEventIds.Contains(ev.Id))
                             issues.Add(new(WwiseValidationSeverity.Info,
-                                $"HIRC Event {ev.Id} has no matching WwiseEvent export in this package.", ev.Id));
+                                $"HIRC Event {ev.Id} has no matching WwiseEvent export in this package.", ev.Id, ObjectKey: key));
                         break;
 
                     case Action act:
                         if (act.Type.Value is ActionTypeValue.Play or ActionTypeValue.PlayAndContinue or ActionTypeValue.Stop or ActionTypeValue.Pause or ActionTypeValue.Resume)
                         {
                             if (act.TargetId == 0)
-                                issues.Add(new(WwiseValidationSeverity.Warning, $"Action {act.Id} ({act.Type.Value}) has TargetId = 0.", act.Id));
-                            else if (!itemsById.ContainsKey(act.TargetId))
+                                issues.Add(new(WwiseValidationSeverity.Warning, $"Action {act.Id} ({act.Type.Value}) has TargetId = 0.", act.Id, ObjectKey: key));
+                            else if (!itemsByKey.ContainsKey(new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode))
+                                     && !anyIds.Contains(act.TargetId))
                             {
                                 string resolved = resolveExternalHirc?.Invoke(act.TargetId);
                                 issues.Add(new(WwiseValidationSeverity.Info,
                                     !string.IsNullOrEmpty(resolved)
                                         ? $"Action {act.Id} ({act.Type.Value}) targets {resolved}."
-                                        : $"Action {act.Id} ({act.Type.Value}) targets external/missing object {act.TargetId}.", act.Id));
+                                        : $"Action {act.Id} ({act.Type.Value}) targets external/missing object {act.TargetId}.", act.Id, ObjectKey: key));
                             }
                         }
                         break;
                 }
 
-                // Parent/child symmetry
+                // Parent/child symmetry (AudioNode hierarchy)
                 if (item is IHasNode hasNode && hasNode.NodeBaseParameters.DirectParentId != 0 &&
-                    itemsById.TryGetValue(hasNode.NodeBaseParameters.DirectParentId, out var parentContainer))
+                    itemsByKey.TryGetValue(new WwiseHircKey(hasNode.NodeBaseParameters.DirectParentId, WwiseHircNamespace.AudioNode), out var parentContainer))
                 {
                     var parentChildren = GetChildrenList(parentContainer.Item);
                     if (parentChildren != null && !parentChildren.Contains(item.Id))
                     {
                         issues.Add(new(WwiseValidationSeverity.Warning,
                             $"{container.Type.Value} {item.Id} sets DirectParentId={parentContainer.Item.Id}, but parent does not list it in Children.",
-                            item.Id, "FixSymmetry"));
+                            item.Id, "FixSymmetry", key));
                     }
                 }
 
@@ -1250,12 +1424,13 @@ public static class WwiseBankOperations
                 {
                     foreach (uint cid in listedChildren)
                     {
-                        if (itemsById.TryGetValue(cid, out var childContainer) && childContainer.Item is IHasNode childNode &&
+                        if (itemsByKey.TryGetValue(new WwiseHircKey(cid, WwiseHircNamespace.AudioNode), out var childContainer) &&
+                            childContainer.Item is IHasNode childNode &&
                             childNode.NodeBaseParameters.DirectParentId != item.Id)
                         {
                             issues.Add(new(WwiseValidationSeverity.Warning,
                                 $"{container.Type.Value} {item.Id} lists child {cid} in Children, but that child sets DirectParentId={childNode.NodeBaseParameters.DirectParentId}.",
-                                item.Id, "FixSymmetry"));
+                                item.Id, "FixSymmetry", key));
                         }
                     }
                 }
@@ -1267,20 +1442,22 @@ public static class WwiseBankOperations
                     if (IsSourcePlugin(src))
                     {
                         // Source plugins (e.g. Wwise Silence) reference a HIRC FxCustom/FxShareSet ID via SourceId, not a WEM file.
-                        if (sid != 0 && !itemsById.ContainsKey(sid))
+                        if (sid != 0 &&
+                            !itemsByKey.ContainsKey(new WwiseHircKey(sid, WwiseHircNamespace.FxCustom)) &&
+                            !itemsByKey.ContainsKey(new WwiseHircKey(sid, WwiseHircNamespace.FxShareSet)))
                         {
                             string resolved = resolveExternalHirc?.Invoke(sid);
                             issues.Add(new(WwiseValidationSeverity.Info,
                                 !string.IsNullOrEmpty(resolved)
                                     ? $"{container.Type.Value} {item.Id} references Source Plugin FX {resolved}."
-                                    : $"{container.Type.Value} {item.Id} references external/missing Source Plugin FX {sid}.", item.Id));
+                                    : $"{container.Type.Value} {item.Id} references external/missing Source Plugin FX {sid}.", item.Id, ObjectKey: key));
                         }
                         continue;
                     }
 
                     if (sid == 0)
                     {
-                        issues.Add(new(WwiseValidationSeverity.Warning, $"{container.Type.Value} {item.Id} has SourceId = 0.", item.Id));
+                        issues.Add(new(WwiseValidationSeverity.Warning, $"{container.Type.Value} {item.Id} has SourceId = 0.", item.Id, ObjectKey: key));
                         continue;
                     }
 
@@ -1289,13 +1466,13 @@ public static class WwiseBankOperations
                         if (!mediaById.TryGetValue(sid, out var emb))
                         {
                             issues.Add(new(WwiseValidationSeverity.Warning,
-                                $"{container.Type.Value} {item.Id} references embedded WEM 0x{sid:X8} which is not in this bank.", item.Id));
+                                $"{container.Type.Value} {item.Id} references embedded WEM 0x{sid:X8} which is not in this bank.", item.Id, ObjectKey: key));
                         }
                         else if (src.MediaInformation.InMemoryMediaSize != emb.Data.Length)
                         {
                             issues.Add(new(WwiseValidationSeverity.Warning,
                                 $"{container.Type.Value} {item.Id} InMemoryMediaSize ({src.MediaInformation.InMemoryMediaSize}) does not match embedded WEM size ({emb.Data.Length}).",
-                                item.Id, "FixMediaSizes"));
+                                item.Id, "FixMediaSizes", key));
                         }
                     }
                     else if (src.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming)
@@ -1304,18 +1481,18 @@ public static class WwiseBankOperations
                         {
                             issues.Add(new(WwiseValidationSeverity.Warning,
                                 $"{container.Type.Value} {item.Id} prefetch InMemoryMediaSize ({src.MediaInformation.InMemoryMediaSize}) does not match embedded prefetch WEM size ({emb.Data.Length}).",
-                                item.Id, "FixMediaSizes"));
+                                item.Id, "FixMediaSizes", key));
                         }
                         if (knownPackageStreamIds != null && !knownPackageStreamIds.Contains(sid))
                         {
                             issues.Add(new(WwiseValidationSeverity.Info,
-                                $"{container.Type.Value} {item.Id} references streaming WEM 0x{sid:X8} not found as a WwiseStream export in this package.", item.Id));
+                                $"{container.Type.Value} {item.Id} references streaming WEM 0x{sid:X8} not found as a WwiseStream export in this package.", item.Id, ObjectKey: key));
                         }
                     }
                     else if (knownPackageStreamIds != null && !knownPackageStreamIds.Contains(sid))
                     {
                         issues.Add(new(WwiseValidationSeverity.Info,
-                            $"{container.Type.Value} {item.Id} references streaming WEM 0x{sid:X8} not found as a WwiseStream export in this package.", item.Id));
+                            $"{container.Type.Value} {item.Id} references streaming WEM 0x{sid:X8} not found as a WwiseStream export in this package.", item.Id, ObjectKey: key));
                     }
                 }
             }

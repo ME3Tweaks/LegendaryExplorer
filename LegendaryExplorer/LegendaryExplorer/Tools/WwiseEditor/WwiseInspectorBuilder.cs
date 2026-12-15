@@ -22,6 +22,7 @@ using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.ParameterNode;
 using ME3Tweaks.Wwiser.Model.ParameterNode.Positioning;
+using ME3Tweaks.Wwiser.Model.Plugins;
 using ME3Tweaks.Wwiser.Model.RTPC;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
@@ -42,6 +43,7 @@ public interface IWwiseInspectorHost
     /// <summary>Records an undoable edit; false when it failed or changed nothing.</summary>
     bool CommitEdit(string description, Action<WwiserBank> edit);
     void SelectHircById(uint id);
+    void SelectHirc(WwiseHircKey key) => SelectHircById(key.Id);
     void OpenExternalHirc(ExportEntry bankExport, uint hircId);
     void PlayMediaSource(uint sourceId, string label);
     void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1);
@@ -49,7 +51,9 @@ public interface IWwiseInspectorHost
     void CreateActionForEvent(uint eventId);
     void CreateEventForNode(uint targetId, ActionTypeValue actionType);
     void CloneHirc(uint hircId, bool deepSubtree);
+    void CloneHirc(WwiseHircKey key, bool deepSubtree) => CloneHirc(key.Id, deepSubtree);
     void DeleteHirc(uint hircId);
+    void DeleteHirc(WwiseHircKey key) => DeleteHirc(key.Id);
     void SetUserLabel(uint id, string label);
     void OpenExportInPackageEditor(ExportEntry export);
 }
@@ -58,7 +62,7 @@ public interface IWwiseInspectorHost
 /// Dynamically builds rich, dark-themed WPF property inspector views for every Wwise HIRC object type.
 /// All mutations flow through <see cref="IWwiseInspectorHost.CommitEdit"/> so every change is Undo/Redo-tracked.
 /// </summary>
-public static class WwiseInspectorBuilder
+public static partial class WwiseInspectorBuilder
 {
     private static readonly PropId[] IntegerPropIds =
     [
@@ -177,9 +181,9 @@ public static class WwiseInspectorBuilder
         {
             var dur = export.GetProperty<FloatProperty>("DurationSeconds")?.Value;
             if (dur.HasValue) body.Children.Add(KeyValueRow("Duration", $"{dur.Value:0.000} s"));
-            if (WwiseBankOperations.FindItem(host.DraftBank, id) != null)
+            if (WwiseBankOperations.FindItem(host.DraftBank, id, WwiseHircNamespace.Event) != null)
             {
-                var jump = MakeActionButton("Select HIRC Event in Bank", EFontAwesomeIcon.Solid_Crosshairs, true, () => host.SelectHircById(id));
+                var jump = MakeActionButton("Select HIRC Event in Bank", EFontAwesomeIcon.Solid_Crosshairs, true, () => host.SelectHirc(new WwiseHircKey(id, WwiseHircNamespace.Event)));
                 jump.Margin = new Thickness(0, 8, 0, 0);
                 body.Children.Add(jump);
             }
@@ -198,6 +202,7 @@ public static class WwiseInspectorBuilder
     private static Border BuildHeaderCard(IWwiseInspectorHost host, HircItemContainer container)
     {
         uint id = container.Item.Id;
+        var key = WwiseBankOperations.GetHircKey(container);
         var (typeLabel, brush, icon) = WwiseGraphNode.GetPresentation(container.Type.Value);
         bool ro = host.IsReadOnly;
 
@@ -226,10 +231,10 @@ public static class WwiseInspectorBuilder
                 btnBar.Children.Add(MakeActionButton("+ Stop Event", EFontAwesomeIcon.Solid_StopCircle, true,
                     () => host.CreateEventForNode(id, ActionTypeValue.Stop)));
             }
-            btnBar.Children.Add(MakeActionButton("Clone", EFontAwesomeIcon.Solid_Clone, true, () => host.CloneHirc(id, false)));
+            btnBar.Children.Add(MakeActionButton("Clone", EFontAwesomeIcon.Solid_Clone, true, () => host.CloneHirc(key, false)));
             if (container.Item is Event or Action || WwiseBankOperations.CanHaveChildren(container.Item))
-                btnBar.Children.Add(MakeActionButton("Clone Subtree", EFontAwesomeIcon.Solid_Sitemap, true, () => host.CloneHirc(id, true)));
-            btnBar.Children.Add(MakeActionButton("Delete", EFontAwesomeIcon.Solid_TrashAlt, true, () => host.DeleteHirc(id)));
+                btnBar.Children.Add(MakeActionButton("Clone Subtree", EFontAwesomeIcon.Solid_Sitemap, true, () => host.CloneHirc(key, true)));
+            btnBar.Children.Add(MakeActionButton("Delete", EFontAwesomeIcon.Solid_TrashAlt, true, () => host.DeleteHirc(key)));
         }
         panel.Children.Add(btnBar);
 
@@ -242,12 +247,12 @@ public static class WwiseInspectorBuilder
         var idBox = MakeUIntBox(id, !ro, newId =>
         {
             if (newId == 0 || newId == id) return;
-            host.CommitEdit($"Change ID {id} → {newId}", b =>
+            if (host.CommitEdit($"Change ID {id} → {newId}", b =>
             {
-                var target = WwiseBankOperations.FindItem(b, id);
+                var target = WwiseBankOperations.FindItem(b, key);
                 if (target != null) target.Item.Id = newId;
-            });
-            host.SelectHircById(newId);
+            }))
+                host.SelectHirc(new WwiseHircKey(newId, key.Namespace));
         });
         Grid.SetColumn(idBox, 1);
         idRow.Children.Add(idBox);
@@ -297,12 +302,12 @@ public static class WwiseInspectorBuilder
                 host.SetUserLabel(hashed, n);
                 if (hashed != id)
                 {
-                    host.CommitEdit($"Hash '{n}' → ID {hashed}", b =>
+                    if (host.CommitEdit($"Hash '{n}' → ID {hashed}", b =>
                     {
-                        var target = WwiseBankOperations.FindItem(b, id);
+                        var target = WwiseBankOperations.FindItem(b, key);
                         if (target != null) target.Item.Id = hashed;
-                    });
-                    host.SelectHircById(hashed);
+                    }))
+                        host.SelectHirc(new WwiseHircKey(hashed, key.Namespace));
                 }
             };
             hashBtns.Children.Add(hashBtn);
@@ -368,7 +373,7 @@ public static class WwiseInspectorBuilder
         {
             int idx = i;
             uint aid = ev.ActionIds[i];
-            var actItem = WwiseBankOperations.FindItem(host.DraftBank, aid)?.Item as Action;
+            var actItem = WwiseBankOperations.FindItem(host.DraftBank, aid, WwiseHircNamespace.Action)?.Item as Action;
             string desc;
             if (actItem != null)
             {
@@ -395,7 +400,7 @@ public static class WwiseInspectorBuilder
             {
                 var rm = SmallButton("✕", () => host.CommitEdit($"Remove Action {aid} from Event", b =>
                 {
-                    if (WwiseBankOperations.FindItem(b, eventId)?.Item is Event e2 && idx < e2.ActionIds.Count)
+                    if (WwiseBankOperations.FindItem(b, eventId, WwiseHircNamespace.Event)?.Item is Event e2 && idx < e2.ActionIds.Count)
                         e2.ActionIds.RemoveAt(idx);
                 }));
                 DockPanel.SetDock(rm, Dock.Right);
@@ -405,7 +410,7 @@ public static class WwiseInspectorBuilder
                 {
                     var dn = SmallButton("↓", () => host.CommitEdit("Move Action down", b =>
                     {
-                        if (WwiseBankOperations.FindItem(b, eventId)?.Item is Event e2 && idx + 1 < e2.ActionIds.Count)
+                        if (WwiseBankOperations.FindItem(b, eventId, WwiseHircNamespace.Event)?.Item is Event e2 && idx + 1 < e2.ActionIds.Count)
                             (e2.ActionIds[idx], e2.ActionIds[idx + 1]) = (e2.ActionIds[idx + 1], e2.ActionIds[idx]);
                     }));
                     DockPanel.SetDock(dn, Dock.Right);
@@ -415,7 +420,7 @@ public static class WwiseInspectorBuilder
                 {
                     var up = SmallButton("↑", () => host.CommitEdit("Move Action up", b =>
                     {
-                        if (WwiseBankOperations.FindItem(b, eventId)?.Item is Event e2 && idx > 0)
+                        if (WwiseBankOperations.FindItem(b, eventId, WwiseHircNamespace.Event)?.Item is Event e2 && idx > 0)
                             (e2.ActionIds[idx], e2.ActionIds[idx - 1]) = (e2.ActionIds[idx - 1], e2.ActionIds[idx]);
                     }));
                     DockPanel.SetDock(up, Dock.Right);
@@ -424,7 +429,7 @@ public static class WwiseInspectorBuilder
             }
             if (actItem != null)
             {
-                var jump = SmallButton("Go", () => host.SelectHircById(aid));
+                var jump = SmallButton("Go", () => host.SelectHirc(new WwiseHircKey(aid, WwiseHircNamespace.Action)));
                 DockPanel.SetDock(jump, Dock.Right);
                 row.Children.Add(jump);
             }
@@ -486,7 +491,7 @@ public static class WwiseInspectorBuilder
             {
                 host.CommitEdit($"Set Action Type to {newType}", b =>
                 {
-                    if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a)
+                    if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a)
                     {
                         a.Type.Value = newType;
                         a.ActionParams = WwiseBankFactory.CreateActionParamsForType(newType);
@@ -501,13 +506,17 @@ public static class WwiseInspectorBuilder
         {
             host.CommitEdit($"Set Action Scope to {newScope}", b =>
             {
-                if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a)
+                if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a)
                     a.Type.Data = WwiseBankFactory.ScopeToFlags(newScope);
             });
         })));
 
         // TargetId: inline editable ID + searchable picker (Current Bank / Other Banks / Known Buses / Custom ID) + Jump
-        bool targetInBank = act.TargetId != 0 && WwiseBankOperations.FindItem(host.DraftBank, act.TargetId) != null;
+        var targetContainer = act.TargetId != 0
+            ? (WwiseBankOperations.FindItem(host.DraftBank, act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode)
+               ?? WwiseBankOperations.FindItem(host.DraftBank, act.TargetId))
+            : null;
+        bool targetInBank = targetContainer != null;
         var extTargetRefs = !targetInBank && act.TargetId != 0
             ? host.CrossBankIndex?.FindOtherBanks(act.TargetId, host.BankExport)
             : null;
@@ -521,10 +530,10 @@ public static class WwiseInspectorBuilder
             enabled: !ro,
             onChange: newId => host.CommitEdit($"Set Action Target to {newId}", b =>
             {
-                if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a) a.TargetId = newId;
+                if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a) a.TargetId = newId;
             }),
             onJump: targetInBank
-                ? () => host.SelectHircById(act.TargetId)
+                ? () => host.SelectHirc(WwiseBankOperations.GetHircKey(targetContainer))
                 : extTargetRefs is { Count: > 0 }
                     ? () => host.OpenExternalHirc(extTargetRefs[0].BankExport, act.TargetId)
                     : null));
@@ -548,7 +557,7 @@ public static class WwiseInspectorBuilder
         {
             host.CommitEdit("Toggle Action IsBus", b =>
             {
-                if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a) a.IsBus = val;
+                if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a) a.IsBus = val;
             });
         }));
 
@@ -558,7 +567,7 @@ public static class WwiseInspectorBuilder
             {
                 host.CommitEdit($"Set Action BankId to {val}", b =>
                 {
-                    if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a) a.BankData.BankId = val;
+                    if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a) a.BankData.BankId = val;
                 });
             })));
         }
@@ -569,47 +578,32 @@ public static class WwiseInspectorBuilder
         root.Children.Add(BuildInitialParamsSection(host, "Action Properties (Delay / Fade)", act.PropBundle, ro,
             (desc, mutate) => host.CommitEdit(desc, b =>
             {
-                if (WwiseBankOperations.FindItem(b, actId)?.Item is Action a) mutate(a.PropBundle);
+                if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a) mutate(a.PropBundle);
             }),
             quickProps: [PropId.DelayTime, PropId.TransitionTime]));
 
         // Action-Specific Parameters
+        void CommitAct(string desc, Action<Action> mutate) =>
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, actId, WwiseHircNamespace.Action)?.Item is Action a) mutate(a); });
+
         var specCard = MakeSectionCard($"Parameters ({act.ActionParams.GetType().Name})", WwisePalette.ActionBrush);
         var specPanel = (StackPanel)specCard.Child;
         switch (act.ActionParams)
         {
             case Active active:
                 specPanel.Children.Add(LabeledRow("Fade Curve", MakeEnumCombo(active.CurveInterpolation, !ro, val =>
-                {
-                    host.CommitEdit("Change Fade Curve", b =>
-                    {
-                        if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active ap })
-                            ap.CurveInterpolation = val;
-                    });
-                })));
+                    CommitAct("Change Fade Curve", a => { if (a.ActionParams is Active ap) ap.CurveInterpolation = val; }))));
 
                 if (active.SpecificParams is SetAkProp akProp)
                 {
                     specPanel.Children.Add(LabeledRow("Value Meaning", MakeEnumCombo(akProp.ValueMeaning.Value, !ro, val =>
-                    {
-                        host.CommitEdit("Change ValueMeaning", b =>
-                        {
-                            if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: SetAkProp p } })
-                                p.ValueMeaning.Value = val;
-                        });
-                    })));
+                        CommitAct("Change ValueMeaning", a => { if (a.ActionParams is Active { SpecificParams: SetAkProp p }) p.ValueMeaning.Value = val; }))));
                     specPanel.Children.Add(LabeledRow("Base Value", MakeFloatBox(akProp.RandomizerModifier.Base, !ro, val =>
-                    {
-                        host.CommitEdit("Edit Action Value", b =>
-                        {
-                            if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: SetAkProp p } })
-                                p.RandomizerModifier.Base = val;
-                        });
-                    })));
+                        CommitAct("Edit Action Value", a => { if (a.ActionParams is Active { SpecificParams: SetAkProp p }) p.RandomizerModifier.Base = val; }))));
                     specPanel.Children.Add(LabeledRow("Random Min / Max", MakeMinMaxFloatRow(akProp.RandomizerModifier.Min, akProp.RandomizerModifier.Max, !ro,
-                        (min, max) => host.CommitEdit("Edit Action Value Range", b =>
+                        (min, max) => CommitAct("Edit Action Value Range", a =>
                         {
-                            if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: SetAkProp p } })
+                            if (a.ActionParams is Active { SpecificParams: SetAkProp p })
                             {
                                 p.RandomizerModifier.Min = min;
                                 p.RandomizerModifier.Max = max;
@@ -619,61 +613,108 @@ public static class WwiseInspectorBuilder
                 else if (active.SpecificParams is SetGameParameter gp)
                 {
                     specPanel.Children.Add(MakeCheckRow("Bypass Transition", gp.BypassTransition, !ro, val =>
-                    {
-                        host.CommitEdit("Toggle BypassTransition", b =>
+                        CommitAct("Toggle BypassTransition", a => { if (a.ActionParams is Active { SpecificParams: SetGameParameter p }) p.BypassTransition = val; })));
+                    specPanel.Children.Add(LabeledRow("Value Meaning", MakeEnumCombo(gp.ValueMeaning.Value, !ro, val =>
+                        CommitAct("Change GameParameter ValueMeaning", a => { if (a.ActionParams is Active { SpecificParams: SetGameParameter p }) p.ValueMeaning.Value = val; }))));
+                    specPanel.Children.Add(LabeledRow("Base Value", MakeFloatBox(gp.RandomizerModifier.Base, !ro, val =>
+                        CommitAct("Edit GameParameter Value", a => { if (a.ActionParams is Active { SpecificParams: SetGameParameter p }) p.RandomizerModifier.Base = val; }))));
+                    specPanel.Children.Add(LabeledRow("Random Min / Max", MakeMinMaxFloatRow(gp.RandomizerModifier.Min, gp.RandomizerModifier.Max, !ro,
+                        (min, max) => CommitAct("Edit GameParameter Range", a =>
                         {
-                            if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: SetGameParameter p } })
-                                p.BypassTransition = val;
-                        });
-                    }));
-                    specPanel.Children.Add(LabeledRow("Value", MakeFloatBox(gp.RandomizerModifier.Base, !ro, val =>
-                    {
-                        host.CommitEdit("Edit GameParameter Value", b =>
-                        {
-                            if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: SetGameParameter p } })
-                                p.RandomizerModifier.Base = val;
-                        });
-                    })));
+                            if (a.ActionParams is Active { SpecificParams: SetGameParameter p })
+                            {
+                                p.RandomizerModifier.Min = min;
+                                p.RandomizerModifier.Max = max;
+                            }
+                        }))));
                 }
                 else if (active.SpecificParams is PauseResume pr)
                 {
                     specPanel.Children.Add(MakeCheckRow("Include Pending Resume", pr.Flags.IncludePendingResume, !ro, val =>
-                        host.CommitEdit("Toggle IncludePendingResume", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: PauseResume p } }) p.Flags.IncludePendingResume = val; })));
+                        CommitAct("Toggle IncludePendingResume", a => { if (a.ActionParams is Active { SpecificParams: PauseResume p }) p.Flags.IncludePendingResume = val; })));
                     specPanel.Children.Add(MakeCheckRow("Apply to State Transitions", pr.Flags.ApplyToStateTransitions, !ro, val =>
-                        host.CommitEdit("Toggle ApplyToStateTransitions", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: PauseResume p } }) p.Flags.ApplyToStateTransitions = val; })));
+                        CommitAct("Toggle ApplyToStateTransitions", a => { if (a.ActionParams is Active { SpecificParams: PauseResume p }) p.Flags.ApplyToStateTransitions = val; })));
                     specPanel.Children.Add(MakeCheckRow("Apply to Dynamic Sequence", pr.Flags.ApplyToDynamicSequence, !ro, val =>
-                        host.CommitEdit("Toggle ApplyToDynamicSequence", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Active { SpecificParams: PauseResume p } }) p.Flags.ApplyToDynamicSequence = val; })));
+                        CommitAct("Toggle ApplyToDynamicSequence", a => { if (a.ActionParams is Active { SpecificParams: PauseResume p }) p.Flags.ApplyToDynamicSequence = val; })));
+                }
+
+                if (!HasBankData(act.Type.Value))
+                {
+                    BuildExceptParamsEditor(specPanel, host, active.ExceptParams, ro,
+                        (desc, mutate) => CommitAct(desc, a => { if (a.ActionParams is Active ap) mutate(ap.ExceptParams); }));
                 }
                 break;
 
             case SetState ss:
                 specPanel.Children.Add(LabeledRow("State Group ID", MakeUIntBox(ss.StateGroupId, !ro, val =>
-                    host.CommitEdit("Set StateGroupId", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: SetState p }) p.StateGroupId = val; }))));
+                    CommitAct("Set StateGroupId", a => { if (a.ActionParams is SetState p) p.StateGroupId = val; }))));
                 specPanel.Children.Add(LabeledRow("Target State ID", MakeUIntBox(ss.TargetStateId, !ro, val =>
-                    host.CommitEdit("Set TargetStateId", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: SetState p }) p.TargetStateId = val; }))));
+                    CommitAct("Set TargetStateId", a => { if (a.ActionParams is SetState p) p.TargetStateId = val; }))));
                 break;
 
             case SetSwitch sw:
                 specPanel.Children.Add(LabeledRow("Switch Group ID", MakeUIntBox(sw.SwitchGroupId, !ro, val =>
-                    host.CommitEdit("Set SwitchGroupId", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: SetSwitch p }) p.SwitchGroupId = val; }))));
+                    CommitAct("Set SwitchGroupId", a => { if (a.ActionParams is SetSwitch p) p.SwitchGroupId = val; }))));
                 specPanel.Children.Add(LabeledRow("Switch State ID", MakeUIntBox(sw.SwitchStateId, !ro, val =>
-                    host.CommitEdit("Set SwitchStateId", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: SetSwitch p }) p.SwitchStateId = val; }))));
+                    CommitAct("Set SwitchStateId", a => { if (a.ActionParams is SetSwitch p) p.SwitchStateId = val; }))));
                 break;
 
             case SetRTPC rtpc:
                 specPanel.Children.Add(LabeledRow("RTPC ID", MakeUIntBox(rtpc.RTPCId, !ro, val =>
-                    host.CommitEdit("Set RTPCId", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: SetRTPC p }) p.RTPCId = val; }))));
+                    CommitAct("Set RTPCId", a => { if (a.ActionParams is SetRTPC p) p.RTPCId = val; }))));
                 specPanel.Children.Add(LabeledRow("RTPC Value", MakeFloatBox(rtpc.RTPCValue, !ro, val =>
-                    host.CommitEdit("Set RTPCValue", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: SetRTPC p }) p.RTPCValue = val; }))));
+                    CommitAct("Set RTPCValue", a => { if (a.ActionParams is SetRTPC p) p.RTPCValue = val; }))));
                 break;
 
             case Seek seek:
                 specPanel.Children.Add(MakeCheckRow("Relative to Duration", seek.IsSeekRelativeToDuration, !ro, val =>
-                    host.CommitEdit("Toggle Seek Relative", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Seek p }) p.IsSeekRelativeToDuration = val; })));
+                    CommitAct("Toggle Seek Relative", a => { if (a.ActionParams is Seek p) p.IsSeekRelativeToDuration = val; })));
                 specPanel.Children.Add(LabeledRow("Seek Value", MakeFloatBox(seek.SeekValue.Base, !ro, val =>
-                    host.CommitEdit("Edit Seek Value", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Seek p }) p.SeekValue.Base = val; }))));
+                    CommitAct("Edit Seek Value", a => { if (a.ActionParams is Seek p) p.SeekValue.Base = val; }))));
+                specPanel.Children.Add(LabeledRow("Random Min / Max", MakeMinMaxFloatRow(seek.SeekValue.Min, seek.SeekValue.Max, !ro,
+                    (min, max) => CommitAct("Edit Seek Value Range", a =>
+                    {
+                        if (a.ActionParams is Seek p)
+                        {
+                            p.SeekValue.Min = min;
+                            p.SeekValue.Max = max;
+                        }
+                    }))));
                 specPanel.Children.Add(MakeCheckRow("Snap to Nearest Marker", seek.SnapToNearestMarker, !ro, val =>
-                    host.CommitEdit("Toggle SnapToNearestMarker", b => { if (WwiseBankOperations.FindItem(b, actId)?.Item is Action { ActionParams: Seek p }) p.SnapToNearestMarker = val; })));
+                    CommitAct("Toggle SnapToNearestMarker", a => { if (a.ActionParams is Seek p) p.SnapToNearestMarker = val; })));
+                BuildExceptParamsEditor(specPanel, host, seek.ExceptParams, ro,
+                    (desc, mutate) => CommitAct(desc, a => { if (a.ActionParams is Seek p) mutate(p.ExceptParams); }));
+                break;
+
+            case BypassFX bfx:
+                specPanel.Children.Add(MakeCheckRow("Bypass Enabled", bfx.IsBypass, !ro, val =>
+                    CommitAct("Toggle BypassFX IsBypass", a => { if (a.ActionParams is BypassFX p) p.IsBypass = val; })));
+                specPanel.Children.Add(LabeledRow("Target Slots", BuildFxBypassBar(bfx.TargetMask, ro, mask =>
+                    CommitAct("Set BypassFX TargetMask", a => { if (a.ActionParams is BypassFX p) p.TargetMask = mask; }))));
+                BuildExceptParamsEditor(specPanel, host, bfx.ExceptParams, ro,
+                    (desc, mutate) => CommitAct(desc, a => { if (a.ActionParams is BypassFX p) mutate(p.ExceptParams); }));
+                break;
+
+            case SetFX sfx:
+                specPanel.Children.Add(MakeCheckRow("Is Audio Device Element", sfx.IsAudioDeviceElement, !ro, val =>
+                    CommitAct("Toggle SetFX IsAudioDeviceElement", a => { if (a.ActionParams is SetFX p) p.IsAudioDeviceElement = val; })));
+                specPanel.Children.Add(LabeledRow("FX Slot Index", MakeByteBox(sfx.SlotIndex, !ro, val =>
+                    CommitAct("Set SetFX SlotIndex", a => { if (a.ActionParams is SetFX p) p.SlotIndex = val; }))));
+                var sfxKey = ResolveFxKeyInBank(host.DraftBank, sfx.FXId, sfx.IsShared);
+                specPanel.Children.Add(MakeIdPickerRow(
+                    label: "FX Object",
+                    currentId: sfx.FXId,
+                    resolvedSummary: sfx.FXId == 0 ? "(None / 0)" : sfxKey.HasValue ? $"{sfxKey.Value.Namespace} {sfx.FXId} (in this bank)" : $"FX {sfx.FXId}",
+                    pickerTitle: "Select Effect FX for SetFX Action",
+                    buildItems: () => BuildShareSetPickerItems(host, sfx.IsShared ? HircType.FxShareSet : HircType.FxCustom),
+                    defaultCategory: "Current Bank",
+                    enabled: !ro,
+                    onChange: val => CommitAct("Set SetFX FXId", a => { if (a.ActionParams is SetFX p) p.FXId = val; }),
+                    onJump: sfxKey.HasValue ? () => host.SelectHirc(sfxKey.Value) : null));
+                specPanel.Children.Add(MakeCheckRow("Is ShareSet", sfx.IsShared, !ro, val =>
+                    CommitAct("Toggle SetFX IsShared", a => { if (a.ActionParams is SetFX p) p.IsShared = val; })));
+                BuildExceptParamsEditor(specPanel, host, sfx.ExceptParams, ro,
+                    (desc, mutate) => CommitAct(desc, a => { if (a.ActionParams is SetFX p) mutate(p.ExceptParams); }));
                 break;
 
             default:
@@ -683,7 +724,7 @@ public static class WwiseInspectorBuilder
         root.Children.Add(specCard);
     }
 
-    private static bool HasBankData(ActionTypeValue t) => t is ActionTypeValue.Play or ActionTypeValue.PlayAndContinue;
+    private static bool HasBankData(ActionTypeValue t) => t is ActionTypeValue.Play or ActionTypeValue.PlayAndContinue or ActionTypeValue.PlayEventUnknown;
 
     #endregion
 
@@ -695,13 +736,13 @@ public static class WwiseInspectorBuilder
         var mediaCard = BuildMediaSourceCard(host, "Audio Source", snd.BankSourceData, sndId, -1, ro,
             (desc, mutate) => host.CommitEdit(desc, b =>
             {
-                if (WwiseBankOperations.FindItem(b, sndId)?.Item is Sound s) mutate(s.BankSourceData);
+                if (WwiseBankOperations.FindItem(b, sndId, WwiseHircNamespace.AudioNode)?.Item is Sound s) mutate(s.BankSourceData);
             }));
         var mediaPanel = (StackPanel)mediaCard.Child;
         mediaPanel.Children.Add(MakeCheckRow("Loop Indefinitely (Loop = 0)", WwiseBankOperations.IsLoopingIndefinitely(snd), !ro, val =>
             host.CommitEdit(val ? "Enable Infinite Loop" : "Disable Infinite Loop", b =>
             {
-                if (WwiseBankOperations.FindItem(b, sndId)?.Item is Sound s)
+                if (WwiseBankOperations.FindItem(b, sndId, WwiseHircNamespace.AudioNode)?.Item is Sound s)
                     WwiseBankOperations.SetNodeVolumeAndLoop(s, loopIndefinitely: val);
             })));
         root.Children.Add(mediaCard);
@@ -723,7 +764,10 @@ public static class WwiseInspectorBuilder
 
         uint sid = src.MediaInformation.SourceId;
         bool isSourcePlugin = WwiseBankOperations.IsSourcePlugin(src);
-        var sourcePluginHirc = isSourcePlugin && sid != 0 ? WwiseBankOperations.FindItem(host.DraftBank, sid) : null;
+        var sourcePluginHirc = isSourcePlugin && sid != 0
+            ? (WwiseBankOperations.FindItem(host.DraftBank, sid, WwiseHircNamespace.FxCustom)
+               ?? WwiseBankOperations.FindItem(host.DraftBank, sid, WwiseHircNamespace.FxShareSet))
+            : null;
         var extSourcePluginRefs = isSourcePlugin && sourcePluginHirc == null && sid != 0
             ? host.CrossBankIndex?.FindOtherBanks(sid, host.BankExport)
             : null;
@@ -756,8 +800,9 @@ public static class WwiseInspectorBuilder
         var btns = new WrapPanel { Margin = new Thickness(0, 6, 0, 8) };
         if (sourcePluginHirc != null)
         {
+            var fxKey = WwiseBankOperations.GetHircKey(sourcePluginHirc);
             btns.Children.Add(MakeActionButton("Go to Source Plugin FX", EFontAwesomeIcon.Solid_Magic, true,
-                () => host.SelectHircById(sid)));
+                () => host.SelectHirc(fxKey)));
         }
         else if (extSourcePluginRefs is { Count: > 0 })
         {
@@ -820,7 +865,7 @@ public static class WwiseInspectorBuilder
                 });
             },
             onJump: sourcePluginHirc != null
-                ? () => host.SelectHircById(sid)
+                ? () => host.SelectHirc(WwiseBankOperations.GetHircKey(sourcePluginHirc))
                 : extSourcePluginRefs is { Count: > 0 }
                     ? () => host.OpenExternalHirc(extSourcePluginRefs[0].BankExport, sid)
                     : null));
@@ -828,8 +873,31 @@ public static class WwiseInspectorBuilder
         panel.Children.Add(LabeledRow("In-Memory Size", MakeUIntBox(src.MediaInformation.InMemoryMediaSize, !ro, val =>
             commit("Set InMemoryMediaSize", s => s.MediaInformation.InMemoryMediaSize = val))));
 
-        panel.Children.Add(LabeledRow("Plugin ID (Hex)", MakeHexUIntBox(src.Plugin.PluginId, !ro, val =>
-            commit("Set PluginId", s => s.Plugin.PluginId = val))));
+        uint bankVersion = GetBankVersion(host);
+        panel.Children.Add(LabeledRow("Plugin / Codec", MakePluginIdPicker(src.Plugin.PluginId, PluginParamRegistry.KnownSourcePlugins, !ro, val =>
+            commit($"Change Source Plugin to {PluginParamRegistry.GetKnownPluginName(val) ?? $"0x{val:X8}"}", s =>
+            {
+                s.Plugin.PluginId = val;
+                if (s.Plugin.PluginType == 2)
+                {
+                    s.PluginParameters ??= new PluginParameters();
+                    var def = PluginParamRegistry.CreateDefault(val);
+                    if (def != null)
+                    {
+                        s.PluginParameters.PluginParams = def;
+                        s.PluginParameters.ParamSize = (uint)s.PluginParameters.GetRawBytes(bankVersion).Length;
+                    }
+                    else
+                    {
+                        s.PluginParameters.PluginParams = new EmptyPluginParams();
+                        s.PluginParameters.ParamSize = 0;
+                    }
+                }
+                else
+                {
+                    s.PluginParameters = new PluginParameters();
+                }
+            }))));
 
         var flags = src.MediaInformation.Flags;
         panel.Children.Add(MakeCheckRow("Language Specific", flags.HasFlag(MediaInformation.MediaInformationFlags.IsLanguageSpecific), !ro, val =>
@@ -838,6 +906,14 @@ public static class WwiseInspectorBuilder
             commit("Toggle Prefetch", s => s.MediaInformation.Flags = SetFlag(s.MediaInformation.Flags, MediaInformation.MediaInformationFlags.Prefetch, val))));
         panel.Children.Add(MakeCheckRow("Non-Cachable", flags.HasFlag(MediaInformation.MediaInformationFlags.NonCachable), !ro, val =>
             commit("Toggle NonCachable", s => s.MediaInformation.Flags = SetFlag(s.MediaInformation.Flags, MediaInformation.MediaInformationFlags.NonCachable, val))));
+        panel.Children.Add(MakeCheckRow("Has Source", flags.HasFlag(MediaInformation.MediaInformationFlags.HasSource), !ro, val =>
+            commit("Toggle HasSource", s => s.MediaInformation.Flags = SetFlag(s.MediaInformation.Flags, MediaInformation.MediaInformationFlags.HasSource, val))));
+
+        if (src.Plugin.PluginType == 2)
+        {
+            panel.Children.Add(BuildPluginParamsEditor(host, "Source Plugin Parameters", src.Plugin.PluginId, src.PluginParameters ?? new PluginParameters(), ro,
+                (desc, mutate) => commit(desc, s => { s.PluginParameters ??= new PluginParameters(); mutate(s.PluginParameters); })));
+        }
 
         return card;
     }
@@ -851,7 +927,7 @@ public static class WwiseInspectorBuilder
         void CommitNode(string desc, Action<NodeBaseParameters> mutate) =>
             host.CommitEdit(desc, b =>
             {
-                if (WwiseBankOperations.FindItem(b, hircId)?.Item is IHasNode hasNode)
+                if (WwiseBankOperations.FindItem(b, hircId, WwiseHircNamespace.AudioNode)?.Item is IHasNode hasNode)
                     mutate(hasNode.NodeBaseParameters);
             });
 
@@ -859,8 +935,8 @@ public static class WwiseInspectorBuilder
         var routeCard = MakeSectionCard("Hierarchy & Bus Routing", WwisePalette.BusBrush, EFontAwesomeIcon.Solid_BroadcastTower);
         var routePanel = (StackPanel)routeCard.Child;
 
-        var self = WwiseBankOperations.FindItem(host.DraftBank, hircId)?.Item;
-        bool parentInBank = nbp.DirectParentId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.DirectParentId) != null;
+        var self = WwiseBankOperations.FindItem(host.DraftBank, hircId, WwiseHircNamespace.AudioNode)?.Item;
+        bool parentInBank = nbp.DirectParentId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.DirectParentId, WwiseHircNamespace.AudioNode) != null;
         var extParentRefs = !parentInBank && nbp.DirectParentId != 0
             ? host.CrossBankIndex?.FindOtherBanks(nbp.DirectParentId, host.BankExport)
             : null;
@@ -874,12 +950,12 @@ public static class WwiseInspectorBuilder
             enabled: !ro,
             onChange: newParentId => host.CommitEdit($"Reparent {hircId} → {newParentId}", b => WwiseBankOperations.SetDirectParent(b, hircId, newParentId)),
             onJump: parentInBank
-                ? () => host.SelectHircById(nbp.DirectParentId)
+                ? () => host.SelectHirc(new WwiseHircKey(nbp.DirectParentId, WwiseHircNamespace.AudioNode))
                 : extParentRefs is { Count: > 0 }
                     ? () => host.OpenExternalHirc(extParentRefs[0].BankExport, nbp.DirectParentId)
                     : null));
 
-        bool busInBank = nbp.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.OverrideBusId) != null;
+        bool busInBank = nbp.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, nbp.OverrideBusId, WwiseHircNamespace.Bus) != null;
         var extBusRefs = !busInBank && nbp.OverrideBusId != 0
             ? host.CrossBankIndex?.FindOtherBanks(nbp.OverrideBusId, host.BankExport)
             : null;
@@ -893,7 +969,7 @@ public static class WwiseInspectorBuilder
             enabled: !ro,
             onChange: newBusId => CommitNode($"Set OverrideBusId to {newBusId}", n => n.OverrideBusId = newBusId),
             onJump: busInBank
-                ? () => host.SelectHircById(nbp.OverrideBusId)
+                ? () => host.SelectHirc(new WwiseHircKey(nbp.OverrideBusId, WwiseHircNamespace.Bus))
                 : extBusRefs is { Count: > 0 }
                     ? () => host.OpenExternalHirc(extBusRefs[0].BankExport, nbp.OverrideBusId)
                     : null));
@@ -904,6 +980,29 @@ public static class WwiseInspectorBuilder
             string effLabel = effBus == 0 ? "Master Audio Bus (default)" : host.NameResolver.FormatId(effBus);
             routePanel.Children.Add(MutedText($"Effective Bus: {effLabel} ({(isOwn ? "overridden here" : "inherited")})"));
         }
+
+        routePanel.Children.Add(MakeCheckRow("Override Attachment Params", nbp.OverrideAttachmentParams, !ro, val =>
+            CommitNode("Toggle OverrideAttachmentParams", n => n.OverrideAttachmentParams = val)));
+
+        var prioExp = MakeExpander("Priority & MIDI Override Flags", isExpanded: nbp.PriorityOverrideFlags.Value != 0);
+        var prioPanel = new StackPanel();
+        var pf = nbp.PriorityOverrideFlags.Value;
+        prioPanel.Children.Add(MakeCheckRow("Override Parent Priority", pf.HasFlag(PriorityOverrideFlags.PriorityFlagsInner.PriorityOverrideParent), !ro, val =>
+            CommitNode("Toggle PriorityOverrideParent", n => n.PriorityOverrideFlags.Value = SetFlag(n.PriorityOverrideFlags.Value, PriorityOverrideFlags.PriorityFlagsInner.PriorityOverrideParent, val))));
+        prioPanel.Children.Add(MakeCheckRow("Apply Distance Factor to Priority", pf.HasFlag(PriorityOverrideFlags.PriorityFlagsInner.PriorityApplyDistFactor), !ro, val =>
+            CommitNode("Toggle PriorityApplyDistFactor", n => n.PriorityOverrideFlags.Value = SetFlag(n.PriorityOverrideFlags.Value, PriorityOverrideFlags.PriorityFlagsInner.PriorityApplyDistFactor, val))));
+        prioPanel.Children.Add(MakeCheckRow("Override MIDI Events Behavior", pf.HasFlag(PriorityOverrideFlags.PriorityFlagsInner.OverrideMidiEventsBehavior), !ro, val =>
+            CommitNode("Toggle OverrideMidiEventsBehavior", n => n.PriorityOverrideFlags.Value = SetFlag(n.PriorityOverrideFlags.Value, PriorityOverrideFlags.PriorityFlagsInner.OverrideMidiEventsBehavior, val))));
+        prioPanel.Children.Add(MakeCheckRow("Override MIDI Note Tracking", pf.HasFlag(PriorityOverrideFlags.PriorityFlagsInner.OverrideMidiNoteTracking), !ro, val =>
+            CommitNode("Toggle OverrideMidiNoteTracking", n => n.PriorityOverrideFlags.Value = SetFlag(n.PriorityOverrideFlags.Value, PriorityOverrideFlags.PriorityFlagsInner.OverrideMidiNoteTracking, val))));
+        prioPanel.Children.Add(MakeCheckRow("Enable MIDI Note Tracking", pf.HasFlag(PriorityOverrideFlags.PriorityFlagsInner.EnableMidiNoteTracking), !ro, val =>
+            CommitNode("Toggle EnableMidiNoteTracking", n => n.PriorityOverrideFlags.Value = SetFlag(n.PriorityOverrideFlags.Value, PriorityOverrideFlags.PriorityFlagsInner.EnableMidiNoteTracking, val))));
+        prioPanel.Children.Add(MakeCheckRow("MIDI Break Loop On Note Off", pf.HasFlag(PriorityOverrideFlags.PriorityFlagsInner.IsMidiBreakLoopOnNoteOff), !ro, val =>
+            CommitNode("Toggle IsMidiBreakLoopOnNoteOff", n => n.PriorityOverrideFlags.Value = SetFlag(n.PriorityOverrideFlags.Value, PriorityOverrideFlags.PriorityFlagsInner.IsMidiBreakLoopOnNoteOff, val))));
+        prioExp.Content = prioPanel;
+        prioExp.Margin = new Thickness(0, 6, 0, 0);
+        routePanel.Children.Add(prioExp);
+
         root.Children.Add(routeCard);
 
         // 2. Audio Parameters (InitialParamsV62)
@@ -911,35 +1010,9 @@ public static class WwiseInspectorBuilder
             (desc, mutate) => CommitNode(desc, n => mutate(n.InitialParams62)),
             quickProps: [PropId.Volume, PropId.Pitch, PropId.LPF, PropId.HPF, PropId.BusVolume, PropId.MakeUpGain, PropId.InitialDelay, PropId.Loop, PropId.AttenuationID]));
 
-        // 3. Positioning
-        var posExp = MakeExpander("Positioning & 3D Spatialization", isExpanded: nbp.PositioningChunk.HasPositioning || nbp.PositioningChunk.Has3DPositioning);
-        var posPanel = new StackPanel();
-        var pos = nbp.PositioningChunk;
-        posPanel.Children.Add(MakeCheckRow("Override Parent Positioning", pos.HasPositioning, !ro, val =>
-            CommitNode("Toggle Positioning Override", n => n.PositioningChunk.HasPositioning = val)));
-        posPanel.Children.Add(MakeCheckRow("Enable 3D Spatialization", pos.Has3DPositioning, !ro, val =>
-            CommitNode("Toggle 3D Spatialization", n => n.PositioningChunk.Has3DPositioning = val)));
-        posPanel.Children.Add(LabeledRow("Speaker Panning", MakeEnumCombo(pos.PanningType, !ro, val =>
-            CommitNode("Set Speaker Panning", n => n.PositioningChunk.PanningType = val))));
-        posPanel.Children.Add(LabeledRow("3D Position Type", MakeEnumCombo(pos.PositionType, !ro, val =>
-            CommitNode("Set 3D Position Type", n =>
-            {
-                n.PositioningChunk.PositionType = val;
-                n.PositioningChunk.HasAutomation = val != PositioningChunk.PositionType3D.Emitter;
-            }))));
-        if (pos.Has3DPositioning)
-        {
-            posPanel.Children.Add(MakeCheckRow("Enable Attenuation", pos.Mode.HasFlag(SpatializationMode.EnableAttenuation), !ro, val =>
-                CommitNode("Toggle EnableAttenuation", n => n.PositioningChunk.Mode = SetFlag(n.PositioningChunk.Mode, SpatializationMode.EnableAttenuation, val))));
-            posPanel.Children.Add(MakeCheckRow("Hold Emitter Pos/Orient", pos.Mode.HasFlag(SpatializationMode.HoldEmitterPosAndOrient), !ro, val =>
-                CommitNode("Toggle HoldEmitterPosAndOrient", n => n.PositioningChunk.Mode = SetFlag(n.PositioningChunk.Mode, SpatializationMode.HoldEmitterPosAndOrient, val))));
-            posPanel.Children.Add(MakeCheckRow("Hold Listener Orient", pos.Mode.HasFlag(SpatializationMode.HoldListenerOrient), !ro, val =>
-                CommitNode("Toggle HoldListenerOrient", n => n.PositioningChunk.Mode = SetFlag(n.PositioningChunk.Mode, SpatializationMode.HoldListenerOrient, val))));
-            posPanel.Children.Add(MakeCheckRow("Enable Diffraction", pos.Mode.HasFlag(SpatializationMode.EnableDiffraction), !ro, val =>
-                CommitNode("Toggle EnableDiffraction", n => n.PositioningChunk.Mode = SetFlag(n.PositioningChunk.Mode, SpatializationMode.EnableDiffraction, val))));
-        }
-        posExp.Content = posPanel;
-        root.Children.Add(posExp);
+        // 3. Positioning & 3D Spatialization (shared full editor including AutomationData)
+        root.Children.Add(BuildPositioningSection(nbp.PositioningChunk, ro,
+            (desc, mutate) => CommitNode(desc, n => mutate(n.PositioningChunk))));
 
         // 4. Advanced Settings (Voice Limiting / Virtual Voice / HDR)
         var advExp = MakeExpander("Advanced Settings (Voices & Priority)", isExpanded: false);
@@ -949,6 +1022,8 @@ public static class WwiseInspectorBuilder
             CommitNode("Set MaxNumInstance", n => n.AdvSettingsParams.MaxNumInstance = val))));
         advPanel.Children.Add(MakeCheckRow("Override Parent Max Instances", adv.IsMaxNumInstOverrideParent, !ro, val =>
             CommitNode("Toggle OverrideParentMaxInstances", n => n.AdvSettingsParams.IsMaxNumInstOverrideParent = val)));
+        advPanel.Children.Add(MakeCheckRow("Override Parent Virtual Voice", adv.IsVVoicesOptOverrideParent, !ro, val =>
+            CommitNode("Toggle IsVVoicesOptOverrideParent", n => n.AdvSettingsParams.IsVVoicesOptOverrideParent = val)));
         advPanel.Children.Add(MakeCheckRow("Kill Newest (unchecked = Kill Oldest)", adv.KillNewest, !ro, val =>
             CommitNode("Toggle KillNewest", n => n.AdvSettingsParams.KillNewest = val)));
         advPanel.Children.Add(MakeCheckRow("Use Virtual Voice Behavior", adv.UseVirtualBehavior, !ro, val =>
@@ -957,6 +1032,10 @@ public static class WwiseInspectorBuilder
             CommitNode("Set VirtualQueueBehavior", n => n.AdvSettingsParams.QueueBehavior = val))));
         advPanel.Children.Add(LabeledRow("Below Threshold", MakeEnumCombo(adv.ThresholdBehavior, !ro, val =>
             CommitNode("Set BelowThresholdBehavior", n => n.AdvSettingsParams.ThresholdBehavior = val))));
+        advPanel.Children.Add(MakeCheckRow("Override HDR Envelope", adv.OverrideHdrEnvelope, !ro, val =>
+            CommitNode("Toggle OverrideHdrEnvelope", n => n.AdvSettingsParams.OverrideHdrEnvelope = val)));
+        advPanel.Children.Add(MakeCheckRow("Override Analysis", adv.OverrideAnalysis, !ro, val =>
+            CommitNode("Toggle OverrideAnalysis", n => n.AdvSettingsParams.OverrideAnalysis = val)));
         advPanel.Children.Add(MakeCheckRow("Normalize Loudness", adv.NormalizeLoudness, !ro, val =>
             CommitNode("Toggle NormalizeLoudness", n => n.AdvSettingsParams.NormalizeLoudness = val)));
         advPanel.Children.Add(MakeCheckRow("Enable Envelope", adv.EnableEnvelope, !ro, val =>
@@ -964,75 +1043,29 @@ public static class WwiseInspectorBuilder
         advExp.Content = advPanel;
         root.Children.Add(advExp);
 
-        // 5. Aux Sends, FX, States & RTPCs
-        var auxExp = MakeExpander($"Aux Sends ({(nbp.AuxParams.HasAux ? 4 : 0)}), FX ({nbp.FxParams.FxChunks.Count}), States ({nbp.StateChunk.GroupChunks.Count}), RTPCs ({nbp.Rtpc.Rtpcs.Count})", isExpanded: false);
+        // 5. Aux Sends, FX, States & RTPCs (all fully addable & editable!)
+        int nodeStateCount = nbp.StateChunk?.GroupChunks?.Sum(g => g.StateGroup?.States?.Count ?? 0) ?? 0;
+        var auxExp = MakeExpander($"Aux Sends ({(nbp.AuxParams.HasAux ? 4 : 0)}), FX ({nbp.FxParams.FxChunks.Count}), States ({nodeStateCount}), RTPCs ({nbp.Rtpc.Rtpcs.Count})",
+            isExpanded: nbp.AuxParams.HasAux || nbp.FxParams.FxChunks.Count > 0 || nodeStateCount > 0 || nbp.Rtpc.Rtpcs.Count > 0);
         var auxPanel = new StackPanel();
-        auxPanel.Children.Add(MakeCheckRow("Override User Aux Sends", nbp.AuxParams.OverrideUserAuxSends, !ro, val =>
-            CommitNode("Toggle OverrideUserAuxSends", n => n.AuxParams.OverrideUserAuxSends = val)));
-        auxPanel.Children.Add(MakeCheckRow("Has Aux Bus Sends", nbp.AuxParams.HasAux, !ro, val =>
-            CommitNode("Toggle HasAux", n => n.AuxParams.HasAux = val)));
-        if (nbp.AuxParams.HasAux)
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                int slot = i;
-                uint auxId = i < nbp.AuxParams.AuxId.Length ? nbp.AuxParams.AuxId[i] : 0;
-                bool auxInBank = auxId != 0 && WwiseBankOperations.FindItem(host.DraftBank, auxId) != null;
-                auxPanel.Children.Add(MakeIdPickerRow(
-                    label: $"Aux Bus {slot}",
-                    currentId: auxId,
-                    resolvedSummary: DescribeHircOrBusId(host, auxId, isBusHint: true, zeroLabel: "(None / 0)"),
-                    pickerTitle: $"Select Aux Bus {slot}",
-                    buildItems: () => BuildBusPickerItems(host),
-                    defaultCategory: null,
-                    enabled: !ro,
-                    onChange: val => CommitNode($"Set AuxBus {slot}", n =>
-                    {
-                        if (n.AuxParams.AuxId.Length < 4) n.AuxParams.AuxId = new uint[4];
-                        n.AuxParams.AuxId[slot] = val;
-                    }),
-                    onJump: auxInBank ? () => host.SelectHircById(auxId) : null));
-            }
-        }
+        auxPanel.Children.Add(SectionSubHeader("Aux Sends"));
+        BuildAuxParamsRows(auxPanel, host, nbp.AuxParams, excludeBusId: 0, ro,
+            (desc, mutate) => CommitNode(desc, n => mutate(n.AuxParams)));
+
+        auxPanel.Children.Add(SectionSubHeader($"Insert Effects ({nbp.FxParams.FxChunks.Count})"));
         auxPanel.Children.Add(MakeCheckRow("Override Parent FX", nbp.FxParams.IsOverrideParentFx, !ro, val =>
             CommitNode("Toggle OverrideParentFx", n => n.FxParams.IsOverrideParentFx = val)));
-        for (int i = 0; i < nbp.FxParams.FxChunks.Count; i++)
-        {
-            int fi = i;
-            var fx = nbp.FxParams.FxChunks[i];
-            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-            if (!ro)
-            {
-                var rm = SmallButton("✕", () => CommitNode("Remove FX Slot", n => n.FxParams.FxChunks.RemoveAt(fi)));
-                DockPanel.SetDock(rm, Dock.Right);
-                row.Children.Add(rm);
-            }
-            row.Children.Add(new TextBlock { Text = $"FX Slot {fx.FxIndex}: {host.NameResolver.FormatId(fx.Id)} ({(fx.IsShareSet ? "ShareSet" : "Custom")})", VerticalAlignment = VerticalAlignment.Center });
-            auxPanel.Children.Add(row);
-        }
-        if (nbp.Rtpc.Rtpcs.Count > 0)
-        {
-            auxPanel.Children.Add(SectionSubHeader($"RTPC Curves ({nbp.Rtpc.Rtpcs.Count})"));
-            for (int i = 0; i < nbp.Rtpc.Rtpcs.Count; i++)
-            {
-                int ri = i;
-                var r = nbp.Rtpc.Rtpcs[i];
-                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-                if (!ro)
-                {
-                    var rm = SmallButton("✕", () => CommitNode("Remove RTPC", n => n.Rtpc.Rtpcs.RemoveAt(ri)));
-                    DockPanel.SetDock(rm, Dock.Right);
-                    row.Children.Add(rm);
-                }
-                row.Children.Add(new TextBlock
-                {
-                    Text = $"{r.ParamId.ParamId?.ToString() ?? r.ParamId.ModParamId?.ToString() ?? $"Param {r.ParamId.CustomValue}"} ← RTPC {host.NameResolver.FormatId(r.RtpcId)} ({r.RtpcConversionTable.Graph.Count} pts)",
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                auxPanel.Children.Add(row);
-            }
-        }
+        BuildFxChunksEditor(
+            auxPanel,
+            host,
+            nbp.FxParams.FxChunks,
+            nbp.FxParams.BitsFxBypass,
+            ro,
+            (desc, mutate) => CommitNode(desc, n => mutate(n.FxParams.FxChunks)),
+            mask => CommitNode("Toggle Node FX Bypass", n => n.FxParams.BitsFxBypass = mask));
+
+        BuildStateChunkRows(auxPanel, host, nbp.StateChunk, ro, (desc, mutate) => CommitNode(desc, n => mutate(n.StateChunk)));
+        BuildRtpcRows(auxPanel, host, nbp.Rtpc, ro, (desc, mutate) => CommitNode(desc, n => mutate(n.Rtpc)));
         auxExp.Content = auxPanel;
         root.Children.Add(auxExp);
     }
@@ -1072,14 +1105,17 @@ public static class WwiseInspectorBuilder
                 {
                     bool isAtt = pid == PropId.AttenuationID;
                     uint curRefId = pval.RawUInt;
-                    bool inBank = curRefId != 0 && WwiseBankOperations.FindItem(host.DraftBank, curRefId) != null;
+                    WwiseHircKey? refKey = isAtt
+                        ? (curRefId != 0 && WwiseBankOperations.FindItem(host.DraftBank, curRefId, WwiseHircNamespace.Attenuation) != null
+                            ? new WwiseHircKey(curRefId, WwiseHircNamespace.Attenuation) : null)
+                        : ResolveFxKeyInBank(host.DraftBank, curRefId, preferShareSet: true);
                     editor = MakeCompactIdPicker(
                         currentId: curRefId,
                         pickerTitle: isAtt ? "Select Attenuation ShareSet (or Custom ID)" : "Select Attached FX Plugin (or Custom ID)",
                         buildItems: () => BuildShareSetPickerItems(host, isAtt ? HircType.Attenuation : HircType.FxShareSet),
                         enabled: !ro,
                         onChange: newId => commit($"Set {pid}", p => p.ParameterValues[idx] = InitialParamsV62.ParameterValue.FromRawUInt(newId)),
-                        onJump: inBank ? () => host.SelectHircById(curRefId) : null);
+                        onJump: refKey.HasValue ? () => host.SelectHirc(refKey.Value) : null);
                 }
                 else if (IsIntProp(pid))
                 {
@@ -1171,7 +1207,8 @@ public static class WwiseInspectorBuilder
                 var addRngGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
                 addRngGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 addRngGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var combo = new ComboBox { ItemsSource = quickProps, SelectedIndex = 0 };
+                var allRangeProps = quickProps.Concat(Enum.GetValues<PropId>().Except(quickProps)).ToList();
+                var combo = new ComboBox { ItemsSource = allRangeProps, SelectedIndex = 0 };
                 addRngGrid.Children.Add(combo);
                 var btn = SmallButton("+ Range", () =>
                 {
@@ -1197,7 +1234,7 @@ public static class WwiseInspectorBuilder
     {
         uint id = rs.Id;
         void CommitRs(string desc, Action<RandSeqContainer> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is RandSeqContainer c) mutate(c); });
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id, WwiseHircNamespace.AudioNode)?.Item is RandSeqContainer c) mutate(c); });
 
         var card = MakeSectionCard("Random / Sequence Settings", WwisePalette.ContainerBrush, EFontAwesomeIcon.Solid_Random);
         var panel = (StackPanel)card.Child;
@@ -1205,9 +1242,13 @@ public static class WwiseInspectorBuilder
         panel.Children.Add(LabeledRow("Container Mode", MakeEnumCombo(rs.Mode, !ro, v => CommitRs("Set Container Mode", c => c.Mode = v))));
         panel.Children.Add(LabeledRow("Random Mode", MakeEnumCombo(rs.RandomMode, !ro, v => CommitRs("Set Random Mode", c => c.RandomMode = v))));
         panel.Children.Add(LabeledRow("Loop Count (0=∞)", MakeUShortBox(rs.LoopCount, !ro, v => CommitRs("Set LoopCount", c => c.LoopCount = v))));
+        panel.Children.Add(LabeledRow("Loop Min / Max", MakeMinMaxUShortRow(rs.LoopModMin, rs.LoopModMax, !ro, (min, max) =>
+            CommitRs("Set LoopMod Range", c => { c.LoopModMin = min; c.LoopModMax = max; }))));
         panel.Children.Add(LabeledRow("Avoid Repeat", MakeUShortBox(rs.AvoidRepeatCount, !ro, v => CommitRs("Set AvoidRepeatCount", c => c.AvoidRepeatCount = v))));
         panel.Children.Add(LabeledRow("Transition Mode", MakeEnumCombo(rs.TransitionMode, !ro, v => CommitRs("Set TransitionMode", c => c.TransitionMode = v))));
         panel.Children.Add(LabeledRow("Transition (ms)", MakeFloatBox(rs.TransitionTime.Base, !ro, v => CommitRs("Set TransitionTime", c => c.TransitionTime.Base = v))));
+        panel.Children.Add(LabeledRow("Trans Min / Max", MakeMinMaxFloatRow(rs.TransitionTime.Min, rs.TransitionTime.Max, !ro, (min, max) =>
+            CommitRs("Set TransitionTime Range", c => { c.TransitionTime.Min = min; c.TransitionTime.Max = max; }))));
 
         panel.Children.Add(MakeCheckRow("Continuous", rs.RanSeqFlags.IsContinuous, !ro, v => CommitRs("Toggle Continuous", c => c.RanSeqFlags.IsContinuous = v)));
         panel.Children.Add(MakeCheckRow("Reset Playlist Each Play", rs.RanSeqFlags.ResetPlayListAtEachPlay, !ro, v => CommitRs("Toggle ResetPlayListAtEachPlay", c => c.RanSeqFlags.ResetPlayListAtEachPlay = v)));
@@ -1217,8 +1258,8 @@ public static class WwiseInspectorBuilder
 
         root.Children.Add(card);
 
-        // Playlist & Children
-        var plCard = MakeSectionCard($"Children ({rs.Children.ChildrenValues.Count}) & Playlist ({rs.Playlist.Items.Count})", WwisePalette.ContainerBrush);
+        // Playlist Entries (reorderable, editable ID & weight, add/remove independently of Children)
+        var plCard = MakeSectionCard($"Playlist ({rs.Playlist.Items.Count})", WwisePalette.ContainerBrush, EFontAwesomeIcon.Solid_ListOl);
         var plPanel = (StackPanel)plCard.Child;
         for (int i = 0; i < rs.Playlist.Items.Count; i++)
         {
@@ -1226,32 +1267,69 @@ public static class WwiseInspectorBuilder
             var item = rs.Playlist.Items[i];
             var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             row.Children.Add(new TextBlock
             {
-                Text = host.NameResolver.FormatId(item.Id),
+                Text = $"{idx + 1}. {host.NameResolver.FormatId(item.Id)}",
                 VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = $"Child ID {item.Id}"
             });
-            var wtBox = MakeIntBox(item.Weight, !ro, w => CommitRs("Edit Playlist Weight", c => c.Playlist.Items[idx].Weight = w));
+            var wtBox = MakeIntBox(item.Weight, !ro, w => CommitRs("Edit Playlist Weight", c => { if (idx < c.Playlist.Items.Count) c.Playlist.Items[idx].Weight = w; }));
             wtBox.ToolTip = "Playlist weight (50000 = standard 50%)";
             Grid.SetColumn(wtBox, 1);
             row.Children.Add(wtBox);
 
             var btns = new StackPanel { Orientation = Orientation.Horizontal };
-            if (WwiseBankOperations.FindItem(host.DraftBank, item.Id) != null)
-                btns.Children.Add(SmallButton("Go", () => host.SelectHircById(item.Id)));
+            if (WwiseBankOperations.FindItem(host.DraftBank, item.Id, WwiseHircNamespace.AudioNode) != null)
+                btns.Children.Add(SmallButton("Go", () => host.SelectHirc(new WwiseHircKey(item.Id, WwiseHircNamespace.AudioNode))));
             if (!ro)
-                btns.Children.Add(SmallButton("✕", () => host.CommitEdit($"Remove child {item.Id}", b => WwiseBankOperations.SetDirectParent(b, item.Id, 0))));
+            {
+                if (idx > 0)
+                    btns.Children.Add(SmallButton("↑", () => CommitRs("Move Playlist Item Up", c =>
+                    {
+                        if (idx > 0 && idx < c.Playlist.Items.Count)
+                            (c.Playlist.Items[idx], c.Playlist.Items[idx - 1]) = (c.Playlist.Items[idx - 1], c.Playlist.Items[idx]);
+                    })));
+                if (idx < rs.Playlist.Items.Count - 1)
+                    btns.Children.Add(SmallButton("↓", () => CommitRs("Move Playlist Item Down", c =>
+                    {
+                        if (idx >= 0 && idx + 1 < c.Playlist.Items.Count)
+                            (c.Playlist.Items[idx], c.Playlist.Items[idx + 1]) = (c.Playlist.Items[idx + 1], c.Playlist.Items[idx]);
+                    })));
+                btns.Children.Add(SmallButton("✕", () => CommitRs("Remove Playlist Entry", c => { if (idx < c.Playlist.Items.Count) c.Playlist.Items.RemoveAt(idx); })));
+            }
             Grid.SetColumn(btns, 2);
             row.Children.Add(btns);
             plPanel.Children.Add(row);
         }
-        AddChildPickerRow(plPanel, host, id, ro);
+        if (!ro)
+        {
+            Button addPlBtn = null;
+            addPlBtn = MakeActionButton("+ Add Playlist Entry…", EFontAwesomeIcon.Solid_Plus, true, () =>
+            {
+                var items = rs.Children.ChildrenValues
+                    .Select(cid => WwiseBankOperations.FindItem(host.DraftBank, cid, WwiseHircNamespace.AudioNode))
+                    .Where(c => c != null)
+                    .Select(c => MakePickerItemFromHirc(host, c, "Container Children"))
+                    .ToList();
+                var dlg = new WwiseObjectPickerDialog("Add Child to Playlist", 0, items,
+                    defaultCategory: "Container Children", allowClearToZero: false, allowCustomId: true)
+                {
+                    Owner = Window.GetWindow(addPlBtn)
+                };
+                if (dlg.ShowDialog() == true && dlg.SelectedId != 0)
+                    CommitRs($"Add {dlg.SelectedId} to Playlist", c => c.Playlist.Items.Add(new PlaylistItem { Id = dlg.SelectedId, Weight = 50000 }));
+            });
+            addPlBtn.Margin = new Thickness(0, 6, 0, 0);
+            addPlBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            plPanel.Children.Add(addPlBtn);
+        }
         root.Children.Add(plCard);
 
+        root.Children.Add(BuildChildrenCard(host, id, rs.Children.ChildrenValues, WwisePalette.ContainerBrush, ro));
         BuildNodeBaseParametersSections(root, host, id, rs.NodeBaseParameters, ro);
     }
 
@@ -1259,7 +1337,7 @@ public static class WwiseInspectorBuilder
     {
         uint id = sc.Id;
         void CommitSc(string desc, Action<SwitchContainer> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is SwitchContainer c) mutate(c); });
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id, WwiseHircNamespace.AudioNode)?.Item is SwitchContainer c) mutate(c); });
 
         var card = MakeSectionCard("Switch Container Settings", WwisePalette.SwitchBrush, EFontAwesomeIcon.Solid_CodeBranch);
         var panel = (StackPanel)card.Child;
@@ -1268,40 +1346,185 @@ public static class WwiseInspectorBuilder
         panel.Children.Add(LabeledRow("Group ID", MakeUIntBox(sc.GroupId, !ro, v => CommitSc("Set Switch GroupId", c => c.GroupId = v))));
         panel.Children.Add(LabeledRow("Default Switch", MakeUIntBox(sc.DefaultSwitchId, !ro, v => CommitSc("Set DefaultSwitchId", c => c.DefaultSwitchId = v))));
         panel.Children.Add(MakeCheckRow("Continuous Validation", sc.IsContinuousValidation, !ro, v => CommitSc("Toggle ContinuousValidation", c => c.IsContinuousValidation = v)));
+        root.Children.Add(card);
 
-        // Switch Groups
-        panel.Children.Add(SectionSubHeader($"Switch Assignments ({sc.SwitchGroups.Count})"));
-        for (int i = 0; i < sc.SwitchGroups.Count; i++)
+        // Switch Groups (fully editable ID + child assignments)
+        var grpExp = MakeExpander($"Switch Assignments ({sc.SwitchGroups.Count})", isExpanded: sc.SwitchGroups.Count > 0);
+        var grpPanel = new StackPanel();
+        if (sc.SwitchGroups.Count == 0)
         {
-            int gi = i;
-            var grp = sc.SwitchGroups[i];
-            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-            if (!ro)
-            {
-                var rm = SmallButton("✕", () => CommitSc("Remove Switch Group", c => c.SwitchGroups.RemoveAt(gi)));
-                DockPanel.SetDock(rm, Dock.Right);
-                row.Children.Add(rm);
-            }
-            string itemsDesc = string.Join(", ", grp.ItemIds.Select(cid => host.NameResolver.FormatId(cid)));
-            row.Children.Add(new TextBlock
-            {
-                Text = $"Switch {host.NameResolver.FormatId(grp.Id)} → [{itemsDesc}]",
-                TextWrapping = TextWrapping.Wrap,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            panel.Children.Add(row);
+            grpPanel.Children.Add(MutedText("No switch-to-child assignments yet."));
         }
+        else
+        {
+            for (int i = 0; i < sc.SwitchGroups.Count; i++)
+            {
+                int gi = i;
+                var grp = sc.SwitchGroups[i];
+                var gCard = MakeSubCard(out var gStack);
 
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => CommitSc("Remove Switch Group", c => { if (gi < c.SwitchGroups.Count) c.SwitchGroups.RemoveAt(gi); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = $"Switch: {host.NameResolver.FormatId(grp.Id)} ({grp.ItemIds.Count} item(s))",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                gStack.Children.Add(hdr);
+
+                gStack.Children.Add(LabeledRow("Switch Value", MakeUIntBox(grp.Id, !ro, v =>
+                    CommitSc("Set Switch Value ID", c => { if (gi < c.SwitchGroups.Count) c.SwitchGroups[gi].Id = v; })), labelWidth: 88));
+
+                for (int ii = 0; ii < grp.ItemIds.Count; ii++)
+                {
+                    int itemIdx = ii;
+                    uint cid = grp.ItemIds[ii];
+                    var iRow = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                    if (!ro)
+                    {
+                        var rmItem = SmallButton("✕", () => CommitSc("Remove Switch Item", c =>
+                        {
+                            if (gi < c.SwitchGroups.Count && itemIdx < c.SwitchGroups[gi].ItemIds.Count)
+                                c.SwitchGroups[gi].ItemIds.RemoveAt(itemIdx);
+                        }));
+                        DockPanel.SetDock(rmItem, Dock.Right);
+                        iRow.Children.Add(rmItem);
+                    }
+                    if (WwiseBankOperations.FindItem(host.DraftBank, cid, WwiseHircNamespace.AudioNode) != null)
+                    {
+                        var go = SmallButton("Go", () => host.SelectHirc(new WwiseHircKey(cid, WwiseHircNamespace.AudioNode)));
+                        DockPanel.SetDock(go, Dock.Right);
+                        iRow.Children.Add(go);
+                    }
+                    iRow.Children.Add(new TextBlock
+                    {
+                        Text = $"→ {host.NameResolver.FormatId(cid)}",
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    gStack.Children.Add(iRow);
+                }
+
+                if (!ro)
+                {
+                    Button addChildBtn = null;
+                    addChildBtn = SmallButton("+ Assign Child…", () =>
+                    {
+                        var items = sc.Children.ChildrenValues
+                            .Select(cid => WwiseBankOperations.FindItem(host.DraftBank, cid, WwiseHircNamespace.AudioNode))
+                            .Where(c => c != null)
+                            .Select(c => MakePickerItemFromHirc(host, c, "Container Children"))
+                            .ToList();
+                        var dlg = new WwiseObjectPickerDialog("Assign Child to Switch Value", 0, items,
+                            defaultCategory: "Container Children", allowClearToZero: false, allowCustomId: true)
+                        {
+                            Owner = Window.GetWindow(addChildBtn)
+                        };
+                        if (dlg.ShowDialog() == true && dlg.SelectedId != 0)
+                            CommitSc($"Assign {dlg.SelectedId} to Switch", c =>
+                            {
+                                if (gi < c.SwitchGroups.Count && !c.SwitchGroups[gi].ItemIds.Contains(dlg.SelectedId))
+                                    c.SwitchGroups[gi].ItemIds.Add(dlg.SelectedId);
+                            });
+                    });
+                    addChildBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                    addChildBtn.Margin = new Thickness(0, 4, 0, 0);
+                    gStack.Children.Add(addChildBtn);
+                }
+
+                grpPanel.Children.Add(gCard);
+            }
+        }
         if (!ro)
         {
-            var addGrpBtn = MakeActionButton("Add Switch Assignment…", EFontAwesomeIcon.Solid_Plus, true, () =>
-            {
-                CommitSc("Add Switch Group", c => c.SwitchGroups.Add(new SwitchGroup { Id = c.DefaultSwitchId }));
-            });
-            addGrpBtn.Margin = new Thickness(0, 4, 0, 0);
-            panel.Children.Add(addGrpBtn);
+            var addGrpBtn = MakeActionButton("+ Add Switch Assignment", EFontAwesomeIcon.Solid_Plus, true, () =>
+                CommitSc("Add Switch Group", c => c.SwitchGroups.Add(new SwitchGroup { Id = c.DefaultSwitchId })));
+            addGrpBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addGrpBtn.Margin = new Thickness(0, 4, 0, 2);
+            grpPanel.Children.Add(addGrpBtn);
         }
-        root.Children.Add(card);
+        grpExp.Content = grpPanel;
+        root.Children.Add(grpExp);
+
+        // Per-Child Switch Transition Params (SwitchParams)
+        var spExp = MakeExpander($"Child Switch Params ({sc.SwitchParams.Count})", isExpanded: sc.SwitchParams.Count > 0);
+        var spPanel = new StackPanel();
+        if (sc.SwitchParams.Count == 0)
+        {
+            spPanel.Children.Add(MutedText("No per-child switch transition overrides."));
+        }
+        else
+        {
+            for (int i = 0; i < sc.SwitchParams.Count; i++)
+            {
+                int si = i;
+                var sp = sc.SwitchParams[i];
+                var sCard = MakeSubCard(out var sStack);
+
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => CommitSc("Remove Switch Params", c => { if (si < c.SwitchParams.Count) c.SwitchParams.RemoveAt(si); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = $"Child: {host.NameResolver.FormatId(sp.Id)}",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                sStack.Children.Add(hdr);
+
+                uint childId = sp.Id;
+                bool childInBank = childId != 0 && WwiseBankOperations.FindItem(host.DraftBank, childId, WwiseHircNamespace.AudioNode) != null;
+                sStack.Children.Add(LabeledRow("Child ID", MakeCompactIdPicker(
+                    currentId: childId,
+                    pickerTitle: "Select Child for Switch Params",
+                    buildItems: () => sc.Children.ChildrenValues
+                        .Select(cid => WwiseBankOperations.FindItem(host.DraftBank, cid, WwiseHircNamespace.AudioNode))
+                        .Where(c => c != null)
+                        .Select(c => MakePickerItemFromHirc(host, c, "Current Bank"))
+                        .ToList(),
+                    enabled: !ro,
+                    onChange: newId => CommitSc("Set SwitchParams Child ID", c => { if (si < c.SwitchParams.Count) c.SwitchParams[si].Id = newId; }),
+                    onJump: childInBank ? () => host.SelectHirc(new WwiseHircKey(childId, WwiseHircNamespace.AudioNode)) : null), labelWidth: 88));
+
+                sStack.Children.Add(MakeCheckRow("Play First Only", sp.IsFirstOnly, !ro, v =>
+                    CommitSc("Toggle SwitchParams IsFirstOnly", c => { if (si < c.SwitchParams.Count) c.SwitchParams[si].IsFirstOnly = v; })));
+                sStack.Children.Add(MakeCheckRow("Continue Playback", sp.ContinuePlayback, !ro, v =>
+                    CommitSc("Toggle SwitchParams ContinuePlayback", c => { if (si < c.SwitchParams.Count) c.SwitchParams[si].ContinuePlayback = v; })));
+                sStack.Children.Add(LabeledRow("On Switch Mode", MakeEnumCombo(sp.OnSwitchMode, !ro, v =>
+                    CommitSc("Set OnSwitchMode", c => { if (si < c.SwitchParams.Count) c.SwitchParams[si].OnSwitchMode = v; })), labelWidth: 88));
+                sStack.Children.Add(LabeledRow("Fade In (ms)", MakeFloatBox(sp.FadeInTime, !ro, v =>
+                    CommitSc("Set Switch FadeInTime", c => { if (si < c.SwitchParams.Count) c.SwitchParams[si].FadeInTime = v; })), labelWidth: 88));
+                sStack.Children.Add(LabeledRow("Fade Out (ms)", MakeFloatBox(sp.FadeOutTime, !ro, v =>
+                    CommitSc("Set Switch FadeOutTime", c => { if (si < c.SwitchParams.Count) c.SwitchParams[si].FadeOutTime = v; })), labelWidth: 88));
+
+                spPanel.Children.Add(sCard);
+            }
+        }
+        if (!ro)
+        {
+            var addSpBtn = SmallButton("+ Add Child Switch Param", () => CommitSc("Add Switch Params", c =>
+            {
+                uint defChild = c.Children.ChildrenValues.FirstOrDefault(cid => c.SwitchParams.All(x => x.Id != cid));
+                c.SwitchParams.Add(new SwitchParams { Id = defChild, OnSwitchMode = OnSwitchMode.PlayToEnd });
+            }));
+            addSpBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addSpBtn.Margin = new Thickness(0, 4, 0, 2);
+            spPanel.Children.Add(addSpBtn);
+        }
+        spExp.Content = spPanel;
+        root.Children.Add(spExp);
 
         root.Children.Add(BuildChildrenCard(host, id, sc.Children.ChildrenValues, WwisePalette.SwitchBrush, ro));
         BuildNodeBaseParametersSections(root, host, id, sc.NodeBaseParameters, ro);
@@ -1316,17 +1539,163 @@ public static class WwiseInspectorBuilder
     private static void BuildLayerContainerInspector(StackPanel root, IWwiseInspectorHost host, LayerContainer lc, bool ro)
     {
         uint id = lc.Id;
-        var card = MakeSectionCard($"Blend / Layer Container ({lc.Layers.Count} layers)", WwisePalette.ContainerBrush, EFontAwesomeIcon.Solid_LayerGroup);
+        uint bankVersion = GetBankVersion(host);
+        void CommitLc(string desc, Action<LayerContainer> mutate) =>
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id, WwiseHircNamespace.AudioNode)?.Item is LayerContainer c) mutate(c); });
+
+        var card = MakeSectionCard($"Blend / Layer Container ({lc.Layers.Count} layer(s))", WwisePalette.ContainerBrush, EFontAwesomeIcon.Solid_LayerGroup);
         var panel = (StackPanel)card.Child;
         panel.Children.Add(MakeCheckRow("Continuous Validation", lc.IsContinuousValidation, !ro, val =>
-            host.CommitEdit("Toggle IsContinuousValidation", b => { if (WwiseBankOperations.FindItem(b, id)?.Item is LayerContainer c) c.IsContinuousValidation = val; })));
+            CommitLc("Toggle IsContinuousValidation", c => c.IsContinuousValidation = val)));
 
-        foreach (var layer in lc.Layers)
+        for (int li = 0; li < lc.Layers.Count; li++)
         {
-            panel.Children.Add(KeyValueRow($"Layer {layer.Id}", $"RTPC {host.NameResolver.FormatId(layer.RtpcId)} · {layer.AssociatedChildren.Count} children"));
-        }
-        root.Children.Add(card);
+            int layerIdx = li;
+            var layer = lc.Layers[li];
+            var lCard = MakeSubCard(out var lStack);
 
+            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            if (!ro)
+            {
+                var rm = SmallButton("✕", () => CommitLc($"Remove Layer {layer.Id}", c => { if (layerIdx < c.Layers.Count) c.Layers.RemoveAt(layerIdx); }));
+                DockPanel.SetDock(rm, Dock.Right);
+                hdr.Children.Add(rm);
+            }
+            hdr.Children.Add(new TextBlock
+            {
+                Text = $"Layer #{li + 1} (ID {layer.Id})",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            lStack.Children.Add(hdr);
+
+            lStack.Children.Add(LabeledRow("Layer ID", MakeUIntBox(layer.Id, !ro, v =>
+                CommitLc("Set Layer ID", c => { if (layerIdx < c.Layers.Count) c.Layers[layerIdx].Id = v; })), labelWidth: 88));
+            lStack.Children.Add(LabeledRow("Crossfade RTPC", MakeUIntBox(layer.RtpcId, !ro, v =>
+                CommitLc("Set Layer Crossfade RTPC", c => { if (layerIdx < c.Layers.Count) c.Layers[layerIdx].RtpcId = v; })), labelWidth: 88));
+
+            var validTypes = GetValidRtpcTypes(bankVersion, layer.RtpcType.Value);
+            lStack.Children.Add(LabeledRow("RTPC Type", MakeFilteredEnumCombo(validTypes, layer.RtpcType.Value, !ro, v =>
+                CommitLc("Set Layer RTPC Type", c => { if (layerIdx < c.Layers.Count) c.Layers[layerIdx].RtpcType.Value = v; })), labelWidth: 88));
+
+            // Layer RTPC curves
+            var lRtpcExp = MakeExpander($"Layer RTPC Curves ({layer.Rtpc.Rtpcs.Count})", isExpanded: false);
+            var lRtpcPanel = new StackPanel();
+            BuildRtpcRows(lRtpcPanel, host, layer.Rtpc, ro,
+                (desc, mutate) => CommitLc(desc, c => { if (layerIdx < c.Layers.Count) mutate(c.Layers[layerIdx].Rtpc); }),
+                includeSectionHeader: false);
+            lRtpcExp.Content = lRtpcPanel;
+            lRtpcExp.Margin = new Thickness(0, 4, 0, 4);
+            lStack.Children.Add(lRtpcExp);
+
+            // Associated Children & Crossfade Curves
+            var assocExp = MakeExpander($"Associated Children ({layer.AssociatedChildren.Count})", isExpanded: layer.AssociatedChildren.Count > 0);
+            var assocPanel = new StackPanel();
+            for (int ci = 0; ci < layer.AssociatedChildren.Count; ci++)
+            {
+                int childIdx = ci;
+                var assoc = layer.AssociatedChildren[ci];
+                var aCard = MakeSubCard(out var aStack);
+
+                var aHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rmC = SmallButton("✕", () => CommitLc("Remove Associated Child", c =>
+                    {
+                        if (layerIdx < c.Layers.Count && childIdx < c.Layers[layerIdx].AssociatedChildren.Count)
+                            c.Layers[layerIdx].AssociatedChildren.RemoveAt(childIdx);
+                    }));
+                    DockPanel.SetDock(rmC, Dock.Right);
+                    aHdr.Children.Add(rmC);
+                }
+                aHdr.Children.Add(new TextBlock
+                {
+                    Text = $"Child: {host.NameResolver.FormatId(assoc.Id)} ({assoc.Curves.Count} pts)",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                aStack.Children.Add(aHdr);
+
+                uint assocId = assoc.Id;
+                bool assocInBank = assocId != 0 && WwiseBankOperations.FindItem(host.DraftBank, assocId, WwiseHircNamespace.AudioNode) != null;
+                aStack.Children.Add(LabeledRow("Child ID", MakeCompactIdPicker(
+                    currentId: assocId,
+                    pickerTitle: "Select Associated Child",
+                    buildItems: () => lc.Children.ChildrenValues
+                        .Select(cid => WwiseBankOperations.FindItem(host.DraftBank, cid, WwiseHircNamespace.AudioNode))
+                        .Where(c => c != null)
+                        .Select(c => MakePickerItemFromHirc(host, c, "Current Bank"))
+                        .ToList(),
+                    enabled: !ro,
+                    onChange: newId => CommitLc("Set Associated Child ID", c =>
+                    {
+                        if (layerIdx < c.Layers.Count && childIdx < c.Layers[layerIdx].AssociatedChildren.Count)
+                            c.Layers[layerIdx].AssociatedChildren[childIdx].Id = newId;
+                    }),
+                    onJump: assocInBank ? () => host.SelectHirc(new WwiseHircKey(assocId, WwiseHircNamespace.AudioNode)) : null), labelWidth: 74));
+
+                BuildCurvePointsEditor(
+                    aStack,
+                    assoc.Curves,
+                    ro,
+                    (desc, mutatePts) => CommitLc(desc, c =>
+                    {
+                        if (layerIdx < c.Layers.Count && childIdx < c.Layers[layerIdx].AssociatedChildren.Count)
+                            mutatePts(c.Layers[layerIdx].AssociatedChildren[childIdx].Curves);
+                    }),
+                    xTooltip: "RTPC Value (X)",
+                    yTooltip: "Crossfade Gain (0..1)",
+                    minPointsToKeep: 0);
+
+                assocPanel.Children.Add(aCard);
+            }
+            if (!ro)
+            {
+                var addAssoc = SmallButton("+ Add Associated Child", () => CommitLc("Add Associated Child", c =>
+                {
+                    if (layerIdx < c.Layers.Count)
+                    {
+                        uint defChild = c.Children.ChildrenValues.FirstOrDefault(cid => c.Layers[layerIdx].AssociatedChildren.All(x => x.Id != cid));
+                        c.Layers[layerIdx].AssociatedChildren.Add(new AssociatedChild
+                        {
+                            Id = defChild,
+                            Curves =
+                            [
+                                new RtpcGraphItem { From = 0f, To = 1f, Interp = CurveInterpolation.Linear },
+                                new RtpcGraphItem { From = 100f, To = 1f, Interp = CurveInterpolation.Linear }
+                            ]
+                        });
+                    }
+                }));
+                addAssoc.HorizontalAlignment = HorizontalAlignment.Left;
+                addAssoc.Margin = new Thickness(0, 4, 0, 2);
+                assocPanel.Children.Add(addAssoc);
+            }
+            assocExp.Content = assocPanel;
+            lStack.Children.Add(assocExp);
+
+            panel.Children.Add(lCard);
+        }
+
+        if (!ro)
+        {
+            var addLayer = MakeActionButton("+ Add Layer", EFontAwesomeIcon.Solid_LayerGroup, true, () => CommitLc("Add Layer", c =>
+            {
+                c.Layers.Add(new Layer
+                {
+                    Id = WwiseBankFactory.GenerateUniqueId(host.DraftBank),
+                    RtpcId = 0,
+                    RtpcType = new RtpcType(RtpcType.RtpcTypeInner.GameParameter)
+                });
+            }));
+            addLayer.HorizontalAlignment = HorizontalAlignment.Left;
+            addLayer.Margin = new Thickness(0, 4, 0, 2);
+            panel.Children.Add(addLayer);
+        }
+
+        root.Children.Add(card);
         root.Children.Add(BuildChildrenCard(host, id, lc.Children.ChildrenValues, WwisePalette.ContainerBrush, ro));
         BuildNodeBaseParametersSections(root, host, id, lc.NodeBaseParameters, ro);
     }
@@ -1346,9 +1715,9 @@ public static class WwiseInspectorBuilder
                 DockPanel.SetDock(rm, Dock.Right);
                 row.Children.Add(rm);
             }
-            if (WwiseBankOperations.FindItem(host.DraftBank, childId) != null)
+            if (WwiseBankOperations.FindItem(host.DraftBank, childId, WwiseHircNamespace.AudioNode) != null)
             {
-                var jump = SmallButton("Go", () => host.SelectHircById(childId));
+                var jump = SmallButton("Go", () => host.SelectHirc(new WwiseHircKey(childId, WwiseHircNamespace.AudioNode)));
                 DockPanel.SetDock(jump, Dock.Right);
                 row.Children.Add(jump);
             }
@@ -1371,7 +1740,7 @@ public static class WwiseInspectorBuilder
         Button addBtn = null;
         addBtn = MakeActionButton("Attach Existing Child…", EFontAwesomeIcon.Solid_Plus, true, () =>
         {
-            var parent = WwiseBankOperations.FindItem(host.DraftBank, parentId)?.Item;
+            var parent = WwiseBankOperations.FindItem(host.DraftBank, parentId, WwiseHircNamespace.AudioNode)?.Item;
             var items = new List<WwisePickerItem>();
             foreach (var item in host.DraftBank.HIRC?.Items ?? [])
             {
@@ -1395,200 +1764,19 @@ public static class WwiseInspectorBuilder
 
     #endregion
 
-    #region Music Inspectors (MusicTrack, MusicSegment, MusicRandomSequence, MusicSwitch)
-
-    private static void BuildMusicTrackInspector(StackPanel root, IWwiseInspectorHost host, MusicTrack mt, bool ro)
-    {
-        uint id = mt.Id;
-        void CommitMt(string desc, Action<MusicTrack> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is MusicTrack t) mutate(t); });
-
-        var card = MakeSectionCard("Music Track Settings", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_Music);
-        var panel = (StackPanel)card.Child;
-
-        panel.Children.Add(LabeledRow("Track Type", MakeEnumCombo(mt.TrackType, !ro, v => CommitMt("Set MusicTrack Type", t => t.TrackType = v))));
-        panel.Children.Add(LabeledRow("LookAhead (ms)", MakeIntBox(mt.LookAheadTime, !ro, v => CommitMt("Set LookAheadTime", t => t.LookAheadTime = v))));
-        panel.Children.Add(LabeledRow("Sub-Tracks", MakeUIntBox(mt.NumSubTrack, !ro, v => CommitMt("Set NumSubTrack", t => t.NumSubTrack = v))));
-        root.Children.Add(card);
-
-        // Sources
-        for (int i = 0; i < mt.Sources.Count; i++)
-        {
-            int si = i;
-            root.Children.Add(BuildMediaSourceCard(host, $"Track Source #{si}", mt.Sources[si], id, si, ro,
-                (desc, mutate) => CommitMt(desc, t => { if (si < t.Sources.Count) mutate(t.Sources[si]); })));
-        }
-
-        // Playlist Clips
-        var plCard = MakeSectionCard($"Track Clips ({mt.Playlist.Count})", WwisePalette.MusicBrush);
-        var plPanel = (StackPanel)plCard.Child;
-        for (int i = 0; i < mt.Playlist.Count; i++)
-        {
-            int ci = i;
-            var clip = mt.Playlist[i];
-            plPanel.Children.Add(SectionSubHeader($"Clip #{ci} (Source 0x{clip.SourceId:X8})"));
-            plPanel.Children.Add(LabeledRow("Source ID", MakeUIntBox(clip.SourceId, !ro, v => CommitMt("Set Clip SourceId", t => t.Playlist[ci].SourceId = v))));
-            plPanel.Children.Add(LabeledRow("Play At (ms)", MakeDoubleBox(clip.PlayAt, !ro, v => CommitMt("Set Clip PlayAt", t => t.Playlist[ci].PlayAt = v))));
-            plPanel.Children.Add(LabeledRow("Begin Trim (ms)", MakeDoubleBox(clip.BeginTrimOffset, !ro, v => CommitMt("Set BeginTrim", t => t.Playlist[ci].BeginTrimOffset = v))));
-            plPanel.Children.Add(LabeledRow("End Trim (ms)", MakeDoubleBox(clip.EndTrimOffset, !ro, v => CommitMt("Set EndTrim", t => t.Playlist[ci].EndTrimOffset = v))));
-            plPanel.Children.Add(LabeledRow("Src Duration (ms)", MakeDoubleBox(clip.SrcDuration, !ro, v => CommitMt("Set SrcDuration", t => t.Playlist[ci].SrcDuration = v))));
-        }
-        root.Children.Add(plCard);
-
-        BuildNodeBaseParametersSections(root, host, id, mt.NodeBaseParameters, ro);
-    }
-
-    private static void BuildMusicSegmentInspector(StackPanel root, IWwiseInspectorHost host, MusicSegment seg, bool ro)
-    {
-        uint id = seg.Id;
-        void CommitSeg(string desc, Action<MusicSegment> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is MusicSegment s) mutate(s); });
-
-        var card = MakeSectionCard("Music Segment", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_Stream);
-        var panel = (StackPanel)card.Child;
-
-        panel.Children.Add(LabeledRow("Duration (ms)", MakeDoubleBox(seg.Duration, !ro, v => CommitSeg("Set Segment Duration", s => s.Duration = v))));
-        BuildMeterInfoFields(panel, seg.MusicNodeParams.MeterInfo, ro, (desc, m) => CommitSeg(desc, s => m(s.MusicNodeParams.MeterInfo)));
-
-        // Markers
-        panel.Children.Add(SectionSubHeader($"Cue Markers ({seg.Markers.Count})"));
-        for (int i = 0; i < seg.Markers.Count; i++)
-        {
-            int mi = i;
-            var mk = seg.Markers[i];
-            var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var nameBox = new TextBox { Text = string.IsNullOrEmpty(mk.Name) ? $"Cue {mk.Id}" : mk.Name, IsEnabled = !ro };
-            nameBox.LostFocus += (_, _) =>
-            {
-                if (nameBox.Text != mk.Name && !nameBox.Text.StartsWith("Cue ", StringComparison.Ordinal))
-                    CommitSeg("Rename Marker", s => s.Markers[mi].Name = nameBox.Text);
-            };
-            row.Children.Add(nameBox);
-
-            var posBox = MakeDoubleBox(mk.Position, !ro, v => CommitSeg("Move Marker", s => s.Markers[mi].Position = v));
-            Grid.SetColumn(posBox, 1);
-            row.Children.Add(posBox);
-
-            if (!ro)
-            {
-                var rm = SmallButton("✕", () => CommitSeg("Remove Marker", s => s.Markers.RemoveAt(mi)));
-                Grid.SetColumn(rm, 2);
-                row.Children.Add(rm);
-            }
-            panel.Children.Add(row);
-        }
-        if (!ro)
-        {
-            var addMk = MakeActionButton("Add Cue Marker", EFontAwesomeIcon.Solid_Plus, true, () =>
-                CommitSeg("Add Cue Marker", s => s.Markers.Add(new MusicMarker { Id = WwiseBankFactory.GenerateUniqueId(host.DraftBank), Position = 0, Name = "CustomCue" })));
-            addMk.Margin = new Thickness(0, 6, 0, 0);
-            panel.Children.Add(addMk);
-        }
-
-        root.Children.Add(card);
-        root.Children.Add(BuildChildrenCard(host, id, seg.MusicNodeParams.Children.ChildrenValues, WwisePalette.MusicBrush, ro));
-        BuildNodeBaseParametersSections(root, host, id, seg.NodeBaseParameters, ro);
-    }
-
-    private static void BuildMusicRanSeqInspector(StackPanel root, IWwiseInspectorHost host, MusicRandomSequence mrs, bool ro)
-    {
-        uint id = mrs.Id;
-        void CommitMrs(string desc, Action<MusicRandomSequence> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is MusicRandomSequence m) mutate(m); });
-
-        var card = MakeSectionCard("Music Playlist Container", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_ListOl);
-        var panel = (StackPanel)card.Child;
-        BuildMeterInfoFields(panel, mrs.MusicTransNodeParams.MusicNodeParams.MeterInfo, ro,
-            (desc, m) => CommitMrs(desc, x => m(x.MusicTransNodeParams.MusicNodeParams.MeterInfo)));
-
-        panel.Children.Add(SectionSubHeader($"Playlist Entries ({mrs.Playlist.Count})"));
-        for (int i = 0; i < mrs.Playlist.Count; i++)
-        {
-            int pi = i;
-            var item = mrs.Playlist[i];
-            string label = item.SegmentId == 0 ? $"Group #{pi} ({item.NumChildren} items)" : host.NameResolver.FormatId(item.SegmentId);
-            var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-            var loopBox = MakeShortBox(item.Loop, !ro, v => CommitMrs("Edit Playlist Loop", x => x.Playlist[pi].Loop = v));
-            loopBox.ToolTip = "Loop count (0 = infinite)";
-            Grid.SetColumn(loopBox, 1);
-            row.Children.Add(loopBox);
-
-            var wtBox = MakeUIntBox(item.Weight, !ro, v => CommitMrs("Edit Playlist Weight", x => x.Playlist[pi].Weight = v));
-            wtBox.ToolTip = "Weight";
-            Grid.SetColumn(wtBox, 2);
-            row.Children.Add(wtBox);
-
-            if (item.SegmentId != 0 && WwiseBankOperations.FindItem(host.DraftBank, item.SegmentId) != null)
-            {
-                var go = SmallButton("Go", () => host.SelectHircById(item.SegmentId));
-                Grid.SetColumn(go, 3);
-                row.Children.Add(go);
-            }
-            panel.Children.Add(row);
-        }
-        panel.Children.Add(MutedText($"Transition Rules: {mrs.MusicTransNodeParams.Rules.Count}"));
-        root.Children.Add(card);
-
-        root.Children.Add(BuildChildrenCard(host, id, mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, WwisePalette.MusicBrush, ro));
-        BuildNodeBaseParametersSections(root, host, id, mrs.NodeBaseParameters, ro);
-    }
-
-    private static void BuildMusicSwitchInspector(StackPanel root, IWwiseInspectorHost host, MusicSwitch ms, bool ro)
-    {
-        uint id = ms.Id;
-        void CommitMs(string desc, Action<MusicSwitch> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is MusicSwitch m) mutate(m); });
-
-        var card = MakeSectionCard("Music Switch Container", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_Sitemap);
-        var panel = (StackPanel)card.Child;
-        panel.Children.Add(MakeCheckRow("Continue Playback", ms.IsContinuePlayback, !ro, v => CommitMs("Toggle ContinuePlayback", m => m.IsContinuePlayback = v)));
-        BuildMeterInfoFields(panel, ms.MusicTransNodeParams.MusicNodeParams.MeterInfo, ro,
-            (desc, m) => CommitMs(desc, x => m(x.MusicTransNodeParams.MusicNodeParams.MeterInfo)));
-
-        panel.Children.Add(SectionSubHeader($"Switch/State Arguments ({ms.Arguments.Count})"));
-        for (int i = 0; i < ms.Arguments.Count; i++)
-        {
-            string kind = i < ms.GroupTypes.Count && ms.GroupTypes[i] == 1 ? "State" : "Switch";
-            panel.Children.Add(KeyValueRow($"Arg {i} ({kind})", host.NameResolver.FormatId(ms.Arguments[i])));
-        }
-        panel.Children.Add(KeyValueRow("Decision Tree Nodes", $"{ms.DecisionTree.Count} ({ms.MusicTransNodeParams.Rules.Count} transition rules)"));
-        root.Children.Add(card);
-
-        root.Children.Add(BuildChildrenCard(host, id, ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, WwisePalette.MusicBrush, ro));
-        BuildNodeBaseParametersSections(root, host, id, ms.NodeBaseParameters, ro);
-    }
-
-    private static void BuildMeterInfoFields(StackPanel panel, MusicMeterInfo meter, bool ro, Action<string, Action<MusicMeterInfo>> commit)
-    {
-        panel.Children.Add(LabeledRow("Tempo (BPM)", MakeFloatBox(meter.Tempo, !ro, v => commit("Set Tempo", m => m.Tempo = v))));
-        panel.Children.Add(LabeledRow("Grid Period (ms)", MakeDoubleBox(meter.GridPeriod, !ro, v => commit("Set GridPeriod", m => m.GridPeriod = v))));
-        panel.Children.Add(LabeledRow("Time Signature", new TextBlock { Text = $"{meter.TimeSigNumBeatsBar} / {meter.TimeSigBeatValue}", VerticalAlignment = VerticalAlignment.Center }));
-    }
-
-    #endregion
-
     #region Bus, Attenuation, State, FX Inspectors
 
     private static void BuildBusInspector(StackPanel root, IWwiseInspectorHost host, Bus bus, bool isAux, bool ro)
     {
         uint id = bus.Id;
+        var busKey = new WwiseHircKey(id, WwiseHircNamespace.Bus);
         void CommitBus(string desc, Action<Bus> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is Bus target) mutate(target); });
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, busKey)?.Item is Bus target) mutate(target); });
 
         var card = MakeSectionCard(isAux ? "Auxiliary Bus" : "Audio Bus", WwisePalette.BusBrush, EFontAwesomeIcon.Solid_BroadcastTower);
         var panel = (StackPanel)card.Child;
 
-        bool parentBusInBank = bus.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, bus.OverrideBusId) != null;
+        bool parentBusInBank = bus.OverrideBusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, bus.OverrideBusId, WwiseHircNamespace.Bus) != null;
         var extParentBusRefs = !parentBusInBank && bus.OverrideBusId != 0
             ? host.CrossBankIndex?.FindOtherBanks(bus.OverrideBusId, host.BankExport)
             : null;
@@ -1602,21 +1790,50 @@ public static class WwiseInspectorBuilder
             enabled: !ro,
             onChange: newParent => CommitBus($"Set Parent Bus to {newParent}", b => b.OverrideBusId = newParent),
             onJump: parentBusInBank
-                ? () => host.SelectHircById(bus.OverrideBusId)
+                ? () => host.SelectHirc(new WwiseHircKey(bus.OverrideBusId, WwiseHircNamespace.Bus))
                 : extParentBusRefs is { Count: > 0 }
                     ? () => host.OpenExternalHirc(extParentBusRefs[0].BankExport, bus.OverrideBusId)
                     : null));
 
         if (bus.OverrideBusId == 0)
-            panel.Children.Add(LabeledRow("Device Shareset", MakeUIntBox(bus.IdDeviceShareset, !ro, v => CommitBus("Set DeviceShareset", b => b.IdDeviceShareset = v))));
+        {
+            bool devInBank = bus.IdDeviceShareset != 0 && WwiseBankOperations.FindItem(host.DraftBank, bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice) != null;
+            panel.Children.Add(MakeIdPickerRow(
+                label: "Audio Device",
+                currentId: bus.IdDeviceShareset,
+                resolvedSummary: bus.IdDeviceShareset == 0
+                    ? "(Default)"
+                    : devInBank
+                        ? $"AudioDevice {bus.IdDeviceShareset} (in this bank)"
+                        : $"AudioDevice {host.NameResolver.FormatId(bus.IdDeviceShareset)}",
+                pickerTitle: "Select Audio Device ShareSet (or Custom ID)",
+                buildItems: () => BuildShareSetPickerItems(host, HircType.AudioDevice),
+                defaultCategory: "Current Bank",
+                enabled: !ro,
+                onChange: v => CommitBus("Set DeviceShareset", b => b.IdDeviceShareset = v),
+                onJump: devInBank ? () => host.SelectHirc(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice)) : null));
+        }
 
         panel.Children.Add(LabeledRow("Max Instances", MakeUShortBox(bus.MaxNumInstance, !ro, v => CommitBus("Set Bus MaxNumInstance", b => b.MaxNumInstance = v))));
+        panel.Children.Add(LabeledRow("Channel Config", MakeHexUIntBox(bus.ChannelConfig, !ro, v => CommitBus("Set Bus ChannelConfig", b => b.ChannelConfig = v))));
         panel.Children.Add(LabeledRow("Recovery (ms)", MakeUIntBox(bus.RecoveryTime, !ro, v => CommitBus("Set Bus RecoveryTime", b => b.RecoveryTime = v))));
         panel.Children.Add(LabeledRow("Max Duck (dB)", MakeFloatBox(bus.MaxDuckVolume, !ro, v => CommitBus("Set MaxDuckVolume", b => b.MaxDuckVolume = v))));
+        panel.Children.Add(MakeCheckRow("Override Attachment Params", bus.OverrideAttachmentParams, !ro, v =>
+            CommitBus("Toggle Bus OverrideAttachmentParams", b => b.OverrideAttachmentParams = v)));
+
+        panel.Children.Add(SectionSubHeader("Voice & HDR Flags"));
+        panel.Children.Add(MakeCheckRow("Kill Newest (unchecked = Kill Oldest)", bus.AdvFlags.HasFlag(BusAdvFlags.KillNewest), !ro, v =>
+            CommitBus("Toggle Bus KillNewest", b => b.AdvFlags = SetFlag(b.AdvFlags, BusAdvFlags.KillNewest, v))));
+        panel.Children.Add(MakeCheckRow("Use Virtual Voice Behavior", bus.AdvFlags.HasFlag(BusAdvFlags.UseVirtualBehavior), !ro, v =>
+            CommitBus("Toggle Bus UseVirtualBehavior", b => b.AdvFlags = SetFlag(b.AdvFlags, BusAdvFlags.UseVirtualBehavior, v))));
+        panel.Children.Add(MakeCheckRow("Ignore Parent Max Instances", bus.AdvFlags.HasFlag(BusAdvFlags.IgnoreParentMaxNumInst), !ro, v =>
+            CommitBus("Toggle Bus IgnoreParentMaxNumInst", b => b.AdvFlags = SetFlag(b.AdvFlags, BusAdvFlags.IgnoreParentMaxNumInst, v))));
+        panel.Children.Add(MakeCheckRow("Is Background Music", bus.AdvFlags.HasFlag(BusAdvFlags.IsBackgroundMusic), !ro, v =>
+            CommitBus("Toggle Bus IsBackgroundMusic", b => b.AdvFlags = SetFlag(b.AdvFlags, BusAdvFlags.IsBackgroundMusic, v))));
         panel.Children.Add(MakeCheckRow("Enable HDR", bus.HdrFlags.HasFlag(BusHdrFlags.EnableHdr), !ro, v =>
             CommitBus("Toggle Bus EnableHDR", b => b.HdrFlags = SetFlag(b.HdrFlags, BusHdrFlags.EnableHdr, v))));
-        panel.Children.Add(MakeCheckRow("Kill Newest", bus.AdvFlags.HasFlag(BusAdvFlags.KillNewest), !ro, v =>
-            CommitBus("Toggle Bus KillNewest", b => b.AdvFlags = SetFlag(b.AdvFlags, BusAdvFlags.KillNewest, v))));
+        panel.Children.Add(MakeCheckRow("HDR Release Mode Exponential", bus.HdrFlags.HasFlag(BusHdrFlags.HdrReleaseModeExponential), !ro, v =>
+            CommitBus("Toggle Bus HdrReleaseModeExponential", b => b.HdrFlags = SetFlag(b.HdrFlags, BusHdrFlags.HdrReleaseModeExponential, v))));
 
         // Bus Properties
         panel.Children.Add(SectionSubHeader($"Bus Properties ({bus.PropBundle.ParameterIds.Count})"));
@@ -1630,7 +1847,32 @@ public static class WwiseInspectorBuilder
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.Children.Add(FieldLabel(propId.ToString()));
-            var editor = MakeFloatBox(val.RawFloat, !ro, v => CommitBus($"Set Bus {propId}", b => b.PropBundle.ParameterValues[pi] = InitialParamsV62.ParameterValue.FromRawFloat(v)));
+
+            FrameworkElement editor;
+            if (propId is PropId.AttenuationID or PropId.AttachedPluginFXID)
+            {
+                bool isAtt = propId == PropId.AttenuationID;
+                uint curRefId = val.RawUInt;
+                WwiseHircKey? refKey = isAtt
+                    ? (curRefId != 0 && WwiseBankOperations.FindItem(host.DraftBank, curRefId, WwiseHircNamespace.Attenuation) != null
+                        ? new WwiseHircKey(curRefId, WwiseHircNamespace.Attenuation) : null)
+                    : ResolveFxKeyInBank(host.DraftBank, curRefId, preferShareSet: true);
+                editor = MakeCompactIdPicker(
+                    currentId: curRefId,
+                    pickerTitle: isAtt ? "Select Attenuation ShareSet" : "Select Attached FX Plugin",
+                    buildItems: () => BuildShareSetPickerItems(host, isAtt ? HircType.Attenuation : HircType.FxShareSet),
+                    enabled: !ro,
+                    onChange: newId => CommitBus($"Set Bus {propId}", b => b.PropBundle.ParameterValues[pi] = InitialParamsV62.ParameterValue.FromRawUInt(newId)),
+                    onJump: refKey.HasValue ? () => host.SelectHirc(refKey.Value) : null);
+            }
+            else if (IsIntProp(propId))
+            {
+                editor = MakeIntBox(val.RawInt, !ro, v => CommitBus($"Set Bus {propId}", b => b.PropBundle.ParameterValues[pi] = InitialParamsV62.ParameterValue.FromRawInt(v)));
+            }
+            else
+            {
+                editor = MakeFloatBox(val.RawFloat, !ro, v => CommitBus($"Set Bus {propId}", b => b.PropBundle.ParameterValues[pi] = InitialParamsV62.ParameterValue.FromRawFloat(v)));
+            }
             Grid.SetColumn(editor, 1);
             row.Children.Add(editor);
             if (!ro)
@@ -1646,45 +1888,204 @@ public static class WwiseInspectorBuilder
             panel.Children.Add(row);
         }
 
-        // Ducking List
-        if (bus.Ducks.Count > 0 || !ro)
+        if (!ro)
         {
-            panel.Children.Add(SectionSubHeader($"Auto-Ducking Targets ({bus.Ducks.Count})"));
+            var addGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            PropId[] busQuickProps = [PropId.BusVolume, PropId.Volume, PropId.Pitch, PropId.LPF, PropId.HPF, PropId.MakeUpGain, PropId.OutputBusVolume];
+            var propCombo = new ComboBox { ItemsSource = busQuickProps.Concat(Enum.GetValues<PropId>().Except(busQuickProps)).ToList(), SelectedIndex = 0 };
+            addGrid.Children.Add(propCombo);
+            var addBtn = SmallButton("+ Add Prop", () =>
+            {
+                if (propCombo.SelectedItem is not PropId selectedProp) return;
+                CommitBus($"Add Bus {selectedProp}", b =>
+                {
+                    if (b.PropBundle.ParameterIds.Any(x => x.PropValue == selectedProp)) return;
+                    var defVal = IsIntProp(selectedProp)
+                        ? InitialParamsV62.ParameterValue.FromRawInt(0)
+                        : InitialParamsV62.ParameterValue.FromRawFloat(0f);
+                    b.PropBundle.AddParameter(selectedProp, defVal);
+                });
+            });
+            Grid.SetColumn(addBtn, 1);
+            addGrid.Children.Add(addBtn);
+            panel.Children.Add(addGrid);
+        }
+
+        root.Children.Add(card);
+
+        // Auto-Ducking Targets (always shown so targets can be added, edited, or removed)
+        var duckExp = MakeExpander($"Auto-Ducking Targets ({bus.Ducks.Count})", isExpanded: bus.Ducks.Count > 0);
+        var duckPanel = new StackPanel();
+        if (bus.Ducks.Count == 0)
+        {
+            duckPanel.Children.Add(MutedText("No auto-ducking targets on this Bus."));
+        }
+        else
+        {
+            PropId[] duckProps = [PropId.Volume, PropId.BusVolume, PropId.LPF, PropId.HPF];
+            var allDuckProps = duckProps.Concat(Enum.GetValues<PropId>().Except(duckProps)).ToArray();
             for (int i = 0; i < bus.Ducks.Count; i++)
             {
                 int di = i;
                 var duck = bus.Ducks[i];
-                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                bool duckInBank = duck.BusId != 0 && WwiseBankOperations.FindItem(host.DraftBank, duck.BusId, WwiseHircNamespace.Bus) != null;
+
+                var dCard = MakeSubCard(out var dStack);
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
                 if (!ro)
                 {
-                    var rm = SmallButton("✕", () => CommitBus("Remove Duck Target", b => b.Ducks.RemoveAt(di)));
+                    var rm = SmallButton("✕", () => CommitBus("Remove Duck Target", b => { if (di < b.Ducks.Count) b.Ducks.RemoveAt(di); }));
                     DockPanel.SetDock(rm, Dock.Right);
-                    row.Children.Add(rm);
+                    hdr.Children.Add(rm);
                 }
-                var volBox = MakeFloatBox(duck.DuckVolume, !ro, v => CommitBus("Edit Duck Volume", b => b.Ducks[di].DuckVolume = v));
-                volBox.Width = 65;
-                volBox.ToolTip = "Duck Volume (dB)";
-                DockPanel.SetDock(volBox, Dock.Right);
-                row.Children.Add(volBox);
-
-                row.Children.Add(new TextBlock
+                hdr.Children.Add(new TextBlock
                 {
-                    Text = $"{host.NameResolver.FormatId(duck.BusId)} ({duck.FadeOutTime}/{duck.FadeInTime}ms)",
+                    Text = $"Duck #{i + 1}: {host.NameResolver.FormatId(duck.BusId)}",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
-                panel.Children.Add(row);
+                dStack.Children.Add(hdr);
+
+                uint duckBusId = duck.BusId;
+                dStack.Children.Add(LabeledRow("Target Bus", MakeCompactIdPicker(
+                    currentId: duckBusId,
+                    pickerTitle: "Select Auto-Ducking Target Bus",
+                    buildItems: () => BuildBusPickerItems(host, excludeId: id),
+                    enabled: !ro,
+                    onChange: newBusId => CommitBus("Set Duck Target Bus", b => { if (di < b.Ducks.Count) b.Ducks[di].BusId = newBusId; }),
+                    onJump: duckInBank ? () => host.SelectHirc(new WwiseHircKey(duckBusId, WwiseHircNamespace.Bus)) : null), labelWidth: 86));
+
+                dStack.Children.Add(LabeledRow("Duck Vol (dB)", MakeFloatBox(duck.DuckVolume, !ro, v =>
+                    CommitBus("Edit Duck Volume", b => { if (di < b.Ducks.Count) b.Ducks[di].DuckVolume = v; })), labelWidth: 86));
+                dStack.Children.Add(LabeledRow("Fade Out (ms)", MakeUIntBox(duck.FadeOutTime, !ro, v =>
+                    CommitBus("Edit Duck FadeOut", b => { if (di < b.Ducks.Count) b.Ducks[di].FadeOutTime = v; })), labelWidth: 86));
+                dStack.Children.Add(LabeledRow("Fade In (ms)", MakeUIntBox(duck.FadeInTime, !ro, v =>
+                    CommitBus("Edit Duck FadeIn", b => { if (di < b.Ducks.Count) b.Ducks[di].FadeInTime = v; })), labelWidth: 86));
+
+                var curCurve = Enum.IsDefined(typeof(CurveInterpolation), (uint)duck.FadeCurve)
+                    ? (CurveInterpolation)duck.FadeCurve
+                    : CurveInterpolation.Linear;
+                dStack.Children.Add(LabeledRow("Fade Curve", MakeEnumCombo(curCurve, !ro, v =>
+                    CommitBus("Set Duck FadeCurve", b => { if (di < b.Ducks.Count) b.Ducks[di].FadeCurve = (byte)v; })), labelWidth: 86));
+
+                var curTargetProp = duck.TargetProp?.PropValue ?? PropId.Volume;
+                dStack.Children.Add(LabeledRow("Target Prop", MakeFilteredEnumCombo(allDuckProps, curTargetProp, !ro, v =>
+                    CommitBus("Set Duck TargetProp", b => { if (di < b.Ducks.Count) b.Ducks[di].TargetProp.PropValue = v; })), labelWidth: 86));
+
+                duckPanel.Children.Add(dCard);
             }
         }
+        if (!ro)
+        {
+            var addDuckBtn = MakeActionButton("+ Add Duck Target", EFontAwesomeIcon.Solid_VolumeDown, true, () =>
+            {
+                CommitBus("Add Duck Target", b => b.Ducks.Add(new DuckInfo
+                {
+                    BusId = 0,
+                    DuckVolume = -6f,
+                    FadeOutTime = 200,
+                    FadeInTime = 500,
+                    FadeCurve = (byte)CurveInterpolation.Linear,
+                    TargetProp = new SmartPropId { PropValue = PropId.Volume }
+                }));
+            });
+            addDuckBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addDuckBtn.Margin = new Thickness(0, 4, 0, 2);
+            duckPanel.Children.Add(addDuckBtn);
+        }
+        duckExp.Content = duckPanel;
+        root.Children.Add(duckExp);
 
-        root.Children.Add(card);
+        // Bus Positioning
+        if (bus.PositioningChunk != null)
+        {
+            root.Children.Add(BuildPositioningSection(bus.PositioningChunk, ro,
+                (desc, mutate) => CommitBus(desc, b => mutate(b.PositioningChunk))));
+        }
+
+        // Bus Aux Sends (always accessible in an expander)
+        if (bus.AuxParams != null)
+        {
+            bool hasAnyAux = bus.AuxParams.HasAux || bus.AuxParams.OverrideUserAuxSends ||
+                             bus.AuxParams.OverrideReflectionsAuxBus || bus.AuxParams.Unk1 || bus.AuxParams.Unk2;
+            var auxExp = MakeExpander("Aux Sends", isExpanded: hasAnyAux);
+            var auxPanel = new StackPanel();
+            BuildAuxParamsRows(auxPanel, host, bus.AuxParams, excludeBusId: id, ro,
+                (desc, mutate) => CommitBus(desc, b => mutate(b.AuxParams)));
+            auxExp.Content = auxPanel;
+            root.Children.Add(auxExp);
+        }
+
+        // Bus Insert Effects (FxParams)
+        int fxCount = (bus.FxParams?.FxChunks?.Count ?? 0) + (bus.FxParams?.FxId0 is > 0 ? 1 : 0);
+        var fxExp = MakeExpander($"Insert Effects ({fxCount})", isExpanded: fxCount > 0);
+        var fxPanel = new StackPanel();
+        if (bus.FxParams != null)
+        {
+            if (bus.FxParams.FxChunks.Count == 0 && bus.FxParams.FxId0 == 0)
+                fxPanel.Children.Add(MutedText("No insert effects attached to this Bus."));
+
+            BuildFxChunksEditor(
+                fxPanel,
+                host,
+                bus.FxParams.FxChunks,
+                bus.FxParams.BitsFxBypass,
+                ro,
+                (desc, mutate) => CommitBus(desc, b => mutate(b.FxParams.FxChunks)),
+                mask => CommitBus("Toggle Bus FX Bypass", b => b.FxParams.BitsFxBypass = mask));
+
+            // Optional Bus FX0 (single-slot metadata / auxiliary FX)
+            var fx0Key = ResolveFxKeyInBank(host.DraftBank, bus.FxParams.FxId0, bus.FxParams.IsShareSet0);
+            fxPanel.Children.Add(SectionSubHeader("Bus FX0 (Attachment / Primary FX)"));
+            fxPanel.Children.Add(MakeIdPickerRow(
+                label: "FX0 ID",
+                currentId: bus.FxParams.FxId0,
+                resolvedSummary: bus.FxParams.FxId0 == 0
+                    ? "(None / 0)"
+                    : fx0Key.HasValue
+                        ? $"{fx0Key.Value.Namespace} {bus.FxParams.FxId0} (in this bank)"
+                        : $"FX {bus.FxParams.FxId0}",
+                pickerTitle: "Select Bus FX0",
+                buildItems: () => BuildShareSetPickerItems(host, bus.FxParams.IsShareSet0 ? HircType.FxShareSet : HircType.FxCustom),
+                defaultCategory: "Current Bank",
+                enabled: !ro,
+                onChange: newId => CommitBus("Set Bus FX0", b => b.FxParams.FxId0 = newId),
+                onJump: fx0Key.HasValue ? () => host.SelectHirc(fx0Key.Value) : null));
+            fxPanel.Children.Add(MakeCheckRow("FX0 Is ShareSet", bus.FxParams.IsShareSet0, !ro, v =>
+                CommitBus("Toggle Bus FX0 IsShareSet", b => b.FxParams.IsShareSet0 = v)));
+        }
+        fxExp.Content = fxPanel;
+        root.Children.Add(fxExp);
+
+        // Bus States (StateChunk)
+        int busStateCount = bus.StateChunk?.GroupChunks?.Sum(g => g.StateGroup?.States?.Count ?? 0) ?? 0;
+        var statesExp = MakeExpander($"States ({bus.StateChunk?.GroupChunks?.Count ?? 0} group(s), {busStateCount} state(s))",
+            isExpanded: (bus.StateChunk?.GroupChunks?.Count ?? 0) > 0 || (bus.StateChunk?.PropertyInfo?.Count ?? 0) > 0);
+        var statesPanel = new StackPanel();
+        BuildStateChunkRows(statesPanel, host, bus.StateChunk, ro, (desc, mutate) => CommitBus(desc, b => mutate(b.StateChunk)), includeSectionHeader: false);
+        statesExp.Content = statesPanel;
+        root.Children.Add(statesExp);
+
+        // Bus RTPCs (always editable and addable!)
+        int busRtpcCount = bus.Rtpc?.Rtpcs?.Count ?? 0;
+        var rtpcExp = MakeExpander($"RTPC Curves ({busRtpcCount})", isExpanded: busRtpcCount > 0);
+        var rtpcPanel = new StackPanel();
+        BuildRtpcRows(rtpcPanel, host, bus.Rtpc, ro, (desc, mutate) => CommitBus(desc, b => mutate(b.Rtpc)), includeSectionHeader: false);
+        rtpcExp.Content = rtpcPanel;
+        root.Children.Add(rtpcExp);
     }
 
     private static void BuildAttenuationInspector(StackPanel root, IWwiseInspectorHost host, Attenuation att, bool ro)
     {
         uint id = att.Id;
+        var attKey = new WwiseHircKey(id, WwiseHircNamespace.Attenuation);
+        uint bankVersion = GetBankVersion(host);
         void CommitAtt(string desc, Action<Attenuation> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is Attenuation a) mutate(a); });
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, attKey)?.Item is Attenuation a) mutate(a); });
 
         var card = MakeSectionCard("Attenuation & Cone", WwisePalette.ShareSetBrush, EFontAwesomeIcon.Solid_Bullseye);
         var panel = (StackPanel)card.Child;
@@ -1699,67 +2100,108 @@ public static class WwiseInspectorBuilder
             panel.Children.Add(LabeledRow("High Pass", MakeFloatBox(att.ConeParams.HighPass, !ro, v => CommitAtt("Set Cone HighPass", a => a.ConeParams.HighPass = v))));
         }
 
+        // Curve-to-Parameter Routing Map (CurveToUse)
+        int slotCount = CurveToUse.GetCurveCount(bankVersion);
+        string[] slotNames =
+        [
+            "Output Volume (Dry)", "Aux Send (Game)", "Aux Send (User)",
+            "Low-Pass Filter", "High-Pass Filter", "Spread", "Focus"
+        ];
+        var mapExp = MakeExpander($"Curve Routing Map ({slotCount} slots)", isExpanded: false);
+        var mapPanel = new StackPanel();
+        mapPanel.Children.Add(MutedText("Maps each attenuation property to a curve index (0..N-1), -1 = None, or -2 = Use Output Volume curve."));
+        for (int si = 0; si < slotCount && si < att.CurveToUse.CurveMap.Length; si++)
+        {
+            int slotIdx = si;
+            string slotLabel = si < slotNames.Length ? slotNames[si] : $"Slot {si}";
+            mapPanel.Children.Add(LabeledRow(slotLabel, MakeSByteBox(att.CurveToUse.CurveMap[si], !ro, v =>
+                CommitAtt($"Set Attenuation {slotLabel} Curve", a => a.CurveToUse.CurveMap[slotIdx] = v)), labelWidth: 130));
+        }
+        mapExp.Content = mapPanel;
+        mapExp.Margin = new Thickness(0, 6, 0, 6);
+        panel.Children.Add(mapExp);
+
+        // Distance Curves
+        panel.Children.Add(SectionSubHeader($"Distance Curves ({att.Curves.Count})"));
         for (int ci = 0; ci < att.Curves.Count; ci++)
         {
             int curveIdx = ci;
             var curve = att.Curves[ci];
-            panel.Children.Add(SectionSubHeader($"Distance Curve #{ci} ({curve.Graph.Count} points, {curve.Scaling.Value})"));
+            var cCard = MakeSubCard(out var cStack);
 
-            // Visual curve preview
-            panel.Children.Add(BuildCurvePreview(curve.Graph));
-
-            for (int pi = 0; pi < curve.Graph.Count; pi++)
-            {
-                int ptIdx = pi;
-                var pt = curve.Graph[pi];
-                var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var fromBox = MakeFloatBox(pt.From, !ro, v => CommitAtt("Edit Curve Distance", a => a.Curves[curveIdx].Graph[ptIdx].From = v));
-                fromBox.ToolTip = "Distance (X)";
-                row.Children.Add(fromBox);
-
-                var toBox = MakeFloatBox(pt.To, !ro, v => CommitAtt("Edit Curve Value", a => a.Curves[curveIdx].Graph[ptIdx].To = v));
-                toBox.ToolTip = "Value / dB (Y)";
-                toBox.Margin = new Thickness(4, 0, 4, 0);
-                Grid.SetColumn(toBox, 1);
-                row.Children.Add(toBox);
-
-                var interpBox = MakeEnumCombo(pt.Interp, !ro, v => CommitAtt("Edit Curve Interp", a => a.Curves[curveIdx].Graph[ptIdx].Interp = v));
-                Grid.SetColumn(interpBox, 2);
-                row.Children.Add(interpBox);
-
-                if (!ro && curve.Graph.Count > 2)
-                {
-                    var rm = SmallButton("✕", () => CommitAtt("Remove Curve Point", a => a.Curves[curveIdx].Graph.RemoveAt(ptIdx)));
-                    Grid.SetColumn(rm, 3);
-                    row.Children.Add(rm);
-                }
-                panel.Children.Add(row);
-            }
-
+            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             if (!ro)
             {
-                var addPt = SmallButton("+ Add Point", () => CommitAtt("Add Curve Point", a =>
+                var rm = SmallButton("✕", () => CommitAtt($"Remove Distance Curve #{curveIdx}", a =>
                 {
-                    var last = a.Curves[curveIdx].Graph.LastOrDefault();
-                    a.Curves[curveIdx].Graph.Add(new RtpcGraphItem
+                    if (curveIdx >= a.Curves.Count) return;
+                    a.Curves.RemoveAt(curveIdx);
+                    var map = a.CurveToUse?.CurveMap;
+                    if (map != null)
                     {
-                        From = (last?.From ?? 0f) + 25f,
-                        To = last?.To ?? -24f,
-                        Interp = CurveInterpolation.Linear
-                    });
+                        for (int s = 0; s < map.Length; s++)
+                        {
+                            if (map[s] == curveIdx) map[s] = -1;
+                            else if (map[s] > curveIdx) map[s]--;
+                        }
+                    }
                 }));
-                addPt.HorizontalAlignment = HorizontalAlignment.Left;
-                addPt.Margin = new Thickness(0, 4, 0, 6);
-                panel.Children.Add(addPt);
+                DockPanel.SetDock(rm, Dock.Right);
+                hdr.Children.Add(rm);
             }
+            hdr.Children.Add(new TextBlock
+            {
+                Text = $"Distance Curve #{ci} ({curve.Graph.Count} points)",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            cStack.Children.Add(hdr);
+
+            var validScalings = GetValidCurveScalings(bankVersion, curve.Scaling.Value);
+            cStack.Children.Add(LabeledRow("Scaling", MakeFilteredEnumCombo(validScalings, curve.Scaling.Value, !ro, v =>
+                CommitAtt($"Set Curve #{curveIdx} Scaling", a => { if (curveIdx < a.Curves.Count) a.Curves[curveIdx].Scaling.Value = v; })), labelWidth: 74));
+
+            BuildCurvePointsEditor(
+                cStack,
+                curve.Graph,
+                ro,
+                (desc, mutatePts) => CommitAtt(desc, a => { if (curveIdx < a.Curves.Count) mutatePts(a.Curves[curveIdx].Graph); }),
+                xTooltip: "Distance (X)",
+                yTooltip: "Value / dB (Y)",
+                minPointsToKeep: 1);
+
+            panel.Children.Add(cCard);
+        }
+
+        if (!ro)
+        {
+            var addCurveBtn = MakeActionButton("+ Add Distance Curve", EFontAwesomeIcon.Solid_Plus, true, () =>
+            {
+                CommitAtt("Add Distance Curve", a => a.Curves.Add(new RtpcConversionTable
+                {
+                    Scaling = new CurveScaling { Value = CurveScaling.CurveScalingInner.dB_96_3 },
+                    Graph =
+                    [
+                        new RtpcGraphItem { From = 0f, To = 0f, Interp = CurveInterpolation.Linear },
+                        new RtpcGraphItem { From = 100f, To = -200f, Interp = CurveInterpolation.Linear }
+                    ]
+                }));
+            });
+            addCurveBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addCurveBtn.Margin = new Thickness(0, 4, 0, 2);
+            panel.Children.Add(addCurveBtn);
         }
 
         root.Children.Add(card);
+
+        // Attenuation RTPC Curves (att.Rtcp)
+        int attRtpcCount = att.Rtcp?.Rtpcs?.Count ?? 0;
+        var rtpcExp = MakeExpander($"RTPC Curves ({attRtpcCount})", isExpanded: attRtpcCount > 0);
+        var rtpcPanel = new StackPanel();
+        BuildRtpcRows(rtpcPanel, host, att.Rtcp, ro, (desc, mutate) => CommitAtt(desc, a => mutate(a.Rtcp)), includeSectionHeader: false);
+        rtpcExp.Content = rtpcPanel;
+        root.Children.Add(rtpcExp);
     }
 
     private static Border BuildCurvePreview(List<RtpcGraphItem> points)
@@ -1811,37 +2253,69 @@ public static class WwiseInspectorBuilder
     private static void BuildStateInspector(StackPanel root, IWwiseInspectorHost host, State state, bool ro)
     {
         uint id = state.Id;
+        var stateKey = new WwiseHircKey(id, WwiseHircNamespace.State);
+        uint bankVersion = GetBankVersion(host);
         void CommitState(string desc, Action<State> mutate) =>
-            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, id)?.Item is State s) mutate(s); });
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, stateKey)?.Item is State s) mutate(s); });
 
         var card = MakeSectionCard($"State Properties ({state.Prop.PropIds.Count})", WwisePalette.ShareSetBrush, EFontAwesomeIcon.Solid_ToggleOn);
         var panel = (StackPanel)card.Child;
 
-        for (int i = 0; i < state.Prop.PropIds.Count && i < state.Prop.PropValues.Count; i++)
+        if (state.Prop.PropIds.Count == 0)
         {
-            int idx = i;
-            var propId = state.Prop.PropIds[i].ParamId;
-            var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            row.Children.Add(FieldLabel(propId?.ToString() ?? $"Custom {state.Prop.PropIds[i].CustomValue}"));
-            var valBox = MakeFloatBox(state.Prop.PropValues[i], !ro, v => CommitState($"Set State {propId}", s => s.Prop.PropValues[idx] = v));
-            Grid.SetColumn(valBox, 1);
-            row.Children.Add(valBox);
-
-            if (!ro)
+            panel.Children.Add(MutedText("No property offsets defined on this State."));
+        }
+        else
+        {
+            for (int i = 0; i < state.Prop.PropIds.Count && i < state.Prop.PropValues.Count; i++)
             {
-                var rm = SmallButton("✕", () => CommitState($"Remove State {propId}", s =>
+                int idx = i;
+                var curParam = state.Prop.PropIds[i].ParamId ?? ParameterId.RtpcParameterId.Volume;
+                var validParams = GetValidRtpcParamIds(bankVersion, curParam);
+
+                var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(135) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var pidCombo = MakeFilteredEnumCombo(validParams, curParam, !ro, newPid => CommitState($"Change State Param to {newPid}", s =>
                 {
-                    s.Prop.PropIds.RemoveAt(idx);
-                    s.Prop.PropValues.RemoveAt(idx);
+                    if (idx < s.Prop.PropIds.Count)
+                    {
+                        if (newPid == ParameterId.RtpcParameterId.UnknownCustom1)
+                            s.Prop.PropIds[idx].CustomValue = s.Prop.PropIds[idx].CustomValue ?? 0;
+                        else
+                            s.Prop.PropIds[idx].ParamId = newPid;
+                    }
                 }));
-                Grid.SetColumn(rm, 2);
-                row.Children.Add(rm);
+                pidCombo.Margin = new Thickness(0, 0, 4, 0);
+                row.Children.Add(pidCombo);
+
+                var valBox = MakeFloatBox(state.Prop.PropValues[i], !ro, v => CommitState($"Set State {curParam}", s =>
+                {
+                    if (idx < s.Prop.PropValues.Count) s.Prop.PropValues[idx] = v;
+                }));
+                Grid.SetColumn(valBox, 1);
+                row.Children.Add(valBox);
+
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => CommitState($"Remove State {curParam}", s =>
+                    {
+                        if (idx < s.Prop.PropIds.Count) s.Prop.PropIds.RemoveAt(idx);
+                        if (idx < s.Prop.PropValues.Count) s.Prop.PropValues.RemoveAt(idx);
+                    }));
+                    Grid.SetColumn(rm, 2);
+                    row.Children.Add(rm);
+                }
+                panel.Children.Add(row);
+
+                if (curParam == ParameterId.RtpcParameterId.UnknownCustom1)
+                {
+                    panel.Children.Add(LabeledRow("  Custom #", MakeByteBox(state.Prop.PropIds[i].CustomValue ?? 0, !ro, v =>
+                        CommitState("Set State Custom Param #", s => { if (idx < s.Prop.PropIds.Count) s.Prop.PropIds[idx].CustomValue = v; })), labelWidth: 135));
+                }
             }
-            panel.Children.Add(row);
         }
 
         if (!ro)
@@ -1849,7 +2323,8 @@ public static class WwiseInspectorBuilder
             var addGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
             addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var combo = new ComboBox { ItemsSource = Enum.GetValues<ParameterId.RtpcParameterId>(), SelectedIndex = 0 };
+            var validAddParams = GetValidRtpcParamIds(bankVersion).Where(p => p != ParameterId.RtpcParameterId.UnknownCustom1).ToArray();
+            var combo = new ComboBox { ItemsSource = validAddParams, SelectedIndex = 0 };
             addGrid.Children.Add(combo);
             var addBtn = SmallButton("+ Prop", () =>
             {
@@ -1871,14 +2346,31 @@ public static class WwiseInspectorBuilder
     private static void BuildFxInspector(StackPanel root, IWwiseInspectorHost host, FxBase fx, bool ro)
     {
         uint id = fx.Id;
+        var fxKey = new WwiseHircKey(id, WwiseBankOperations.GetHircNamespace(fx.HircType));
+        uint bankVersion = GetBankVersion(host);
+        void CommitFx(string desc, Action<FxBase> mutate) =>
+            host.CommitEdit(desc, b => { if (WwiseBankOperations.FindItem(b, fxKey)?.Item is FxBase f) mutate(f); });
+
         var card = MakeSectionCard(fx.HircType.ToString(), WwisePalette.FxBrush, EFontAwesomeIcon.Solid_Magic);
         var panel = (StackPanel)card.Child;
 
-        string knownName = WwiseBankOperations.GetKnownPluginName(fx.Plugin);
-        if (!string.IsNullOrEmpty(knownName))
-            panel.Children.Add(KeyValueRow("Plugin", knownName));
-        panel.Children.Add(LabeledRow("Plugin ID (Hex)", MakeHexUIntBox(fx.Plugin.PluginId, !ro, v =>
-            host.CommitEdit("Edit FX PluginId", b => { if (WwiseBankOperations.FindItem(b, id)?.Item is FxBase f) f.Plugin.PluginId = v; }))));
+        panel.Children.Add(LabeledRow("Plugin", MakePluginIdPicker(fx.Plugin.PluginId, PluginParamRegistry.KnownEffectPlugins, !ro, v =>
+            CommitFx($"Change FX Plugin to {PluginParamRegistry.GetKnownPluginName(v) ?? $"0x{v:X8}"}", f =>
+            {
+                f.Plugin.PluginId = v;
+                f.PluginParameters ??= new PluginParameters();
+                var def = PluginParamRegistry.CreateDefault(v);
+                if (def != null)
+                {
+                    f.PluginParameters.PluginParams = def;
+                    f.PluginParameters.ParamSize = (uint)f.PluginParameters.GetRawBytes(bankVersion).Length;
+                }
+                else
+                {
+                    f.PluginParameters.PluginParams = new EmptyPluginParams();
+                    f.PluginParameters.ParamSize = 0;
+                }
+            }))));
         string typeName = fx.Plugin.PluginType switch
         {
             1 => "Codec",
@@ -1890,11 +2382,168 @@ public static class WwiseInspectorBuilder
             7 => "Sink",
             _ => fx.Plugin.PluginType.ToString()
         };
-        panel.Children.Add(KeyValueRow("Company / Type", $"Company {fx.Plugin.CompanyId} · {typeName} ({fx.Plugin.PluginType})"));
-        panel.Children.Add(KeyValueRow("Parameter Bytes", $"{fx.PluginParameters.ParamSize} bytes"));
-        panel.Children.Add(KeyValueRow("Media Map Items", fx.Media.Count.ToString()));
-        panel.Children.Add(KeyValueRow("RTPCs", fx.RtpcParameterNodeBase.Rtpcs.Count.ToString()));
+        panel.Children.Add(KeyValueRow("Plugin Info", $"0x{fx.Plugin.PluginId:X8} · Company {fx.Plugin.CompanyId} · {typeName}"));
+
+        // Typed Plugin Parameters editor (with raw hex fallback for third-party/unknown plugins)
+        panel.Children.Add(BuildPluginParamsEditor(host, "Plugin Parameters", fx.Plugin.PluginId, fx.PluginParameters, ro,
+            (desc, mutate) => CommitFx(desc, f => mutate(f.PluginParameters))));
+
         root.Children.Add(card);
+
+        // FX Media Map (always editable & addable)
+        var mediaExp = MakeExpander($"FX Media Map ({fx.Media.Count})", isExpanded: fx.Media.Count > 0);
+        var mediaPanel = new StackPanel();
+        if (fx.Media.Count == 0)
+        {
+            mediaPanel.Children.Add(MutedText("No media map entries on this FX plugin."));
+        }
+        else
+        {
+            for (int i = 0; i < fx.Media.Count; i++)
+            {
+                int mi = i;
+                var m = fx.Media[i];
+                var mCard = MakeSubCard(out var mStack);
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => CommitFx("Remove FX Media Item", f => { if (mi < f.Media.Count) f.Media.RemoveAt(mi); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                if (m.SourceId != 0 && host.DraftBank.EmbeddedFiles.Any(f => f.Id == m.SourceId))
+                {
+                    uint msid = m.SourceId;
+                    var playBtn = SmallButton("Play", () => host.PlayMediaSource(msid, $"FX Media 0x{msid:X8}"));
+                    DockPanel.SetDock(playBtn, Dock.Right);
+                    hdr.Children.Add(playBtn);
+                }
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = $"Media #{i}: Index {m.Index} → 0x{m.SourceId:X8}",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                mStack.Children.Add(hdr);
+
+                mStack.Children.Add(LabeledRow("Index", MakeByteBox(m.Index, !ro, v =>
+                    CommitFx("Set FX Media Index", f => { if (mi < f.Media.Count) f.Media[mi].Index = v; })), labelWidth: 72));
+                mStack.Children.Add(LabeledRow("Source ID", MakeCompactIdPicker(
+                    currentId: m.SourceId,
+                    pickerTitle: "Select FX Media Source ID",
+                    buildItems: () => BuildSourceIdPickerItems(host),
+                    enabled: !ro,
+                    onChange: newId => CommitFx("Set FX Media SourceId", f => { if (mi < f.Media.Count) f.Media[mi].SourceId = newId; }),
+                    onJump: null), labelWidth: 72));
+
+                mediaPanel.Children.Add(mCard);
+            }
+        }
+        if (!ro)
+        {
+            var addMediaBtn = SmallButton("+ Add Media Map Item", () => CommitFx("Add FX Media Item", f =>
+            {
+                byte nextIdx = (byte)(f.Media.Count > 0 ? f.Media.Max(x => x.Index) + 1 : 0);
+                f.Media.Add(new MediaMapItem { Index = nextIdx, SourceId = 0 });
+            }));
+            addMediaBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addMediaBtn.Margin = new Thickness(0, 4, 0, 2);
+            mediaPanel.Children.Add(addMediaBtn);
+        }
+        mediaExp.Content = mediaPanel;
+        root.Children.Add(mediaExp);
+
+        // FX States
+        int fxStateCount = fx.StateChunk?.GroupChunks?.Sum(g => g.StateGroup?.States?.Count ?? 0) ?? 0;
+        var statesExp = MakeExpander($"States ({fx.StateChunk?.GroupChunks?.Count ?? 0} group(s), {fxStateCount} state(s))",
+            isExpanded: fxStateCount > 0 || (fx.StateChunk?.PropertyInfo?.Count ?? 0) > 0);
+        var statesPanel = new StackPanel();
+        BuildStateChunkRows(statesPanel, host, fx.StateChunk, ro, (desc, mutate) => CommitFx(desc, f => mutate(f.StateChunk)), includeSectionHeader: false, isFxContext: true);
+        statesExp.Content = statesPanel;
+        root.Children.Add(statesExp);
+
+        // FX RTPC Curves (always shown & addable)
+        int fxRtpcCount = fx.RtpcParameterNodeBase?.Rtpcs?.Count ?? 0;
+        var rtpcExp = MakeExpander($"RTPC Curves ({fxRtpcCount})", isExpanded: fxRtpcCount > 0);
+        var rtpcPanel = new StackPanel();
+        BuildRtpcRows(rtpcPanel, host, fx.RtpcParameterNodeBase, ro, (desc, mutate) => CommitFx(desc, f => mutate(f.RtpcParameterNodeBase)),
+            includeSectionHeader: false, defaultCustomParam: true);
+        rtpcExp.Content = rtpcPanel;
+        root.Children.Add(rtpcExp);
+
+        // FX RTPC Initial Values (RtpcInitValues)
+        var initExp = MakeExpander($"RTPC Initial Values ({fx.RtpcInitValues.Count})", isExpanded: fx.RtpcInitValues.Count > 0);
+        var initPanel = new StackPanel();
+        if (fx.RtpcInitValues.Count == 0)
+        {
+            initPanel.Children.Add(MutedText("No RTPC initial values on this FX plugin."));
+        }
+        else
+        {
+            for (int i = 0; i < fx.RtpcInitValues.Count; i++)
+            {
+                int ii = i;
+                var iv = fx.RtpcInitValues[i];
+                var ivCard = MakeSubCard(out var ivStack);
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => CommitFx("Remove FX RTPC Init Value", f => { if (ii < f.RtpcInitValues.Count) f.RtpcInitValues.RemoveAt(ii); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = $"Param #{iv.ParameterId.Value} = {iv.InitValue:0.###}",
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                ivStack.Children.Add(hdr);
+
+                ivStack.Children.Add(LabeledRow("Param ID", MakeUIntBox(iv.ParameterId.Value, !ro, v =>
+                    CommitFx("Set FX RTPC Init ParamId", f => { if (ii < f.RtpcInitValues.Count) f.RtpcInitValues[ii].ParameterId.Value = v; })), labelWidth: 80));
+
+                var curAccum = Enum.IsDefined(typeof(AccumType.AccumTypeInner), iv.RtpcAccum)
+                    ? (AccumType.AccumTypeInner)iv.RtpcAccum
+                    : AccumType.AccumTypeInner.Additive;
+                var validAccums = GetValidAccumTypes(bankVersion, curAccum);
+                ivStack.Children.Add(LabeledRow("Accum Type", MakeFilteredEnumCombo(validAccums, curAccum, !ro, v =>
+                    CommitFx("Set FX RTPC Init Accum", f => { if (ii < f.RtpcInitValues.Count) f.RtpcInitValues[ii].RtpcAccum = (byte)v; })), labelWidth: 80));
+
+                ivStack.Children.Add(LabeledRow("Init Value", MakeFloatBox(iv.InitValue, !ro, v =>
+                    CommitFx("Set FX RTPC Init Value", f => { if (ii < f.RtpcInitValues.Count) f.RtpcInitValues[ii].InitValue = v; })), labelWidth: 80));
+
+                initPanel.Children.Add(ivCard);
+            }
+        }
+        if (!ro)
+        {
+            var addIvBtn = SmallButton("+ Add Initial Value", () => CommitFx("Add FX RTPC Init Value", f =>
+            {
+                f.RtpcInitValues.Add(new FxBase.RtpcInitValue
+                {
+                    ParameterId = new ME3Tweaks.Wwiser.Formats.VarCount { Value = 0 },
+                    RtpcAccum = (byte)AccumType.AccumTypeInner.Additive,
+                    InitValue = 0f
+                });
+            }));
+            addIvBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            addIvBtn.Margin = new Thickness(0, 4, 0, 2);
+            initPanel.Children.Add(addIvBtn);
+        }
+        initExp.Content = initPanel;
+        root.Children.Add(initExp);
+    }
+
+    private static WwiseHircKey? ResolveFxKeyInBank(WwiserBank bank, uint fxId, bool preferShareSet)
+    {
+        if (bank == null || fxId == 0) return null;
+        var primary = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom);
+        if (WwiseBankOperations.FindItem(bank, primary) != null) return primary;
+        var fallback = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxCustom : WwiseHircNamespace.FxShareSet);
+        return WwiseBankOperations.FindItem(bank, fallback) != null ? fallback : null;
     }
 
     #endregion
@@ -1941,7 +2590,7 @@ public static class WwiseInspectorBuilder
 
         if (!host.IsReadOnly)
         {
-            uint originalId = container.Item.Id;
+            var originalKey = WwiseBankOperations.GetHircKey(container);
             var applyBtn = MakeActionButton("Apply Raw Hex Patch", EFontAwesomeIcon.Solid_Wrench, true, () =>
             {
                 if (!TryParseHex(hexBox.Text, out byte[] patched))
@@ -1955,12 +2604,12 @@ public static class WwiseInspectorBuilder
                     var ctx = new BankSerializationContext(host.DraftBank.BKHD.BankGeneratorVersion, false, host.DraftBank.BKHD.FeedbackInBank);
                     using var ms = new MemoryStream(patched);
                     var deserialized = serializer.Deserialize<HircItemContainer>(ms, ctx);
-                    host.CommitEdit($"Patch raw hex on HIRC {originalId}", b =>
+                    if (host.CommitEdit($"Patch raw hex on HIRC {originalKey.Id}", b =>
                     {
-                        int index = b.HIRC.Items.FindIndex(x => x.Item.Id == originalId);
+                        int index = b.HIRC.Items.FindIndex(x => WwiseBankOperations.GetHircKey(x) == originalKey);
                         if (index >= 0) b.HIRC.Items[index] = deserialized;
-                    });
-                    host.SelectHircById(deserialized.Item.Id);
+                    }))
+                        host.SelectHirc(WwiseBankOperations.GetHircKey(deserialized));
                 }
                 catch (Exception ex)
                 {
@@ -2177,7 +2826,8 @@ public static class WwiseInspectorBuilder
     private static string DescribeHircOrBusId(IWwiseInspectorHost host, uint id, bool isBusHint, string zeroLabel = "(None / 0)")
     {
         if (id == 0) return zeroLabel;
-        var local = WwiseBankOperations.FindItem(host.DraftBank, id);
+        var local = WwiseBankOperations.FindItem(host.DraftBank, id, isBusHint ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode)
+                    ?? WwiseBankOperations.FindItem(host.DraftBank, id);
         if (local != null)
         {
             var (lbl, _, _) = WwiseGraphNode.GetPresentation(local.Type.Value);
@@ -2416,15 +3066,28 @@ public static class WwiseInspectorBuilder
         return tb;
     }
 
+    private static string FormatFloatDisplay(float v) =>
+        v != 0f && Math.Abs(v) < 1e-6f
+            ? v.ToString("G7", CultureInfo.InvariantCulture)
+            : v.ToString("0.######", CultureInfo.InvariantCulture);
+
+    private static string FormatDoubleDisplay(double v) =>
+        v != 0d && Math.Abs(v) < 1e-6d
+            ? v.ToString("G15", CultureInfo.InvariantCulture)
+            : v.ToString("0.######", CultureInfo.InvariantCulture);
+
     private static TextBox MakeFloatBox(float current, bool enabled, Action<float> onCommit)
     {
-        var tb = new TextBox { Text = current.ToString("0.###", CultureInfo.InvariantCulture), IsEnabled = enabled };
+        string initial = FormatFloatDisplay(current);
+        var tb = new TextBox { Text = initial, IsEnabled = enabled };
         void Commit()
         {
-            if (float.TryParse(tb.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && Math.Abs(v - current) > 1e-6f)
+            string txt = tb.Text?.Trim();
+            if (txt == initial) return;
+            if (float.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v) && Math.Abs(v - current) > 1e-7f)
                 onCommit(v);
             else
-                tb.Text = current.ToString("0.###", CultureInfo.InvariantCulture);
+                tb.Text = initial;
         }
         tb.LostFocus += (_, _) => Commit();
         tb.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { Commit(); e.Handled = true; } };
@@ -2433,17 +3096,67 @@ public static class WwiseInspectorBuilder
 
     private static TextBox MakeDoubleBox(double current, bool enabled, Action<double> onCommit)
     {
-        var tb = new TextBox { Text = current.ToString("0.###", CultureInfo.InvariantCulture), IsEnabled = enabled };
+        string initial = FormatDoubleDisplay(current);
+        var tb = new TextBox { Text = initial, IsEnabled = enabled };
         void Commit()
         {
-            if (double.TryParse(tb.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && Math.Abs(v - current) > 1e-6)
+            string txt = tb.Text?.Trim();
+            if (txt == initial) return;
+            if (double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) && Math.Abs(v - current) > 1e-9)
                 onCommit(v);
             else
-                tb.Text = current.ToString("0.###", CultureInfo.InvariantCulture);
+                tb.Text = initial;
         }
         tb.LostFocus += (_, _) => Commit();
         tb.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { Commit(); e.Handled = true; } };
         return tb;
+    }
+
+    private sealed class PluginChoiceItem(uint pluginId, string display)
+    {
+        public uint PluginId { get; } = pluginId;
+        public string Display { get; } = display;
+        public override string ToString() => Display;
+    }
+
+    private static ComboBox MakePluginIdPicker(
+        uint currentPluginId,
+        IReadOnlyList<PluginDescriptor> knownPlugins,
+        bool enabled,
+        Action<uint> onCommit)
+    {
+        var items = new List<PluginChoiceItem>(knownPlugins.Count + 1);
+        PluginChoiceItem selected = null;
+
+        foreach (var d in knownPlugins)
+        {
+            var item = new PluginChoiceItem(d.PluginId, d.Name);
+            items.Add(item);
+            if (d.PluginId == currentPluginId)
+                selected = item;
+        }
+
+        if (selected == null)
+        {
+            string fallbackName = PluginParamRegistry.GetKnownPluginName(currentPluginId)
+                                  ?? $"Unknown Plugin (0x{currentPluginId:X8})";
+            selected = new PluginChoiceItem(currentPluginId, fallbackName);
+            items.Insert(0, selected);
+        }
+
+        var cb = new ComboBox
+        {
+            ItemsSource = items,
+            SelectedItem = selected,
+            IsEnabled = enabled,
+            ToolTip = $"Plugin ID: 0x{currentPluginId:X8}"
+        };
+        cb.SelectionChanged += (_, _) =>
+        {
+            if (cb.SelectedItem is PluginChoiceItem picked && picked.PluginId != currentPluginId)
+                onCommit(picked.PluginId);
+        };
+        return cb;
     }
 
     private static Grid MakeMinMaxFloatRow(float min, float max, bool enabled, Action<float, float> onCommit)

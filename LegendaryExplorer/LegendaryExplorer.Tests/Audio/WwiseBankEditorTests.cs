@@ -12,6 +12,7 @@ using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using ME3Tweaks.Wwiser.Model.Plugins;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
@@ -735,6 +736,494 @@ public class WwiseBankEditorTests
         Assert.IsFalse(WwiseObjectPickerDialog.TryParseWwiseId("not_a_number", out _));
     }
 
+    [TestMethod]
+    public void InitBankStyle_SharedAuxBusAndFxIds_GraphIndexBusStatesAndInspectorWorkCleanly()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Init");
+        const uint masterBusId = 100;
+        const uint deviceId = 777;
+        const uint sharedId = 120926382;
+        const uint stateBusId = 383753028;
+        const uint stateGroupId = 555;
+        const uint stateValueId = 666;
+        const uint stateObjId = 99120733;
+
+        var deviceItem = new HircItemContainer
+        {
+            Type = new HircSmartType { Value = HircType.AudioDevice },
+            Item = new EmptyHircItem { Id = deviceId }
+        };
+        var masterBusItem = WwiseBankFactory.CreateItem(HircType.Bus, masterBusId);
+        ((Bus)masterBusItem.Item).OverrideBusId = 0;
+        ((Bus)masterBusItem.Item).IdDeviceShareset = deviceId;
+
+        var auxBusItem = WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, sharedId);
+        var auxBus = (Bus)auxBusItem.Item;
+        auxBus.OverrideBusId = masterBusId;
+        auxBus.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk
+        {
+            FxIndex = 0,
+            Id = sharedId,
+            IsShareSet = true
+        });
+
+        var fxItem = WwiseBankFactory.CreateItem(HircType.FxShareSet, sharedId);
+        ((FxShareSet)fxItem.Item).Plugin.PluginId = 0x00760003; // Wwise RoomVerb
+
+        var stateItem = WwiseBankFactory.CreateItem(HircType.State, stateObjId);
+
+        var stateBusItem = WwiseBankFactory.CreateItem(HircType.Bus, stateBusId);
+        var stateBus = (Bus)stateBusItem.Item;
+        stateBus.OverrideBusId = masterBusId;
+        stateBus.StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = stateGroupId,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup
+            {
+                States = [new ME3Tweaks.Wwiser.Model.State.State { Id = stateValueId, StateInstanceId = stateObjId }]
+            }
+        });
+        stateBus.Rtpc.Rtpcs.Add(new ME3Tweaks.Wwiser.Model.RTPC.Rtpc { RtpcId = 12345 });
+
+        bank.HIRC.Items.AddRange([deviceItem, masterBusItem, auxBusItem, fxItem, stateItem, stateBusItem]);
+
+        var auxKey = new WwiseHircKey(sharedId, WwiseHircNamespace.Bus);
+        var fxKey = new WwiseHircKey(sharedId, WwiseHircNamespace.FxShareSet);
+        var stateBusKey = new WwiseHircKey(stateBusId, WwiseHircNamespace.Bus);
+        var stateKey = new WwiseHircKey(stateObjId, WwiseHircNamespace.State);
+        var deviceKey = new WwiseHircKey(deviceId, WwiseHircNamespace.AudioDevice);
+
+        // 1. Bus routing must preserve AuxiliaryBus parent even though FxShareSet has the same ID.
+        var routing = WwiseBusRouting.FromBank(bank);
+        Assert.AreEqual((masterBusId, true), routing.ResolveBus(auxKey));
+
+        // 2. Graph index tracks both keys independently and wires FX, State, and AudioDevice users accurately.
+        var index = WwiseBankGraphIndex.Build(bank);
+        Assert.IsTrue(index.ItemsByKey.ContainsKey(auxKey));
+        Assert.IsTrue(index.ItemsByKey.ContainsKey(fxKey));
+        CollectionAssert.Contains(index.ShareSetUsersByKey[fxKey], auxKey);
+        CollectionAssert.DoesNotContain(index.ShareSetUsersByKey[fxKey], fxKey);
+        CollectionAssert.Contains(index.ShareSetUsersByKey[stateKey], stateBusKey);
+        CollectionAssert.Contains(index.ShareSetUsersByKey[deviceKey], new WwiseHircKey(masterBusId, WwiseHircNamespace.Bus));
+        Assert.IsTrue(index.IsReferenced(fxKey));
+        Assert.IsTrue(index.IsReferenced(stateKey));
+        Assert.IsTrue(index.IsReferenced(deviceKey));
+
+        // 3. Hierarchy tree distinguishes the two same-ID items by HircKey and keeps FxShareSet out of Unused.
+        var names = new WwiseNameResolver();
+        var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, names, graphIndex: index);
+        var shareCat = tree.Single(c => c.Header.StartsWith("ShareSets & Other"));
+        Assert.IsFalse(shareCat.Children.Any(c => c.IsCategory && c.Header.StartsWith("Unused")));
+        var fxTreeItem = shareCat.Children.Single(n => n.HircKey == fxKey);
+        Assert.IsTrue(fxTreeItem.Detail.Contains("Wwise RoomVerb"), fxTreeItem.Detail);
+
+        // 4. Scoped flow graph renders both same-ID nodes distinctly and wires EffectFx + StateLink edges.
+        var fxScope = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names, fxKey, null);
+        Assert.IsTrue(fxScope.HircKeys.Contains(auxKey));
+        Assert.IsTrue(fxScope.HircKeys.Contains(fxKey));
+        var (fxNodes, fxConns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, null, names, routing, showBusEdges: false, showPackageExports: false,
+            savedLocations: null, issues: null, allowedHircKeys: fxScope.HircKeys);
+        Assert.AreEqual(2, fxNodes.Count(n => n.Id == sharedId), "AuxiliaryBus and FxShareSet must appear as two distinct graph nodes.");
+        Assert.IsTrue(fxConns.Any(c =>
+            c.Kind == WwiseConnectionKind.EffectFx &&
+            c.From.Owner.HircKey == auxKey &&
+            c.To.Owner.HircKey == fxKey));
+
+        var stateScope = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names, stateBusKey, null);
+        Assert.IsTrue(stateScope.HircKeys.Contains(stateKey));
+        var (_, stateConns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, null, names, routing, showBusEdges: false, showPackageExports: false,
+            savedLocations: null, issues: null, allowedHircKeys: stateScope.HircKeys);
+        Assert.IsTrue(stateConns.Any(c =>
+            c.Kind == WwiseConnectionKind.StateLink &&
+            c.From.Owner.HircKey == stateBusKey &&
+            c.To.Owner.HircKey == stateKey));
+
+        // 5. STA UI verification: Bus Inspector shows States, Insert Effects, and RTPC Curves; Contents view disambiguates keys.
+        Exception caught = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var host = new FakeVisualContentsHost(bank);
+                var busInspector = WwiseInspectorBuilder.BuildInspector(host, stateBusItem);
+                var busExpanders = FindDescendants<System.Windows.Controls.Expander>(busInspector)
+                    .Select(e => (e.Header as System.Windows.Controls.TextBlock)?.Text ?? e.Header?.ToString() ?? "")
+                    .ToList();
+                Assert.IsTrue(busExpanders.Any(h => h.Contains("States (1 group(s), 1 state(s))")), string.Join(" | ", busExpanders));
+                Assert.IsTrue(busExpanders.Any(h => h.Contains("RTPC Curves (1)")), string.Join(" | ", busExpanders));
+                Assert.IsTrue(busExpanders.Any(h => h.Contains("Insert Effects")), string.Join(" | ", busExpanders));
+
+                var auxInspector = WwiseInspectorBuilder.BuildInspector(host, auxBusItem);
+                var auxExpanders = FindDescendants<System.Windows.Controls.Expander>(auxInspector)
+                    .Select(e => (e.Header as System.Windows.Controls.TextBlock)?.Text ?? e.Header?.ToString() ?? "")
+                    .ToList();
+                Assert.IsTrue(auxExpanders.Any(h => h.Contains("Insert Effects (1)")), string.Join(" | ", auxExpanders));
+
+                var fxInspector = WwiseInspectorBuilder.BuildInspector(host, fxItem);
+                Assert.IsNotNull(fxInspector);
+
+                Assert.IsNotNull(WwiseContentsViewBuilder.Build(host, auxKey, null));
+                Assert.IsNotNull(WwiseContentsViewBuilder.Build(host, fxKey, null));
+                Assert.IsNotNull(WwiseContentsViewBuilder.Build(host, stateBusKey, null));
+            }
+            catch (Exception ex)
+            {
+                caught = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (caught != null) Assert.Fail($"STA Init bank inspector/contents test threw: {caught}");
+    }
+
+    [TestMethod]
+    public void AllHircInspectors_RenderAndAddButtonsRoundTripCleanly()
+    {
+        Exception caught = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var bank = WwiseBankFactory.CreateEmptyBank("AllHircInspectorTest");
+                uint nextId = 1000;
+                HircItemContainer Add(HircType type)
+                {
+                    var item = WwiseBankFactory.CreateItem(type, nextId++);
+                    bank.HIRC.Items.Add(item);
+                    return item;
+                }
+
+                var ev = Add(HircType.Event);
+                var actPlay = Add(HircType.Action);
+                var actBypass = WwiseBankFactory.CreateAction(nextId++, ActionTypeValue.BypassFX1, 0);
+                bank.HIRC.Items.Add(actBypass);
+                var actSetFx = WwiseBankFactory.CreateAction(nextId++, ActionTypeValue.SetFX1, 0);
+                bank.HIRC.Items.Add(actSetFx);
+                var actSeek = WwiseBankFactory.CreateAction(nextId++, ActionTypeValue.Seek, 0);
+                bank.HIRC.Items.Add(actSeek);
+                var actGp = WwiseBankFactory.CreateAction(nextId++, ActionTypeValue.SetGameParameter1, 0);
+                bank.HIRC.Items.Add(actGp);
+
+                var snd = Add(HircType.Sound);
+                ((Sound)snd.Item).NodeBaseParameters.PositioningChunk.Has3DPositioning = true;
+                ((Sound)snd.Item).NodeBaseParameters.PositioningChunk.PositionType =
+                    ME3Tweaks.Wwiser.Model.ParameterNode.Positioning.PositioningChunk.PositionType3D.EmitterWithAutomation;
+                ((Sound)snd.Item).NodeBaseParameters.PositioningChunk.HasAutomation = true;
+
+                var rs = Add(HircType.RandomSequenceContainer);
+                var sw = Add(HircType.SwitchContainer);
+                var am = Add(HircType.ActorMixer);
+                var lc = Add(HircType.LayerContainer);
+                var mt = Add(HircType.MusicTrack);
+                ((MusicTrack)mt.Item).TrackType = MusicTrackType.Switch;
+                var seg = Add(HircType.MusicSegment);
+                var mrs = Add(HircType.MusicRandomSequence);
+                var ms = Add(HircType.MusicSwitch);
+                var bus = Add(HircType.Bus);
+                ((Bus)bus.Item).OverrideBusId = 0;
+                var auxBus = Add(HircType.AuxiliaryBus);
+                var att = Add(HircType.Attenuation);
+                var state = Add(HircType.State);
+                var fxSs = Add(HircType.FxShareSet);
+                var fxCust = Add(HircType.FxCustom);
+
+                // Live host that runs every edit and verifies clean Wwiser binary round-trip serialization!
+                var host = new FakeVisualContentsHost(bank, executeAndRoundTripEdits: true);
+
+                static string GetButtonText(System.Windows.Controls.Button b)
+                {
+                    if (b.Content is string s) return s;
+                    if (b.Content is System.Windows.DependencyObject d)
+                        return string.Concat(FindDescendants<System.Windows.Controls.TextBlock>(d).Select(tb => tb.Text));
+                    return b.Content?.ToString() ?? "";
+                }
+
+                void ClickButton(System.Windows.UIElement ui, string exactLabel)
+                {
+                    var btn = FindDescendants<System.Windows.Controls.Button>(ui)
+                        .FirstOrDefault(b => string.Equals(GetButtonText(b), exactLabel, StringComparison.Ordinal));
+                    Assert.IsNotNull(btn, $"Expected button '{exactLabel}' in inspector.");
+                    btn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                }
+
+                // Verify every single HIRC item renders its inspector cleanly
+                foreach (var item in bank.HIRC.Items.ToList())
+                {
+                    var ui = WwiseInspectorBuilder.BuildInspector(host, item);
+                    Assert.IsNotNull(ui, $"Inspector null for {item.Type.Value}");
+                }
+
+                // Bus: Add Duck Target, Add RTPC Curve, Add FX Slot, Add State Group, Add State Prop
+                var busUi = WwiseInspectorBuilder.BuildInspector(host, bus);
+                ClickButton(busUi, "+ Add Duck Target");
+                ClickButton(busUi, "+ Add RTPC Curve");
+                ClickButton(busUi, "+ Add FX Slot");
+                ClickButton(busUi, "+ Add State Group");
+                ClickButton(busUi, "+ State Prop");
+                Assert.AreEqual(1, ((Bus)bus.Item).Ducks.Count);
+                Assert.AreEqual(1, ((Bus)bus.Item).Rtpc.Rtpcs.Count);
+                Assert.AreEqual(1, ((Bus)bus.Item).FxParams.FxChunks.Count);
+                Assert.AreEqual(1, ((Bus)bus.Item).StateChunk.GroupChunks.Count);
+                Assert.AreEqual(1, ((Bus)bus.Item).StateChunk.PropertyInfo.Count);
+
+                // Re-render Bus after additions and verify Duck/RTPC point editing & curve point addition works
+                busUi = WwiseInspectorBuilder.BuildInspector(host, bus);
+                ClickButton(busUi, "+ Add Point");
+                Assert.AreEqual(3, ((Bus)bus.Item).Rtpc.Rtpcs[0].RtpcConversionTable.Graph.Count);
+
+                // Sound: 3D Automation + Vertex + Path + FX + RTPC
+                var sndUi = WwiseInspectorBuilder.BuildInspector(host, snd);
+                ClickButton(sndUi, "+ Add Vertex");
+                ClickButton(sndUi, "+ Add Path");
+                ClickButton(sndUi, "+ Add FX Slot");
+                ClickButton(sndUi, "+ Add RTPC Curve");
+                Assert.AreEqual(1, ((Sound)snd.Item).NodeBaseParameters.PositioningChunk.AutomationData.Vertices.Count);
+                Assert.AreEqual(1, ((Sound)snd.Item).NodeBaseParameters.PositioningChunk.AutomationData.PathList.Count);
+                Assert.AreEqual(1, ((Sound)snd.Item).NodeBaseParameters.PositioningChunk.AutomationData.AutomationParams.Count);
+
+                // Actions: BypassFX, SetFX, Seek Exceptions
+                ClickButton(WwiseInspectorBuilder.BuildInspector(host, actBypass), "+ Add Exception");
+                ClickButton(WwiseInspectorBuilder.BuildInspector(host, actSetFx), "+ Add Exception");
+                ClickButton(WwiseInspectorBuilder.BuildInspector(host, actSeek), "+ Add Exception");
+                Assert.AreEqual(1, ((BypassFX)((Action)actBypass.Item).ActionParams).ExceptParams.Exceptions.Count);
+                Assert.AreEqual(1, ((SetFX)((Action)actSetFx.Item).ActionParams).ExceptParams.Exceptions.Count);
+                Assert.AreEqual(1, ((Seek)((Action)actSeek.Item).ActionParams).ExceptParams.Exceptions.Count);
+
+                // SwitchContainer: Switch Assignment + Child Switch Param
+                var swUi = WwiseInspectorBuilder.BuildInspector(host, sw);
+                ClickButton(swUi, "+ Add Switch Assignment");
+                ClickButton(swUi, "+ Add Child Switch Param");
+                Assert.AreEqual(1, ((SwitchContainer)sw.Item).SwitchGroups.Count);
+                Assert.AreEqual(1, ((SwitchContainer)sw.Item).SwitchParams.Count);
+
+                // LayerContainer: Add Layer -> re-render -> Add Associated Child
+                ClickButton(WwiseInspectorBuilder.BuildInspector(host, lc), "+ Add Layer");
+                Assert.AreEqual(1, ((LayerContainer)lc.Item).Layers.Count);
+                ClickButton(WwiseInspectorBuilder.BuildInspector(host, lc), "+ Add Associated Child");
+                Assert.AreEqual(1, ((LayerContainer)lc.Item).Layers[0].AssociatedChildren.Count);
+
+                // MusicTrack: Source + Clip + Automation + Switch Assoc
+                var mtUi = WwiseInspectorBuilder.BuildInspector(host, mt);
+                ClickButton(mtUi, "+ Add Track Source");
+                ClickButton(mtUi, "+ Add Track Clip");
+                ClickButton(mtUi, "+ Add Clip Automation");
+                ClickButton(mtUi, "+ Add Switch Assoc");
+                Assert.AreEqual(1, ((MusicTrack)mt.Item).Sources.Count);
+                Assert.AreEqual(1, ((MusicTrack)mt.Item).Playlist.Count);
+                Assert.AreEqual(1, ((MusicTrack)mt.Item).ClipAutomations.Count);
+                Assert.AreEqual(1, ((MusicTrack)mt.Item).SwitchParams.SwitchAssocs.Count);
+
+                // MusicSegment: Cue Marker + Stinger
+                var segUi = WwiseInspectorBuilder.BuildInspector(host, seg);
+                ClickButton(segUi, "+ Add Cue Marker");
+                ClickButton(segUi, "+ Add Stinger");
+                Assert.IsTrue(((MusicSegment)seg.Item).Markers.Count >= 1);
+                Assert.AreEqual(1, ((MusicSegment)seg.Item).MusicNodeParams.Stingers.Count);
+
+                // MusicRandomSequence: Playlist Entry (creates root group + leaf) + Transition Rule + Stinger
+                var mrsUi = WwiseInspectorBuilder.BuildInspector(host, mrs);
+                ClickButton(mrsUi, "+ Add Playlist Entry");
+                ClickButton(mrsUi, "+ Add Transition Rule");
+                ClickButton(mrsUi, "+ Add Stinger");
+                Assert.AreEqual(2, ((MusicRandomSequence)mrs.Item).Playlist.Count);
+                Assert.AreEqual(1u, ((MusicRandomSequence)mrs.Item).Playlist[0].NumChildren);
+                Assert.IsTrue(((MusicRandomSequence)mrs.Item).MusicTransNodeParams.Rules.Count >= 2);
+                Assert.AreEqual(1, ((MusicRandomSequence)mrs.Item).MusicTransNodeParams.MusicNodeParams.Stingers.Count);
+
+                // MusicSwitch: Argument + Tree Node + Transition Rule
+                var msUi = WwiseInspectorBuilder.BuildInspector(host, ms);
+                ClickButton(msUi, "+ Add Argument");
+                ClickButton(msUi, "+ Add Tree Node");
+                Assert.AreEqual(1, ((MusicSwitch)ms.Item).Arguments.Count);
+                Assert.AreEqual(1, ((MusicSwitch)ms.Item).GroupTypes.Count);
+                Assert.IsTrue(((MusicSwitch)ms.Item).DecisionTree.Count >= 2);
+
+                // Attenuation: Distance Curve + RTPC Curve
+                var attUi = WwiseInspectorBuilder.BuildInspector(host, att);
+                int prevCurves = ((Attenuation)att.Item).Curves.Count;
+                ClickButton(attUi, "+ Add Distance Curve");
+                ClickButton(attUi, "+ Add RTPC Curve");
+                Assert.AreEqual(prevCurves + 1, ((Attenuation)att.Item).Curves.Count);
+                Assert.AreEqual(1, ((Attenuation)att.Item).Rtcp.Rtpcs.Count);
+
+                // State: Add Prop
+                ClickButton(WwiseInspectorBuilder.BuildInspector(host, state), "+ Prop");
+                Assert.AreEqual(1, ((State)state.Item).Prop.PropIds.Count);
+
+                // FxShareSet: Initialize Default Wwise Parametric EQ Params + Media Map Item + RTPC Curve + RTPC Initial Value + State Group
+                ((FxBase)fxSs.Item).Plugin.PluginId = 0x00690003; // Wwise Parametric EQ
+                var fxUi = WwiseInspectorBuilder.BuildInspector(host, fxSs);
+                ClickButton(fxUi, "Initialize Default Plugin Parameters");
+                Assert.AreEqual(56u, ((FxBase)fxSs.Item).PluginParameters.ParamSize);
+                fxUi = WwiseInspectorBuilder.BuildInspector(host, fxSs);
+                var fxExpanders = FindDescendants<System.Windows.Controls.Expander>(fxUi)
+                    .Select(e => (e.Header as System.Windows.Controls.TextBlock)?.Text ?? e.Header?.ToString() ?? "")
+                    .ToList();
+                Assert.IsTrue(fxExpanders.Any(h => h == "Band 1"), string.Join(" | ", fxExpanders));
+                ClickButton(fxUi, "+ Add Media Map Item");
+                ClickButton(fxUi, "+ Add RTPC Curve");
+                ClickButton(fxUi, "+ Add Initial Value");
+                ClickButton(fxUi, "+ Add State Group");
+                Assert.AreEqual(1, ((FxBase)fxSs.Item).Media.Count);
+                Assert.AreEqual(1, ((FxBase)fxSs.Item).RtpcParameterNodeBase.Rtpcs.Count);
+                Assert.AreEqual(1, ((FxBase)fxSs.Item).RtpcInitValues.Count);
+                Assert.AreEqual(1, ((FxBase)fxSs.Item).StateChunk.GroupChunks.Count);
+
+                // Final full bank round-trip verification after all mutations
+                using var ms1 = new MemoryStream();
+                WwiseBankParser.Serialize(bank, ms1);
+                byte[] bytes1 = ms1.ToArray();
+                using var ms2 = new MemoryStream(bytes1, false);
+                var rtBank = WwiseBankParser.Deserialize(ms2);
+                using var ms3 = new MemoryStream();
+                WwiseBankParser.Serialize(rtBank, ms3);
+                CollectionAssert.AreEqual(bytes1, ms3.ToArray(), "Mutated all-HIRC bank must round-trip byte-identically.");
+            }
+            catch (Exception ex)
+            {
+                caught = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (caught != null) Assert.Fail($"STA AllHircInspectors test threw: {caught}");
+    }
+
+    [TestMethod]
+    public void ReviewRegressions_PluginDropdown_AttenuationRemap_StatePropWireIds_TreeFilter_And_MusicPlaylist()
+    {
+        // 1. Tree filtering when FxShareSet precedes a same-ID AuxiliaryBus in bank.HIRC.Items
+        const uint sharedId = 0x55551234u;
+        var treeBank = WwiseBankFactory.CreateEmptyBank("TreeOrderTest");
+        var fxFirst = WwiseBankFactory.CreateItem(HircType.FxShareSet, sharedId);
+        var auxSecond = WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, sharedId);
+        treeBank.HIRC.Items.AddRange([fxFirst, auxSecond]);
+
+        var names = new WwiseNameResolver();
+        var busFiltered = WwiseGraphAndTreeBuilder.BuildHierarchyTree(treeBank, names, typeCategoryFilter: "Buses");
+        Assert.AreEqual(1, busFiltered.Count, "Filtering by Buses must keep AuxiliaryBus even when same-ID FxShareSet appears earlier.");
+        Assert.AreEqual(new WwiseHircKey(sharedId, WwiseHircNamespace.Bus), busFiltered[0].Children[0].HircKey);
+
+        var shareFiltered = WwiseGraphAndTreeBuilder.BuildHierarchyTree(treeBank, names, typeCategoryFilter: "ShareSets");
+        Assert.IsFalse(shareFiltered.Any(c => c.Header.StartsWith("Master-Mixer")),
+            "Filtering by ShareSets must not include AuxiliaryBus.");
+
+        // 2. MusicRandomSequence playlist pre-order tree maintenance on removal
+        var playlist = new System.Collections.Generic.List<MusicRanSeqPlaylistItem>
+        {
+            new() { SegmentId = 0, PlaylistItemId = 1, NumChildren = 2 },   // 0: Root
+            new() { SegmentId = 0, PlaylistItemId = 2, NumChildren = 2 },   // 1: SubGroup
+            new() { SegmentId = 10, PlaylistItemId = 3, NumChildren = 0 },  // 2: Leaf1
+            new() { SegmentId = 20, PlaylistItemId = 4, NumChildren = 0 },  // 3: Leaf2
+            new() { SegmentId = 30, PlaylistItemId = 5, NumChildren = 0 }   // 4: Leaf3
+        };
+        WwiseInspectorBuilder.RemoveMusicPlaylistEntryMaintainingTree(playlist, 2); // remove Leaf1
+        Assert.AreEqual(4, playlist.Count);
+        Assert.AreEqual(2u, playlist[0].NumChildren);
+        Assert.AreEqual(1u, playlist[1].NumChildren);
+
+        WwiseInspectorBuilder.RemoveMusicPlaylistEntryMaintainingTree(playlist, 1); // remove SubGroup (promotes Leaf2)
+        Assert.AreEqual(3, playlist.Count);
+        Assert.AreEqual(2u, playlist[0].NumChildren);
+        Assert.AreEqual(20u, playlist[1].SegmentId);
+
+        // 3. STA UI tests: Plugin dropdown switches params cleanly, Attenuation curve delete remaps CurveMap, StateProp writes wire IDs
+        Exception caught = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var bank = WwiseBankFactory.CreateEmptyBank("UiRegressionTest");
+                var fxItem = WwiseBankFactory.CreateItem(HircType.FxShareSet, 2001);
+                var fx = (FxShareSet)fxItem.Item;
+                fx.Plugin.PluginId = 0x00690003; // Wwise Parametric EQ
+                fx.PluginParameters.PluginParams = PluginParamRegistry.CreateDefault(0x00690003)!;
+                fx.PluginParameters.ParamSize = 56;
+
+                var attItem = WwiseBankFactory.CreateItem(HircType.Attenuation, 2002);
+                var att = (Attenuation)attItem.Item;
+                att.Curves.Clear();
+                att.Curves.Add(new ME3Tweaks.Wwiser.Model.RTPC.RtpcConversionTable
+                {
+                    Graph = [new ME3Tweaks.Wwiser.Model.RTPC.RtpcGraphItem { From = 0, To = 0 }]
+                });
+                att.Curves.Add(new ME3Tweaks.Wwiser.Model.RTPC.RtpcConversionTable
+                {
+                    Graph = [new ME3Tweaks.Wwiser.Model.RTPC.RtpcGraphItem { From = 0, To = -10 }]
+                });
+                att.CurveToUse.CurveMap = [0, -1, -1, 1, -1, -1, -1];
+
+                var busItem = WwiseBankFactory.CreateItem(HircType.Bus, 2003);
+                bank.HIRC.Items.AddRange([fxItem, attItem, busItem]);
+
+                var host = new FakeVisualContentsHost(bank, executeAndRoundTripEdits: true);
+
+                // 3a. Plugin dropdown switches Parametric EQ -> Compressor -> McDSP FutzBox with matching PluginParams
+                var fxUi = WwiseInspectorBuilder.BuildInspector(host, fxItem);
+                var pluginCombo = FindDescendants<System.Windows.Controls.ComboBox>(fxUi)
+                    .FirstOrDefault(cb => cb.Items.Cast<object>().Any(o => o?.ToString() == "Wwise Compressor"));
+                Assert.IsNotNull(pluginCombo, "FX inspector must expose a Plugin dropdown instead of a numeric PluginId box.");
+
+                var compChoice = pluginCombo.Items.Cast<object>().First(o => o.ToString() == "Wwise Compressor");
+                pluginCombo.SelectedItem = compChoice;
+                Assert.AreEqual(0x006C0003u, fx.Plugin.PluginId);
+                Assert.IsInstanceOfType(fx.PluginParameters.PluginParams, typeof(CompressorPluginParams));
+                Assert.AreEqual(22u, fx.PluginParameters.ParamSize);
+
+                fxUi = WwiseInspectorBuilder.BuildInspector(host, fxItem);
+                pluginCombo = FindDescendants<System.Windows.Controls.ComboBox>(fxUi)
+                    .First(cb => cb.Items.Cast<object>().Any(o => o?.ToString() == "McDSP FutzBox"));
+                pluginCombo.SelectedItem = pluginCombo.Items.Cast<object>().First(o => o.ToString() == "McDSP FutzBox");
+                Assert.AreEqual(0x006E1003u, fx.Plugin.PluginId);
+                Assert.IsInstanceOfType(fx.PluginParameters.PluginParams, typeof(EmptyPluginParams));
+                Assert.AreEqual(0u, fx.PluginParameters.ParamSize);
+
+                // 3b. Deleting Attenuation curve #0 remaps CurveMap [0,-1,-1,1,...] -> [-1,-1,-1,0,...]
+                var attUi = WwiseInspectorBuilder.BuildInspector(host, attItem);
+                var removeCurveBtn = FindDescendants<System.Windows.Controls.Button>(attUi)
+                    .FirstOrDefault(b => b.Content?.ToString() == "✕");
+                Assert.IsNotNull(removeCurveBtn);
+                removeCurveBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.AreEqual(1, att.Curves.Count);
+                Assert.AreEqual((sbyte)-1, att.CurveToUse.CurveMap[0]);
+                Assert.AreEqual((sbyte)0, att.CurveToUse.CurveMap[3]);
+
+                // 3c. Bus StateProp picker writes Wwise v134 AkRtpcParameterID wire ID (MakeUpGain = 7, OutputBusVolume = 43)
+                var busUi = WwiseInspectorBuilder.BuildInspector(host, busItem);
+                var statePropCombo = FindDescendants<System.Windows.Controls.ComboBox>(busUi)
+                    .FirstOrDefault(cb => cb.Items.Cast<object>().Contains(ParameterId.RtpcParameterId.MakeUpGain));
+                Assert.IsNotNull(statePropCombo);
+                var addSpBtn = FindDescendants<System.Windows.Controls.Button>(busUi)
+                    .First(b => b.Content?.ToString() == "+ State Prop");
+
+                statePropCombo.SelectedItem = ParameterId.RtpcParameterId.MakeUpGain;
+                addSpBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                statePropCombo.SelectedItem = ParameterId.RtpcParameterId.OutputBusVolume;
+                addSpBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                var bus = (Bus)busItem.Item;
+                Assert.AreEqual(2, bus.StateChunk.PropertyInfo.Count);
+                Assert.AreEqual(7u, bus.StateChunk.PropertyInfo[0].PropertyId.Value, "MakeUpGain must serialize as wire ID 7, not PropId 35.");
+                Assert.AreEqual(43u, bus.StateChunk.PropertyInfo[1].PropertyId.Value, "OutputBusVolume must serialize as wire ID 43, not PropId 24.");
+            }
+            catch (Exception ex)
+            {
+                caught = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (caught != null) Assert.Fail($"STA ReviewRegressions test threw: {caught}");
+    }
+
     private static System.Collections.Generic.IEnumerable<T> FindDescendants<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
     {
         foreach (object child in System.Windows.LogicalTreeHelper.GetChildren(root))
@@ -747,6 +1236,7 @@ public class WwiseBankEditorTests
 
     private sealed class FakeVisualContentsHost : System.Windows.FrameworkElement, IWwiseContentsHost
     {
+        private readonly bool executeAndRoundTripEdits;
         public ME3Tweaks.Wwiser.WwiseBank DraftBank { get; }
         public IMEPackage Package => null;
         public ExportEntry BankExport => null;
@@ -758,14 +1248,24 @@ public class WwiseBankEditorTests
         public System.Collections.Generic.IReadOnlyDictionary<uint, ExportEntry> PackageStreamExports { get; } = new System.Collections.Generic.Dictionary<uint, ExportEntry>();
         public System.Collections.Generic.IReadOnlyDictionary<uint, System.Collections.Generic.List<ExportEntry>> PackageEventExports { get; } = new System.Collections.Generic.Dictionary<uint, System.Collections.Generic.List<ExportEntry>>();
 
-        public FakeVisualContentsHost(ME3Tweaks.Wwiser.WwiseBank bank)
+        public FakeVisualContentsHost(ME3Tweaks.Wwiser.WwiseBank bank, bool executeAndRoundTripEdits = false)
         {
+            this.executeAndRoundTripEdits = executeAndRoundTripEdits;
             DraftBank = bank;
             BusRouting = WwiseBusRouting.FromBank(bank);
             GraphIndex = WwiseBankGraphIndex.Build(bank);
         }
 
-        public bool CommitEdit(string description, System.Action<ME3Tweaks.Wwiser.WwiseBank> edit) => true;
+        public bool CommitEdit(string description, System.Action<ME3Tweaks.Wwiser.WwiseBank> edit)
+        {
+            if (executeAndRoundTripEdits)
+            {
+                edit(DraftBank);
+                using var ms = new MemoryStream();
+                WwiseBankParser.Serialize(DraftBank, ms);
+            }
+            return true;
+        }
         public void SelectHircById(uint id) { }
         public void OpenExternalHirc(ExportEntry bankExport, uint hircId) { }
         public void PlayMediaSource(uint sourceId, string label) { }

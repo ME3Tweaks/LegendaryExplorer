@@ -21,23 +21,26 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             public List<uint> Children = new();
         }
 
-        public static readonly WwiseBusRouting Empty = new(new Dictionary<uint, NodeInfo>());
+        public static readonly WwiseBusRouting Empty = new(new Dictionary<WwiseHircKey, NodeInfo>());
 
-        public IReadOnlyDictionary<uint, NodeInfo> Nodes { get; }
+        public IReadOnlyDictionary<WwiseHircKey, NodeInfo> Nodes { get; }
 
-        private WwiseBusRouting(Dictionary<uint, NodeInfo> nodes) => Nodes = nodes;
+        private WwiseBusRouting(Dictionary<WwiseHircKey, NodeInfo> nodes) => Nodes = nodes;
 
         public static WwiseBusRouting FromBank(WwiseBank bank)
         {
             if (bank?.HIRC == null) return Empty;
 
-            var nodes = new Dictionary<uint, NodeInfo>();
+            var nodes = new Dictionary<WwiseHircKey, NodeInfo>();
             foreach (HircItemContainer item in bank.HIRC.Items)
             {
-                if (item.Item is not IAkIdentifiable identifiable)
+                // Only AudioNodes (IHasNode) and Buses participate in bus routing; key by WwiseHircKey
+                // so a Bus and an AudioNode (or FxShareSet) sharing an ID never overwrite each other.
+                if (item.Item is not (IHasNode or Bus))
                     continue;
 
-                var info = new NodeInfo { ID = identifiable.Id };
+                var key = WwiseBankOperations.GetHircKey(item);
+                var info = new NodeInfo { ID = item.Item.Id };
 
                 if (item.Item is IHasNode hasNode)
                 {
@@ -53,24 +56,29 @@ namespace LegendaryExplorer.Tools.WwiseEditor
                 if (children != null)
                     info.Children.AddRange(children);
 
-                nodes[info.ID] = info;
+                nodes[key] = info;
             }
 
             return new WwiseBusRouting(nodes);
         }
 
-        public (uint busId, bool isOwnOverride) ResolveBus(uint nodeId)
+        public (uint busId, bool isOwnOverride) ResolveBus(uint nodeId, WwiseHircNamespace ns = WwiseHircNamespace.AudioNode) =>
+            ResolveBus(new WwiseHircKey(nodeId, ns));
+
+        public (uint busId, bool isOwnOverride) ResolveBus(WwiseHircKey key)
         {
-            var visited = new HashSet<uint>();
-            uint currentId = nodeId;
+            var visited = new HashSet<WwiseHircKey>();
+            var currentKey = key;
             bool isOwn = true;
-            while (Nodes.TryGetValue(currentId, out NodeInfo node) && visited.Add(currentId))
+            while (Nodes.TryGetValue(currentKey, out NodeInfo node) && visited.Add(currentKey))
             {
                 if (node.OverrideBusId != 0)
                     return (node.OverrideBusId, isOwn);
 
                 isOwn = false;
-                currentId = node.DirectParentId;
+                if (currentKey.Namespace == WwiseHircNamespace.Bus || node.DirectParentId == 0)
+                    break;
+                currentKey = new WwiseHircKey(node.DirectParentId, WwiseHircNamespace.AudioNode);
             }
 
             return (0, false);

@@ -219,6 +219,8 @@ public sealed class WwiseBankEditorState
         bool changed = !afterStructure.AsSpan().SequenceEqual(beforeStructure) || !SameMedia(beforeMedia, Draft.EmbeddedFiles);
         if (!changed && packageChange == null)
         {
+            // Restore Draft so mutations to fields excluded by SerializeWhen cannot leave unrecorded in-memory drift.
+            Draft = Restore(beforeStructure, beforeMedia);
             currentStructureBytes = beforeStructure;
             return false;
         }

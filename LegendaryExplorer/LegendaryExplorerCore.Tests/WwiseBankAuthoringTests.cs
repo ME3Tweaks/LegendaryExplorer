@@ -759,6 +759,134 @@ public class WwiseBankAuthoringTests
             "Sound Source Plugin SourceId must be remapped to the new FxCustom HIRC ID.");
     }
 
+    [TestMethod]
+    public void CrossNamespaceSharedId_AuxiliaryBusAndFxShareSet_ValidatesCleanlyAndDisambiguatesOperations()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Init");
+        const uint masterBusId = 100;
+        const uint sharedId = 120926382;
+
+        var masterBus = WwiseBankFactory.CreateItem(HircType.Bus, masterBusId);
+        var auxBus = WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, sharedId);
+        ((Bus)auxBus.Item).OverrideBusId = masterBusId;
+        ((Bus)auxBus.Item).FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk
+        {
+            FxIndex = 0,
+            Id = sharedId,
+            IsShareSet = true
+        });
+        var fxShareSet = WwiseBankFactory.CreateItem(HircType.FxShareSet, sharedId);
+        bank.HIRC.Items.AddRange([masterBus, auxBus, fxShareSet]);
+
+        var busKey = new WwiseHircKey(sharedId, WwiseHircNamespace.Bus);
+        var fxKey = new WwiseHircKey(sharedId, WwiseHircNamespace.FxShareSet);
+
+        // Distinct Wwise namespaces sharing a 32-bit FNV-1 ID (as in LE3 Init.bnk) must validate with zero errors.
+        var issues = WwiseBankOperations.Validate(bank, runSerializationCheck: false);
+        Assert.AreEqual(0, issues.Count(i => i.Severity == WwiseValidationSeverity.Error),
+            string.Join("; ", issues.Select(i => i.Message)));
+
+        Assert.AreSame(auxBus, WwiseBankOperations.FindItem(bank, busKey));
+        Assert.AreSame(fxShareSet, WwiseBankOperations.FindItem(bank, fxKey));
+
+        // Duplicate ID within the SAME namespace (Bus + AuxiliaryBus) must still report an error.
+        var dupBus = WwiseBankFactory.CreateItem(HircType.Bus, sharedId);
+        bank.HIRC.Items.Add(dupBus);
+        var dupIssues = WwiseBankOperations.Validate(bank, runSerializationCheck: false);
+        Assert.IsTrue(dupIssues.Any(i => i.Severity == WwiseValidationSeverity.Error && i.ObjectKey == busKey),
+            "Same-namespace duplicate ID must still be flagged as a validation error.");
+        bank.HIRC.Items.Remove(dupBus);
+
+        // Deleting only the FxShareSet key must leave the AuxiliaryBus intact and clean up its FX slot.
+        int removed = WwiseBankOperations.DeleteItems(bank, [fxKey]);
+        Assert.AreEqual(1, removed);
+        Assert.IsNotNull(WwiseBankOperations.FindItem(bank, busKey), "AuxiliaryBus should survive deletion of same-ID FxShareSet.");
+        Assert.IsNull(WwiseBankOperations.FindItem(bank, fxKey));
+        Assert.AreEqual(0, ((Bus)auxBus.Item).FxParams.FxChunks.Count, "Dangling FX slot referencing deleted FxShareSet should be cleaned up.");
+    }
+
+    [TestMethod]
+    public void PluginParamRegistry_ThroughBankSerialization_RoundTripsTypedAndThirdPartyPlugins()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Wwise_PluginTest");
+        var eqItem = WwiseBankFactory.CreateItem(HircType.FxShareSet, 7001);
+        var eqFx = (FxShareSet)eqItem.Item;
+        eqFx.Plugin.PluginId = 0x00690003; // Wwise Parametric EQ
+        eqFx.PluginParameters.PluginParams = new ME3Tweaks.Wwiser.Model.Plugins.ParametricEqPluginParams
+        {
+            OutputLevel = 4.5f,
+            ProcessLfe = false
+        };
+
+        var futzItem = WwiseBankFactory.CreateItem(HircType.FxShareSet, 7002);
+        var futzFx = (FxShareSet)futzItem.Item;
+        futzFx.Plugin.PluginId = 0x006E1003; // McDSP FutzBox
+        byte[] rawFutz = new byte[139];
+        rawFutz[0] = 0x42;
+        futzFx.PluginParameters.PluginParams = new ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams { Data = rawFutz };
+
+        bank.HIRC.Items.AddRange([eqItem, futzItem]);
+
+        byte[] bytes = Serialize(bank);
+        var rt = Deserialize(bytes);
+        CollectionAssert.AreEqual(bytes, Serialize(rt));
+
+        var rtEq = (FxShareSet)WwiseBankOperations.FindItem(rt, 7001, WwiseHircNamespace.FxShareSet).Item;
+        Assert.IsInstanceOfType(rtEq.PluginParameters.PluginParams, typeof(ME3Tweaks.Wwiser.Model.Plugins.ParametricEqPluginParams));
+        var typedEq = (ME3Tweaks.Wwiser.Model.Plugins.ParametricEqPluginParams)rtEq.PluginParameters.PluginParams;
+        Assert.AreEqual(4.5f, typedEq.OutputLevel, 1e-5f);
+        Assert.IsFalse(typedEq.ProcessLfe);
+        Assert.AreEqual("Wwise Parametric EQ", WwiseBankOperations.GetKnownPluginName(rtEq.Plugin));
+
+        var rtFutz = (FxShareSet)WwiseBankOperations.FindItem(rt, 7002, WwiseHircNamespace.FxShareSet).Item;
+        Assert.IsInstanceOfType(rtFutz.PluginParameters.PluginParams, typeof(ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams));
+        CollectionAssert.AreEqual(rawFutz, ((ME3Tweaks.Wwiser.Model.Plugins.EmptyPluginParams)rtFutz.PluginParameters.PluginParams).Data);
+        Assert.AreEqual("McDSP FutzBox", WwiseBankOperations.GetKnownPluginName(rtFutz.Plugin));
+    }
+
+    [TestMethod]
+    public void DeleteItems_CleansAuxParamsSetFxExceptParamsAndAttenuationRefs()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Wwise_DeleteCleanupTest");
+        var auxBus = WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, 8001);
+        var att = WwiseBankFactory.CreateItem(HircType.Attenuation, 8002);
+        var fx = WwiseBankFactory.CreateItem(HircType.FxShareSet, 8003);
+
+        var snd = WwiseBankFactory.CreateSound(8010, 8003, StreamType.StreamTypeInner.DataBnk, 0);
+        var sndItem = (ME3Tweaks.Wwiser.Model.Hierarchy.Sound)snd.Item;
+        sndItem.BankSourceData.Plugin.PluginId = 0x00650002; // Source plugin
+        sndItem.NodeBaseParameters.AuxParams.HasAux = true;
+        sndItem.NodeBaseParameters.AuxParams.AuxId[0] = 8001;
+        sndItem.NodeBaseParameters.PositioningChunk.AttenuationId = 8002;
+        sndItem.NodeBaseParameters.InitialParams62.AddParameter(
+            ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(8002));
+        sndItem.NodeBaseParameters.InitialParams62.AddParameter(
+            ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttachedPluginFXID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(8003));
+
+        var act = WwiseBankFactory.CreateAction(8020, ActionTypeValue.SetFX1, 8010);
+        var setFx = (ME3Tweaks.Wwiser.Model.Action.SetFX)((ME3Tweaks.Wwiser.Model.Hierarchy.Action)act.Item).ActionParams;
+        setFx.FXId = 8003;
+        setFx.IsShared = true;
+        setFx.ExceptParams.Exceptions.Add(new ME3Tweaks.Wwiser.Model.Action.ElementException { Id = 8001, IsBus = true });
+
+        bank.HIRC.Items.AddRange([auxBus, att, fx, snd, act]);
+
+        int removed = WwiseBankOperations.DeleteItems(bank, [
+            new WwiseHircKey(8001, WwiseHircNamespace.Bus),
+            new WwiseHircKey(8002, WwiseHircNamespace.Attenuation),
+            new WwiseHircKey(8003, WwiseHircNamespace.FxShareSet)
+        ]);
+        Assert.AreEqual(3, removed);
+        Assert.AreEqual(0u, sndItem.NodeBaseParameters.AuxParams.AuxId[0]);
+        Assert.AreEqual(0u, sndItem.NodeBaseParameters.PositioningChunk.AttenuationId);
+        Assert.AreEqual(0, sndItem.NodeBaseParameters.InitialParams62.ParameterIds.Count);
+        Assert.AreEqual(0u, sndItem.BankSourceData.MediaInformation.SourceId);
+        Assert.AreEqual(0u, setFx.FXId);
+        Assert.AreEqual(0, setFx.ExceptParams.Exceptions.Count);
+    }
+
     private static byte[] Serialize(WwiserBank bank)
     {
         using var ms = new MemoryStream();
