@@ -745,6 +745,23 @@ public partial class MeshRenderContext : RenderContext
         Wireframe = wireframeBackup;
     }
 
+    /// <summary>
+    /// Draws the first <paramref name="indexCount"/> indices of <paramref name="mesh"/> as lines, two indices each, as its wireframe is drawn: for an outline
+    /// without the edges across its faces
+    /// </summary>
+    internal void RenderMeshAsLines(Mesh<WorldVertex> mesh, int indexCount)
+    {
+        if (mesh.Vertices.Count is 0 || indexCount < 2) return;
+        bool wireframeBackup = Wireframe;
+        Wireframe = true;
+        DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(mesh.VertexBuffer, WorldVertex.Stride, 0));
+        ImmediateContext.InputAssembler.SetIndexBuffer(mesh.IndexBuffer, Format.R32_UInt, 0);
+        ImmediateContext.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+        ImmediateContext.DrawIndexed(indexCount, 0, 0);
+        Wireframe = wireframeBackup;
+    }
+
     public void RenderMeshAsWireframe(Mesh<LEVertex> mesh)
     {
         bool wireframeBackup = Wireframe;

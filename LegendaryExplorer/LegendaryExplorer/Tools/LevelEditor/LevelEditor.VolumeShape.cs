@@ -4,7 +4,7 @@ using LegendaryExplorer.SharedUI;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
-/// <summary>Reshaping the selected volume: its hulls' points are edited in the viewport (<see cref="VolumeShapeGizmo"/>), each edit an undo step</summary>
+/// <summary>Reshaping the selected volume: its pieces' points are edited in the viewport (<see cref="VolumeShapeGizmo"/>), each edit an undo step</summary>
 public partial class LevelEditor
 {
     private VolumeShapeGizmo VolumeGizmo => RenderContext.VolumeGizmo;
@@ -70,17 +70,20 @@ public partial class LevelEditor
 
     public bool HasVolumePointSelection => VolumeGizmo.Selected.Count > 0;
 
+    /// <summary>Whether two points are selected, which Split face joins</summary>
+    public bool HasTwoVolumePointsSelected => VolumeGizmo.Selected.Count == 2;
+
     public string VolumeShapeStatus
     {
         get
         {
             if (VolumeGizmo.Attach is not { Shape: { } shape } volume)
                 return VolumeShapeRefusal is { } refusal ? $"Can't reshape: {refusal}"
-                    : "Edit Shape to move, add and delete the points of its hulls, the convex pieces the game collides and touches with.";
-            int pieces = shape.Hulls.Count;
-            string piece = pieces > 1 ? $"Piece {VolumeGizmo.ActiveHull + 1} of {pieces}. " : "";
+                    : "Edit Shape to move, add and delete its points, and extrude its faces.";
+            int pieces = shape.Pieces.Count;
+            string piece = pieces > 1 ? $"Piece {VolumeGizmo.ActivePiece + 1} of {pieces}. " : "";
             string points = VolumeGizmo.Selected.Count switch { 0 => "No points selected", 1 => "1 point selected", int n => $"{n} points selected" };
-            string pending = volume.IsShapeDirty ? " Committing writes its hulls and rebuilds its collision." : "";
+            string pending = volume.IsShapeDirty ? " Committing splits it into convex hulls, which the game collides and touches with, and rebuilds its collision." : "";
             return $"{piece}{points}.{pending}";
         }
     }
@@ -95,6 +98,7 @@ public partial class LevelEditor
     {
         OnPropertyChanged(nameof(IsEditingVolumeShape));
         OnPropertyChanged(nameof(HasVolumePointSelection));
+        OnPropertyChanged(nameof(HasTwoVolumePointsSelected));
         OnPropertyChanged(nameof(VolumeShapeStatus));
     }
 
@@ -150,17 +154,24 @@ public partial class LevelEditor
 
     internal void DeleteVolumePoints_Click(object sender, RoutedEventArgs e) => DeleteVolumePoints();
 
-    internal void SelectVolumePiece_Click(object sender, RoutedEventArgs e) => VolumeGizmo.SelectActiveHull();
+    internal void SelectVolumePiece_Click(object sender, RoutedEventArgs e) => VolumeGizmo.SelectActivePiece();
 
     internal void DuplicateVolumePiece_Click(object sender, RoutedEventArgs e)
     {
-        if (VolumeGizmo.WithActiveHullCopied() is not { } shape) RefuseVolumeShape("This piece is flat, so there's nothing to copy.");
-        else if (ApplyVolumeShape(shape, "Copy volume piece")) VolumeGizmo.SelectLastHull();
+        if (VolumeGizmo.WithActivePieceCopied() is not { } shape) RefuseVolumeShape("There's no piece to copy.");
+        else if (ApplyVolumeShape(shape, "Copy volume piece")) VolumeGizmo.SelectLastPiece();
+    }
+
+    internal void SplitVolumeFace_Click(object sender, RoutedEventArgs e)
+    {
+        var (shape, refusal, piece, map) = VolumeGizmo.WithFaceSplit();
+        if (refusal is not null) RefuseVolumeShape(refusal);
+        else if (ApplyVolumeShape(shape, "Split volume face")) VolumeGizmo.RenumberSelection(piece, map);
     }
 
     internal void DeleteVolumePiece_Click(object sender, RoutedEventArgs e)
     {
-        var (shape, refusal) = VolumeGizmo.WithoutActiveHull();
+        var (shape, refusal) = VolumeGizmo.WithoutActivePiece();
         if (refusal is not null) RefuseVolumeShape(refusal);
         else if (ApplyVolumeShape(shape, "Delete volume piece")) VolumeGizmo.ClearSelection();
     }

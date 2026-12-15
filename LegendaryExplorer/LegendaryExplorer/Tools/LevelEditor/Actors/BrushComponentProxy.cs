@@ -25,9 +25,11 @@ public class BrushComponentProxy : PrimitiveComponentProxy
     /// <summary>After a commit: its shape is the committed one</summary>
     internal void MarkShapeClean() => cleanShape = Shape;
 
-    //its hulls' triangles: drawn in wireframe, and see-through when volumes are solid (one vertex per corner of each triangle, for its face's normal)
+    //its pieces' edges between faces, drawn as lines (pairs of indices, packed three to a Triangle), and their faces, see-through when volumes are solid
+    //(one vertex per corner of each triangle, for its face's normal)
     private Mesh<WorldVertex> wire, faces;
-    // The bounds of its hulls' vertices, in its own space, as the drawn mesh's are; null if it has none
+    private int wireIndexCount;
+    // The bounds of its pieces' points, in its own space, as the drawn mesh's are; null if it has none
     private BoxSphereBounds? hullBounds;
     //the color its meshes were made in, and the settings' colors it was found from (VolumeColors.Generation)
     private System.Windows.Media.Color color;
@@ -41,14 +43,14 @@ public class BrushComponentProxy : PrimitiveComponentProxy
         cleanShape = Shape;
     }
 
-    /// <summary>Draws it with <paramref name="shape"/>'s hulls</summary>
+    /// <summary>Draws it with <paramref name="shape"/>'s pieces</summary>
     public void SetShape(VolumeShape shape)
     {
         Shape = shape;
         var box = new Box();
-        foreach (var hull in shape.Hulls)
+        foreach (var piece in shape.Pieces)
         {
-            foreach (Vector3 vertex in hull.Points) box.Add(vertex);
+            foreach (Vector3 vertex in piece.Points) box.Add(vertex);
         }
         hullBounds = box.IsValid > 0 ? new BoxSphereBounds(box) : null;
         RebuildMeshes();
@@ -65,32 +67,38 @@ public class BrushComponentProxy : PrimitiveComponentProxy
         colorGeneration = VolumeColors.Generation;
         Vector4 wireColor = VolumeColors.ToVector(color), faceColor = VolumeColors.ToVector(color, FaceOpacity);
         var wireVertices = new List<WorldVertex>();
-        var wireTriangles = new List<Triangle>();
+        var wireIndices = new List<uint>();
         var faceVertices = new List<WorldVertex>();
         var faceTriangles = new List<Triangle>();
-        foreach (var hull in Shape.Hulls)
+        foreach (var piece in Shape.Pieces)
         {
             uint first = (uint)wireVertices.Count;
-            foreach (Vector3 point in hull.Points) wireVertices.Add(new WorldVertex(point, Vector4.Zero, Vector2.Zero) { Color = wireColor });
-            Vector3 center = hull.Center;
-            var triangles = hull.Triangles;
+            foreach (Vector3 point in piece.Points) wireVertices.Add(new WorldVertex(point, Vector4.Zero, Vector2.Zero) { Color = wireColor });
+            foreach (var (a, b) in piece.Edges())
+            {
+                wireIndices.Add(first + (uint)a);
+                wireIndices.Add(first + (uint)b);
+            }
+            var triangles = piece.Triangles;
             for (int i = 0; i + 2 < triangles.Count; i += 3)
             {
-                wireTriangles.Add(new Triangle(first + (uint)triangles[i], first + (uint)triangles[i + 1], first + (uint)triangles[i + 2]));
-                Vector3 a = hull.Points[triangles[i]], b = hull.Points[triangles[i + 1]], c = hull.Points[triangles[i + 2]];
-                Vector3 normal = Vector3.Cross(c - a, b - a);
+                Vector3 a = piece.Points[triangles[i]], b = piece.Points[triangles[i + 1]], c = piece.Points[triangles[i + 2]];
+                Vector3 normal = Vector3.Cross(b - a, c - a);
                 if (normal.LengthSquared() == 0) continue;
                 normal = Vector3.Normalize(normal);
-                //(outward, whatever a stored hull's winding)
-                if (Vector3.Dot(normal, a - center) < 0) normal = -normal;
                 uint start = (uint)faceVertices.Count;
                 foreach (Vector3 corner in (ReadOnlySpan<Vector3>)[a, b, c])
                     faceVertices.Add(new WorldVertex(corner, new Vector4(normal, 0), Vector2.Zero) { Color = faceColor });
                 faceTriangles.Add(new Triangle(start, start + 1, start + 2));
             }
         }
-        if (wireTriangles.Count == 0) return;
-        wire = new Mesh<WorldVertex>(RenderContext.Device, wireTriangles, wireVertices) { LocalToWorld = LocalToWorld };
+        if (wireIndices.Count == 0) return;
+        wireIndexCount = wireIndices.Count;
+        //(padded to whole Triangles; only wireIndexCount of them are drawn)
+        while (wireIndices.Count % 3 != 0) wireIndices.Add(wireIndices[^1]);
+        var packed = new List<Triangle>(wireIndices.Count / 3);
+        for (int i = 0; i < wireIndices.Count; i += 3) packed.Add(new Triangle(wireIndices[i], wireIndices[i + 1], wireIndices[i + 2]));
+        wire = new Mesh<WorldVertex>(RenderContext.Device, packed, wireVertices) { LocalToWorld = LocalToWorld };
         if (faceTriangles.Count > 0) faces = new Mesh<WorldVertex>(RenderContext.Device, faceTriangles, faceVertices) { LocalToWorld = LocalToWorld };
     }
 
@@ -105,7 +113,7 @@ public class BrushComponentProxy : PrimitiveComponentProxy
         colorGeneration = VolumeColors.Generation;
         if (wire is null) return;
         context.RenderFlags |= MeshRenderContext.ShaderFlags.VertexColored;
-        context.RenderMeshAsWireframe(wire);
+        context.RenderMeshAsLines(wire, wireIndexCount);
         if (faces is not null && context is LevelEditorRenderContext { SolidVolumes: true }) context.RenderVolumeFaces(faces);
         context.RenderFlags &= ~MeshRenderContext.ShaderFlags.VertexColored;
     }
@@ -116,7 +124,7 @@ public class BrushComponentProxy : PrimitiveComponentProxy
         UpdateSelfLocalToWorld();
     }
 
-    /// <summary>The bounds of the brush's convex elements (BrushAggGeom). Cooked brush models have no polygons</summary>
+    /// <summary>The bounds of its shape (its BrushAggGeom's hulls). Cooked brush models have no polygons</summary>
     public override BoxSphereBounds GetBounds() => hullBounds is { } bounds ? bounds.TransformBy(LocalToWorld) : base.GetBounds();
 
     private void UpdateSelfLocalToWorld()

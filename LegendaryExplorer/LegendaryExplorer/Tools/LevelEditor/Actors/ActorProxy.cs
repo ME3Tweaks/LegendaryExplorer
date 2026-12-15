@@ -745,6 +745,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         {
             if (!IsVolume) return "It isn't a volume.";
             if (ShapeComponent is not { } component) return "It has no BrushComponent of its own, so it has no shape to edit.";
+            if (component.Shape.Pieces.Count == 0) return "None of its hulls has any volume, so it has no shape to edit.";
             if (IsReadOnly) return "Its file is read-only.";
             if (PendingDeletion is not null) return "It's being deleted.";
             if (!Matrix4x4.Invert(component.LocalToWorld, out _)) return "It's scaled to nothing along an axis: give it a size first.";

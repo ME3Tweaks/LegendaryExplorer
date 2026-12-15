@@ -629,8 +629,10 @@ public partial class LevelEditorRenderContext : MeshRenderContext
                     if (SplineGizmo.IsDragging) return true;
                     break;
                 case VolumeHandleHitProxy volumeHandle when button is MouseButtons.Left && VolumeGizmo.Press(this, volumeHandle, x, y, modifiers):
-                    //(a Ctrl+click selects without dragging, and its release mustn't click the scene)
+                    //(a Ctrl+click selects without dragging, and its release mustn't click the scene; an Alt+drag extrudes a face, and Alt's release mustn't
+                    //open the window's menu)
                     if (!VolumeGizmo.IsDragging) swallowedReleases.Add(button);
+                    altReleaseOwed = modifiers.HasFlag(ModifierKeys.Alt);
                     return true;
             }
         }

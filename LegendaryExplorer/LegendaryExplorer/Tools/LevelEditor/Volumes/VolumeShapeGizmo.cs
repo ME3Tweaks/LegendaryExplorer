@@ -8,11 +8,11 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 
 public enum VolumeHandleKind
 {
-    /// <summary>A hull's point</summary>
+    /// <summary>A piece's point</summary>
     Vertex,
-    /// <summary>The middle of a hull's edge, which adds a point there</summary>
+    /// <summary>The middle of an edge between faces, which adds a point there</summary>
     Edge,
-    /// <summary>The middle of a hull's face, which adds a point there</summary>
+    /// <summary>The middle of a face, which adds a point there, or extrudes the face</summary>
     Face,
     /// <summary>An arrow moving the selected points along an axis</summary>
     Axis,
@@ -24,7 +24,7 @@ public enum VolumeHandleKind
 public sealed class VolumeHandleHitProxy : IHitProxy
 {
     public VolumeHandleKind Kind { get; internal set; }
-    public int Hull { get; internal set; }
+    public int Piece { get; internal set; }
     /// <summary>A vertex's point, an edge's first point, a face's index or an axis (0-2)</summary>
     public int A { get; internal set; }
     /// <summary>An edge's second point</summary>
@@ -46,25 +46,24 @@ public sealed class VolumeShapeAction(ActorProxy volume, VolumeShape before, Vol
 }
 
 /// <summary>
-/// Edits the shape of the volume being reshaped (<see cref="Attach"/>): its hulls' points are drawn over the scene, to be selected and dragged, and the
-/// middles of the active hull's edges and faces, which add a point there when dragged. A drag moves the selected points across the view, or along the
-/// arrow it grabbed. Points at the same place in several hulls are selected together, so hulls that meet stay joined. Each hull stays convex: a point
-/// dragged inside it is no longer one of its corners, and the commit drops it
+/// Edits the shape of the volume being reshaped (<see cref="Attach"/>): its pieces' points are drawn over the scene, to be selected and dragged, and the
+/// middles of the active piece's edges and faces, which add a point there when dragged, or with Alt extrude the face. A drag moves the selected points
+/// across the view, or along the arrow it grabbed. An edit that would make a piece cross or touch itself, or go flat, is left where it last was
 /// </summary>
 public class VolumeShapeGizmo : UIElement
 {
     /// <summary>The volume being reshaped (a committed one, a placed one, or a copy); null when none is</summary>
     public ActorProxy Attach { get; private set; }
 
-    private readonly HashSet<(int Hull, int Point)> selected = [];
-    public IReadOnlyCollection<(int Hull, int Point)> Selected => selected;
+    private readonly HashSet<(int Piece, int Point)> selected = [];
+    public IReadOnlyCollection<(int Piece, int Point)> Selected => selected;
 
-    /// <summary>The hull whose edges and faces can be added to, and that the piece commands act on: the one last clicked</summary>
-    public int ActiveHull { get; private set; }
+    /// <summary>The piece whose edges and faces can be added to, and that the piece commands act on: the one last clicked</summary>
+    public int ActivePiece { get; private set; }
 
     public VolumeHandleHitProxy Hovered;
 
-    /// <summary>Called when the selection, the active hull or the volume being reshaped changes</summary>
+    /// <summary>Called when the selection, the active piece or the volume being reshaped changes</summary>
     public event Action Changed;
 
     /// <summary>Called when a drag ends with the shape before and after it and what it did. Wired by LevelEditor to push undo actions</summary>
@@ -91,7 +90,7 @@ public class VolumeShapeGizmo : UIElement
         EndDrag(DragEndReason.Cancelled);
         Attach = volume;
         selected.Clear();
-        ActiveHull = 0;
+        ActivePiece = 0;
         Hovered = null;
         Changed?.Invoke();
     }
@@ -113,39 +112,25 @@ public class VolumeShapeGizmo : UIElement
         Changed?.Invoke();
     }
 
-    /// <summary>Selects every point of the active hull</summary>
-    public void SelectActiveHull()
+    /// <summary>Selects every point of the active piece</summary>
+    public void SelectActivePiece()
     {
-        if (Shape is not { } shape || ActiveHull >= shape.Hulls.Count) return;
+        if (Shape is not { } shape || ActivePiece >= shape.Pieces.Count) return;
         selected.Clear();
-        for (int i = 0; i < shape.Hulls[ActiveHull].Points.Count; i++) selected.Add((ActiveHull, i));
+        for (int i = 0; i < shape.Pieces[ActivePiece].Points.Count; i++) selected.Add((ActivePiece, i));
         Changed?.Invoke();
     }
 
     private VolumeShape Shape => Attach?.Shape;
 
-    /// <summary>Forgets points and hulls the shape no longer has (after an undo, or a delete)</summary>
+    /// <summary>Forgets points and pieces the shape no longer has (after an undo, or a delete)</summary>
     private void Prune()
     {
         if (Shape is not { } shape) return;
-        int removed = selected.RemoveWhere(p => p.Hull >= shape.Hulls.Count || p.Point >= shape.Hulls[p.Hull].Points.Count);
-        bool activeGone = ActiveHull >= shape.Hulls.Count;
-        if (activeGone) ActiveHull = 0;
+        int removed = selected.RemoveWhere(p => p.Piece >= shape.Pieces.Count || p.Point >= shape.Pieces[p.Piece].Points.Count);
+        bool activeGone = ActivePiece >= shape.Pieces.Count;
+        if (activeGone) ActivePiece = 0;
         if (removed > 0 || activeGone) Changed?.Invoke();
-    }
-
-    /// <summary>The points of every hull at the same place as the point at (<paramref name="hull"/>, <paramref name="point"/>), itself included</summary>
-    private static IEnumerable<(int Hull, int Point)> Coincident(VolumeShape shape, int hull, int point)
-    {
-        Vector3 at = shape.Hulls[hull].Points[point];
-        for (int h = 0; h < shape.Hulls.Count; h++)
-        {
-            var points = shape.Hulls[h].Points;
-            for (int i = 0; i < points.Count; i++)
-            {
-                if (h == hull && i == point || Vector3.DistanceSquared(points[i], at) < 0.01f) yield return (h, i);
-            }
-        }
     }
 
     #endregion
@@ -158,7 +143,7 @@ public class VolumeShapeGizmo : UIElement
         handlesUsed = 0;
     }
 
-    private int Handle(LevelEditorRenderContext context, VolumeHandleKind kind, int hull, int a, int b = 0)
+    private int Handle(LevelEditorRenderContext context, VolumeHandleKind kind, int piece, int a, int b = 0)
     {
         if (handlesUsed == handles.Count)
         {
@@ -168,14 +153,14 @@ public class VolumeShapeGizmo : UIElement
         }
         var handle = handles[handlesUsed++];
         handle.Kind = kind;
-        handle.Hull = hull;
+        handle.Piece = piece;
         handle.A = a;
         handle.B = b;
         return handle.HitID;
     }
 
-    private bool IsHovered(VolumeHandleKind kind, int hull, int a, int b = 0) =>
-        !IsDragging && Hovered is { } h && h.Kind == kind && h.Hull == hull && h.A == a && (kind is not VolumeHandleKind.Edge || h.B == b);
+    private bool IsHovered(VolumeHandleKind kind, int piece, int a, int b = 0) =>
+        !IsDragging && Hovered is { } h && h.Kind == kind && h.Piece == piece && h.A == a && (kind is not VolumeHandleKind.Edge || h.B == b);
 
     public override void Draw(LevelEditorRenderContext context)
     {
@@ -185,38 +170,38 @@ public class VolumeShapeGizmo : UIElement
         Matrix4x4 localToWorld = Attach.ShapeComponent.LocalToWorld;
         Vector3 World(Vector3 point) => Vector3.Transform(point, localToWorld);
         var primitives = context.UIPrimitives;
-        for (int h = 0; h < shape.Hulls.Count; h++)
+        for (int p = 0; p < shape.Pieces.Count; p++)
         {
-            var hull = shape.Hulls[h];
-            bool active = h == ActiveHull;
-            foreach (var (a, b) in hull.Edges()) primitives.AddLine(World(hull.Points[a]), World(hull.Points[b]), active ? ActiveEdgeColor : EdgeColor, BatchedPrimitives.NoHitId);
+            var piece = shape.Pieces[p];
+            bool active = p == ActivePiece;
+            foreach (var (a, b) in piece.Edges()) primitives.AddLine(World(piece.Points[a]), World(piece.Points[b]), active ? ActiveEdgeColor : EdgeColor, BatchedPrimitives.NoHitId);
             if (active && !IsDragging)
             {
-                foreach (var (a, b) in hull.Edges())
+                foreach (var (a, b) in piece.Edges())
                 {
-                    Vector3 middle = World((hull.Points[a] + hull.Points[b]) / 2);
-                    DrawBox(context, middle, IsHovered(VolumeHandleKind.Edge, h, a, b) ? PointSize : AddSize, AddColor, Handle(context, VolumeHandleKind.Edge, h, a, b));
+                    Vector3 middle = World((piece.Points[a] + piece.Points[b]) / 2);
+                    DrawBox(context, middle, IsHovered(VolumeHandleKind.Edge, p, a, b) ? PointSize : AddSize, AddColor, Handle(context, VolumeHandleKind.Edge, p, a, b));
                 }
-                for (int f = 0; f < hull.Faces.Count; f++)
+                for (int f = 0; f < piece.FaceCount; f++)
                 {
-                    Vector3 center = World(hull.FaceCenter(hull.Faces[f]));
-                    DrawBox(context, center, IsHovered(VolumeHandleKind.Face, h, f) ? PointSize : AddSize, AddColor, Handle(context, VolumeHandleKind.Face, h, f));
+                    Vector3 center = World(piece.FaceCenter(f));
+                    DrawBox(context, center, IsHovered(VolumeHandleKind.Face, p, f) ? PointSize : AddSize, AddColor, Handle(context, VolumeHandleKind.Face, p, f));
                 }
             }
         }
         //(points over the middles, so a point is what's grabbed where they meet)
-        for (int h = 0; h < shape.Hulls.Count; h++)
+        for (int p = 0; p < shape.Pieces.Count; p++)
         {
-            var hull = shape.Hulls[h];
-            for (int i = 0; i < hull.Points.Count; i++)
+            var piece = shape.Pieces[p];
+            for (int i = 0; i < piece.Points.Count; i++)
             {
-                bool isSelected = selected.Contains((h, i));
-                Vector4 color = isSelected ? SelectedColor : hull.IsCorner(i) ? CornerColor : InnerPointColor;
-                float size = isSelected || IsHovered(VolumeHandleKind.Vertex, h, i) ? SelectedPointSize : PointSize;
-                DrawBox(context, World(hull.Points[i]), size, color, Handle(context, VolumeHandleKind.Vertex, h, i));
+                bool isSelected = selected.Contains((p, i));
+                Vector4 color = isSelected ? SelectedColor : piece.IsCorner(i) ? CornerColor : InnerPointColor;
+                float size = isSelected || IsHovered(VolumeHandleKind.Vertex, p, i) ? SelectedPointSize : PointSize;
+                DrawBox(context, World(piece.Points[i]), size, color, Handle(context, VolumeHandleKind.Vertex, p, i));
             }
         }
-        if (SelectionCenter(shape) is { } centerLocal)
+        if (dragFace < 0 && SelectionCenter(shape) is { } centerLocal)
         {
             Vector3 center = World(centerLocal);
             float pixel = context.WorldUnitsPerPixel(center);
@@ -238,7 +223,7 @@ public class VolumeShapeGizmo : UIElement
     {
         if (selected.Count == 0) return null;
         Vector3 sum = Vector3.Zero;
-        foreach (var (h, i) in selected) sum += shape.Hulls[h].Points[i];
+        foreach (var (p, i) in selected) sum += shape.Pieces[p].Points[i];
         return sum / selected.Count;
     }
 
@@ -249,8 +234,9 @@ public class VolumeShapeGizmo : UIElement
         Matrix4x4 m = Attach.ShapeComponent.LocalToWorld;
         return [Direction(Vector3.TransformNormal(Vector3.UnitX, m), Vector3.UnitX), Direction(Vector3.TransformNormal(Vector3.UnitY, m), Vector3.UnitY),
             Direction(Vector3.TransformNormal(Vector3.UnitZ, m), Vector3.UnitZ)];
-        static Vector3 Direction(Vector3 v, Vector3 fallback) => v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) : fallback;
     }
+
+    private static Vector3 Direction(Vector3 v, Vector3 fallback) => v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) : fallback;
 
     /// <summary>A cube <paramref name="pixels"/> pixels across, over the scene</summary>
     private static void DrawBox(LevelEditorRenderContext context, Vector3 center, float pixels, Vector4 color, int hitId)
@@ -289,78 +275,103 @@ public class VolumeShapeGizmo : UIElement
     #region Dragging
 
     public bool IsDragging { get; private set; }
-    //what the drag started from: the shape (before any point it added), the dragged points' positions, and the volume's world-to-local transform
-    private VolumeShape dragStartShape;
-    private Dictionary<(int Hull, int Point), Vector3> dragStartPoints;
+    //what the drag started from: the shape before it (before any point it added), the shape it changes (with that point), the dragged points'
+    //positions, and the volume's world-to-local transform
+    private VolumeShape dragStartShape, dragBaseShape;
+    private Dictionary<(int Piece, int Point), Vector3> dragStartPoints;
     private Matrix4x4 dragWorldToLocal;
     private string dragDescription;
     //across the view: the plane through the grabbed point facing the viewer, and where on it it was grabbed
     private Vector3 dragGrab, dragPlaneNormal;
-    //along an arrow: which, and where along it the mouse ray first passed
+    //along an arrow, or a face's normal: which arrow (or -1), where along the line the mouse ray first passed
     private int dragAxis = -1;
     private Vector3 dragAxisOrigin, dragAxisDirection;
     private float dragStartAlong;
     private Vector3[] dragAxes;
+    //extruding: the face (or -1) and piece, and how far it moves in the volume's space for a unit in the world's
+    private int dragFace = -1, dragPiece;
+    private float dragLocalPerWorld;
 
     /// <summary>
     /// A press on one of its handles: selects what was pressed, and starts dragging the selection (Ctrl toggles a point's selection without dragging,
-    /// Shift adds it). Returns whether the press was its own
+    /// Shift adds it), or with Alt on a face's handle, extruding the face. Returns whether the press was its own
     /// </summary>
     public bool Press(LevelEditorRenderContext context, VolumeHandleHitProxy handle, int x, int y, ModifierKeys modifiers)
     {
         if (Attach is null || Attach.IsReadOnly || Shape is not { } shape) return false;
-        if (handle.Kind is not VolumeHandleKind.Axis && handle.Hull >= shape.Hulls.Count) return true;
+        if (handle.Kind is not VolumeHandleKind.Axis && handle.Piece >= shape.Pieces.Count) return true;
         (Vector3 rayOrigin, Vector3 rayDirection) = context.GetPixelRay(x, y);
         Matrix4x4 localToWorld = Attach.ShapeComponent.LocalToWorld;
         if (!Matrix4x4.Invert(localToWorld, out dragWorldToLocal)) return true;
         dragStartShape = shape;
         dragAxis = -1;
+        dragFace = -1;
         switch (handle.Kind)
         {
             case VolumeHandleKind.Vertex:
             {
-                if (handle.A >= shape.Hulls[handle.Hull].Points.Count) return true;
-                var group = Coincident(shape, handle.Hull, handle.A).ToList();
-                ActiveHull = handle.Hull;
+                if (handle.A >= shape.Pieces[handle.Piece].Points.Count) return true;
+                var point = (handle.Piece, handle.A);
+                ActivePiece = handle.Piece;
                 if (modifiers.HasFlag(ModifierKeys.Control))
                 {
-                    if (selected.Contains((handle.Hull, handle.A))) selected.ExceptWith(group);
-                    else selected.UnionWith(group);
+                    if (!selected.Remove(point)) selected.Add(point);
                     Changed?.Invoke();
                     return true;
                 }
-                //(a selected point drags the selection as it is: a copied piece's points, on the original's, drag without them)
-                if (!selected.Contains((handle.Hull, handle.A)))
+                //(a selected point drags the selection as it is)
+                if (!selected.Contains(point))
                 {
                     if (!modifiers.HasFlag(ModifierKeys.Shift)) selected.Clear();
-                    selected.UnionWith(group);
+                    selected.Add(point);
                 }
-                dragGrab = Vector3.Transform(shape.Hulls[handle.Hull].Points[handle.A], localToWorld);
+                dragGrab = Vector3.Transform(shape.Pieces[handle.Piece].Points[handle.A], localToWorld);
                 dragDescription = "Move volume points";
+                break;
+            }
+            case VolumeHandleKind.Face when modifiers.HasFlag(ModifierKeys.Alt):
+            {
+                var piece = shape.Pieces[handle.Piece];
+                if (handle.A >= piece.FaceCount) return true;
+                ActivePiece = dragPiece = handle.Piece;
+                dragFace = handle.A;
+                Vector3 normal = Vector3.TransformNormal(piece.FaceNormal(handle.A), localToWorld);
+                if (!(normal.LengthSquared() > 1e-12f)) return true;
+                dragLocalPerWorld = 1 / normal.Length();
+                dragAxisDirection = Vector3.Normalize(normal);
+                dragAxisOrigin = Vector3.Transform(piece.FaceCenter(handle.A), localToWorld);
+                if (SplineTangentDrag.AxisDistance(dragAxisOrigin, dragAxisDirection, rayOrigin, rayDirection) is not { } along)
+                {
+                    dragFace = -1;
+                    return true;
+                }
+                dragStartAlong = along;
+                dragDescription = "Extrude volume face";
                 break;
             }
             case VolumeHandleKind.Edge or VolumeHandleKind.Face:
             {
-                var hull = shape.Hulls[handle.Hull];
-                Vector3 added;
+                var piece = shape.Pieces[handle.Piece];
+                VolumePiece withPoint;
+                int added;
                 if (handle.Kind is VolumeHandleKind.Edge)
                 {
-                    if (handle.A >= hull.Points.Count || handle.B >= hull.Points.Count) return true;
-                    added = (hull.Points[handle.A] + hull.Points[handle.B]) / 2;
+                    if (handle.A >= piece.Points.Count || handle.B >= piece.Points.Count) return true;
+                    withPoint = piece.WithPointOnEdge(handle.A, handle.B, out added);
                 }
                 else
                 {
-                    if (handle.A >= hull.Faces.Count) return true;
-                    added = hull.FaceCenter(hull.Faces[handle.A]);
+                    if (handle.A >= piece.FaceCount) return true;
+                    withPoint = piece.WithPointOnFace(handle.A, out added);
                 }
-                //(on the hull, so it changes nothing until it's dragged out)
-                if (VolumeHull.Of(hull.Points.Append(added)) is not { } withPoint) return true;
-                Attach.RestoreShape(shape.With(handle.Hull, withPoint));
-                ActiveHull = handle.Hull;
-                //(the new point is added after the hull's others, so the selected points keep their numbers; Shift or Ctrl adds it to them)
+                if (withPoint is null) return true;
+                //(on the piece, so it changes nothing until it's dragged out)
+                Attach.RestoreShape(shape.With(handle.Piece, withPoint));
+                ActivePiece = handle.Piece;
+                //(the new point is added after the piece's others, so the selected points keep their numbers; Shift or Ctrl adds it to them)
                 if (!modifiers.HasFlag(ModifierKeys.Shift) && !modifiers.HasFlag(ModifierKeys.Control)) selected.Clear();
-                selected.Add((handle.Hull, hull.Points.Count));
-                dragGrab = Vector3.Transform(added, localToWorld);
+                selected.Add((handle.Piece, added));
+                dragGrab = Vector3.Transform(withPoint.Points[added], localToWorld);
                 dragDescription = "Add volume point";
                 break;
             }
@@ -381,15 +392,15 @@ public class VolumeShapeGizmo : UIElement
                 break;
             }
         }
-        if (dragAxis < 0)
+        if (dragAxis < 0 && dragFace < 0)
         {
             dragAxes = Axes(context);
             dragPlaneNormal = context.Camera.CameraForward;
             //where the press's ray meets the plane, so the point doesn't jump to the mouse
             if (RayPlane(rayOrigin, rayDirection, dragGrab, dragPlaneNormal) is { } grabbed) dragGrab = grabbed;
         }
-        var current = Attach.Shape;
-        dragStartPoints = selected.ToDictionary(p => p, p => current.Hulls[p.Hull].Points[p.Point]);
+        dragBaseShape = Attach.Shape;
+        dragStartPoints = selected.ToDictionary(p => p, p => dragBaseShape.Pieces[p.Piece].Points[p.Point]);
         IsDragging = true;
         Changed?.Invoke();
         return true;
@@ -407,6 +418,26 @@ public class VolumeShapeGizmo : UIElement
     {
         if (!IsDragging || Attach is null) return;
         (Vector3 rayOrigin, Vector3 rayDirection) = context.GetPixelRay(x, y);
+        var widget = context.TransformWidget;
+        bool snap = widget.TranslateSnapEnabled && widget.TranslateSnapValue > 0;
+        if (dragFace >= 0)
+        {
+            if (SplineTangentDrag.AxisDistance(dragAxisOrigin, dragAxisDirection, rayOrigin, rayDirection) is not { } along) return;
+            float distance = along - dragStartAlong;
+            if (snap) distance = MathF.Round(distance / widget.TranslateSnapValue) * widget.TranslateSnapValue;
+            //(not extruded at all, it's as it was; a move that would make it cross itself is left where it last was)
+            if (MathF.Abs(distance) < 1e-3f)
+            {
+                Attach.RestoreShape(dragBaseShape);
+                selected.Clear();
+                return;
+            }
+            if (dragBaseShape.Pieces[dragPiece].Extruded(dragFace, distance * dragLocalPerWorld, out int[] moved) is not { } extruded) return;
+            Attach.RestoreShape(dragBaseShape.With(dragPiece, extruded));
+            selected.Clear();
+            foreach (int point in moved) selected.Add((dragPiece, point));
+            return;
+        }
         Vector3 move;
         if (dragAxis >= 0)
         {
@@ -419,26 +450,21 @@ public class VolumeShapeGizmo : UIElement
             move = hit - dragGrab;
         }
         //snapped along the gizmo's axes, as the transform widget snaps a move
-        var widget = context.TransformWidget;
-        if (widget.TranslateSnapEnabled && widget.TranslateSnapValue > 0)
+        if (snap)
         {
             Vector3 snapped = Vector3.Zero;
             foreach (Vector3 axis in dragAxes) snapped += axis * MathF.Round(Vector3.Dot(move, axis) / widget.TranslateSnapValue) * widget.TranslateSnapValue;
             move = snapped;
         }
         Vector3 localMove = Vector3.TransformNormal(move, dragWorldToLocal);
-        //(only the dragged points have moved since the press, which may have added one)
-        var current = Attach.Shape;
-        var hulls = current.Hulls.ToList();
-        foreach (var group in dragStartPoints.GroupBy(p => p.Key.Hull))
+        var pieces = dragBaseShape.Pieces.ToList();
+        foreach (var group in dragStartPoints.GroupBy(p => p.Key.Piece))
         {
-            var points = current.Hulls[group.Key].Points.ToArray();
-            foreach (var (key, start) in group) points[key.Point] = start + localMove;
-            //(a move that would flatten a hull is left where it last was)
-            if (VolumeHull.Of(points) is not { } moved) return;
-            hulls[group.Key] = moved;
+            //(a move that would make a piece cross or touch itself, or go flat, is left where it last was)
+            if (pieces[group.Key].Moved(group.ToDictionary(p => p.Key.Point, p => p.Value + localMove)) is not { } moved) return;
+            pieces[group.Key] = moved;
         }
-        Attach.RestoreShape(new VolumeShape(hulls));
+        Attach.RestoreShape(new VolumeShape(pieces));
     }
 
     public void EndDrag(DragEndReason reason = DragEndReason.Completed)
@@ -446,13 +472,14 @@ public class VolumeShapeGizmo : UIElement
         if (!IsDragging) return;
         IsDragging = false;
         dragAxis = -1;
+        dragFace = -1;
         if (Attach is not null && !Attach.IsDisposed && Attach.Shape != dragStartShape)
         {
             //restored while still dragging, so the editor doesn't record it as an edit
             if (reason is DragEndReason.Cancelled) Attach.RestoreShape(dragStartShape);
             else OnEditComplete?.Invoke(Attach, dragStartShape, Attach.Shape, dragDescription);
         }
-        dragStartShape = null;
+        dragStartShape = dragBaseShape = null;
         dragStartPoints = null;
         Prune();
         Changed?.Invoke();
@@ -467,43 +494,57 @@ public class VolumeShapeGizmo : UIElement
     {
         if (Shape is not { } shape || selected.Count == 0) return (null, "Select the points to delete.");
         var result = shape;
-        foreach (var group in selected.GroupBy(p => p.Hull))
+        foreach (var group in selected.GroupBy(p => p.Piece))
         {
-            var hull = shape.Hulls[group.Key];
-            var removed = group.Select(p => p.Point).ToHashSet();
-            if (VolumeHull.Of(hull.Points.Where((_, i) => !removed.Contains(i))) is not { } remaining)
-                return (null, shape.Hulls.Count > 1
-                    ? $"Piece {group.Key + 1} would be left flat. Delete the piece instead."
-                    : "The volume would be left flat: a piece needs at least four corners that aren't on one plane.");
+            if (shape.Pieces[group.Key].Without(group.Select(p => p.Point)) is not { } remaining)
+                return (null, shape.Pieces.Count > 1
+                    ? $"Deleting those points would leave piece {group.Key + 1} crossing itself, or flat. Delete the piece instead."
+                    : "Deleting those points would leave the volume crossing itself, or flat.");
             result = result.With(group.Key, remaining);
         }
         return (result, null);
     }
 
-    /// <summary>
-    /// The shape with a copy of the active hull added, which is then the active hull, with all its points selected (to be dragged away). Null if the
-    /// active hull is flat (a stored one can be), which has nothing to copy
-    /// </summary>
-    public VolumeShape WithActiveHullCopied()
+    /// <summary>The shape with a copy of the active piece added, which is then the active piece, with all its points selected (to be dragged away)</summary>
+    public VolumeShape WithActivePieceCopied()
     {
-        if (Shape is not { } shape || ActiveHull >= shape.Hulls.Count || VolumeHull.Of(shape.Hulls[ActiveHull].Points) is not { } copy) return null;
-        return shape.With(shape.Hulls.Count, copy);
+        if (Shape is not { } shape || ActivePiece >= shape.Pieces.Count) return null;
+        return shape.With(shape.Pieces.Count, shape.Pieces[ActivePiece].Copy());
     }
 
-    /// <summary>After <see cref="WithActiveHullCopied"/> is applied: makes the copy active and selects it</summary>
-    public void SelectLastHull()
+    /// <summary>After <see cref="WithActivePieceCopied"/> is applied: makes the copy active and selects it</summary>
+    public void SelectLastPiece()
     {
-        if (Shape is not { } shape || shape.Hulls.Count == 0) return;
-        ActiveHull = shape.Hulls.Count - 1;
-        SelectActiveHull();
+        if (Shape is not { } shape || shape.Pieces.Count == 0) return;
+        ActivePiece = shape.Pieces.Count - 1;
+        SelectActivePiece();
     }
 
-    /// <summary>The shape without the active hull, or why it can't be removed</summary>
-    public (VolumeShape Shape, string Refusal) WithoutActiveHull()
+    /// <summary>The shape with the face the two selected points are on split between them (<see cref="VolumePiece.WithFaceSplit"/>), or why it can't be</summary>
+    public (VolumeShape Shape, string Refusal, int Piece, int[] Map) WithFaceSplit()
     {
-        if (Shape is not { } shape || ActiveHull >= shape.Hulls.Count) return (null, "There's no piece to delete.");
-        if (shape.Hulls.Count == 1) return (null, "A volume needs at least one piece.");
-        return (shape.Without(ActiveHull), null);
+        if (Shape is not { } shape || selected.Count != 2 || selected.Select(p => p.Piece).Distinct().Count() != 1)
+            return (null, "Select two points of one piece, on the edge of the face to split.", 0, null);
+        var (first, second) = (selected.First(), selected.Last());
+        var split = shape.Pieces[first.Piece].WithFaceSplit(first.Point, second.Point, out string refusal, out int[] map);
+        return split is null ? (null, refusal, 0, null) : (shape.With(first.Piece, split), null, first.Piece, map);
+    }
+
+    /// <summary>After an edit renumbered <paramref name="piece"/>'s points (<paramref name="map"/>, -1 for one that's gone): keeps the same points selected</summary>
+    public void RenumberSelection(int piece, int[] map)
+    {
+        var renumbered = selected.Select(p => p.Piece != piece ? p : p.Point < map.Length && map[p.Point] >= 0 ? (piece, map[p.Point]) : (-1, -1)).Where(p => p.Item1 >= 0).ToList();
+        selected.Clear();
+        selected.UnionWith(renumbered);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The shape without the active piece, or why it can't be removed</summary>
+    public (VolumeShape Shape, string Refusal) WithoutActivePiece()
+    {
+        if (Shape is not { } shape || ActivePiece >= shape.Pieces.Count) return (null, "There's no piece to delete.");
+        if (shape.Pieces.Count == 1) return (null, "A volume needs at least one piece.");
+        return (shape.Without(ActivePiece), null);
     }
 
     #endregion
