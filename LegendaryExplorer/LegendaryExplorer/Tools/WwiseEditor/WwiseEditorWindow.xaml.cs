@@ -3610,19 +3610,16 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private async void ReplaceSelectedWem_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditCurrentBank || EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
-        var dlg = new OpenFileDialog
-        {
-            Title = $"Replace Embedded WEM {entry.IdHex}",
-            Filter = AudioImport.WwiseFilter
-        };
-        if (dlg.ShowDialog(this) != true) return;
+        var dlg = WwiseQuickImportDialog.ForEmbeddedReplacement(entry.IdHex);
+        dlg.Owner = this;
+        if (dlg.ShowDialog() != true) return;
 
         try
         {
             IsBusy = true;
             BusyText = $"Encoding replacement for {entry.IdHex}…";
             int sr = WwiseMedia.GetAudioInfo(entry.Data)?.SampleRate is uint existingSr and > 0 ? (int)existingSr : 48000;
-            byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, dlg.FileName, sr);
+            byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, dlg.SelectedFilePath, sr);
 
             CommitEdit($"Replace Embedded WEM {entry.IdHex}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, entry.Id, wemBytes));
             StatusText = $"Replaced Embedded WEM {entry.IdHex} ({wemBytes.Length:N0} bytes).";
@@ -3814,7 +3811,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         stream.Dispose();
     }
 
-    private void StopAudioPlayback(bool clearSource = true)
+    internal void StopAudioPlayback(bool clearSource = true)
     {
         ++audioGeneration;
         var player = audioPlayer;

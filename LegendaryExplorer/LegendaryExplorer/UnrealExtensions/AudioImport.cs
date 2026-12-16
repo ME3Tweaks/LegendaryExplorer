@@ -22,8 +22,13 @@ internal sealed class AudioImport : IDisposable
     internal static readonly string WwiseFilter = $"Audio files ({Patterns};*.wem)|{Patterns};*.wem|Wwise WEM files (*.wem)|*.wem";
 
     private DirectoryInfo temp;
+    private WaveStream preview;
     private string StagingFolder => (temp ??= Directory.CreateTempSubdirectory("LEX_Audio_")).FullName;
-    public void Dispose() => temp?.Delete(true);
+    public void Dispose()
+    {
+        preview?.Dispose();
+        temp?.Delete(true);
+    }
 
     internal static bool IsWem(string path) => Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase);
 
@@ -73,6 +78,34 @@ internal sealed class AudioImport : IDisposable
 
     internal Task<string> PrepareFileAsync(string path) =>
         IsWave(path) ? Task.FromResult(path) : Task.Run(() => Decode(path, default));
+
+    // Keep long tracks on disk. This import owns the reader and any decoded WAV until disposed.
+    internal WaveStream OpenPreview(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string wave = path;
+        if (IsWem(path))
+        {
+            wave = Path.Combine(StagingFolder, "preview.wav");
+            WwiseAudio.ExportWave(File.ReadAllBytes(path), wave);
+        }
+        else if (!IsWave(path))
+        {
+            wave = Decode(path, token);
+        }
+        token.ThrowIfCancellationRequested();
+        preview = new WaveFileReader(wave);
+        // Validate the WAV data chunk before any conversion. Media Foundation estimates length from duration.
+        if (preview.Length == 0 || preview.TotalTime <= TimeSpan.Zero || preview.Length % preview.BlockAlign != 0)
+            throw new InvalidDataException("Expected complete audio frames.");
+        if (preview.WaveFormat.Encoding == WaveFormatEncoding.Extensible)
+        {
+            // WaveFileReader exposes the extended header as opaque data that ToSampleProvider can't use.
+            preview.Dispose();
+            preview = new MediaFoundationReader(wave);
+        }
+        return preview;
+    }
 
     private static bool IsWave(string path) => Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase);
 

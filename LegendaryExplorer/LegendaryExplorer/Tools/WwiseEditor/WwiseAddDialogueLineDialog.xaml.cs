@@ -33,6 +33,13 @@ public partial class WwiseAddDialogueLineDialog : Window
         IReadOnlyList<WwiseBusOption> busOptions)
     {
         InitializeComponent();
+        MalePreview.Starting += FemalePreview.Stop;
+        FemalePreview.Starting += MalePreview.Stop;
+        Closed += (_, _) =>
+        {
+            MalePreview.Clear();
+            FemalePreview.Clear();
+        };
 
         AfcNameBox.Text = string.IsNullOrWhiteSpace(defaultAfcName) ? "CustomDialogue_Int" : defaultAfcName;
 
@@ -53,6 +60,7 @@ public partial class WwiseAddDialogueLineDialog : Window
     {
         if (FemaleFilePanel == null || MaleFileLabel == null) return;
         bool shep = IsShepardLine;
+        if (!shep) FemalePreview.Stop();
         FemaleFilePanel.Visibility = shep ? Visibility.Visible : Visibility.Collapsed;
         MaleFileLabel.Text = shep ? "Male Shepard audio or WEM file" : "Dialogue audio or WEM file";
         if (shep && SpeakerTagBox.Text.Equals("npc", StringComparison.OrdinalIgnoreCase))
@@ -61,16 +69,20 @@ public partial class WwiseAddDialogueLineDialog : Window
             SpeakerTagBox.Text = "npc";
     }
 
-    private void BrowseMale_Click(object sender, RoutedEventArgs e)
+    private async void BrowseMale_Click(object sender, RoutedEventArgs e)
     {
         var path = PickAudioFile("Select Male / Dialogue audio or WEM");
-        if (path != null) MaleFileBox.Text = path;
+        if (path == null) return;
+        MaleFileBox.Text = path;
+        await MalePreview.LoadAsync(path);
     }
 
-    private void BrowseFemale_Click(object sender, RoutedEventArgs e)
+    private async void BrowseFemale_Click(object sender, RoutedEventArgs e)
     {
         var path = PickAudioFile("Select Female Shepard audio or WEM");
-        if (path != null) FemaleFileBox.Text = path;
+        if (path == null) return;
+        FemaleFileBox.Text = path;
+        await FemalePreview.LoadAsync(path);
     }
 
     private string PickAudioFile(string title)
@@ -102,7 +114,7 @@ public partial class WwiseAddDialogueLineDialog : Window
         int tlk = TlkStringRef;
         if (tlk <= 0)
         {
-            EventPreviewText.Text = "Enter a positive TLK StringRef (e.g. 12345678) to preview VO_<TLK>_m_Play / VO_<TLK>_f_Play IDs.";
+            EventPreviewText.Text = "Enter a positive TLK StringRef (e.g. 12345678) to preview both event IDs.";
             return;
         }
         string mEv = $"VO_{tlk}_m_Play";

@@ -1,8 +1,10 @@
 ﻿using System;
 using System.IO;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Audio;
 using NAudio.Vorbis;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
 {
@@ -23,7 +25,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
         public event Action PlaybackStopped;
         public event Action PlaybackPaused;
 
-        private WaveChannel32 waveChannel;
+        private VolumeSampleProvider samples;
 
         public SoundpanelAudioPlayer(Stream audioBuffer, float volume) : this(audioBuffer, new WaveOutEvent())
         {
@@ -44,8 +46,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
                     _audioFileReader = audioBuffer is OggWaveStream
                         ? new VorbisWaveReader(audioBuffer)
                         : new WaveFileReader(audioBuffer);
-                    waveChannel = new WaveChannel32(_audioFileReader) { PadWithZeroes = false };
-                    _output.Init(waveChannel);
+                    samples = new VolumeSampleProvider(_audioFileReader.ToPlaybackSamples());
+                    _output.Init(samples);
                 }
             }
             catch
@@ -158,9 +160,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
 
         public float GetVolume()
         {
-            if (waveChannel != null)
+            if (samples != null)
             {
-                return waveChannel.Volume;
+                return samples.Volume;
             }
             return 1;
         }
@@ -175,9 +177,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
 
         public void SetVolume(float value)
         {
-            if (waveChannel != null)
+            if (samples != null)
             {
-                waveChannel.Volume = value;
+                samples.Volume = value;
             }
         }
     }

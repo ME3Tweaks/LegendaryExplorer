@@ -52,6 +52,7 @@ public partial class WwiseQuickImportDialog : Window
     {
         this.createEventMode = createEventMode;
         InitializeComponent();
+        Closed += (_, _) => Preview.Clear();
 
         if (!string.IsNullOrEmpty(dialogTitle))
             Title = dialogTitle;
@@ -84,7 +85,17 @@ public partial class WwiseQuickImportDialog : Window
         UpdateHashPreview();
     }
 
-    private void Browse_Click(object sender, RoutedEventArgs e)
+    internal static WwiseQuickImportDialog ForEmbeddedReplacement(string id)
+    {
+        var dialog = new WwiseQuickImportDialog(null, null, createEventMode: false,
+            dialogTitle: $"Replace Embedded WEM {id}");
+        dialog.EncodingPanel.Visibility = Visibility.Collapsed;
+        dialog.SubtitleText.Text = "Source audio will be encoded at the original sample rate. WEM files are imported as-is.";
+        dialog.ImportLabel.Text = "Replace";
+        return dialog;
+    }
+
+    private async void Browse_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog
         {
@@ -101,6 +112,7 @@ public partial class WwiseQuickImportDialog : Window
             string baseName = Path.GetFileNameWithoutExtension(dlg.FileName).Replace(' ', '_').Replace('.', '_');
             EventNameBox.Text = baseName.StartsWith("Play_", StringComparison.OrdinalIgnoreCase) ? baseName : $"Play_{baseName}";
         }
+        await Preview.LoadAsync(dlg.FileName);
     }
 
     private void StorageModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateAfcVisibility();

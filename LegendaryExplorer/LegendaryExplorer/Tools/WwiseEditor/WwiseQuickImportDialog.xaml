@@ -2,7 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fa="http://schemas.fontawesome.com/icons/"
+        xmlns:local="clr-namespace:LegendaryExplorer.Tools.WwiseEditor"
         Title="Import Audio into SoundBank" Width="540" SizeToContent="Height"
+        MaxHeight="{Binding Height, Source={x:Static SystemParameters.WorkArea}}"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
@@ -13,13 +15,14 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
-    <StackPanel Margin="16">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+      <StackPanel Margin="16">
         <TextBlock x:Name="SubtitleText" Text="Encode audio to LE2/LE3 Vorbis or import a WEM into the current SoundBank."
                    Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,0,14" />
 
         <!-- Audio Source File -->
         <TextBlock Text="Source audio or WEM file" FontWeight="SemiBold" Margin="0,0,0,4" />
-        <Grid Margin="0,0,0,12">
+        <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -27,9 +30,10 @@
             <TextBox x:Name="FilePathBox" IsReadOnly="True" VerticalContentAlignment="Center" />
             <Button Grid.Column="1" Content="Browse…" Click="Browse_Click" Margin="6,0,0,0" Padding="12,5" />
         </Grid>
+        <local:WwiseImportPreview x:Name="Preview" />
 
         <!-- Encoding & Storage -->
-        <Grid Margin="0,0,0,12">
+        <Grid x:Name="EncodingPanel" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="12" />
@@ -55,14 +59,14 @@
         </Grid>
 
         <!-- AFC Name (only for External AFC Stream) -->
-        <StackPanel x:Name="AfcPanel" Visibility="Collapsed" Margin="0,0,0,12">
+        <StackPanel x:Name="AfcPanel" Visibility="Collapsed" Margin="0,12,0,0">
             <TextBlock Text="Destination AFC filename (created beside package if new)" FontWeight="SemiBold" Margin="0,0,0,4" />
             <TextBox x:Name="AfcNameBox" />
         </StackPanel>
 
         <!-- Event Creation Section -->
         <Border x:Name="EventSection" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
-                BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,0,0,14">
+                BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,12,0,0">
             <StackPanel>
                 <TextBlock Text="Event, Playback &amp; Routing" FontWeight="SemiBold" Margin="0,0,0,8" />
 
@@ -96,20 +100,21 @@
                 <ComboBox x:Name="BusComboBox" DisplayMemberPath="Display" SelectedValuePath="Id" Margin="0,0,0,10" />
 
                 <CheckBox x:Name="CreateUeEventCheckBox" IsChecked="True"
-                          Content="Also create/update paired Unreal Engine WwiseEvent export(s) in this package" />
+                          Content="Create or update paired WwiseEvent exports in this package" />
             </StackPanel>
         </Border>
 
         <!-- Action Buttons -->
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button Content="Cancel" IsCancel="True" Padding="16,6" Margin="0,0,8,0" />
             <Button x:Name="ImportButton" Click="Import_Click" IsDefault="True" Padding="18,6"
                     Background="{StaticResource EditorAccent}">
                 <StackPanel Orientation="Horizontal">
                     <fa:ImageAwesome Icon="Solid_FileImport" Width="13" Margin="0,0,7,0" />
-                    <TextBlock Text="Import &amp; Encode" />
+                    <TextBlock x:Name="ImportLabel" Text="Import &amp; Encode" />
                 </StackPanel>
             </Button>
         </StackPanel>
-    </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
 </Window>

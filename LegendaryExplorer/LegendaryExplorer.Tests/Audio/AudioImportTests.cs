@@ -22,12 +22,64 @@ public class AudioImportTests
     public void Cleanup() => folder.Delete(true);
 
     [TestMethod]
+    public void PreviewReadsExtensibleWaveSamplesAndReleasesSource()
+    {
+        string source = FilePath("extensible.wav");
+        byte[] pcm = Samples();
+        using (var writer = new WaveFileWriter(source, new WaveFormatExtensible(48000, 16, 2)))
+            writer.Write(pcm, 0, pcm.Length);
+
+        using (var import = new AudioImport())
+        {
+            var reader = import.OpenPreview(source, default);
+            var samples = reader.ToSampleProvider();
+            Assert.AreEqual(2, samples.WaveFormat.Channels);
+            var buffer = new float[1024];
+            Assert.AreEqual(buffer.Length, samples.Read(buffer, 0, buffer.Length));
+            Assert.IsTrue(buffer.Any(value => value != 0));
+        }
+        using var exclusive = File.Open(source, FileMode.Open, FileAccess.Read, FileShare.None);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SurroundPlaybackFoldsSpeakersToStereo(bool extensible)
+    {
+        // FL, FR, C, LFE, SL, SR. One speaker sounds in each frame, then all of them at full scale.
+        float[][] frames = [[1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [0, 0, 0, 1, 0, 0],
+            [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1], [1, 1, 1, 1, 1, 1]];
+        const float front = 0.4142f, other = 0.2929f;
+        float[] expected = [front, 0, 0, front, other, other, 0, 0, other, 0, 0, other, 1, 1];
+        string source = FilePath("surround.wav");
+        using (var writer = new WaveFileWriter(source, extensible ? new WaveFormatExtensible(48000, 16, 6) : new WaveFormat(48000, 16, 6)))
+            foreach (float sample in frames.SelectMany(frame => frame))
+                writer.Write(BitConverter.GetBytes((short)(sample * short.MaxValue)), 0, 2);
+
+        using var import = new AudioImport();
+        var samples = import.OpenPreview(source, default).ToPlaybackSamples();
+        Assert.AreEqual(2, samples.WaveFormat.Channels);
+        var buffer = new float[expected.Length + 2];
+        Assert.AreEqual(expected.Length, samples.Read(buffer, 1, buffer.Length - 1));
+        for (int i = 0; i < expected.Length; i++)
+            Assert.AreEqual(expected[i], buffer[i + 1], 0.001f, $"Sample {i}");
+    }
+
+    [TestMethod]
     public async Task AiffPreservesSamplesAndRateUntilEncodingAndCleansUp()
     {
         string source = FilePath("Voice.AIF");
         var samples = Samples();
         using (var writer = new AiffFileWriter(source, new WaveFormat(32000, 16, 1)))
             writer.Write(samples.ToArray(), 0, samples.Length);
+
+        using (var preview = new AudioImport())
+        {
+            var reader = preview.OpenPreview(source, default);
+            byte[] decoded = new byte[reader.Length];
+            reader.ReadExactly(decoded);
+            CollectionAssert.AreEqual(samples, decoded);
+        }
 
         string wave;
         using (var import = new AudioImport())

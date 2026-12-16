@@ -1589,12 +1589,153 @@ public class WwiseBankEditorTests
             Assert.Fail($"STA test threw: {caught}");
     }
 
-    private static MemoryStream SilentWave()
+    private static MemoryStream SilentWave() => SilentWave(1);
+
+    private static MemoryStream SilentWave(int channels)
     {
         using var buffer = new MemoryStream();
-        using (var writer = new WaveFileWriter(buffer, new WaveFormat(8000, 16, 1)))
-            writer.Write(new byte[16000], 0, 16000);
+        using (var writer = new WaveFileWriter(buffer, new WaveFormat(8000, 16, channels)))
+            writer.Write(new byte[16000 * channels], 0, 16000 * channels);
         return new MemoryStream(buffer.ToArray());
+    }
+
+    private static void Click(System.Windows.Controls.Button button) =>
+        button.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+
+    [TestMethod]
+    public async Task ImportPreview_OnlyShowsPlayableFilesAndReleasesSupersededSelections()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_Preview_");
+            var dialog = WwiseQuickImportDialog.ForEmbeddedReplacement("0x1234");
+            var preview = dialog.Preview;
+            try
+            {
+                string wav = Path.Combine(folder.FullName, "test.wav");
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                string bad = Path.Combine(folder.FullName, "bad.wav");
+                File.WriteAllText(bad, "bad data");
+                Assert.AreEqual(System.Windows.Visibility.Collapsed, dialog.EncodingPanel.Visibility);
+                Assert.AreEqual(System.Windows.Visibility.Collapsed, preview.Visibility);
+                var earlier = preview.LoadAsync(wav);
+                await preview.LoadAsync(bad);
+                await earlier;
+                Assert.AreEqual(System.Windows.Visibility.Collapsed, preview.Player.Visibility);
+                Assert.IsTrue(File.Exists(wav));
+
+                string wem = Path.Combine(folder.FullName, "test.wem");
+                File.WriteAllBytes(wem, await UnrealExtensions.AudioImport.LoadWemAsync(MEGame.LE3, wav, 24000));
+                await preview.LoadAsync(wem);
+                Assert.AreEqual(System.Windows.Visibility.Visible, preview.Visibility);
+                Assert.AreEqual(System.Windows.Visibility.Visible, preview.Player.Visibility, preview.Status.Text);
+                Assert.AreEqual(1, preview.Seek.Maximum, 0.1);
+                var output = Substitute.For<IWavePlayer>();
+                preview.CreateAudioOutput = () => output;
+                Click(preview.PlayButton);
+                output.Received().Play();
+                await preview.LoadAsync(wav);
+                output.Received().Dispose();
+                Assert.AreEqual(1, preview.Seek.Maximum);
+                Assert.AreEqual(0, preview.Seek.Value);
+
+                var next = Substitute.For<IWavePlayer>();
+                preview.CreateAudioOutput = () => next;
+                Click(preview.PlayButton);
+                preview.Seek.Value = 0.75;
+                next.PlaybackStopped += Raise.EventWith(next, new StoppedEventArgs());
+                await System.Windows.Threading.Dispatcher.Yield();
+                Assert.AreEqual(0, preview.Seek.Value);
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Play, preview.PlayIcon.Icon);
+                next.Received().Dispose();
+            }
+            finally
+            {
+                dialog.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task Previews_SendSurroundAudioToTheOutputAsStereo()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_Surround_");
+            var importOutput = Substitute.For<IWavePlayer>();
+            var editorOutput = Substitute.For<IWavePlayer>();
+            var dialog = WwiseQuickImportDialog.ForEmbeddedReplacement("0x1234");
+            var window = new WwiseEditorWindow { CreateAudioOutput = () => editorOutput };
+            try
+            {
+                string wav = Path.Combine(folder.FullName, "surround.wav");
+                using (var wave = SilentWave(6)) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.Preview.CreateAudioOutput = () => importOutput;
+                await dialog.Preview.LoadAsync(wav);
+                Click(dialog.Preview.PlayButton);
+                importOutput.Received().Init(Arg.Is<IWaveProvider>(source => source.WaveFormat.Channels == 2));
+                importOutput.Received().Play();
+
+                await window.PlayAudioAsync(1, "Surround", () => SilentWave(6));
+                editorOutput.Received().Init(Arg.Is<IWaveProvider>(source => source.WaveFormat.Channels == 2));
+                editorOutput.Received().Play();
+                Assert.AreEqual(1, window.AudioDuration, 0.001);
+            }
+            finally
+            {
+                dialog.Close();
+                window.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task DialoguePreviews_PauseSeekAndStopOnSwitchOrClose()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_Dialogue_");
+            var dialog = new WwiseAddDialogueLineDialog("Test", [], []);
+            var male = Substitute.For<IWavePlayer>();
+            var female = Substitute.For<IWavePlayer>();
+            var shared = Substitute.For<IWavePlayer>();
+            try
+            {
+                string wav = Path.Combine(folder.FullName, "test.wav");
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.ShepardRadio.IsChecked = true;
+                var first = dialog.MalePreview;
+                var second = dialog.FemalePreview;
+                first.CreateAudioOutput = () => male;
+                second.CreateAudioOutput = () => female;
+                await first.LoadAsync(wav);
+                await second.LoadAsync(wav);
+                male.DidNotReceive().Play();
+                Click(first.PlayButton);
+                Click(first.PlayButton);
+                male.Received().Pause();
+                first.Seek.Value = 0.5;
+                Click(first.PlayButton);
+                male.Received(2).Play();
+                Click(second.PlayButton);
+                male.Received().Stop();
+                Assert.AreEqual(0, first.Seek.Value);
+                female.Received().Play();
+                dialog.NpcRadio.IsChecked = true;
+                female.Received().Stop();
+                first.CreateAudioOutput = () => shared;
+                Click(first.PlayButton);
+                shared.Received().Play();
+            }
+            finally
+            {
+                dialog.Close();
+                folder.Delete(true);
+            }
+            shared.Received().Dispose();
+        }).Task.Unwrap();
     }
 
     [TestMethod]
