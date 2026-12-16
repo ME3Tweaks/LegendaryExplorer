@@ -170,8 +170,6 @@ public sealed class WwisePackageCrossBankIndex
 public sealed record WwiseScopedGraphSelection(
     HashSet<uint> HircIds,
     uint? FocusHircId,
-    int TotalReachableCount,
-    bool WasTruncated,
     string ScopeTitle,
     HashSet<WwiseHircKey> HircKeys = null,
     WwiseHircKey? FocusHircKey = null);
@@ -202,6 +200,8 @@ public sealed class WwiseBankGraphIndex
     public Dictionary<WwiseHircKey, List<WwiseHircKey>> ShareSetUsersByKey { get; } = [];
     public Dictionary<uint, List<uint>> ItemsBySourceId { get; } = [];
     public Dictionary<uint, List<WwiseHircKey>> ItemsBySourceKey { get; } = [];
+    public Dictionary<uint, int> MediaReferenceCounts { get; } = [];
+    public Dictionary<uint, int> StreamReferenceCounts { get; } = [];
     public List<uint> EventIds { get; } = [];
     public int TotalHircCount { get; private set; }
 
@@ -370,6 +370,7 @@ public sealed class WwiseBankGraphIndex
                         {
                             if (m.SourceId != 0)
                             {
+                                idx.MediaReferenceCounts[m.SourceId] = idx.MediaReferenceCounts.GetValueOrDefault(m.SourceId) + 1;
                                 AddUnique(idx.ItemsBySourceId, m.SourceId, id);
                                 AddUnique(idx.ItemsBySourceKey, m.SourceId, ownerKey);
                             }
@@ -447,9 +448,17 @@ public sealed class WwiseBankGraphIndex
             {
                 uint sid = src.MediaInformation.SourceId;
                 if (sid == 0) continue;
+                bool isPlugin = WwiseBankOperations.IsSourcePlugin(src);
+                if (!isPlugin)
+                {
+                    // Prefetch media can have both a bank entry and a package stream.
+                    idx.MediaReferenceCounts[sid] = idx.MediaReferenceCounts.GetValueOrDefault(sid) + 1;
+                    if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk)
+                        idx.StreamReferenceCounts[sid] = idx.StreamReferenceCounts.GetValueOrDefault(sid) + 1;
+                }
                 var fxCustomKey = new WwiseHircKey(sid, WwiseHircNamespace.FxCustom);
                 var fxShareKey = new WwiseHircKey(sid, WwiseHircNamespace.FxShareSet);
-                if (WwiseBankOperations.IsSourcePlugin(src) ||
+                if (isPlugin ||
                     idx.ItemsByKey.ContainsKey(fxCustomKey) || idx.ItemsByKey.ContainsKey(fxShareKey))
                 {
                     var targetFxKey = idx.ItemsByKey.ContainsKey(fxCustomKey) ? fxCustomKey : fxShareKey;
@@ -1857,15 +1866,10 @@ public static class WwiseGraphAndTreeBuilder
         WwiseBankGraphIndex index,
         WwiseNameResolver names,
         uint? focusHircId,
-        WwiseExportReference focusExport,
-        int maxDownstreamDepth = 4,
-        int maxNodes = 65,
-        bool includeHierarchyLinks = true,
-        bool includeVariableLinks = true)
+        WwiseExportReference focusExport)
     {
         WwiseHircKey? focusKey = focusHircId.HasValue ? index?.ResolveKey(focusHircId.Value) : null;
-        return CollectScopedHircKeys(index, names, focusKey, focusExport, maxDownstreamDepth, maxNodes,
-            includeHierarchyLinks, includeVariableLinks);
+        return CollectScopedHircKeys(index, names, focusKey, focusExport);
     }
 
     public static WwiseScopedGraphSelection CollectScopedHircKeys(
@@ -1873,14 +1877,11 @@ public static class WwiseGraphAndTreeBuilder
         WwiseNameResolver names,
         WwiseHircKey? focusHircKey,
         WwiseExportReference focusExport,
-        int maxDownstreamDepth = 4,
-        int maxNodes = 65,
-        bool includeHierarchyLinks = true,
-        bool includeVariableLinks = true)
+        IEnumerable<WwiseHircKey> additionalRoots = null)
     {
         var resultKeys = new HashSet<WwiseHircKey>();
         if (index == null || index.TotalHircCount == 0)
-            return new WwiseScopedGraphSelection([], null, 0, false, "Empty Bank", resultKeys, null);
+            return new WwiseScopedGraphSelection([], null, "Empty Bank", resultKeys, null);
 
         var seeds = new List<WwiseHircKey>();
         WwiseHircKey? primaryFocus = null;
@@ -1909,7 +1910,7 @@ public static class WwiseGraphAndTreeBuilder
             }
             else if (expId != 0 && index.ItemsBySourceKey.TryGetValue(expId, out var users))
             {
-                seeds.AddRange(users.Take(16));
+                seeds.AddRange(users);
             }
             if (seeds.Count > 0) primaryFocus = seeds[0];
         }
@@ -1928,190 +1929,91 @@ public static class WwiseGraphAndTreeBuilder
         }
 
         if (seeds.Count == 0)
-            return new WwiseScopedGraphSelection([], null, 0, false, "Empty Bank", resultKeys, null);
+            return new WwiseScopedGraphSelection([], null, "Empty Bank", resultKeys, null);
 
-        int cap = Math.Max(12, maxNodes);
-        int totalSeen = 0;
-        bool truncated = false;
-
-        bool TryAdd(WwiseHircKey key)
+        void IncludeTriggers(WwiseHircKey key)
         {
-            if (key.Id == 0 || !index.ItemsByKey.ContainsKey(key)) return false;
-            if (resultKeys.Contains(key)) return true;
-            totalSeen++;
-            if (resultKeys.Count >= cap)
+            if (key.Namespace == WwiseHircNamespace.Action)
             {
-                truncated = true;
-                return false;
+                if (index.EventsByActionId.TryGetValue(key.Id, out var events))
+                    foreach (uint eventId in events)
+                        resultKeys.Add(new WwiseHircKey(eventId, WwiseHircNamespace.Event));
             }
-            resultKeys.Add(key);
-            return true;
+            else if (index.ActionsByTargetKey.TryGetValue(key, out var actions))
+            {
+                foreach (var action in actions)
+                    if (resultKeys.Add(action)) IncludeTriggers(action);
+            }
         }
 
-        bool IsHierarchyParentEdge(WwiseHircKey parentKey) =>
-            index.ItemsByKey.TryGetValue(parentKey, out var pc) && pc.Item is ActorMixer or Bus;
+        // Keep ancestors and triggers as context. Expanding their children would pull in sibling flows.
+        void IncludeParents(WwiseHircKey key, bool includeTriggers)
+        {
+            var visited = new HashSet<WwiseHircKey> { key };
+            while (index.ParentByChildKey.TryGetValue(key, out var parent) && visited.Add(parent))
+            {
+                resultKeys.Add(parent);
+                if (includeTriggers) IncludeTriggers(parent);
+                key = parent;
+            }
+        }
 
-        // 1. Always add seeds + upstream parent chain + triggering Actions/Events + referencing users
-        var variableExpansionCandidates = new List<WwiseHircKey>();
         foreach (var seed in seeds)
         {
-            TryAdd(seed);
-            variableExpansionCandidates.Add(seed);
-
-            // Walk parent chain up to root so you see where the object lives
-            var chain = new List<WwiseHircKey>();
-            var visitedUp = new HashSet<WwiseHircKey> { seed };
-            var cur = seed;
-            while (index.ParentByChildKey.TryGetValue(cur, out var parentKey) && visitedUp.Add(parentKey))
-            {
-                if (!includeHierarchyLinks && IsHierarchyParentEdge(parentKey))
-                    break;
-                chain.Add(parentKey);
-                TryAdd(parentKey);
-                variableExpansionCandidates.Add(parentKey);
-                cur = parentKey;
-            }
-
-            // Include triggering Actions & Events for the seed itself (always), and for ancestors
-            // only if the ancestor isn't a mega-hub targeted by dozens of unrelated events.
-            void IncludeIncomingTriggers(WwiseHircKey nodeKey, int maxActionsForNode)
-            {
-                if (nodeKey.Namespace == WwiseHircNamespace.Action)
-                {
-                    if (index.EventsByActionId.TryGetValue(nodeKey.Id, out var evs))
-                        foreach (uint eid in evs.Take(maxActionsForNode)) TryAdd(new WwiseHircKey(eid, WwiseHircNamespace.Event));
-                    return;
-                }
-                if (!index.ActionsByTargetKey.TryGetValue(nodeKey, out var acts)) return;
-                if (nodeKey != seed && acts.Count > maxActionsForNode) return;
-                foreach (var actKey in acts.Take(maxActionsForNode))
-                {
-                    if (!TryAdd(actKey)) break;
-                    if (index.EventsByActionId.TryGetValue(actKey.Id, out var evs))
-                        foreach (uint eid in evs.Take(8)) TryAdd(new WwiseHircKey(eid, WwiseHircNamespace.Event));
-                }
-            }
-
-            IncludeIncomingTriggers(seed, maxActionsForNode: 24);
-            foreach (var ancestorKey in chain)
-                IncludeIncomingTriggers(ancestorKey, maxActionsForNode: 8);
-
-            // For Buses / ShareSets / Attenuations / States / FX / AudioDevices, show the nodes using them
+            IncludeTriggers(seed);
+            IncludeParents(seed, includeTriggers: true);
             if (index.BusUsersByBusKey.TryGetValue(seed, out var busUsers))
+                resultKeys.UnionWith(busUsers);
+            if (index.ShareSetUsersByKey.TryGetValue(seed, out var users))
             {
-                foreach (var uk in busUsers) TryAdd(uk);
-            }
-            if (index.ShareSetUsersByKey.TryGetValue(seed, out var ssUsers))
-            {
-                foreach (var uk in ssUsers)
+                foreach (var user in users)
                 {
-                    TryAdd(uk);
-                    if (includeHierarchyLinks)
-                    {
-                        // Also include the user's parent chain (e.g. parent Bus / ActorMixer) so hierarchy context is visible
-                        var upCur = uk;
-                        var upVis = new HashSet<WwiseHircKey> { uk };
-                        while (index.ParentByChildKey.TryGetValue(upCur, out var upParent) && upVis.Add(upParent))
-                        {
-                            if (!TryAdd(upParent)) break;
-                            upCur = upParent;
-                        }
-                    }
+                    resultKeys.Add(user);
+                    IncludeParents(user, includeTriggers: false);
                 }
             }
         }
 
-        // 2. BFS downstream from seeds up to maxDownstreamDepth & cap (Flow + Hierarchy)
-        var bfsVisited = new HashSet<WwiseHircKey>(seeds);
-        var queue = new Queue<(WwiseHircKey Key, int Depth)>();
-        foreach (var seed in seeds) queue.Enqueue((seed, 0));
-
-        while (queue.Count > 0)
+        // Expand the complete downstream tree, even when a node was already included as context.
+        var queue = new Queue<WwiseHircKey>(seeds);
+        // New and pasted nodes can gain links through the inspector without changing the user's focus.
+        if (additionalRoots != null)
+            foreach (var root in additionalRoots) queue.Enqueue(root);
+        var expanded = new HashSet<WwiseHircKey>();
+        while (queue.TryDequeue(out var key))
         {
-            var (curKey, depth) = queue.Dequeue();
-            if (!index.ItemsByKey.TryGetValue(curKey, out var container)) continue;
-
-            if (resultKeys.Contains(curKey))
-            {
-                variableExpansionCandidates.Add(curKey);
-            }
-
-            if (depth >= maxDownstreamDepth) continue;
-
-            var nextKeys = new List<WwiseHircKey>();
+            if (!expanded.Add(key) || !index.ItemsByKey.TryGetValue(key, out var container)) continue;
+            resultKeys.Add(key);
             switch (container.Item)
             {
                 case Event ev:
-                    foreach (uint aid in ev.ActionIds)
-                        nextKeys.Add(new WwiseHircKey(aid, WwiseHircNamespace.Action));
+                    foreach (uint id in ev.ActionIds)
+                        queue.Enqueue(new WwiseHircKey(id, WwiseHircNamespace.Action));
                     break;
                 case Action act when act.TargetId != 0:
-                    var actTarget = new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode);
-                    if (!index.ItemsByKey.ContainsKey(actTarget) && index.ResolveKey(act.TargetId) is { } fb)
-                        actTarget = fb;
-                    nextKeys.Add(actTarget);
-                    break;
-                case Bus:
-                    if (includeHierarchyLinks && index.ChildrenByParentKey.TryGetValue(curKey, out var childBuses))
-                        nextKeys.AddRange(childBuses);
-                    break;
-                case ActorMixer:
-                    if (includeHierarchyLinks && index.ChildrenByParentKey.TryGetValue(curKey, out var mixerKids))
-                        nextKeys.AddRange(mixerKids);
+                    var target = new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode);
+                    if (!index.ItemsByKey.ContainsKey(target) && index.ResolveKey(act.TargetId) is { } fallback)
+                        target = fallback;
+                    queue.Enqueue(target);
                     break;
                 default:
-                    if (index.ChildrenByParentKey.TryGetValue(curKey, out var kids))
-                        nextKeys.AddRange(kids);
+                    if (index.ChildrenByParentKey.TryGetValue(key, out var children))
+                        foreach (var child in children) queue.Enqueue(child);
                     break;
-            }
-
-            foreach (var nextKey in nextKeys)
-            {
-                if (!index.ItemsByKey.ContainsKey(nextKey)) continue;
-                if (!bfsVisited.Add(nextKey)) continue;
-
-                // Even if capped, keep counting reachable nodes so the banner reports the true count
-                if (resultKeys.Count < cap)
-                {
-                    if (resultKeys.Add(nextKey)) totalSeen++;
-                    queue.Enqueue((nextKey, depth + 1));
-                }
-                else
-                {
-                    truncated = true;
-                    totalSeen++;
-                    // Cap the estimate scan too so we never traverse 3,000+ nodes needlessly
-                    if (totalSeen < cap + 500)
-                        queue.Enqueue((nextKey, depth + 1));
-                }
             }
         }
 
-        // 3. Attach Variable leaf targets (up to 2 hops so Owner -> Effect FX -> State is included)
-        // for all in-scope nodes & upstream ancestors without back-expanding unrelated users.
-        if (includeVariableLinks)
+        // Follow variable targets to completion without expanding other users of a shared resource.
+        foreach (var key in resultKeys) queue.Enqueue(key);
+        while (queue.TryDequeue(out var owner))
         {
-            var expandedVars = new HashSet<WwiseHircKey>();
-            var varQueue = new Queue<(WwiseHircKey Key, int Hop)>();
-            foreach (var candidate in variableExpansionCandidates)
-            {
-                if (resultKeys.Contains(candidate) && expandedVars.Add(candidate))
-                    varQueue.Enqueue((candidate, 0));
-            }
-            while (varQueue.Count > 0)
-            {
-                var (ownerKey, hop) = varQueue.Dequeue();
-                if (!index.ItemsByKey.TryGetValue(ownerKey, out var ownerContainer)) continue;
-                foreach (var targetKey in EnumerateVariableTargetKeys(index, ownerContainer.Item))
-                {
-                    if (TryAdd(targetKey) && hop < 1 && expandedVars.Add(targetKey))
-                        varQueue.Enqueue((targetKey, hop + 1));
-                }
-            }
+            foreach (var target in EnumerateVariableTargetKeys(index, index.ItemsByKey[owner].Item))
+                if (index.ItemsByKey.ContainsKey(target) && resultKeys.Add(target))
+                    queue.Enqueue(target);
         }
 
         var resultIds = new HashSet<uint>(resultKeys.Select(k => k.Id));
-        return new WwiseScopedGraphSelection(resultIds, primaryFocus?.Id, Math.Max(resultKeys.Count, totalSeen), truncated, title, resultKeys, primaryFocus);
+        return new WwiseScopedGraphSelection(resultIds, primaryFocus?.Id, title, resultKeys, primaryFocus);
     }
 
     /// <summary>

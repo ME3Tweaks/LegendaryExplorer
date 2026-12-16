@@ -110,9 +110,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private WwiseGraphScopeMode graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
     private WwiseHircKey? graphScopeFocusKey;
     private WwiseExportReference graphScopeFocusExport;
-    private readonly Stack<WwiseHircKey> scopeBackStack = new();
-    private int scopedMaxDepth = 4;
-    private int scopedMaxNodes = 65;
+    // Store identities only. Pending stream references can hold the entire audio file.
+    private readonly Stack<(WwiseHircKey Anchor, uint? StreamId, string EventKey)> scopeBackStack = new();
     private List<WwiseBankListItem> allBanks = [];
     private int loadGeneration;
 
@@ -127,7 +126,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private WwiseExportReference selectedExportNode;
     private WwiseExportIndex draftExports = WwiseExportIndex.Empty;
     private string DraftBankName => draftExports.BankName ?? editorState.BankExport?.ObjectName.Instanced;
-    private Point lastGraphRightClickPos;
 
     // Inline Audio Player state
     private readonly DispatcherTimer audioTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
@@ -214,39 +212,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         set => SetProperty(ref _statusText, value);
     }
 
-    private bool _showHierarchyLinks = true;
-    public bool ShowHierarchyLinks
-    {
-        get => _showHierarchyLinks;
-        set
-        {
-            if (SetProperty(ref _showHierarchyLinks, value) && editorState.IsLoaded)
-                RebuildGraph();
-        }
-    }
-
-    private bool _showVariableLinks = true;
-    public bool ShowVariableLinks
-    {
-        get => _showVariableLinks;
-        set
-        {
-            if (SetProperty(ref _showVariableLinks, value) && editorState.IsLoaded)
-                RebuildGraph();
-        }
-    }
-
-    private bool _showPackageExportsInGraph = true;
-    public bool ShowPackageExportsInGraph
-    {
-        get => _showPackageExportsInGraph;
-        set
-        {
-            if (SetProperty(ref _showPackageExportsInGraph, value) && editorState.IsLoaded)
-                RebuildGraph();
-        }
-    }
-
     public bool IsBankLoaded => editorState.IsLoaded;
     public bool CanEditCurrentBank => editorState.IsLoaded && !editorState.IsReadOnly;
     public bool IsBankDirty => editorState.IsDirty;
@@ -282,20 +247,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     {
         get => _graphScopeSummary;
         set => SetProperty(ref _graphScopeSummary, value);
-    }
-
-    private bool _isGraphScopeTruncated;
-    public bool IsGraphScopeTruncated
-    {
-        get => _isGraphScopeTruncated;
-        set => SetProperty(ref _isGraphScopeTruncated, value);
-    }
-
-    private string _graphScopeTruncationText;
-    public string GraphScopeTruncationText
-    {
-        get => _graphScopeTruncationText;
-        set => SetProperty(ref _graphScopeTruncationText, value);
     }
 
     // Audio preview properties
@@ -353,6 +304,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     public ICommand GraphConnectCommand { get; private set; }
     public ICommand GraphDisconnectConnectorCommand { get; private set; }
     public ICommand GraphRemoveConnectionCommand { get; private set; }
+    public ICommand GraphCuttingStartedCommand { get; private set; }
+    public ICommand GraphCuttingCompletedCommand { get; private set; }
     public ICommand PlayNodeCommand { get; private set; }
     public ICommand FocusScopeNodeCommand { get; private set; }
     public ICommand CreatePlayEventNodeCommand { get; private set; }
@@ -373,6 +326,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         GraphConnectCommand = new RelayCommand(HandleGraphConnect);
         GraphDisconnectConnectorCommand = new RelayCommand(HandleGraphDisconnectConnector);
         GraphRemoveConnectionCommand = new RelayCommand(HandleGraphRemoveConnection);
+        GraphCuttingStartedCommand = new GenericCommand(() => cuttingBatch = []);
+        GraphCuttingCompletedCommand = new GenericCommand(CompleteGraphCutting);
         PlayNodeCommand = new RelayCommand(p =>
         {
             if (p is WwiseGraphNode n && n.CanPlayAudio)
@@ -535,11 +490,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public void SelectHirc(WwiseHircKey key) => SelectHirc(key, syncTree: true);
 
-    private void SelectHirc(WwiseHircKey key, bool syncTree)
+    private void SelectHirc(WwiseHircKey key, bool syncTree, bool rescope = true)
     {
         selectedHircKey = key;
         selectedExportNode = null;
-        MaybeRescopeForNavigation(key, syncTree);
+        if (rescope) MaybeRescopeForNavigation(key, syncTree);
         SyncSelectionAcrossViews(syncTree);
         RefreshInspector();
         RefreshContentsView();
@@ -645,7 +600,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     // Shared for the app session. The snapshot holds no editor, graph node or package references.
     private sealed record NodeClipboard(WwiseHircSelection Selection, Dictionary<WwiseHircKey, Vector> Offsets);
     private static NodeClipboard clipboard;
-    private readonly HashSet<WwiseHircKey> pastedInScope = [];
+    private readonly HashSet<WwiseHircKey> addedInScope = [];
     private Point? lastPastePosition;
     private int pasteRepeatCount;
 
@@ -707,7 +662,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         selectedHircKey = pasted.Values.First();
         var keys = pasted.Values.ToHashSet();
         // Disconnected nodes would otherwise disappear from Selected Flow before they can be wired up.
-        if (IsScopedGraphMode) pastedInScope.UnionWith(keys);
+        if (IsScopedGraphMode) addedInScope.UnionWith(keys);
         foreach (var (original, key) in pasted)
             savedNodePositions[WwiseGraphNode.KeyFor(key)] = origin + copy.Offsets.GetValueOrDefault(original);
         RefreshAllViews(preserveGraphPositions: true, additionalSelection: keys);
@@ -845,16 +800,17 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private MessageBoxResult PromptForBankChanges() =>
         MessageBox.Show(this,
-            $"'{editorState.BankExport?.ObjectName.Instanced}' has uncommitted changes.\n\nApply changes to the package before continuing?",
-            "Uncommitted Bank Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            $"Discard unapplied changes to '{editorState.BankExport?.ObjectName.Instanced}' and continue?\n\n" +
+            "Choose No to apply the changes to the package before continuing, or Cancel to keep editing.",
+            "Uncommitted Bank Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
 
     private bool ConfirmDiscardOrApplyDirtyBank()
     {
         if (!editorState.IsDirty) return true;
         return promptForBankChanges() switch
         {
-            MessageBoxResult.Yes => TryApplyBank(),
-            MessageBoxResult.No => true,
+            MessageBoxResult.Yes => true,
+            MessageBoxResult.No => TryApplyBank(),
             _ => false
         };
     }
@@ -891,11 +847,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             SetBusy($"Opening {fileName}…");
             StatusText = $"Loading {fileName}…";
 
-            bool showExports = ShowPackageExportsInGraph;
-            bool showHierarchy = ShowHierarchyLinks;
-            bool showVariables = ShowVariableLinks;
-            int maxDepth = scopedMaxDepth;
-            int maxNodes = scopedMaxNodes;
             string search = HircSearchBox?.Text;
             string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
 
@@ -935,9 +886,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                         if (prepared.Draft.STID?.BankIdToFilename != null)
                             resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
-                        snapshot = BuildBankViewSnapshot(prepared.Draft, toSelect.Export, pkg, resolver, index,
-                            showExports, showHierarchy, showVariables, null, search, cat,
-                            WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
+                        snapshot = BuildBankViewSnapshot(prepared.Draft, toSelect.Export, pkg, resolver, index, search, cat);
                     }
                 }
 
@@ -1073,11 +1022,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             // The background build adds the bank's STID names, so it works on a copy the UI isn't reading.
             var resolver = nameResolver.Clone();
             var index = packageIndex;
-            bool showExports = ShowPackageExportsInGraph;
-            bool showHierarchy = ShowHierarchyLinks;
-            bool showVariables = ShowVariableLinks;
-            int maxDepth = scopedMaxDepth;
-            int maxNodes = scopedMaxNodes;
             string search = HircSearchBox?.Text;
             string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
 
@@ -1090,9 +1034,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                     if (prep.Draft.STID?.BankIdToFilename != null)
                         resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
-                    snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index,
-                        showExports, showHierarchy, showVariables, null, search, cat,
-                        WwiseGraphScopeMode.SelectedFlow, initialSelectHircId, null, maxDepth, maxNodes);
+                    snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index, search, cat, initialSelectHircId);
                 }
                 return (prep, snap);
             });
@@ -1147,7 +1089,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeFocusKey = null;
         graphScopeFocusExport = null;
         scopeBackStack.Clear();
-        pastedInScope.Clear();
+        addedInScope.Clear();
         HierarchyTree.Clear();
         FlatHircItems.Clear();
         EmbeddedMedia.Clear();
@@ -1158,7 +1100,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         InspectorHost.Content = null;
         if (ContentsHost != null) ContentsHost.Content = null;
         GraphScopeSummary = "No SoundBank loaded";
-        IsGraphScopeTruncated = false;
         NotifyScopeProperties();
     }
 
@@ -1284,17 +1225,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         IMEPackage package,
         WwiseNameResolver resolver,
         PackageWwiseIndex pkgIndex,
-        bool showPackageExports,
-        bool showHierarchyLinks,
-        bool showVariableLinks,
-        IReadOnlyDictionary<string, Point> savedLocations,
         string treeSearch,
         string treeCategory,
-        WwiseGraphScopeMode scopeMode,
-        uint? focusHircId,
-        ExportEntry focusExport,
-        int maxDepth,
-        int maxNodes)
+        uint? focusHircId = null)
     {
         var routing = WwiseBusRouting.FromBank(bank);
         var gIndex = WwiseBankGraphIndex.Build(bank);
@@ -1309,7 +1242,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         var items = bank.HIRC?.Items ?? [];
         var flat = new List<WwiseHircListRow>(items.Count);
-        var refCounts = new Dictionary<uint, int>();
 
         for (int i = 0; i < items.Count; i++)
         {
@@ -1326,18 +1258,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 Icon = icon,
                 Container = c
             });
-
-            foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
-            {
-                if (WwiseBankOperations.IsSourcePlugin(src)) continue;
-                uint sid = src.MediaInformation.SourceId;
-                if (sid != 0) refCounts[sid] = refCounts.GetValueOrDefault(sid) + 1;
-            }
-            if (c.Item is FxBase fxItem && fxItem.Media != null)
-            {
-                foreach (var m in fxItem.Media)
-                    if (m.SourceId != 0) refCounts[m.SourceId] = refCounts.GetValueOrDefault(m.SourceId) + 1;
-            }
         }
 
         var mediaRows = new List<WwiseMediaEntry>(bank.EmbeddedFiles.Count);
@@ -1349,56 +1269,40 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 Id = file.Id,
                 SizeBytes = file.Data.Length,
                 FormatSummary = fmt,
-                ReferenceCount = refCounts.GetValueOrDefault(file.Id),
+                ReferenceCount = gIndex.MediaReferenceCounts.GetValueOrDefault(file.Id),
                 IsPrefetch = prefetch,
                 Data = file.Data
             });
         }
 
-        var streamRows = pkgIndex.Exports.StreamRows
-            .Select(stream => new WwiseStreamListEntry(stream, refCounts.GetValueOrDefault(stream.Id))).ToList();
-
-        WwiseScopedGraphSelection scopeSelection = null;
-        HashSet<WwiseHircKey> allowedKeys = null;
-        WwiseHircKey? initialFocus = focusHircId.HasValue ? gIndex.ResolveKey(focusHircId.Value) : null;
-        if (scopeMode == WwiseGraphScopeMode.SelectedFlow)
-        {
-            scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(
-                gIndex, resolver, initialFocus, focusExport, maxDepth, maxNodes,
-                showHierarchyLinks, showVariableLinks);
-            allowedKeys = scopeSelection.HircKeys;
-            initialFocus = scopeSelection.FocusHircKey;
-        }
-        else
-        {
-            initialFocus ??= gIndex.PickDefaultFocusKey();
-        }
-
+        var scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircIds(gIndex, resolver, focusHircId, null);
         var (graphNodes, graphConns) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bank, package, resolver, routing,
-            showPackageExports,
-            savedLocations, issues,
-            pkgIndex.Exports,
+            bank, package, resolver, routing, showPackageExports: true,
+            savedLocations: null, issues, pkgIndex.Exports,
             allowedHircIds: null, pkgIndex.CrossBankIndex, bankExport,
-            allowedHircKeys: allowedKeys,
-            showHierarchyLinks: showHierarchyLinks,
-            showVariableLinks: showVariableLinks);
+            allowedHircKeys: scopeSelection.HircKeys);
 
         return new BankViewSnapshot
         {
             Routing = routing,
             GraphIndex = gIndex,
             ScopeSelection = scopeSelection,
-            InitialFocusKey = initialFocus,
+            InitialFocusKey = scopeSelection.FocusHircKey,
             Issues = issues,
             Tree = tree,
             FlatHirc = flat,
             EmbeddedMedia = mediaRows,
-            PackageStreams = streamRows,
+            PackageStreams = ReferencedStreams(pkgIndex.Exports, gIndex),
             GraphNodes = graphNodes,
             GraphConnections = graphConns
         };
     }
+
+    private static List<WwiseStreamListEntry> ReferencedStreams(WwiseExportIndex exports, WwiseBankGraphIndex index) =>
+        exports.StreamRows
+            .Where(stream => index.StreamReferenceCounts.ContainsKey(stream.Id))
+            .Select(stream => new WwiseStreamListEntry(stream, index.StreamReferenceCounts[stream.Id]))
+            .ToList();
 
     private void UpdateValidationDisplay(List<WwiseValidationIssue> issues)
     {
@@ -1444,7 +1348,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
         scopeBackStack.Clear();
-        pastedInScope.Clear();
+        addedInScope.Clear();
         lastPastePosition = null;
         graphScopeFocusKey = snap.InitialFocusKey;
         graphScopeFocusExport = null;
@@ -1477,12 +1381,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             scopeSelection = null;
             return null;
         }
+        // Resolve all users of a focused export, but keep its primary owner for Parent and Back.
         scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(
-            graphIndex, nameResolver, graphScopeFocusKey ?? selectedHircKey, graphScopeFocusExport ?? selectedExportNode,
-            scopedMaxDepth, scopedMaxNodes, ShowHierarchyLinks, ShowVariableLinks);
-        if (!graphScopeFocusKey.HasValue && scopeSelection.FocusHircKey.HasValue)
-            graphScopeFocusKey = scopeSelection.FocusHircKey;
-        scopeSelection.HircKeys.UnionWith(pastedInScope.Where(graphIndex.ItemsByKey.ContainsKey));
+            graphIndex, nameResolver, graphScopeFocusExport == null ? graphScopeFocusKey ?? selectedHircKey : null,
+            graphScopeFocusExport ?? selectedExportNode, addedInScope);
+        graphScopeFocusKey = scopeSelection.FocusHircKey;
         return scopeSelection.HircKeys;
     }
 
@@ -1492,22 +1395,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (graphScopeMode == WwiseGraphScopeMode.FullBank)
         {
             GraphScopeSummary = $"Full Bank · {shownNodeCount:N0} node{(shownNodeCount == 1 ? "" : "s")} ({totalHirc:N0} HIRC)";
-            IsGraphScopeTruncated = false;
-            GraphScopeTruncationText = null;
         }
         else if (scopeSelection != null)
         {
-            GraphScopeSummary = $"Scope: {scopeSelection.ScopeTitle} · {shownNodeCount:N0} of {totalHirc:N0} objects";
-            IsGraphScopeTruncated = scopeSelection.WasTruncated;
-            GraphScopeTruncationText = scopeSelection.WasTruncated
-                ? $"Showing {scopeSelection.HircIds.Count} / {scopeSelection.TotalReachableCount}+ connected — double-click a child or use Contents tab"
-                : null;
+            GraphScopeSummary = $"Scope: {scopeSelection.ScopeTitle} · {scopeSelection.HircKeys.Count:N0} of {totalHirc:N0} HIRC objects";
         }
         else
         {
             GraphScopeSummary = $"{totalHirc:N0} HIRC objects";
-            IsGraphScopeTruncated = false;
-            GraphScopeTruncationText = null;
         }
         NotifyScopeProperties();
     }
@@ -1519,16 +1414,24 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         OnPropertyChanged(nameof(CanScopeParent));
     }
 
+    private void RememberGraphScope()
+    {
+        if (graphScopeFocusKey is not { } anchor) return;
+        scopeBackStack.Push((anchor,
+            graphScopeFocusExport is { IsEvent: false } stream ? stream.Id : null,
+            graphScopeFocusExport is { IsEvent: true } ev ? ev.NodeKey : null));
+    }
+
     private void SetGraphScopeFocus(WwiseHircKey hircKey, bool pushHistory, bool frameAfter, bool syncTree = true)
     {
         if (!editorState.IsLoaded || !graphIndex.ItemsByKey.ContainsKey(hircKey)) return;
 
-        if (pushHistory && graphScopeFocusKey.HasValue && graphScopeFocusKey.Value != hircKey)
-            scopeBackStack.Push(graphScopeFocusKey.Value);
+        if (pushHistory && (graphScopeFocusExport != null || graphScopeFocusKey != hircKey))
+            RememberGraphScope();
 
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
-        pastedInScope.Clear();
+        addedInScope.Clear();
         graphScopeFocusKey = hircKey;
         graphScopeFocusExport = null;
         selectedHircKey = hircKey;
@@ -1542,16 +1445,16 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
     }
 
-    private void SetGraphScopeFocusExport(WwiseExportReference export, bool frameAfter)
+    private void SetGraphScopeFocusExport(WwiseExportReference export, bool frameAfter, bool pushHistory = true)
     {
         if (!editorState.IsLoaded || export == null) return;
-        if (graphScopeFocusKey.HasValue)
-            scopeBackStack.Push(graphScopeFocusKey.Value);
+        if (pushHistory && graphScopeFocusExport?.NodeKey != export.NodeKey)
+            RememberGraphScope();
 
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
         graphScopeFocusKey = null;
-        pastedInScope.Clear();
+        addedInScope.Clear();
         graphScopeFocusExport = export;
         selectedHircKey = null;
         selectedExportNode = export;
@@ -1585,52 +1488,31 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             }
         }
 
-        pastedInScope.Clear();
+        addedInScope.Clear();
         graphScopeMode = targetMode;
         savedNodePositions.Clear();
         RebuildGraph(preservePositions: false);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
     }
 
-    private void GraphDepthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!IsLoaded || !editorState.IsLoaded) return;
-        if (GraphDepthCombo?.SelectedItem is not ComboBoxItem item || item.Tag is not string tag) return;
-        switch (tag)
-        {
-            case "2":
-                scopedMaxDepth = 2;
-                scopedMaxNodes = 65;
-                break;
-            case "4":
-                scopedMaxDepth = 4;
-                scopedMaxNodes = 65;
-                break;
-            case "65":
-                scopedMaxDepth = int.MaxValue;
-                scopedMaxNodes = 65;
-                break;
-            case "150":
-                scopedMaxDepth = int.MaxValue;
-                scopedMaxNodes = 150;
-                break;
-        }
-        if (graphScopeMode == WwiseGraphScopeMode.SelectedFlow)
-        {
-            savedNodePositions.Clear();
-            RebuildGraph(preservePositions: false);
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
-        }
-    }
-
     private void ScopeBack_Click(object sender, RoutedEventArgs e)
     {
-        while (scopeBackStack.Count > 0)
+        while (scopeBackStack.TryPop(out var prev))
         {
-            var prev = scopeBackStack.Pop();
-            if (graphIndex.ItemsByKey.ContainsKey(prev))
+            WwiseExportReference export = null;
+            if (prev.StreamId is uint id && graphIndex.ItemsBySourceKey.ContainsKey(id))
+                export = draftExports.Streams.GetValueOrDefault(id);
+            else if (prev.EventKey != null && graphIndex.ItemsByKey.ContainsKey(prev.Anchor))
+                export = draftExports.Events.GetValueOrDefault(prev.Anchor.Id)?.FirstOrDefault(e => e.NodeKey == prev.EventKey);
+
+            if (export != null)
             {
-                SetGraphScopeFocus(prev, pushHistory: false, frameAfter: true);
+                SetGraphScopeFocusExport(export, frameAfter: true, pushHistory: false);
+                return;
+            }
+            if (graphIndex.ItemsByKey.ContainsKey(prev.Anchor))
+            {
+                SetGraphScopeFocus(prev.Anchor, pushHistory: false, frameAfter: true);
                 return;
             }
         }
@@ -1666,6 +1548,16 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         draftExports = exports;
         selectedExportNode = exports.Resolve(selectedExportNode);
         graphScopeFocusExport = exports.Resolve(graphScopeFocusExport);
+        // Keep the owner in focus when its stream is reassigned and the previous stream has no users left.
+        if (graphScopeFocusExport is { IsEvent: false } stream && !graphIndex.ItemsBySourceKey.ContainsKey(stream.Id))
+        {
+            graphScopeFocusExport = null;
+            if (selectedExportNode == stream)
+            {
+                selectedExportNode = null;
+                selectedHircKey = graphScopeFocusKey;
+            }
+        }
     }
 
     /// <summary>
@@ -1704,13 +1596,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var pinsChangedNodes = new List<WwiseGraphNode>();
         bool graphTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
             GraphNodes, GraphConnections, bank, Pcc, nameResolver, busRouting,
-            ShowPackageExportsInGraph,
+            showPackageExports: true,
             preserveGraphPositions ? savedNodePositions : null,
             issues, draftExports,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
             allowedHircKeys: allowedKeys,
-            showHierarchyLinks: ShowHierarchyLinks,
-            showVariableLinks: ShowVariableLinks,
             nodesWithChangedPins: pinsChangedNodes);
         suppressingSelectionSync = false;
         if (pinsChangedNodes.Count > 0)
@@ -1731,7 +1621,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         // 3. Rebuild Flat HIRC & Media/Stream lists only when their visible rows actually changed
         var items = bank.HIRC?.Items ?? [];
-        var refCounts = new Dictionary<uint, int>();
         var newFlat = new List<WwiseHircListRow>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
@@ -1748,17 +1637,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 Icon = icon,
                 Container = c
             });
-            foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
-            {
-                if (WwiseBankOperations.IsSourcePlugin(src)) continue;
-                uint sid = src.MediaInformation.SourceId;
-                if (sid != 0) refCounts[sid] = refCounts.GetValueOrDefault(sid) + 1;
-            }
-            if (c.Item is FxBase fxItem && fxItem.Media != null)
-            {
-                foreach (var m in fxItem.Media)
-                    if (m.SourceId != 0) refCounts[m.SourceId] = refCounts.GetValueOrDefault(m.SourceId) + 1;
-            }
         }
         if (!FlatRowsEqual(FlatHircItems, newFlat))
             FlatHircItems.ReplaceAll(newFlat);
@@ -1772,7 +1650,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 Id = file.Id,
                 SizeBytes = file.Data.Length,
                 FormatSummary = fmt,
-                ReferenceCount = refCounts.GetValueOrDefault(file.Id),
+                ReferenceCount = graphIndex.MediaReferenceCounts.GetValueOrDefault(file.Id),
                 IsPrefetch = prefetch,
                 Data = file.Data
             });
@@ -1780,8 +1658,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (!MediaRowsEqual(EmbeddedMedia, newMedia))
             EmbeddedMedia.ReplaceAll(newMedia);
 
-        var newStreams = draftExports.StreamRows
-            .Select(stream => new WwiseStreamListEntry(stream, refCounts.GetValueOrDefault(stream.Id))).ToList();
+        var newStreams = ReferencedStreams(draftExports, graphIndex);
         if (!StreamRowsEqual(PackageStreams, newStreams))
             PackageStreams.ReplaceAll(newStreams);
 
@@ -1925,14 +1802,12 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var pinsChangedNodes = new List<WwiseGraphNode>();
         WwiseGraphAndTreeBuilder.ReconcileGraph(
             GraphNodes, GraphConnections, editorState.Draft, Pcc, nameResolver, busRouting,
-            ShowPackageExportsInGraph,
+            showPackageExports: true,
             preservePositions ? savedNodePositions : null,
             issues ?? ValidationIssues.ToList(),
             draftExports,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
             allowedHircKeys: allowedKeys,
-            showHierarchyLinks: ShowHierarchyLinks,
-            showVariableLinks: ShowVariableLinks,
             nodesWithChangedPins: pinsChangedNodes);
         suppressingSelectionSync = false;
         if (pinsChangedNodes.Count > 0)
@@ -2575,14 +2450,39 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
+    // Nodify reports each link a cut crosses, then completes the cut. Every commit serializes the bank and refreshes
+    // all views, so the links are collected and removed in one edit.
+    private List<WwiseGraphConnection> cuttingBatch;
+
+    private void CompleteGraphCutting()
+    {
+        var cut = cuttingBatch;
+        cuttingBatch = null;
+        if (cut is { Count: > 0 }) RemoveGraphConnections(cut, $"Cut {cut.Count} links");
+    }
+
     private void HandleGraphRemoveConnection(object param)
     {
-        if (!CanEditCurrentBank || param is not WwiseGraphConnection conn) return;
-        if (conn.From.Owner.IsExportNode || conn.To.Owner.IsExportNode) return;
+        if (!CanEditCurrentBank || param is not WwiseGraphConnection conn || DescribeRemoval(conn) == null) return;
+        if (cuttingBatch == null) RemoveGraphConnections([conn], null);
+        else if (!cuttingBatch.Contains(conn)) cuttingBatch.Add(conn);
+    }
+
+    private void RemoveGraphConnections(List<WwiseGraphConnection> connections, string description) =>
+        CommitEdit(connections.Count == 1 ? DescribeRemoval(connections[0]) : description, b =>
+        {
+            foreach (var conn in connections)
+                RemoveConnectionFromBank(b, conn);
+        });
+
+    /// <summary>Describes breaking a link, or returns null when the link can't be broken in the graph.</summary>
+    private static string DescribeRemoval(WwiseGraphConnection conn)
+    {
+        if (conn.From.Owner.IsExportNode || conn.To.Owner.IsExportNode) return null;
 
         uint fromId = conn.From.Owner.Id;
         uint toId = conn.To.Owner.Id;
-        string desc = conn.Kind switch
+        return conn.Kind switch
         {
             WwiseConnectionKind.EventToAction => $"Unlink Event {fromId} → Action {toId}",
             WwiseConnectionKind.ActionToTarget => $"Clear Action {fromId} Target",
@@ -2596,27 +2496,16 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             WwiseConnectionKind.DuckTarget => $"Remove Auto-Duck Target {toId} from Bus {fromId}",
             _ => null
         };
-        if (desc == null) return;
-        CommitEdit(desc, b => RemoveConnectionFromBank(b, conn));
     }
 
     private void HandleGraphDisconnectConnector(object param)
     {
         if (!CanEditCurrentBank || param is not WwiseGraphPin pin) return;
         var toRemove = GraphConnections
-            .Where(c => (c.From == pin || c.To == pin) && !c.From.Owner.IsExportNode && !c.To.Owner.IsExportNode)
+            .Where(c => (c.From == pin || c.To == pin) && DescribeRemoval(c) != null)
             .ToList();
-        if (toRemove.Count == 0) return;
-        if (toRemove.Count == 1)
-        {
-            HandleGraphRemoveConnection(toRemove[0]);
-            return;
-        }
-        CommitEdit($"Disconnect {pin.Title} ({toRemove.Count} links)", b =>
-        {
-            foreach (var conn in toRemove)
-                RemoveConnectionFromBank(b, conn);
-        });
+        if (toRemove.Count > 0)
+            RemoveGraphConnections(toRemove, $"Disconnect {pin.Title} ({toRemove.Count} links)");
     }
 
     private void GraphCanvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -2627,41 +2516,27 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             FindVisualAncestor<BaseConnection>(e.OriginalSource as DependencyObject) != null)
             return;
 
-        lastGraphRightClickPos = GraphCanvas.MouseLocation;
-        var menu = new ContextMenu();
-        menu.Items.Add(new MenuItem { Header = "Paste", Command = PasteNodesCommand, CommandParameter = lastGraphRightClickPos, InputGestureText = "Ctrl+V" });
+        e.Handled = true;
+        BuildGraphContextMenu(GraphCanvas.GetLocationInsideEditor(e)).IsOpen = true;
+    }
+
+    internal ContextMenu BuildGraphContextMenu(Point position)
+    {
+        var menu = new ContextMenu { PlacementTarget = GraphCanvas };
+        menu.Items.Add(new MenuItem { Header = "Paste", Command = PasteNodesCommand, CommandParameter = position, InputGestureText = "Ctrl+V" });
         menu.Items.Add(new Separator());
-        var types = new (string Label, HircType Type)[]
+        foreach (var item in AddHircMenu.Items.OfType<MenuItem>())
         {
-            ("Add Event", HircType.Event),
-            ("Add Play Action", HircType.Action),
-            ("Add Sound", HircType.Sound),
-            ("Add Random / Sequence Container", HircType.RandomSequenceContainer),
-            ("Add Switch Container", HircType.SwitchContainer),
-            ("Add Actor-Mixer", HircType.ActorMixer),
-            ("Add Blend / Layer Container", HircType.LayerContainer),
-            ("Add Music Track", HircType.MusicTrack),
-            ("Add Music Segment", HircType.MusicSegment),
-            ("Add Music Playlist Container", HircType.MusicRandomSequence),
-            ("Add Music Switch Container", HircType.MusicSwitch),
-            ("Add Audio Bus", HircType.Bus),
-            ("Add Auxiliary Bus", HircType.AuxiliaryBus),
-            ("Add Attenuation", HircType.Attenuation),
-            ("Add State", HircType.State),
-        };
-        foreach (var (label, type) in types)
-        {
-            var mi = new MenuItem { Header = label };
-            var captured = type;
-            mi.Click += (_, _) => AddNewHircItem(captured, lastGraphRightClickPos);
-            menu.Items.Add(mi);
+            if (item.Tag is not HircType type) continue;
+            var add = new MenuItem { Header = $"Add {item.Header}", Tag = type };
+            add.Click += (_, _) => AddNewHircItem(type, position);
+            menu.Items.Add(add);
         }
         menu.Items.Add(new Separator());
         var importItem = new MenuItem { Header = "Import Audio as New Sound Event…" };
         importItem.Click += QuickImportSoundEvent_Click;
         menu.Items.Add(importItem);
-
-        menu.IsOpen = true;
+        return menu;
     }
 
     private Dictionary<WwiseGraphNode, Size> MeasureGraphNodes()
@@ -2741,7 +2616,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private void AddNewHircItem(HircType type, Point? graphPosition)
     {
         if (!CanEditCurrentBank) return;
-        uint newId = 0;
         uint parentId = 0;
 
         // If a container is currently selected and we're adding a child-capable node, parent it automatically!
@@ -2756,12 +2630,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             }
         }
 
-        newId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
+        uint newId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
         var newKey = new WwiseHircKey(newId, WwiseBankOperations.GetHircNamespace(type));
+        // Keep newly added objects alongside the current flow until they can be connected.
+        if (IsScopedGraphMode) addedInScope.Add(newKey);
         if (graphPosition.HasValue)
             savedNodePositions[WwiseGraphNode.KeyFor(newKey)] = graphPosition.Value;
 
-        CommitEdit($"Add {type}", b =>
+        bool committed = CommitEdit($"Add {type}", b =>
         {
             b.HIRC ??= new ME3Tweaks.Wwiser.Model.HierarchyChunk { Items = [] };
             var item = WwiseBankFactory.CreateItem(type, newId, parentId);
@@ -2770,11 +2646,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 WwiseBankOperations.AddChildToContainer(WwiseBankOperations.FindItem(b, parentId, WwiseHircNamespace.AudioNode)?.Item, newId);
         });
 
-        if (newId != 0)
+        if (!committed)
         {
-            SelectHirc(newKey);
-            FocusNodeInGraph(newKey);
+            addedInScope.Remove(newKey);
+            savedNodePositions.Remove(WwiseGraphNode.KeyFor(newKey));
+            return;
         }
+
+        SelectHirc(newKey, syncTree: true, rescope: false);
+        if (!graphPosition.HasValue) FocusNodeInGraph(newKey);
     }
 
     private void CloneSelected_Click(object sender, RoutedEventArgs e)

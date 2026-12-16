@@ -46,7 +46,7 @@ Every spoken dialogue line relies on three Unreal export types plus an `.afc` au
 If you simply want to replace what a character says on an existing line:
 
 1. Open the conversation's `_LOC_INT.pcc` (or conversation `.pcc`) in **Tools → Wwise Bank Editor** and select the conversation's `WwiseBank`.
-2. Switch to the **Media** tab in the left pane and look under **Package WwiseStreams**.
+2. Switch to the **Media** tab in the left pane and look under **Referenced Package WwiseStreams**.
    - Find the stream matching your line's TLK number (double-click any stream to preview it with the built-in audio player).
    - Remember: NPCs have only the `_m_wav` stream; Shepard has both `_m_wav` and `_f_wav` streams (replace both for Shepard).
 3. Select the `WwiseStream` and click **`Replace`**.

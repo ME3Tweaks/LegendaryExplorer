@@ -367,7 +367,7 @@
                     <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGestureText="Ctrl+Z" />
                     <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGestureText="Ctrl+Y" />
                     <Separator />
-                    <MenuItem Header="Add HIRC Object">
+                    <MenuItem x:Name="AddHircMenu" Header="Add HIRC Object">
                         <MenuItem Header="Event" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Event}" />
                         <MenuItem Header="Action (Play)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Action}" />
                         <MenuItem Header="Sound" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Sound}" />
@@ -384,6 +384,8 @@
                         <Separator />
                         <MenuItem Header="Audio Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Bus}" />
                         <MenuItem Header="Auxiliary Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.AuxiliaryBus}" />
+                        <MenuItem Header="Effect FX (ShareSet)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.FxShareSet}" />
+                        <MenuItem Header="Effect FX (Custom)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.FxCustom}" />
                         <MenuItem Header="Attenuation" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Attenuation}" />
                         <MenuItem Header="State" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.State}" />
                     </MenuItem>
@@ -405,13 +407,6 @@
                               IsEnabled="{Binding IsBankLoaded}" />
                     <MenuItem Header="Frame All Nodes" Click="FrameGraph_Click" InputGestureText="F"
                               IsEnabled="{Binding IsBankLoaded}" />
-                    <Separator />
-                    <MenuItem x:Name="ShowHierarchyLinksMenuItem" Header="Show Hierarchy Links (Actor-Mixer / Bus Tree)" IsCheckable="True"
-                              IsChecked="{Binding ShowHierarchyLinks, Mode=TwoWay}" />
-                    <MenuItem x:Name="ShowVariableLinksMenuItem" Header="Show Variable Links (Media / Effect FX / Attenuation / States)" IsCheckable="True"
-                              IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" />
-                    <MenuItem x:Name="ShowPackageExportsMenuItem" Header="Show Linked UE Exports (WwiseEvent / WwiseStream)" IsCheckable="True"
-                              IsChecked="{Binding ShowPackageExportsInGraph, Mode=TwoWay}" />
                     <Separator />
                     <MenuItem Header="Load Additional Wwise Names…" Click="LoadAdditionalWwiseNames_Click" />
                 </MenuItem>
@@ -571,18 +566,6 @@
                                         <TextBlock Text="Layout" FontSize="12" />
                                     </StackPanel>
                                 </Button>
-                                <ToggleButton IsChecked="{Binding ShowHierarchyLinks, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
-                                              ToolTip="Show Hierarchy links (Actor-Mixer → children, Child Bus → Parent Bus)">
-                                    <TextBlock Text="Hierarchy" FontSize="12" />
-                                </ToggleButton>
-                                <ToggleButton IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
-                                              ToolTip="Show Variable links (Media, Effect FX, Attenuation, States, Aux Sends)">
-                                    <TextBlock Text="Variables" FontSize="12" />
-                                </ToggleButton>
-                                <ToggleButton IsChecked="{Binding ShowPackageExportsInGraph, Mode=TwoWay}" Padding="7,4"
-                                              ToolTip="Show paired UE WwiseEvent and WwiseStream nodes in graph">
-                                    <TextBlock Text="UE Exports" FontSize="12" />
-                                </ToggleButton>
                             </WrapPanel>
 
                             <!-- Right Controls: Validation, Revert, Apply -->
@@ -737,7 +720,7 @@
                                                 <Button Content="Export" Click="ExportSelectedWem_Click" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
                                                 <Button Content="Del" Click="DeleteSelectedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
                                             </StackPanel>
-                                            <TextBlock Text="Embedded WEMs" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock Text="Embedded WEMs" Foreground="{StaticResource EditorText}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ListBox x:Name="EmbeddedMediaListBox" ItemsSource="{Binding EmbeddedMedia}"
                                                  MouseDoubleClick="EmbeddedMediaListBox_DoubleClick"
@@ -766,13 +749,11 @@
                                     <DockPanel Grid.Row="2">
                                         <DockPanel DockPanel.Dock="Top" Margin="0,2,0,4">
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Content="+ Stream" Click="ImportStreamWav_Click"
-                                                        IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
                                                 <Button Content="Replace" Click="ReplaceSelectedStream_Click"
                                                         IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11"
                                                         ToolTip="Replace the selected WwiseStream's audio from an audio or WEM file" />
                                             </StackPanel>
-                                            <TextBlock Text="Package WwiseStreams" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock Text="Referenced Package WwiseStreams" Foreground="{StaticResource EditorText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ListBox x:Name="PackageStreamsListBox" ItemsSource="{Binding PackageStreams}"
                                                  MouseDoubleClick="PackageStreamsListBox_DoubleClick"
@@ -802,7 +783,7 @@
                             <TabItem x:Name="ValidationTabItem" Header="Bank">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
                                     <StackPanel>
-                                        <TextBlock Text="Bank Header (BKHD)" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                        <TextBlock Text="Bank Header (BKHD)" Foreground="{StaticResource EditorText}" FontWeight="SemiBold" Margin="0,0,0,6" />
                                         <Grid Margin="0,0,0,4">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="98" />
@@ -841,7 +822,7 @@
                                                 <Button Content="Fix Symmetry" Click="FixSymmetry_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,4,0" />
                                                 <Button Content="Fix Sizes" Click="FixMediaSizes_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
                                             </StackPanel>
-                                            <TextBlock Text="Validation" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Text="Validation" Foreground="{StaticResource EditorText}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ListBox x:Name="ValidationListBox" ItemsSource="{Binding ValidationIssues}"
                                                  SelectionChanged="ValidationListBox_SelectionChanged"
@@ -875,28 +856,19 @@
                                                 BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,0,0,1"
                                                 Padding="6,4">
                                             <DockPanel>
-                                                <!-- Right Controls: Mode Toggle + Depth -->
+                                                <!-- Right Controls: Mode Toggle -->
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <ComboBox x:Name="GraphDepthCombo" Width="118" FontSize="11" Margin="0,0,6,0"
-                                                              SelectionChanged="GraphDepthCombo_SelectionChanged"
-                                                              Visibility="{Binding IsScopedGraphMode, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                              ToolTip="How deep downstream to expand from the focused node in Selected Flow mode">
-                                                        <ComboBoxItem Content="Depth: 2" Tag="2" />
-                                                        <ComboBoxItem Content="Depth: 4 (Default)" Tag="4" IsSelected="True" />
-                                                        <ComboBoxItem Content="All (cap 65)" Tag="65" />
-                                                        <ComboBoxItem Content="All (cap 150)" Tag="150" />
-                                                    </ComboBox>
                                                     <RadioButton x:Name="ScopeSelectedBtn" GroupName="GraphScopeMode" Content="Selected Flow"
                                                                  IsChecked="True" Click="GraphScopeMode_Click" Tag="SelectedFlow"
                                                                  Style="{StaticResource {x:Type ToggleButton}}" Padding="8,2" FontSize="11" Margin="0,0,2,0"
-                                                                 ToolTip="Show only the selected object's triggers, parents, and local subtree (fast on huge banks)" />
+                                                                 ToolTip="Show the selected object's triggers, parents, and full downstream tree" />
                                                     <RadioButton x:Name="ScopeFullBankBtn" GroupName="GraphScopeMode" Content="Full Bank"
                                                                  Click="GraphScopeMode_Click" Tag="FullBank"
                                                                  Style="{StaticResource {x:Type ToggleButton}}" Padding="8,2" FontSize="11"
                                                                  ToolTip="Show every HIRC object in the entire SoundBank at once" />
                                                 </StackPanel>
 
-                                                <!-- Left Controls: Back / Parent + Scope Summary + Truncation Warning -->
+                                                <!-- Left Controls: Back / Parent + Scope Summary -->
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <Button Click="ScopeBack_Click" IsEnabled="{Binding CanScopeBack}"
                                                             Padding="6,2" Margin="0,0,3,0" ToolTip="Back to previous focused object">
@@ -909,11 +881,6 @@
                                                     <TextBlock Text="{Binding GraphScopeSummary}" FontSize="11.5" FontWeight="SemiBold"
                                                                Foreground="{StaticResource EditorText}" VerticalAlignment="Center"
                                                                TextTrimming="CharacterEllipsis" MaxWidth="360" />
-                                                    <Border Background="#473A1E" BorderBrush="#B89635" BorderThickness="1"
-                                                            CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                            Visibility="{Binding IsGraphScopeTruncated, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                        <TextBlock Text="{Binding GraphScopeTruncationText}" FontSize="10.5" Foreground="#F0D078" />
-                                                    </Border>
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>
@@ -930,6 +897,8 @@
                                                                  ConnectionCompletedCommand="{Binding GraphConnectCommand}"
                                                                  DisconnectConnectorCommand="{Binding GraphDisconnectConnectorCommand}"
                                                                  RemoveConnectionCommand="{Binding GraphRemoveConnectionCommand}"
+                                                                 CuttingStartedCommand="{Binding GraphCuttingStartedCommand}"
+                                                                 CuttingCompletedCommand="{Binding GraphCuttingCompletedCommand}"
                                                                  EnableRealtimeSelection="False"
                                                                  UseLayoutRounding="False"
                                                                  Background="Transparent"
@@ -938,6 +907,7 @@
                                                                  MaxViewportZoom="1.8"
                                                                  MinViewportZoom="0.15"
                                                                  MouseDoubleClick="GraphCanvas_MouseDoubleClick"
+                                                                 HasCustomContextMenu="True"
                                                                  MouseRightButtonUp="GraphCanvas_MouseRightButtonUp">
                                                 <nodify:NodifyEditor.CuttingLineStyle>
                                                     <Style TargetType="nodify:CuttingLine">

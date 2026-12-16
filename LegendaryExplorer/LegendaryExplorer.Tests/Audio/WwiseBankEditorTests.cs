@@ -19,6 +19,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NAudio.Wave;
 using NSubstitute;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
+using MenuItem = System.Windows.Controls.MenuItem;
 using MessageBoxResult = System.Windows.MessageBoxResult;
 using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
 
@@ -482,7 +483,7 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
-    public void ScopedFlowGraph_IsolatesSingleEventAndCapsHugeContainers()
+    public void ScopedFlowGraph_IsolatesSingleEventAndExpandsEntireContainer()
     {
         var bank = WwiseBankFactory.CreateEmptyBank("LargeBankScopeTest");
         var rootMixer = WwiseBankFactory.CreateActorMixer(100);
@@ -537,8 +538,7 @@ public class WwiseBankEditorTests
         resolver.SetUserLabel(firstEventId, "Play_Impact_0");
 
         // 1. Focusing on Play_Impact_0 should pull in Event + Action + RandSeq + its 20 sounds + attached FxShareSet 9999 (24 nodes), NOT all 347!
-        var evScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, firstEventId, null, maxDownstreamDepth: 4, maxNodes: 65);
-        Assert.IsFalse(evScope.WasTruncated);
+        var evScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, firstEventId, null);
         Assert.AreEqual(24, evScope.HircIds.Count);
         Assert.IsTrue(evScope.HircIds.Contains(sampleSoundId));
         Assert.IsTrue(evScope.HircIds.Contains(9999u));
@@ -549,18 +549,25 @@ public class WwiseBankEditorTests
         Assert.AreEqual(23, scopedConns.Count);
         Assert.IsTrue(scopedConns.Any(c => c.Kind == WwiseConnectionKind.EffectFx && c.From.Owner.Id == sampleSoundId && c.To.Owner.Id == 9999));
 
-        // Disabling Variable links excludes the FX leaf and leaves only the 23 Flow nodes / 22 Flow edges
-        var evFlowOnly = WwiseGraphAndTreeBuilder.CollectScopedHircIds(
-            index, resolver, firstEventId, null, maxDownstreamDepth: 4, maxNodes: 65,
-            includeHierarchyLinks: true, includeVariableLinks: false);
-        Assert.AreEqual(23, evFlowOnly.HircIds.Count);
-        Assert.IsFalse(evFlowOnly.HircIds.Contains(9999u));
+        // The mixer includes all 315 descendants and the attached effect, beyond either former node cap.
+        var rootScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, 100, null);
+        Assert.HasCount(317, rootScope.HircKeys);
+        Assert.Contains(9999u, rootScope.HircIds);
+    }
 
-        // 2. Focusing on the mega root ActorMixer (315 descendants) must cap cleanly at maxNodes=65 and report truncation!
-        var rootScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, 100, null, maxDownstreamDepth: 4, maxNodes: 65);
-        Assert.IsTrue(rootScope.WasTruncated);
-        Assert.AreEqual(65, rootScope.HircIds.Count);
-        Assert.IsTrue(rootScope.TotalReachableCount > 65);
+    [TestMethod]
+    public void ScopedFlowGraph_IncludesDeepChildrenAndAllTriggers()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("DeepFlow");
+        for (uint id = 1; id <= 10; id++)
+            bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(id, id - 1));
+        for (int i = 0; i < 30; i++)
+            WwiseBankOperations.CreateEventForTarget(bank, 1, ActionTypeValue.Play, $"Play_{i}");
+
+        var scope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(
+            WwiseBankGraphIndex.Build(bank), new WwiseNameResolver(), 1, null);
+        Assert.HasCount(70, scope.HircKeys);
+        Assert.Contains(10u, scope.HircIds);
     }
 
     [TestMethod]
@@ -691,10 +698,6 @@ public class WwiseBankEditorTests
             c.Kind == WwiseConnectionKind.SourcePlugin &&
             c.From.Owner.Id == silenceSnd.Id &&
             c.To.Owner.Id == silenceFxId));
-
-        // The source plugin is a Variable target, so hiding Variable links drops it from the scope and the graph
-        var noVarScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, names, silenceSnd.Id, null, includeVariableLinks: false);
-        Assert.IsFalse(noVarScope.HircIds.Contains(silenceFxId));
     }
 
     [TestMethod]
@@ -1870,9 +1873,9 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
-    [DataRow(MessageBoxResult.Yes)]
-    [DataRow(MessageBoxResult.No)]
-    public void WwiseEditorWindow_CancelClose_PreservesDraftAndBindingsUntilRetry(MessageBoxResult retry)
+    [DataRow(MessageBoxResult.Yes, false)]
+    [DataRow(MessageBoxResult.No, true)]
+    public void WwiseEditorWindow_CancelClose_PreservesDraftAndBindingsUntilRetry(MessageBoxResult retry, bool shouldApply)
     {
         RunOnSharedStaThread(() =>
         {
@@ -1885,7 +1888,8 @@ public class WwiseBankEditorTests
             bool wasAllowedToClose = LEXMainWindow.IsAllowedToClose;
             try
             {
-                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Close"));
+                var export = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Close");
+                state.Load(export);
                 state.PerformEdit("Add mixer", bank => bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100)));
                 LEXMainWindow.IsAllowedToClose = true;
                 window.Close();
@@ -1899,7 +1903,10 @@ public class WwiseBankEditorTests
                 answer = retry;
                 window.Close();
                 Assert.IsTrue(closed);
-                Assert.AreEqual(retry == MessageBoxResult.No, state.IsDirty);
+                Assert.AreEqual(!shouldApply, state.IsDirty);
+                var packagedBank = WwiseBankEditorState.PrepareBank(export).Draft;
+                Assert.IsNotNull(packagedBank);
+                Assert.AreEqual(shouldApply, packagedBank.HIRC?.Items.Any(item => item.Item.Id == 100) == true);
             }
             finally
             {
@@ -1955,9 +1962,6 @@ public class WwiseBankEditorTests
                 Assert.IsEmpty(window.PackageStreams);
                 Assert.IsNull(window.ResolvePlayableMedia(pending.Id, out _));
                 Assert.IsTrue(state.Redo());
-                window.ShowPackageExportsInGraph = false;
-                Assert.IsFalse(window.GraphNodes.Any(n => n.IsExportNode));
-                window.ShowPackageExportsInGraph = true;
                 var node = window.GraphNodes.Single(n => n.IsExportNode);
                 node.Location = new System.Windows.Point(500, 250);
                 window.SelectedGraphNodes.Clear();
@@ -2047,6 +2051,43 @@ public class WwiseBankEditorTests
                 File.Delete(wav);
             }
         }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public void MediaTab_OnlyListsStreamsReferencedByTheDraft()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("MediaTab.pcc", MEGame.LE3);
+            var bank = WwisePackageSync.CreateNewBankExport(pkg, "MediaBank");
+            foreach (int id in new[] { 501, 502, 503 })
+                ExportCreator.CreateExport(pkg, $"Stream_{id}", "WwiseStream").WriteProperty(new IntProperty(id, "Id"));
+
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(bank);
+                Assert.IsEmpty(window.PackageStreams);
+                state.PerformEdit("Add sources", b => b.HIRC.Items.AddRange([
+                    WwiseBankFactory.CreateSound(100, 501, StreamType.StreamTypeInner.PrefetchStreaming, 0),
+                    WwiseBankFactory.CreateMusicTrack(101, 501),
+                    WwiseBankFactory.CreateSound(102, 502, StreamType.StreamTypeInner.DataBnk, 0)
+                ]));
+                var row = window.PackageStreams.Single();
+                Assert.AreEqual(501u, row.Id);
+                Assert.AreEqual(2, row.ReferenceCount);
+                Assert.IsTrue(state.Undo());
+                Assert.IsEmpty(window.PackageStreams);
+                Assert.IsTrue(state.Redo());
+                Assert.AreEqual(501u, window.PackageStreams.Single().Id);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
     }
 
     [TestMethod]
@@ -2393,6 +2434,208 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    public void SelectedFlow_ExpandsInspectorLinksFromNewNodesWithoutMovingTheOriginalFlow()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("NewEvent.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "FlowBank"));
+                state.PerformEdit("Create separate flows", b =>
+                {
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateEvent(100));
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_Other", 501, StreamType.StreamTypeInner.Streaming, 0);
+                });
+                window.FocusInFlowGraph(100);
+                var original = window.GraphNodes.Single();
+                original.Location = new System.Windows.Point(40, 50);
+                var position = new System.Windows.Point(400, 300);
+                window.BuildGraphContextMenu(position).Items.OfType<MenuItem>()
+                    .Single(item => item.Tag is HircType.Event)
+                    .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+                var added = window.SelectedGraphNodes.Single();
+                uint actionId = state.Draft.HIRC.Items.Single(c => c.Item is Action).Item.Id;
+                Assert.IsTrue(window.CommitEdit("Link existing action", b =>
+                    WwiseBankOperations.LinkEventToAction(b, added.Id, actionId)));
+
+                Assert.HasCount(4, window.GraphNodes);
+                Assert.IsTrue(window.GraphConnections.Any(c => c.From.Owner == added && c.To.Owner.Id == actionId));
+                Assert.IsTrue(window.GraphConnections.Any(c => c.From.Owner.Id == actionId && c.To.Owner.HircType == HircType.Sound));
+                Assert.Contains(original, window.GraphNodes);
+                Assert.AreEqual(new System.Windows.Point(40, 50), original.Location);
+                Assert.AreEqual(position, added.Location);
+                Assert.IsTrue(state.Undo());
+                Assert.HasCount(2, window.GraphNodes);
+                Assert.IsTrue(state.Redo());
+                Assert.HasCount(4, window.GraphNodes);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void SelectedFlow_StreamFocusSupportsParentAndBackAcrossSharedOwners()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("StreamNavigation.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "StreamBank"));
+                state.PerformEdit("Add shared stream", b =>
+                {
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100));
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_A", 501, StreamType.StreamTypeInner.Streaming, 0, parentId: 100);
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_B", 501, StreamType.StreamTypeInner.Streaming, 0, parentId: 100);
+                }, new PendingPackageChange("Stream") { Streams = [new(501, "SharedStream", [1, 2, 3])] });
+
+                window.FocusInFlowGraph(WwiseHelper.GetId("Play_A"));
+                var stream = window.GraphNodes.Single(n => n.IsExportNode);
+                window.FocusScopeNodeCommand.Execute(stream);
+                Assert.IsTrue(window.CanScopeParent);
+                var buttons = FindDescendants<System.Windows.Controls.Button>(window.FlowGraphTabItem).ToList();
+                Click(buttons.Single(b => b.ToolTip as string == "Focus parent container"));
+                Assert.AreEqual(100u, window.SelectedGraphNodes.Single().Id);
+
+                var back = buttons.Single(b => b.ToolTip as string == "Back to previous focused object");
+                Click(back);
+                Assert.AreEqual(stream.NodeKey, window.SelectedGraphNodes.Single().NodeKey);
+                Assert.IsTrue(window.CanScopeParent);
+                Assert.AreEqual(2, window.GraphNodes.Count(n => n.HircType == HircType.Sound));
+                Click(back);
+                Assert.AreEqual(WwiseHelper.GetId("Play_A"), window.SelectedGraphNodes.Single().Id);
+                Assert.AreEqual(1, window.GraphNodes.Count(n => n.HircType == HircType.Sound));
+
+                window.FocusScopeNodeCommand.Execute(window.GraphNodes.Single(n => n.IsExportNode));
+                Assert.IsTrue(window.CommitEdit("Reassign stream", b =>
+                {
+                    foreach (var sound in b.HIRC.Items.Select(c => c.Item).OfType<Sound>())
+                        sound.BankSourceData.MediaInformation.SourceId = 502;
+                }));
+                Assert.AreEqual(HircType.Sound, window.SelectedGraphNodes.Single().HircType);
+                Assert.IsTrue(window.CanScopeParent);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void CuttingLinks_RemovesThemAllInOneUndoableEdit()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("CutLinks.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "CutBank"));
+                state.PerformEdit("Add sounds", b =>
+                {
+                    var mixer = WwiseBankFactory.CreateActorMixer(100);
+                    b.HIRC.Items.Add(mixer);
+                    foreach (uint id in new uint[] { 201, 202, 203 })
+                    {
+                        b.HIRC.Items.Add(WwiseBankFactory.CreateSound(id, 0, StreamType.StreamTypeInner.DataBnk, 0, parentId: 100));
+                        WwiseBankOperations.AddChildToContainer(mixer.Item, id);
+                    }
+                    WwiseBankOperations.CreateEventForTarget(b, 100, ActionTypeValue.Play, "Play_Mixer");
+                });
+                window.FocusInFlowGraph(100);
+                int total = window.GraphConnections.Count;
+                var children = window.GraphConnections.Where(c => c.Kind == WwiseConnectionKind.HierarchyParent).ToList();
+                var target = window.GraphConnections.Single(c => c.Kind == WwiseConnectionKind.ActionToTarget);
+                Assert.HasCount(3, children);
+
+                // Nodify's order: started, one removal per crossed link, completed.
+                int edits = 0;
+                state.StateChanged += (_, _) => edits++;
+                window.GraphCuttingStartedCommand.Execute(null);
+                foreach (var conn in children.Take(2).Append(target))
+                    window.GraphRemoveConnectionCommand.Execute(conn);
+                Assert.AreEqual(0, edits);
+                Assert.HasCount(total, window.GraphConnections);
+                window.GraphCuttingCompletedCommand.Execute(null);
+
+                Assert.AreEqual(1, edits);
+                Assert.AreEqual("Cut 3 links", state.UndoDescriptions.First());
+                var mixerItem = (ActorMixer)state.Draft.HIRC.Items.Single(c => c.Item.Id == 100).Item;
+                CollectionAssert.AreEqual(new uint[] { children[2].To.Owner.Id }, mixerItem.Children.ChildrenValues);
+                Assert.AreEqual(0u, state.Draft.HIRC.Items.Select(c => c.Item).OfType<Action>().Single().TargetId);
+                Assert.IsTrue(state.Undo());
+                Assert.HasCount(total, window.GraphConnections);
+
+                // A cut that crosses nothing leaves single removals working.
+                window.GraphCuttingStartedCommand.Execute(null);
+                window.GraphCuttingCompletedCommand.Execute(null);
+                Assert.AreEqual(2, edits);
+                window.GraphRemoveConnectionCommand.Execute(
+                    window.GraphConnections.First(c => c.Kind == WwiseConnectionKind.HierarchyParent));
+                Assert.AreEqual(3, edits);
+                Assert.HasCount(2, ((ActorMixer)state.Draft.HIRC.Items.Single(c => c.Item.Id == 100).Item).Children.ChildrenValues);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void HircMenus_OfferAllSupportedTypesAndKeepNewEffectsInTheCurrentFlow()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("HircMenus.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "MenuBank"));
+                state.PerformEdit("Add mixer", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100)));
+                var mixer = window.GraphNodes.Single();
+                var position = new System.Windows.Point(400, 300);
+                Assert.IsTrue(window.GraphCanvas.HasCustomContextMenu);
+                var contextMenu = window.BuildGraphContextMenu(position);
+                var factory = new HircItemSubtypeFactory();
+                var supported = Enum.GetValues<HircType>().Where(type => factory.TryGetType(type, out _)).ToArray();
+                var edit = window.AddHircMenu.Items.OfType<MenuItem>().ToArray();
+                var graph = contextMenu.Items.OfType<MenuItem>().Where(item => item.Tag is HircType).ToArray();
+                CollectionAssert.AreEquivalent(supported, edit.Select(item => (HircType)item.Tag).ToArray());
+                CollectionAssert.AreEquivalent(supported, graph.Select(item => (HircType)item.Tag).ToArray());
+
+                graph.Single(item => (HircType)item.Tag == HircType.FxCustom)
+                    .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.AreEqual(position, window.GraphNodes.Single(n => n.HircType == HircType.FxCustom).Location);
+                edit.Single(item => (HircType)item.Tag == HircType.FxShareSet)
+                    .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.AreEqual(HircType.FxShareSet, window.SelectedGraphNodes.Single().HircType);
+                Assert.HasCount(3, window.GraphNodes);
+                Assert.Contains(mixer, window.GraphNodes);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public void WwiseEditorWindow_XamlResourcesAndTemplates_InstantiateCleanly()
     {
         RunOnSharedStaThread(() =>
@@ -2427,7 +2670,6 @@ public class WwiseBankEditorTests
             var editor = win.FindName("GraphCanvas") as Nodify.NodifyEditor;
             Assert.IsNotNull(editor);
             Assert.IsNotNull(editor.PendingConnectionTemplate?.LoadContent());
-
             // Instantiate live Nodify.Connection instances for Flow and Variable edges to verify Fill == Stroke and vertical offsets
             var bank = WwiseBankFactory.CreateEmptyBank("LiveConnTest");
             var mixer = WwiseBankFactory.CreateActorMixer(100);
