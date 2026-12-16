@@ -101,6 +101,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     }
 
     private readonly WwiseBankEditorState editorState;
+    private readonly Func<MessageBoxResult> promptForBankChanges;
     private WwiseNameResolver nameResolver = new();
     private PackageWwiseIndex packageIndex = PackageWwiseIndex.Empty;
     private readonly Dictionary<string, Point> savedNodePositions = new();
@@ -138,9 +139,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public WwiseEditorWindow() : this(new WwiseBankEditorState()) { }
 
-    internal WwiseEditorWindow(WwiseBankEditorState state) : base("Wwise Bank Editor")
+    internal WwiseEditorWindow(WwiseBankEditorState state, Func<MessageBoxResult> promptForBankChanges = null) : base("Wwise Bank Editor")
     {
         editorState = state;
+        this.promptForBankChanges = promptForBankChanges ?? PromptForBankChanges;
         WwisePalette.PrewarmIconCache();
         DataContext = this;
         StatusText = "Open an LE2/LE3 package file to edit WwiseBanks.";
@@ -819,30 +821,37 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
-    private void WwiseEditorWPF_OnClosing(object sender, CancelEventArgs e)
+    protected override void OnClosing(CancelEventArgs e)
     {
+        // WPFBase checks for unsaved package changes and clears bindings in its Closing handler.
         if (!ConfirmDiscardOrApplyDirtyBank())
         {
+            MainWindow.LEXMainWindow.IsAllowedToClose = false;
             e.Cancel = true;
             return;
         }
+
+        base.OnClosing(e);
+        if (e.Cancel) return;
+
         StopAudioPlayback();
-        audioTimer.Stop();
         UnLoadMEPackage();
     }
+
+    private MessageBoxResult PromptForBankChanges() =>
+        MessageBox.Show(this,
+            $"'{editorState.BankExport?.ObjectName.Instanced}' has uncommitted changes.\n\nApply changes to the package before continuing?",
+            "Uncommitted Bank Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
 
     private bool ConfirmDiscardOrApplyDirtyBank()
     {
         if (!editorState.IsDirty) return true;
-        var result = MessageBox.Show(this,
-            $"'{editorState.BankExport?.ObjectName.Instanced}' has uncommitted changes.\n\nApply changes to the package before continuing?",
-            "Uncommitted Bank Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        if (result == MessageBoxResult.Cancel) return false;
-        if (result == MessageBoxResult.Yes)
+        return promptForBankChanges() switch
         {
-            return TryApplyBank();
-        }
-        return true;
+            MessageBoxResult.Yes => TryApplyBank(),
+            MessageBoxResult.No => true,
+            _ => false
+        };
     }
 
     private void OpenFile()

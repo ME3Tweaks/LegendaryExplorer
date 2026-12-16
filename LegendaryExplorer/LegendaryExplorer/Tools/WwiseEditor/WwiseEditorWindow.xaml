@@ -15,7 +15,6 @@
                xmlns:hircEnums="clr-namespace:ME3Tweaks.Wwiser.Model.Hierarchy.Enums;assembly=ME3Tweaks.Wwiser"
                mc:Ignorable="d"
                Loaded="WwiseEditorWPF_OnLoaded"
-               Closing="WwiseEditorWPF_OnClosing"
                AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
                PreviewKeyDown="Window_PreviewKeyDown"
                DataContext="{Binding RelativeSource={RelativeSource Self}}"

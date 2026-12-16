@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using LegendaryExplorer.MainWindow;
 using LegendaryExplorer.Tools.WwiseEditor;
 using LegendaryExplorerCore;
 using LegendaryExplorerCore.Packages;
@@ -15,6 +16,7 @@ using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.Plugins;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
+using MessageBoxResult = System.Windows.MessageBoxResult;
 using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
 
 namespace LegendaryExplorer.Tests.Audio;
@@ -1540,6 +1542,50 @@ public class WwiseBankEditorTests
         });
         if (caught != null)
             Assert.Fail($"STA test threw: {caught}");
+    }
+
+    [TestMethod]
+    [DataRow(MessageBoxResult.Yes)]
+    [DataRow(MessageBoxResult.No)]
+    public void WwiseEditorWindow_CancelClose_PreservesDraftAndBindingsUntilRetry(MessageBoxResult retry)
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseClose.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var answer = MessageBoxResult.Cancel;
+            var window = new WwiseEditorWindow(state, () => answer);
+            bool closed = false;
+            window.Closed += (_, _) => closed = true;
+            bool wasAllowedToClose = LEXMainWindow.IsAllowedToClose;
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Close"));
+                state.PerformEdit("Add mixer", bank => bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100)));
+                LEXMainWindow.IsAllowedToClose = true;
+                window.Close();
+
+                Assert.IsFalse(closed);
+                Assert.IsFalse(LEXMainWindow.IsAllowedToClose);
+                Assert.AreSame(window, window.DataContext);
+                Assert.IsTrue(state.IsDirty);
+                Assert.AreEqual(100u, state.Draft.HIRC.Items.Single().Item.Id);
+
+                answer = retry;
+                window.Close();
+                Assert.IsTrue(closed);
+                Assert.AreEqual(retry == MessageBoxResult.No, state.IsDirty);
+            }
+            finally
+            {
+                LEXMainWindow.IsAllowedToClose = wasAllowedToClose;
+                if (!closed)
+                {
+                    state.Unload();
+                    window.Close();
+                }
+            }
+        });
     }
 
     [TestMethod]
