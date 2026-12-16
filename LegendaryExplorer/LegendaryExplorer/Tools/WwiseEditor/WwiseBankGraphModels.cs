@@ -529,13 +529,13 @@ public sealed class WwiseBankGraphIndex
 
 public enum WwiseLinkCategory
 {
-    /// <summary>Execution / playback flow (UE Event → Event → Action → Target, playable Container → Child, Sound → Media/Source).</summary>
+    /// <summary>Execution / playback flow (UE Event → Event → Action → Target, playable Container → Child).</summary>
     Flow,
 
     /// <summary>Structural / property-inheritance ownership (Actor-Mixer → child Actor-Mixer/Container/Sound, Child Bus → Parent Bus).</summary>
     Hierarchy,
 
-    /// <summary>Attached modifiers, ShareSets, and bus/aux routing (Effect FX, Attenuation, State, Bus Override, Aux Bus, Auto-Duck, Device).</summary>
+    /// <summary>Media sources, attached modifiers, ShareSets, and bus/aux routing (WwiseStream, Source Plugin, Effect FX, Attenuation, State, Bus Override, Aux Bus, Auto-Duck, Device).</summary>
     Variable
 }
 
@@ -549,8 +549,6 @@ public enum WwisePinKind
     ActionTargetOut,
     FlowIn,
     FlowChildrenOut,
-    MediaOut,
-    MediaIn,
 
     // Hierarchy pins
     HierarchyIn,
@@ -558,6 +556,8 @@ public enum WwisePinKind
     ParentBusOut,
 
     // Variable pins
+    MediaOut,
+    MediaIn,
     EffectFxOut,
     EffectFxIn,
     AttenuationOut,
@@ -580,13 +580,14 @@ public enum WwiseConnectionKind
     EventToAction,
     ActionToTarget,
     PlaybackChild,
-    SourcePlugin,
 
     // Hierarchy links
     HierarchyParent,
     BusHierarchy,
 
     // Variable links
+    MediaStream,
+    SourcePlugin,
     EffectFx,
     AttenuationLink,
     StateLink,
@@ -602,7 +603,7 @@ public static class WwiseLinkSemantics
     {
         WwisePinKind.EventExportOut or WwisePinKind.EventIn or WwisePinKind.EventActionsOut
             or WwisePinKind.ActionIn or WwisePinKind.ActionTargetOut or WwisePinKind.FlowIn
-            or WwisePinKind.FlowChildrenOut or WwisePinKind.MediaOut or WwisePinKind.MediaIn => WwiseLinkCategory.Flow,
+            or WwisePinKind.FlowChildrenOut => WwiseLinkCategory.Flow,
 
         WwisePinKind.HierarchyIn or WwisePinKind.HierarchyChildrenOut or WwisePinKind.ParentBusOut => WwiseLinkCategory.Hierarchy,
 
@@ -612,7 +613,7 @@ public static class WwiseLinkSemantics
     public static WwiseLinkCategory GetCategory(WwiseConnectionKind kind) => kind switch
     {
         WwiseConnectionKind.ExportLink or WwiseConnectionKind.EventToAction or WwiseConnectionKind.ActionToTarget
-            or WwiseConnectionKind.PlaybackChild or WwiseConnectionKind.SourcePlugin => WwiseLinkCategory.Flow,
+            or WwiseConnectionKind.PlaybackChild => WwiseLinkCategory.Flow,
 
         WwiseConnectionKind.HierarchyParent or WwiseConnectionKind.BusHierarchy => WwiseLinkCategory.Hierarchy,
 
@@ -774,7 +775,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
     /// <summary>Vertical bottom-edge outputs (Variable).</summary>
     public ObservableCollection<WwiseGraphPin> BottomOutputs { get; } = [];
 
-    /// <summary>True for dedicated Variable nodes (Effect FX, Attenuation, State, Audio Device) rendered with a top-docked pill card.</summary>
+    /// <summary>True for dedicated Variable nodes (WwiseStream, Effect FX, Attenuation, State, Audio Device) rendered with a top-docked pill card.</summary>
     public bool IsVariableNode => TopInputs.Count > 0 && SideInputs.Count == 0 && SideOutputs.Count == 0;
     public bool HasTopInputs => TopInputs.Count > 0;
     public bool HasBottomOutputs => BottomOutputs.Count > 0;
@@ -981,7 +982,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         else
         {
             AddPin(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Stream", WwisePalette.UeStreamBrush,
-                "Flow · Audio stream referenced by Sound / MusicTrack"));
+                "Variable · Audio stream referenced by Sound / MusicTrack"));
         }
         NotifyPinLayoutChanged();
     }
@@ -1069,7 +1070,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyIn, true, "Mixer", WwisePalette.HierarchyBrush,
                     "Hierarchy · Parent Actor-Mixer (property inheritance)"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.MediaOut, false, "Media", WwisePalette.StreamBrush,
-                    "Flow · Streaming WwiseStream or Source Plugin FX"));
+                    "Variable · Streaming WwiseStream or Source Plugin FX"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
                     "Variable · Insert Effect FX slots"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
@@ -1112,7 +1113,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Flow In", WwisePalette.MusicBrush,
                     "Flow · Parent Music Segment or triggering Action"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.MediaOut, false, "Media", WwisePalette.StreamBrush,
-                    "Flow · Streaming WwiseStream or Source Plugin FX"));
+                    "Variable · Streaming WwiseStream or Source Plugin FX"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
                     "Variable · Insert Effect FX slots"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
@@ -1148,7 +1149,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
             case FxBase fxBase:
                 if (fxBase.Plugin?.PluginType == 2)
                     AddPin(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Source", WwisePalette.FxBrush,
-                        "Flow · Sound / MusicTrack using this Source Plugin"));
+                        "Variable · Sound / MusicTrack using this Source Plugin"));
                 else
                     AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxIn, true, "Effect", WwisePalette.FxBrush,
                         "Variable · Nodes or Buses applying this Effect FX"));
@@ -1266,7 +1267,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     ClearInputs();
                     if (isSource)
                         AddPin(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Source", WwisePalette.FxBrush,
-                            "Flow · Sound / MusicTrack using this Source Plugin"));
+                            "Variable · Sound / MusicTrack using this Source Plugin"));
                     else
                         AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxIn, true, "Effect", WwisePalette.FxBrush,
                             "Variable · Nodes or Buses applying this Effect FX"));
@@ -2069,18 +2070,6 @@ public static class WwiseGraphAndTreeBuilder
                         actTarget = fb;
                     nextKeys.Add(actTarget);
                     break;
-                case Sound snd when WwiseBankOperations.IsSourcePlugin(snd.BankSourceData) && snd.BankSourceData.MediaInformation.SourceId != 0:
-                    if (index.ResolveFxKey(snd.BankSourceData.MediaInformation.SourceId, isShareSet: false) is { } sndFxKey)
-                        nextKeys.Add(sndFxKey);
-                    break;
-                case MusicTrack mt:
-                    foreach (var s in mt.Sources)
-                    {
-                        if (WwiseBankOperations.IsSourcePlugin(s) && s.MediaInformation.SourceId != 0 &&
-                            index.ResolveFxKey(s.MediaInformation.SourceId, isShareSet: false) is { } mtFxKey)
-                            nextKeys.Add(mtFxKey);
-                    }
-                    break;
                 case Bus:
                     if (includeHierarchyLinks && index.ChildrenByParentKey.TryGetValue(curKey, out var childBuses))
                         nextKeys.AddRange(childBuses);
@@ -2145,7 +2134,7 @@ public static class WwiseGraphAndTreeBuilder
     }
 
     /// <summary>
-    /// Enumerates direct Variable targets referenced by a HIRC item (Effect FX, Attenuation, State, AudioDevice,
+    /// Enumerates direct Variable targets referenced by a HIRC item (Source Plugin FX, Effect FX, Attenuation, State, AudioDevice,
     /// and optionally Aux Buses / Auto-Duck targets).
     /// </summary>
     private static IEnumerable<WwiseHircKey> EnumerateVariableTargetKeys(
@@ -2153,6 +2142,13 @@ public static class WwiseGraphAndTreeBuilder
         HircItem item,
         bool includeBusTargets)
     {
+        foreach (var src in WwiseBankOperations.GetMediaSources(item))
+        {
+            if (WwiseBankOperations.IsSourcePlugin(src) && src.MediaInformation.SourceId != 0 &&
+                index.ResolveFxKey(src.MediaInformation.SourceId, isShareSet: false) is { } srcFx)
+                yield return srcFx;
+        }
+
         switch (item)
         {
             case Action act when act.ActionParams is SetFX setFx && setFx.FXId != 0:
@@ -2490,9 +2486,34 @@ public static class WwiseGraphAndTreeBuilder
             }
         }
 
+        void AddMediaEdge(WwiseGraphNode owner, BankSourceData src)
+        {
+            if (!showVariableLinks) return;
+            uint sourceId = src.MediaInformation.SourceId;
+            if (WwiseBankOperations.IsSourcePlugin(src))
+            {
+                var fxNode = FindFxNode(sourceId, preferShareSet: false);
+                var fxPin = fxNode?.FindPin(WwisePinKind.MediaIn) ?? fxNode?.FindPin(WwisePinKind.EffectFxIn);
+                if (fxPin != null)
+                    AddEdge(owner, WwisePinKind.MediaOut, fxNode, fxPin.Kind,
+                        WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush,
+                        $"Variable · {owner.TypeLabel} → Source Plugin FX", WwisePalette.VariableDashArray);
+            }
+            else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                exports.Streams.TryGetValue(sourceId, out var streamExp))
+            {
+                AddEdge(owner, WwisePinKind.MediaOut, getOrAddExportNode(streamExp), WwisePinKind.MediaIn,
+                    WwiseConnectionKind.MediaStream, WwisePalette.UeStreamBrush,
+                    $"Variable · {owner.TypeLabel} → UE WwiseStream", WwisePalette.VariableDashArray);
+            }
+        }
+
         foreach (var node in hircNodes.Values.ToList())
         {
             var item = node.HircContainer.Item;
+            foreach (var src in WwiseBankOperations.GetMediaSources(item))
+                AddMediaEdge(node, src);
+
             switch (item)
             {
                 case Event ev:
@@ -2537,53 +2558,6 @@ public static class WwiseGraphAndTreeBuilder
                     }
                     if (act.ActionParams is SetFX setFx && setFx.FXId != 0)
                         AddFxEdge(node, setFx.FXId, setFx.IsShared, "Action (SetFX) → Effect FX");
-                    break;
-
-                case Sound snd:
-                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
-                    {
-                        var sndFxNode = FindFxNode(snd.BankSourceData.MediaInformation.SourceId, preferShareSet: false);
-                        if (sndFxNode != null)
-                        {
-                            var fxPin = sndFxNode.FindPin(WwisePinKind.MediaIn) ?? sndFxNode.FindPin(WwisePinKind.EffectFxIn);
-                            if (fxPin != null)
-                                AddEdge(node, WwisePinKind.MediaOut, sndFxNode, fxPin.Kind,
-                                    WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Flow · Sound → Source Plugin FX");
-                        }
-                    }
-                    else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                        exports.Streams.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
-                    {
-                        var expNode = getOrAddExportNode(streamExp);
-                        AddEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
-                            WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush,
-                            "Flow · Sound → UE WwiseStream", WwisePalette.ExportDashArray);
-                    }
-                    break;
-
-                case MusicTrack mt:
-                    foreach (var src in mt.Sources)
-                    {
-                        if (WwiseBankOperations.IsSourcePlugin(src))
-                        {
-                            var mtFxNode = FindFxNode(src.MediaInformation.SourceId, preferShareSet: false);
-                            if (mtFxNode != null)
-                            {
-                                var fxPin = mtFxNode.FindPin(WwisePinKind.MediaIn) ?? mtFxNode.FindPin(WwisePinKind.EffectFxIn);
-                                if (fxPin != null)
-                                    AddEdge(node, WwisePinKind.MediaOut, mtFxNode, fxPin.Kind,
-                                        WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Flow · MusicTrack → Source Plugin FX");
-                            }
-                        }
-                        else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                            exports.Streams.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
-                        {
-                            var expNode = getOrAddExportNode(mStreamExp);
-                            AddEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
-                                WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush,
-                                "Flow · MusicTrack → UE WwiseStream", WwisePalette.ExportDashArray);
-                        }
-                    }
                     break;
 
                 case FxBase fxBase:
@@ -2998,7 +2972,7 @@ public static class WwiseGraphAndTreeBuilder
                 var size = WwiseGraphLayout.EstimateNodeSize(n);
 
                 // Vertical Variable targets (Variable pills AND newly revealed Buses connected via BusRoute/AuxBusRoute)
-                // drop cleanly below their owning node rather than sideways over Media/WwiseStream.
+                // drop cleanly below their owning node.
                 var varEdge = edges.FirstOrDefault(e =>
                     ReferenceEquals(e.ToNode, n) &&
                     placed.Contains(e.FromNode) &&
@@ -3025,7 +2999,7 @@ public static class WwiseGraphAndTreeBuilder
                     continue;
                 }
 
-                // Or place to the RIGHT of a placed incoming source (Container -> Sound, Sound -> WwiseStream)
+                // Or place to the RIGHT of a placed incoming source (Action -> Container, Container -> Sound)
                 var inNeighbor = edges.FirstOrDefault(e => ReferenceEquals(e.ToNode, n) && placed.Contains(e.FromNode)).FromNode;
                 if (inNeighbor != null)
                 {

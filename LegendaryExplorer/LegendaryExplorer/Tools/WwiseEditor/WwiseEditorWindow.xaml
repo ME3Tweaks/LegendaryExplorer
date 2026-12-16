@@ -190,7 +190,7 @@
                             </ItemsControl>
                         </Grid>
 
-                        <!-- Bottom Variable Output Tray (vertical downward Variable pins: FX, Atten, Bus, States, Aux...) -->
+                        <!-- Bottom Variable Output Tray (vertical downward Variable pins: Media, FX, Atten, Bus, States, Aux...) -->
                         <Border Visibility="{Binding HasBottomOutputs, Converter={StaticResource BoolToVisibilityConverter}}"
                                 Background="#1B1D22" BorderBrush="#343842" BorderThickness="0,1,0,0"
                                 CornerRadius="0,0,3,3" Padding="6,2,6,3">
@@ -214,7 +214,7 @@
                 </Border>
             </DataTemplate>
 
-            <!-- Compact Rounded Variable Node Card (Effect FX, Attenuation, State, Audio Device) with Top-Docked Vertical Connector -->
+            <!-- Compact Rounded Variable Node Card (WwiseStream, Effect FX, Attenuation, State, Audio Device) with Top-Docked Vertical Connector -->
             <DataTemplate x:Key="WwiseVariableNodeTemplate" DataType="{x:Type local:WwiseGraphNode}">
                 <Border MinWidth="156" MaxWidth="220" Background="#24222B"
                         BorderBrush="{Binding HeaderBrush}" BorderThickness="1.5" CornerRadius="11">
@@ -246,6 +246,13 @@
                                         Padding="4,3" Margin="0,0,6,0" VerticalAlignment="Center">
                                     <Image Source="{Binding IconImage}" Width="10" Height="10" IsHitTestVisible="False" />
                                 </Border>
+                                <Button DockPanel.Dock="Right"
+                                        Visibility="{Binding CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Command="{Binding DataContext.PlayNodeCommand, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}"
+                                        CommandParameter="{Binding}"
+                                        Content="▶" Foreground="White" FontSize="9"
+                                        Padding="4,1" Margin="4,0,0,0" Background="#44000000" BorderThickness="0"
+                                        ToolTip="Play audio preview" />
                                 <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" FontSize="11.5"
                                            TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" />
                             </DockPanel>
@@ -401,7 +408,7 @@
                     <Separator />
                     <MenuItem x:Name="ShowHierarchyLinksMenuItem" Header="Show Hierarchy Links (Actor-Mixer / Bus Tree)" IsCheckable="True"
                               IsChecked="{Binding ShowHierarchyLinks, Mode=TwoWay}" />
-                    <MenuItem x:Name="ShowVariableLinksMenuItem" Header="Show Variable Links (Effect FX / Attenuation / States)" IsCheckable="True"
+                    <MenuItem x:Name="ShowVariableLinksMenuItem" Header="Show Variable Links (Media / Effect FX / Attenuation / States)" IsCheckable="True"
                               IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" />
                     <MenuItem x:Name="ShowBusEdgesMenuItem" Header="Show Bus Routing Edges" IsCheckable="True"
                               IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" />
@@ -571,7 +578,7 @@
                                     <TextBlock Text="Hierarchy" FontSize="12" />
                                 </ToggleButton>
                                 <ToggleButton IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
-                                              ToolTip="Show Variable links (Effect FX, Attenuation, States, Aux Sends)">
+                                              ToolTip="Show Variable links (Media, Effect FX, Attenuation, States, Aux Sends)">
                                     <TextBlock Text="Variables" FontSize="12" />
                                 </ToggleButton>
                                 <ToggleButton IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"

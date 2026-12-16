@@ -183,7 +183,7 @@ public static class WwiseGraphLayout
 
         if (node.IsVariableNode)
         {
-            double varTitleWidth = 34 + titleLen * 6.8 + badgeLen * 5.8;
+            double varTitleWidth = 34 + titleLen * 6.8 + badgeLen * 5.8 + (node.CanPlayAudio ? 24 : 0);
             double varSubWidth = 20 + subtitleLen * 5.6;
             double varBottomWidth = node.HasBottomOutputs ? node.BottomOutputs.Count * 54 + 20 : 0;
             double varW = Math.Clamp(Math.Max(Math.Max(varTitleWidth, varSubWidth), varBottomWidth), MinVarNodeWidth, MaxVarNodeWidth);
@@ -223,7 +223,6 @@ public static class WwiseGraphLayout
         WwiseConnectionKind.ExportLink => 2.6,
         WwiseConnectionKind.EventToAction => 2.4,
         WwiseConnectionKind.PlaybackChild => 2.3,
-        WwiseConnectionKind.SourcePlugin => 2.2,
         WwiseConnectionKind.ActionToTarget => 2.1,
 
         // Hierarchy links: strong structural alignment, slightly subordinate to primary Flow
@@ -269,7 +268,7 @@ public static class WwiseGraphLayout
         Dictionary<WwiseGraphNode, Size> nodeSizes)
     {
         // Partition into primary horizontal nodes (Flow / Hierarchy) and vertical Variable satellite nodes
-        // (Effect FX, Attenuation, State, Audio Device) so Variable links drop cleanly top-to-bottom.
+        // (WwiseStream, Effect FX, Attenuation, State, Audio Device) so Variable links drop cleanly top-to-bottom.
         var varNodeSet = new HashSet<WwiseGraphNode>(compNodes.Where(n => n.IsVariableNode));
         var primaryNodes = compNodes.Where(n => !varNodeSet.Contains(n)).ToList();
 

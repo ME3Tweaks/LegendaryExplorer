@@ -691,6 +691,49 @@ public class WwiseBankEditorTests
             c.Kind == WwiseConnectionKind.SourcePlugin &&
             c.From.Owner.Id == silenceSnd.Id &&
             c.To.Owner.Id == silenceFxId));
+
+        // The source plugin is a Variable target, so hiding Variable links drops it from the scope and the graph
+        var noVarScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, names, silenceSnd.Id, null, includeVariableLinks: false);
+        Assert.IsFalse(noVarScope.HircIds.Contains(silenceFxId));
+    }
+
+    [TestMethod]
+    public void GraphMediaLinks_AreVariableForStreamsAndSourcePlugins()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("MediaLinks.pcc", MEGame.LE3);
+        var bank = WwiseBankFactory.CreateEmptyBank("MediaLinks");
+        var stream = ExportCreator.CreateExport(pkg, "TestStream", "WwiseStream");
+        stream.WriteProperty(new IntProperty(501, "Id"));
+        var streamed = WwiseBankFactory.CreateSound(300, 501, StreamType.StreamTypeInner.Streaming, 0);
+        var silence = WwiseBankFactory.CreateSound(301, 600, StreamType.StreamTypeInner.DataBnk, 0);
+        ((Sound)silence.Item).BankSourceData.Plugin.PluginId = 0x00650002; // Wwise Silence
+        var silenceFx = WwiseBankFactory.CreateItem(HircType.FxCustom, 600);
+        ((FxCustom)silenceFx.Item).Plugin.PluginId = 0x00650002;
+        var track = WwiseBankFactory.CreateMusicTrack(302, 501);
+        bank.HIRC.Items.AddRange([streamed, silence, silenceFx, track]);
+
+        (System.Collections.Generic.List<WwiseGraphNode> Nodes, System.Collections.Generic.List<WwiseGraphConnection> Conns) Build(bool showVariableLinks) =>
+            WwiseGraphAndTreeBuilder.BuildGraph(bank, pkg, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank),
+                showBusEdges: false, showPackageExports: true, savedLocations: null, issues: [], showVariableLinks: showVariableLinks);
+
+        var (nodes, conns) = Build(true);
+        Assert.AreEqual(3, conns.Count);
+        foreach (var c in conns)
+        {
+            Assert.AreEqual(WwiseLinkCategory.Variable, c.Category);
+            CollectionAssert.Contains(c.From.Owner.BottomOutputs, c.From);
+            CollectionAssert.Contains(c.To.Owner.TopInputs, c.To);
+            Assert.IsTrue(c.To.Owner.IsVariableNode);
+            Assert.IsTrue(c.To.Owner.Location.Y > c.From.Owner.Location.Y + WwiseGraphLayout.EstimateNodeSize(c.From.Owner).Height);
+        }
+        Assert.AreEqual(WwiseConnectionKind.SourcePlugin, conns.Single(c => c.From.Owner.Id == 301).Kind);
+        Assert.AreEqual(WwiseConnectionKind.MediaStream, conns.Single(c => c.From.Owner.Id == 300).Kind);
+        Assert.AreSame(stream, conns.Single(c => c.From.Owner.Id == 300).To.Owner.Export);
+        Assert.AreEqual(WwiseConnectionKind.MediaStream, conns.Single(c => c.From.Owner.Id == 302).Kind);
+
+        var (hiddenNodes, hiddenConns) = Build(false);
+        Assert.IsEmpty(hiddenConns);
+        Assert.IsFalse(hiddenNodes.Any(n => n.IsExportNode));
     }
 
     [TestMethod]
@@ -1761,7 +1804,7 @@ public class WwiseBankEditorTests
                 Assert.IsTrue(FindDescendants<System.Windows.Controls.TextBlock>(window.InspectorHost)
                     .Any(t => t.Text.Contains("WwiseStream") && t.Text.Contains("TestTrack")));
                 Assert.IsFalse(window.ValidationIssues.Any(i => i.Message.Contains("not found as a WwiseStream")));
-                var link = window.GraphConnections.Single(c => c.Kind == WwiseConnectionKind.ExportLink);
+                var link = window.GraphConnections.Single(c => c.Kind == WwiseConnectionKind.MediaStream);
                 Assert.AreEqual(HircType.MusicTrack, link.From.Owner.HircType);
                 Assert.IsTrue(link.From.Owner.CanPlayAudio);
                 Assert.AreEqual(pending.Id, link.To.Owner.PlayableSourceId);
