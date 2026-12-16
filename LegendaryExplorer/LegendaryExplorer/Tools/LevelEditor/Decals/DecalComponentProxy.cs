@@ -94,7 +94,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
             if (actor.Export.IsA("DecalActorMovable") || Properties.GetProp<BoolProperty>("bMovableDecal") is { Value: true })
             {
                 projectedByGame = true;
-                throw new NotSupportedException("Movable decal reprojection is not implemented.");
+                throw new NotSupportedException("Movable decals are projected by the game: LEX doesn't show or edit their surfaces.");
             }
             if (export.Parent != actor.Export || export.Parent?.Parent?.ClassName != "Level")
             {
@@ -171,6 +171,12 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
 
     //a movable decal, which the game projects itself: it has no cooked receivers to check
     private readonly bool projectedByGame;
+
+    /// <summary>
+    /// Whether it can be committed without its surfaces: the game projects a movable decal from where its actor is when play begins, if no receivers are
+    /// cooked for it (UDecalComponent::BeginPlay), and again whenever it moves. Not one whose component isn't its own
+    /// </summary>
+    private bool IsProjectedByGame => projectedByGame && Export.Parent == owner.Export;
 
     //whether the constructor got as far as reading its material: it doesn't if its properties couldn't be read
     private bool materialRead;
@@ -293,8 +299,9 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
         reprojectionError = null;
         try
         {
-            if (EditUnsupportedReason is not null) throw new NotSupportedException(EditUnsupportedReason);
-            if (!geometryChanged)
+            if (IsProjectedByGame) projection = DecalProjection.FromActor(Properties, settings, transform, owner.ProjectionBaseline);
+            else if (EditUnsupportedReason is not null) throw new NotSupportedException(EditUnsupportedReason);
+            else if (!geometryChanged)
             {
                 ReleaseGenerated();
                 receivers = originalReceivers;
@@ -420,8 +427,8 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     internal void ValidateCommit()
     {
         owner.Decal.Settings.Filter.Validate(Export.FileRef);
-        if (EditUnsupportedReason is not null || reprojectionError is not null)
-            throw new InvalidOperationException($"Cannot commit {owner.ActorName}: {EditUnsupportedReason ?? reprojectionError}");
+        if (((IsProjectedByGame ? null : EditUnsupportedReason) ?? reprojectionError) is { } problem)
+            throw new InvalidOperationException($"Cannot commit {owner.ActorName}: {problem}");
         if (FilterPackageProblem is { } foreign) throw new InvalidOperationException($"Cannot commit {owner.ActorName}: {foreign}");
         foreach (var listed in owner.Decal.Settings.Filter.Actors)
         {
@@ -439,6 +446,11 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     internal void CommitProjection(ExportEntry destination = null)
     {
         ValidateCommit();
+        if (IsProjectedByGame)
+        {
+            CommitUnprojected(Export);
+            return;
+        }
         if (destination is null && Export.FileRef != ProjectionPackage)
             throw new InvalidOperationException("Decal receiver references must be written in their owning package.");
         destination ??= Export;
@@ -476,14 +488,15 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     /// component, its settings, its material if it was changed, its Filter as the copy has it (empty: a copy for another level is made without its
     /// source's, which lists its old level's actors) and no receivers, with the
     /// frame it's projected along from where it is (<see cref="DecalProjection.FromActor"/>), its size scaled with it: a paste's is scaled from there, as
-    /// its baseline (<see cref="DecalActorProxy.ProjectionBaseline"/>). Not projected, which would land on its source's level's meshes
+    /// its baseline (<see cref="DecalActorProxy.ProjectionBaseline"/>). Not projected, which would land on its source's level's meshes.
+    /// Also for a moved decal that the game projects, onto its own component
     /// </summary>
     internal void CommitUnprojected(ExportEntry destination)
     {
-        if (EditUnsupportedReason is not null) throw new InvalidOperationException($"Cannot copy {owner.ActorName}: {EditUnsupportedReason}");
+        if (EditUnsupportedReason is not null && !IsProjectedByGame) throw new InvalidOperationException($"Cannot copy {owner.ActorName}: {EditUnsupportedReason}");
         var props = destination.GetProperties();
         var settings = owner.Decal.Settings;
-        settings.Filter.Write(props, destination.FileRef, destination.FileRef);
+        if (owner.Decal.FilterChanged || destination != Export) settings.Filter.Write(props, destination.FileRef, destination.FileRef);
         if (owner.Decal.MaterialChanged) props.AddOrReplaceProp(new ObjectProperty(settings.Material?.EntryIn(destination.FileRef).UIndex ?? 0, "DecalMaterial"));
         var frame = DecalProjection.FromActor(Properties, settings, owner.SnapshotTransform(), owner.ProjectionBaseline);
         settings = settings with { Width = frame.Width, Height = frame.Height, NearPlane = frame.NearPlane, FarPlane = frame.FarPlane };

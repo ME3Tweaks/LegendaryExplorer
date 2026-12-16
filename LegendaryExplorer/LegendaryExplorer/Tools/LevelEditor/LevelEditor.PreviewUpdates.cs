@@ -345,7 +345,7 @@ public partial class LevelEditor
             //views with uncommitted edits may have been replaced or taken out
             file.RecalculateDirty();
             UpdateGlobalDirtyState();
-            SelectedDecal?.RefreshFilterCandidates();
+            RefreshActorLists();
         }
         if (reselectUIndexes.Count > 0 || reparentedMembers.Count > 0)
         {

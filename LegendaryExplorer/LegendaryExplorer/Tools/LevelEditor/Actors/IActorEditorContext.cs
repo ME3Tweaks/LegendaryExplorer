@@ -19,6 +19,12 @@ public interface IActorEditorContext
     /// <summary>A mesh component's pending lighting settings changed.</summary>
     void OnActorLightingEdited(MeshComponentProxy mesh, ActorLightingSettings before, ActorLightingSettings after) { }
 
+    /// <summary>What an actor's attached to was edited (<see cref="ActorProxy.EditAttachment"/>), already applied as one undo step</summary>
+    void OnAttachmentEdited(IUndoAction action) { }
+
+    /// <summary>What an actor's attached to changed, by an edit or an undo step</summary>
+    void OnAttachmentChanged() { }
+
     void OnDecalEdited(DecalActorProxy actor, DecalSettings before, DecalSettings after, string property) { }
 
     /// <summary>

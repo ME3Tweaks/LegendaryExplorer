@@ -100,6 +100,9 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     /// <summary>The points of the volume being reshaped, if one is</summary>
     public readonly VolumeShapeGizmo VolumeGizmo = new();
 
+    /// <summary>What the selected actors are attached to, and what's attached to them</summary>
+    public readonly AttachmentArrows AttachmentArrows = new();
+
     /// <summary>Registers a handle drawn with a hit ID of its own, until the level is unloaded</summary>
     internal int AddHitProxy(IHitProxy proxy) => HitProxies.Add(proxy);
 
@@ -950,8 +953,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         helperMarkers = 0;
         foreach (UIElement uiElem in DrawList_UI)
         {
-            //(a gizmo would cover what's to be picked)
-            if (Picker is not null) break;
+            //(a gizmo would cover what's to be picked. The arrows can't be clicked, and show what picking an attachment did)
+            if (Picker is not null && uiElem != AttachmentArrows) continue;
             //(a volume being reshaped is edited by its points' gizmo instead)
             if (uiElem == TransformWidget && (!TransformWidget.HasVisibleTarget(this) || VolumeGizmo.Attach is not null)) continue;
             uiElem.Draw(this);
@@ -1010,6 +1013,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         }
         //(registers its handles as it draws them)
         if (!IsReadOnly && !DrawList_UI.Contains(VolumeGizmo)) DrawList_UI.Add(VolumeGizmo);
+        if (!DrawList_UI.Contains(AttachmentArrows)) DrawList_UI.Insert(0, AttachmentArrows);
     }
 
     public void UnloadLevel()

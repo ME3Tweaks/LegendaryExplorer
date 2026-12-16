@@ -67,5 +67,7 @@ public partial class LevelEditor
     {
         OnPropertyChanged(nameof(IsPickingActors));
         OnPropertyChanged(nameof(IsPickingDecalFilter));
+        OnPropertyChanged(nameof(IsPickingBase));
+        OnPropertyChanged(nameof(IsPickingAttached));
     }
 }

@@ -420,6 +420,7 @@
                                 </StackPanel>
                                 <local:TransformPanel/>
                                 <local:MeshPanel/>
+                                <local:AttachmentPanel/>
                                 <local:DecalPanel/>
                                 <local:SplinePanel/>
                                 <local:VolumePanel/>

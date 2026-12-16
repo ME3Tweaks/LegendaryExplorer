@@ -124,7 +124,7 @@ public sealed class DecalActorProxy : EditorActorProxy
     {
         if (IsReadOnly || decal is null) return;
         decal.EnsureProjection(Editor.RenderContext);
-        if (IsDirty) decal.ValidateCommit();
+        if (HasUncommittedChanges()) decal.ValidateCommit();
     }
     public override void CommitChanges(PackageCache packageCache = null)
     {
@@ -145,7 +145,8 @@ public sealed class DecalActorProxy : EditorActorProxy
             base.CommitChanges(packageCache);
             return;
         }
-        if (IsReadOnly || !IsDirty) return;
+        //(its attachment alone doesn't change its projection)
+        if (IsReadOnly || !HasUncommittedChanges()) return;
         PrepareDecalCommit();
         if (ProjectionPackage != Export.FileRef)
             throw new InvalidOperationException("Commit this decal through the Level Editor to move it to its receiving package.");

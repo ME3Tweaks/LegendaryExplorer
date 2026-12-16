@@ -12,7 +12,7 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 namespace LegendaryExplorer.Tools.LevelEditor;
 
 /// <summary>
-/// Writes level files' pending actor edits (transforms, spline points, lights, decals, sculpted terrain, mesh lighting and chosen meshes) inside one <see cref="PackageEditScope"/>,
+/// Writes level files' pending actor edits (transforms, attachments, spline points, lights, decals, sculpted terrain, mesh lighting and chosen meshes) inside one <see cref="PackageEditScope"/>,
 /// then accepts them. Either every write lands and the actors become clean, or the packages are restored exactly and every actor keeps its pending edits.
 /// Writers change only the packages (and what <see cref="ActorProxy.AbandonCommit"/> puts back); views take on what was written in <see cref="ActorProxy.MarkClean"/>.
 /// Their uncommitted materials (<see cref="MaterialWorkspace"/>) are copied in with them.
@@ -43,6 +43,7 @@ public static class ActorCommit
         var written = new List<(OpenLevelFile File, ActorProxy Actor)>();
         var created = new HashSet<ActorProxy>();
         Action useChosenAssets = null;
+        var acceptAttachments = new List<Action>();
         using (var scope = PackageEditScope.Begin(files.Select(f => f.Package)))
         {
             try
@@ -95,6 +96,8 @@ public static class ActorCommit
                 }
                 foreach (var file in files) Write(file, skipped, written, created);
                 foreach (var file in files) CollectionMemberUpgrade.Apply(file);
+                // Every actor one could be attached to has an export by now
+                foreach (var file in files) acceptAttachments.Add(AttachmentCommit.Write(file, skipped));
                 // Cooked collision for the meshes and scales the written actors now have, and where they're drawn for texture streaming, as a save in UE3's
                 // editor builds them
                 foreach (var file in files.Where(f => f.LevelExport is not null && !f.IsCapture))
@@ -129,6 +132,7 @@ public static class ActorCommit
                 throw;
             }
         }
+        foreach (var accept in acceptAttachments) accept();
         foreach (var (_, actor) in written)
         {
             foreach (var mesh in actor.LightingMeshes) mesh.ExistingLighting?.MarkClean();

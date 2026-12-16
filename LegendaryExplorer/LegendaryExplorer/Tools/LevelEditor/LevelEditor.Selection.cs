@@ -379,6 +379,7 @@ public partial class LevelEditor
             OnPropertyChanged(nameof(IsTerrainSelected));
             OnPropertyChanged(nameof(SelectedTerrainActor));
             SelectedDecal?.RefreshFilterCandidates();
+            SelectedAttachment.Actor = selectedActor;
             RenderContext.SplineGizmo.Attach = selectedActor as SplineActorProxy;
             OnPropertyChanged(nameof(SelectedSpline));
             OnPropertyChanged(nameof(IsSplineSelected));
@@ -430,6 +431,7 @@ public partial class LevelEditor
     internal void OnSelectionReadOnlyChanged()
     {
         OnPropertyChanged(nameof(SelectionReadOnlyNote));
+        SelectedAttachment.Refresh();
         RefreshCommandStates();
     }
 

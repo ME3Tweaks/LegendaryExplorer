@@ -523,10 +523,10 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             .SelectMany(index => CreateActorViews(level.Export.FileRef.GetUExport(index), owningFile)).ToList();
         HashSet<string> ignoredActorClasses = actors.Where(a => a.Coverage.Representation == ActorRepresentation.Unsupported)
             .Select(a => a.Export.ClassName).ToHashSet();
-        var actorsByExport = ActorProxy.BuildExportLookup(actors);
+        var bases = new AttachmentLookup(actors);
         foreach (var actor in actors)
         {
-            actor.ResolveAttachment(actorsByExport);
+            actor.ResolveAttachment(bases);
         }
         if (CreateLevelModelView(level, owningFile) is { } bsp) actors.Add(bsp);
 
@@ -728,13 +728,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
                 Actors.AddRange(adding);
             }
 
-            Dictionary<ExportEntry, ActorProxy> byExport = null;
-            foreach (var actor in adding)
-            {
-                if (!actor.HasBaseProperty) continue;
-                if (adding.Count == 1) actor.ResolveAttachment(Actors);
-                else actor.ResolveAttachment(byExport ??= ActorProxy.BuildExportLookup(Actors));
-            }
+            ResolveBases(adding);
 
             if (adding.Count == 1)
             {
@@ -752,6 +746,15 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         });
     }
 
+    private void ResolveBases(IReadOnlyList<ActorProxy> added)
+    {
+        AttachmentLookup bases = null;
+        foreach (var actor in added)
+        {
+            if (actor.HasBase) actor.ResolveAttachment(bases ??= new AttachmentLookup(Actors));
+        }
+    }
+
     //a scene edit has already drawn the views and made them their files' actors
     void IActorEditorContext.OnViewsAttached(IReadOnlyList<ActorProxy> views)
     {
@@ -765,13 +768,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             sorted.Sort((a, b) => a.SortIndex.CompareTo(b.SortIndex));
             Actors.ReplaceAll(sorted);
 
-            Dictionary<ExportEntry, ActorProxy> byExport = null;
-            foreach (var view in added)
-            {
-                if (!view.HasBaseProperty) continue;
-                if (added.Count == 1) view.ResolveAttachment(Actors);
-                else view.ResolveAttachment(byExport ??= ActorProxy.BuildExportLookup(Actors));
-            }
+            ResolveBases(added);
             foreach (var group in added.Where(v => v.OwningFile is not null).GroupBy(v => v.OwningFile))
             {
                 group.Key.ReattachTo(group.ToArray());
@@ -779,7 +776,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
         });
         foreach (var light in added.OfType<ILightProxy>()) OnLightEdited(light);
         UpdateGlobalDirtyState();
-        SelectedDecal?.RefreshFilterCandidates();
+        RefreshActorLists();
     }
 
     //the views aren't disposed: the scene edit's caller (an undo step) can attach them again. The scene edit deselected them first (Deselect)
@@ -800,7 +797,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             if (view is ILightProxy light) OnLightEdited(light);
         }
         UpdateGlobalDirtyState();
-        SelectedDecal?.RefreshFilterCandidates();
+        RefreshActorLists();
     }
 
     //without focusing the camera, which would also throw off a drag that's moving the selection

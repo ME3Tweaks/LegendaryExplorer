@@ -26,6 +26,7 @@ public sealed class LevelModelProxy : ActorProxy
 
     public override string Category => "BSP";
     public override bool CanEditTransform => false;
+    public override bool IsAttachable => false;
 
     public LevelModelProxy(IActorEditorContext context, ExportEntry modelExport, ExportEntry levelExport)
         : base(modelExport, context)
