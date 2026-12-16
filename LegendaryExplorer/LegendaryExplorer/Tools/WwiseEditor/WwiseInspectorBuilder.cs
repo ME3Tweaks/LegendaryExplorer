@@ -2245,15 +2245,33 @@ public static partial class WwiseInspectorBuilder
                 StrokeThickness = 2
             };
 
+            RtpcGraphItem prev = null;
+            Point prevPos = default;
             foreach (var p in points.OrderBy(pt => pt.From))
             {
-                double x = 8 + (p.From - minX) / (maxX - minX) * (width - 16);
-                double y = (height - 8) - (p.To - minY) / (maxY - minY) * (height - 16);
-                poly.Points.Add(new Point(x, y));
+                var pos = new Point(
+                    8 + (p.From - minX) / (maxX - minX) * (width - 16),
+                    (height - 8) - (p.To - minY) / (maxY - minY) * (height - 16));
+
+                // A point's Interp shapes the segment that starts at it.
+                if (prev != null && prev.Interp != CurveInterpolation.Linear)
+                {
+                    int steps = prev.Interp == CurveInterpolation.Constant ? 1 : Math.Max(1, (int)Math.Ceiling((pos.X - prevPos.X) / 2));
+                    for (int i = 1; i <= steps; i++)
+                    {
+                        double t = (double)i / steps;
+                        poly.Points.Add(new Point(
+                            prevPos.X + (pos.X - prevPos.X) * t,
+                            prevPos.Y + (pos.Y - prevPos.Y) * EvaluateCurveShape(prev.Interp, t)));
+                    }
+                }
+                poly.Points.Add(pos);
+                prev = p;
+                prevPos = pos;
 
                 var dot = new Ellipse { Width = 6, Height = 6, Fill = WwisePalette.ActionBrush };
-                Canvas.SetLeft(dot, x - 3);
-                Canvas.SetTop(dot, y - 3);
+                Canvas.SetLeft(dot, pos.X - 3);
+                Canvas.SetTop(dot, pos.Y - 3);
                 canvas.Children.Add(dot);
             }
             canvas.Children.Insert(0, poly);
@@ -2269,6 +2287,24 @@ public static partial class WwiseInspectorBuilder
             Child = canvas
         };
     }
+
+    /// <summary>
+    /// How far a curve segment has moved from its start value to its end value (0..1) at fraction <paramref name="t"/>
+    /// of its length. Matches Wwise's graph evaluation (LE3 RVA 0xC86F30), which uses polynomial approximations of the sines.
+    /// </summary>
+    internal static double EvaluateCurveShape(CurveInterpolation interp, double t) => interp switch
+    {
+        CurveInterpolation.Log3 => 1 - Math.Pow(1 - t, 3),
+        CurveInterpolation.Sine => Math.Sin(t * Math.PI / 2),
+        CurveInterpolation.Log1 => t * (3 - t) / 2,
+        CurveInterpolation.InvSCurve => t <= 0.5 ? Math.Sin(t * Math.PI) / 2 : 1 - Math.Sin(t * Math.PI) / 2,
+        CurveInterpolation.SCurve => (1 - Math.Cos(t * Math.PI)) / 2,
+        CurveInterpolation.Exp1 => t * (t + 1) / 2,
+        CurveInterpolation.SineRecip => 1 - Math.Cos(t * Math.PI / 2),
+        CurveInterpolation.Exp3 => t * t * t,
+        CurveInterpolation.Constant => 0, // holds the start value until the next point
+        _ => t
+    };
 
     private static void BuildStateInspector(StackPanel root, IWwiseInspectorHost host, State state, bool ro)
     {
