@@ -711,7 +711,8 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
     public HircType HircType => HircContainer?.Type.Value ?? HircType.None;
     public WwiseHircNamespace HircNamespace => WwiseBankOperations.GetHircNamespace(HircType);
     public WwiseHircKey HircKey => new(Id, HircNamespace);
-    public string NodeKey => IsExportNode ? $"EXP:{Export.UIndex}" : $"HIRC:{(int)HircNamespace}:{Id}";
+    public string NodeKey => IsExportNode ? $"EXP:{Export.UIndex}" : KeyFor(HircKey);
+    internal static string KeyFor(WwiseHircKey key) => $"HIRC:{(int)key.Namespace}:{key.Id}";
 
     public string TypeLabel { get; }
     public Brush HeaderBrush { get; }
@@ -2822,7 +2823,7 @@ public static class WwiseGraphAndTreeBuilder
                 continue;
             }
             if (hircNodes.ContainsKey(hKey)) continue;
-            string key = $"HIRC:{(int)hKey.Namespace}:{item.Item.Id}";
+            string key = WwiseGraphNode.KeyFor(hKey);
             bool needCrossBank = item.Item is Action a && a.TargetId != 0 && !bankItemIds.Contains(a.TargetId);
             var cbIdx = needCrossBank ? crossBankIndex : null;
             if (existingByKey.TryGetValue(key, out var existing) && !existing.IsExportNode && existing.HircType == item.Type.Value)

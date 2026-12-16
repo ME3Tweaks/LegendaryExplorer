@@ -100,7 +100,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         return (entry.FormatSummary, entry.IsPrefetch);
     }
 
-    private readonly WwiseBankEditorState editorState = new();
+    private readonly WwiseBankEditorState editorState;
     private WwiseNameResolver nameResolver = new();
     private PackageWwiseIndex packageIndex = PackageWwiseIndex.Empty;
     private readonly Dictionary<string, Point> savedNodePositions = new();
@@ -136,8 +136,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private uint? currentAudioSourceId;
     private string currentAudioLabel;
 
-    public WwiseEditorWindow() : base("Wwise Bank Editor")
+    public WwiseEditorWindow() : this(new WwiseBankEditorState()) { }
+
+    internal WwiseEditorWindow(WwiseBankEditorState state) : base("Wwise Bank Editor")
     {
+        editorState = state;
         WwisePalette.PrewarmIconCache();
         DataContext = this;
         StatusText = "Open an LE2/LE3 package file to edit WwiseBanks.";
@@ -362,6 +365,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     public ICommand FocusScopeNodeCommand { get; private set; }
     public ICommand CreatePlayEventNodeCommand { get; private set; }
     public ICommand CreateStopEventNodeCommand { get; private set; }
+    public ICommand CopyNodesCommand { get; private set; }
+    public ICommand PasteNodesCommand { get; private set; }
     public ICommand CloneNodeCommand { get; private set; }
     public ICommand CloneSubtreeNodeCommand { get; private set; }
     public ICommand DeleteNodeCommand { get; private set; }
@@ -399,6 +404,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             if (p is WwiseGraphNode { IsExportNode: false } n && n.HircContainer?.Item is IHasNode)
                 CreateEventForNode(n.Id, ActionTypeValue.Stop);
         });
+        CopyNodesCommand = new RelayCommand(p => CopyNodes(p as WwiseGraphNode),
+            p => CanEditCurrentBank && CopyKeys(p as WwiseGraphNode).Any());
+        PasteNodesCommand = new RelayCommand(p => PasteNodes(p as Point?), _ => CanEditCurrentBank && clipboard != null);
         CloneNodeCommand = new RelayCommand(p =>
         {
             if (p is WwiseGraphNode { IsExportNode: false } n)
@@ -639,6 +647,77 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         SelectHircById(eventId);
         FocusNodeInGraph(eventId);
         StatusText = $"Created {prefix} Event '{eventName}' (0x{eventId:X8}). Paired UE WwiseEvent will be written when you apply the bank.";
+    }
+
+    // Shared for the app session. The snapshot holds no editor, graph node or package references.
+    private sealed record NodeClipboard(WwiseHircSelection Selection, Dictionary<WwiseHircKey, Vector> Offsets);
+    private static NodeClipboard clipboard;
+    private readonly HashSet<WwiseHircKey> pastedInScope = [];
+    private Point? lastPastePosition;
+    private int pasteRepeatCount;
+
+    private IEnumerable<WwiseHircKey> CopyKeys(WwiseGraphNode clicked)
+    {
+        if (clicked != null && !SelectedGraphNodes.Contains(clicked))
+            return clicked.IsExportNode ? [] : [clicked.HircKey];
+        if (SelectedGraphNodes.Count > 0)
+            return SelectedGraphNodes.Where(n => !n.IsExportNode).Select(n => n.HircKey);
+        // The tree and All HIRC list can select an object that's outside the current graph.
+        return selectedHircKey is { } key && graphIndex.ItemsByKey.ContainsKey(key) &&
+               !GraphNodes.Any(n => !n.IsExportNode && n.HircKey == key) ? [key] : [];
+    }
+
+    private void CopyNodes(WwiseGraphNode clicked)
+    {
+        if (!CanEditCurrentBank) return;
+        var keys = CopyKeys(clicked).ToHashSet();
+        if (keys.Count == 0) return;
+        try
+        {
+            var selection = new WwiseHircSelection(editorState.Draft, keys);
+            var nodes = GraphNodes.Where(n => !n.IsExportNode && keys.Contains(n.HircKey)).ToList();
+            var origin = nodes.Count == 0 ? new Point() : new Point(nodes.Min(n => n.Location.X), nodes.Min(n => n.Location.Y));
+            clipboard = new NodeClipboard(selection, nodes.ToDictionary(n => n.HircKey, n => n.Location - origin));
+            StatusText = selection.Count == 1 ? "Copied 1 node" : $"Copied {selection.Count} nodes";
+            CommandManager.InvalidateRequerySuggested();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Copy failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void PasteNodes(Point? position)
+    {
+        if (!CanEditCurrentBank || clipboard is not { } copy) return;
+        var at = position ?? (GraphCanvas.IsMouseOver ? GraphCanvas.MouseLocation
+            : GraphCanvas.ViewportLocation + new Vector(65, 55) / GraphCanvas.ViewportZoom);
+        int repeat = lastPastePosition == at ? pasteRepeatCount + 1 : 0;
+        var origin = at + new Vector(30, 30) * repeat;
+        string description = copy.Selection.Count == 1 ? "Paste 1 node" : $"Paste {copy.Selection.Count} nodes";
+        IReadOnlyDictionary<WwiseHircKey, WwiseHircKey> pasted = null;
+        // Reconcile once, after the new nodes have positions and are part of the visible scope.
+        suppressingStateRefresh = true;
+        try
+        {
+            var reserved = packageIndex.CrossBankIndex.AllHircIds.Concat(packageIndex.PackageStreamIds).Concat(packageIndex.PackageEventIds);
+            if (!CommitEdit(description, bank => pasted = copy.Selection.Paste(bank, reserved))) return;
+        }
+        finally
+        {
+            suppressingStateRefresh = false;
+        }
+
+        lastPastePosition = at;
+        pasteRepeatCount = repeat;
+        selectedExportNode = null;
+        selectedHircKey = pasted.Values.First();
+        var keys = pasted.Values.ToHashSet();
+        // Disconnected nodes would otherwise disappear from Selected Flow before they can be wired up.
+        if (IsScopedGraphMode) pastedInScope.UnionWith(keys);
+        foreach (var (original, key) in pasted)
+            savedNodePositions[WwiseGraphNode.KeyFor(key)] = origin + copy.Offsets.GetValueOrDefault(original);
+        RefreshAllViews(preserveGraphPositions: true, additionalSelection: keys);
     }
 
     public void CloneHirc(uint hircId, bool deepSubtree)
@@ -1055,6 +1134,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeFocusKey = null;
         graphScopeFocusExport = null;
         scopeBackStack.Clear();
+        pastedInScope.Clear();
         HierarchyTree.Clear();
         FlatHircItems.Clear();
         EmbeddedMedia.Clear();
@@ -1385,6 +1465,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
         scopeBackStack.Clear();
+        pastedInScope.Clear();
+        lastPastePosition = null;
         graphScopeFocusKey = snap.InitialFocusKey;
         graphScopeFocusExport = null;
         selectedHircKey = snap.InitialFocusKey;
@@ -1421,6 +1503,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             scopedMaxDepth, scopedMaxNodes, ShowBusRoutingEdges, ShowHierarchyLinks, ShowVariableLinks);
         if (!graphScopeFocusKey.HasValue && scopeSelection.FocusHircKey.HasValue)
             graphScopeFocusKey = scopeSelection.FocusHircKey;
+        scopeSelection.HircKeys.UnionWith(pastedInScope.Where(graphIndex.ItemsByKey.ContainsKey));
         return scopeSelection.HircKeys;
     }
 
@@ -1466,6 +1549,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
+        pastedInScope.Clear();
         graphScopeFocusKey = hircKey;
         graphScopeFocusExport = null;
         selectedHircKey = hircKey;
@@ -1488,6 +1572,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
         graphScopeFocusKey = null;
+        pastedInScope.Clear();
         graphScopeFocusExport = export;
         selectedHircKey = null;
         selectedExportNode = export;
@@ -1521,6 +1606,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             }
         }
 
+        pastedInScope.Clear();
         graphScopeMode = targetMode;
         savedNodePositions.Clear();
         RebuildGraph(preservePositions: false);
@@ -1595,7 +1681,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     /// Incrementally reconciles all views against the current draft so routine edits never tear down
     /// Nodify graph containers, reset pan/zoom, collapse the hierarchy tree, or re-parse unchanged media.
     /// </summary>
-    private void RefreshAllViews(bool preserveGraphPositions)
+    private void RefreshAllViews(bool preserveGraphPositions, HashSet<WwiseHircKey> additionalSelection = null)
     {
         if (!editorState.IsLoaded) return;
         var bank = editorState.Draft;
@@ -1716,8 +1802,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (!StreamRowsEqual(PackageStreams, newStreams))
             PackageStreams.ReplaceAll(newStreams);
 
-        if (graphTopologyChanged || !IsSelectionInSync())
-            SyncSelectionAcrossViews();
+        if (additionalSelection != null || graphTopologyChanged || !IsSelectionInSync())
+            SyncSelectionAcrossViews(additionalSelection: additionalSelection);
         else
             UpdateConnectionHighlights();
 
@@ -1909,7 +1995,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             savedNodePositions[n.NodeKey] = n.Location;
     }
 
-    private void SyncSelectionAcrossViews(bool syncTree = true)
+    private void SyncSelectionAcrossViews(bool syncTree = true, HashSet<WwiseHircKey> additionalSelection = null)
     {
         if (suppressingSelectionSync) return;
         suppressingSelectionSync = true;
@@ -1922,6 +2008,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 var targetKey = selectedHircKey.Value;
                 var gNode = GraphNodes.FirstOrDefault(n => !n.IsExportNode && n.HircKey == targetKey);
                 if (gNode != null) SelectedGraphNodes.Add(gNode);
+                if (additionalSelection != null)
+                    foreach (var node in GraphNodes)
+                        if (!node.IsExportNode && node != gNode && additionalSelection.Contains(node.HircKey))
+                            SelectedGraphNodes.Add(node);
 
                 var flatRow = FlatHircItems.FirstOrDefault(r => r.HircKey == targetKey)
                               ?? FlatHircItems.FirstOrDefault(r => r.Id == targetKey.Id);
@@ -2588,6 +2678,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         lastGraphRightClickPos = GraphCanvas.MouseLocation;
         var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "Paste", Command = PasteNodesCommand, CommandParameter = lastGraphRightClickPos, InputGestureText = "Ctrl+V" });
+        menu.Items.Add(new Separator());
         var types = new (string Label, HircType Type)[]
         {
             ("Add Event", HircType.Event),
@@ -2716,7 +2808,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         newId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
         var newKey = new WwiseHircKey(newId, WwiseBankOperations.GetHircNamespace(type));
         if (graphPosition.HasValue)
-            savedNodePositions[$"HIRC:{(int)newKey.Namespace}:{newId}"] = graphPosition.Value;
+            savedNodePositions[WwiseGraphNode.KeyFor(newKey)] = graphPosition.Value;
 
         CommitEdit($"Add {type}", b =>
         {
@@ -3851,9 +3943,16 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (Keyboard.FocusedElement is TextBox) return;
+        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox) return;
 
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None && IsBankLoaded)
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.C or Key.V)
+        {
+            var command = e.Key == Key.C ? CopyNodesCommand : PasteNodesCommand;
+            if (!command.CanExecute(null)) return;
+            command.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None && IsBankLoaded)
         {
             FrameGraph();
             e.Handled = true;

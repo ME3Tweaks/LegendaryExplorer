@@ -10,6 +10,7 @@ using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using ME3Tweaks.Wwiser.Model.ParameterNode;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 using WwiserSound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
@@ -219,6 +220,192 @@ public class WwiseBankAuthoringTests
         int removed = WwiseBankOperations.DeleteItems(bank, [clonedAction.Id], cleanReferences: true);
         Assert.AreEqual(1, removed);
         Assert.AreEqual(0, clonedEvent.ActionIds.Count);
+    }
+
+    [TestMethod]
+    public void Paste_PartialHierarchy_DetachesParentAndPrunesPlaylistWithoutChangingOriginals()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("PasteHierarchy");
+        var mixer = WwiseBankFactory.CreateActorMixer(100);
+        var sequence = WwiseBankFactory.CreateRandSeqContainer(200);
+        var sound = WwiseBankFactory.CreateSound(300, 200, StreamType.StreamTypeInner.Streaming, 0, overrideBusId: 999);
+        bank.HIRC.Items.AddRange([mixer, sequence, sound, WwiseBankFactory.CreateItem(HircType.Sound, 400)]);
+        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 200, 100));
+        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 300, 200));
+        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 400, 200));
+
+        var selection = new WwiseHircSelection(bank, [WwiseBankOperations.GetHircKey(sound), WwiseBankOperations.GetHircKey(sequence)]);
+        selection.Paste(bank);
+
+        var parent = (RandSeqContainer)bank.HIRC.Items[4].Item;
+        var child = (WwiserSound)bank.HIRC.Items[5].Item;
+        Assert.AreEqual(0u, parent.NodeBaseParameters.DirectParentId);
+        Assert.AreEqual(parent.Id, child.NodeBaseParameters.DirectParentId);
+        Assert.AreEqual(child.Id, parent.Children.ChildrenValues.Single());
+        Assert.AreEqual(child.Id, parent.Playlist.Items.Single().Id);
+        Assert.AreEqual(999u, child.NodeBaseParameters.OverrideBusId);
+        Assert.AreEqual(200u, child.BankSourceData.MediaInformation.SourceId, "A media ID is not a node reference.");
+        Assert.AreEqual(200u, ((ActorMixer)mixer.Item).Children.ChildrenValues.Single());
+        CollectionAssert.AreEqual(new uint[] { 300, 400 }, ((RandSeqContainer)sequence.Item).Children.ChildrenValues);
+        Assert.AreEqual(0, WwiseBankOperations.FixHierarchySymmetry(bank));
+    }
+
+    [TestMethod]
+    public void Paste_UsesOriginalBankMembershipForActionsAndIgnoresDestinationMatches()
+    {
+        var source = WwiseBankFactory.CreateEmptyBank("Source");
+        var ev = WwiseBankFactory.CreateEvent(10, 20, 21, 22, 23);
+        var local = WwiseBankFactory.CreateAction(20, ActionTypeValue.Play, 30, bankId: source.BKHD.SoundBankId);
+        var external = WwiseBankFactory.CreateAction(21, ActionTypeValue.Play, 31, bankId: 1234);
+        source.HIRC.Items.AddRange([ev, local, external, WwiseBankFactory.CreateAction(22, ActionTypeValue.Play, 30),
+            WwiseBankFactory.CreateActorMixer(30)]);
+        var selection = new WwiseHircSelection(source, source.HIRC.Items.Take(3).Select(WwiseBankOperations.GetHircKey));
+        ((Event)ev.Item).ActionIds.Clear();
+        source.HIRC.Items.Clear();
+
+        var destination = WwiseBankFactory.CreateEmptyBank("Destination");
+        destination.HIRC.Items.AddRange([WwiseBankFactory.CreateActorMixer(30), WwiseBankFactory.CreateActorMixer(31)]);
+        selection.Paste(destination);
+        var pastedEvent = (Event)destination.HIRC.Items[2].Item;
+        var pastedLocal = (Action)destination.HIRC.Items[3].Item;
+        var pastedExternal = (Action)destination.HIRC.Items[4].Item;
+        CollectionAssert.AreEqual(new[] { pastedLocal.Id, pastedExternal.Id, 23u }, pastedEvent.ActionIds);
+        Assert.AreEqual(0u, pastedLocal.TargetId);
+        Assert.AreEqual(31u, pastedExternal.TargetId);
+        Assert.AreEqual(1234u, pastedExternal.BankData.BankId);
+    }
+
+    [TestMethod]
+    public void Paste_BusAndEffectSharingId_AreResolvedIndependently()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("PasteSharedId");
+        var bus = WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, 100);
+        var effect = WwiseBankFactory.CreateItem(HircType.FxShareSet, 100);
+        var sound = WwiseBankFactory.CreateSound(200, 77, StreamType.StreamTypeInner.Streaming, 0, overrideBusId: 100);
+        var node = ((WwiserSound)sound.Item).NodeBaseParameters;
+        node.FxParams.FxChunks.Add(new() { Id = 100, IsShareSet = true });
+        bank.HIRC.Items.AddRange([bus, effect, sound]);
+        var all = new WwiseHircSelection(bank, bank.HIRC.Items.Select(WwiseBankOperations.GetHircKey));
+        var partial = new WwiseHircSelection(bank, [WwiseBankOperations.GetHircKey(effect), WwiseBankOperations.GetHircKey(sound)]);
+
+        all.Paste(bank);
+        var copy = ((WwiserSound)bank.HIRC.Items[5].Item).NodeBaseParameters;
+        Assert.AreEqual(bank.HIRC.Items[3].Item.Id, copy.OverrideBusId);
+        Assert.AreEqual(bank.HIRC.Items[4].Item.Id, copy.FxParams.FxChunks.Single().Id);
+        Assert.AreNotEqual(copy.OverrideBusId, copy.FxParams.FxChunks.Single().Id);
+        partial.Paste(bank);
+        copy = ((WwiserSound)bank.HIRC.Items[7].Item).NodeBaseParameters;
+        Assert.AreEqual(0u, copy.OverrideBusId);
+        Assert.AreEqual(bank.HIRC.Items[6].Item.Id, copy.FxParams.FxChunks.Single().Id);
+    }
+
+    [TestMethod]
+    public void Paste_RewritesSourcePluginAndExceptionsAndClearsOmittedAuxBus()
+    {
+        var source = WwiseBankFactory.CreateEmptyBank("PasteEffects");
+        var fx = WwiseBankFactory.CreateItem(HircType.FxCustom, 10);
+        var sound = WwiseBankFactory.CreateSound(20, 10, StreamType.StreamTypeInner.DataBnk, 0);
+        var snd = (WwiserSound)sound.Item;
+        snd.BankSourceData.Plugin.PluginId = 0x00650002;
+        snd.NodeBaseParameters.AuxParams.HasAux = true;
+        snd.NodeBaseParameters.AuxParams.AuxId = [40, 50, 0, 0];
+        var action = WwiseBankFactory.CreateAction(30, ActionTypeValue.SetFX1, 20);
+        var set = (SetFX)((Action)action.Item).ActionParams;
+        set.FXId = 10;
+        set.ExceptParams.Exceptions.AddRange([new() { Id = 20 }, new() { IsBus = true, Id = 40 }, new() { IsBus = true, Id = 50 }]);
+        source.HIRC.Items.AddRange([fx, sound, action, WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, 40)]);
+
+        var selection = new WwiseHircSelection(source, source.HIRC.Items.Take(3).Select(WwiseBankOperations.GetHircKey));
+        var destination = WwiseBankFactory.CreateEmptyBank("PasteEffectsDestination");
+        selection.Paste(destination);
+        var items = destination.HIRC.Items;
+        var pastedSound = (WwiserSound)items[1].Item;
+        Assert.AreEqual(items[0].Item.Id, pastedSound.BankSourceData.MediaInformation.SourceId);
+        CollectionAssert.AreEqual(new uint[] { 0, 50, 0, 0 }, pastedSound.NodeBaseParameters.AuxParams.AuxId);
+        var pastedSet = (SetFX)((Action)items[2].Item).ActionParams;
+        Assert.AreEqual(items[0].Item.Id, pastedSet.FXId);
+        CollectionAssert.AreEqual(new[] { pastedSound.Id, 50u }, pastedSet.ExceptParams.Exceptions.Select(ex => ex.Id).ToArray());
+        Assert.AreEqual(3, set.ExceptParams.Exceptions.Count);
+    }
+
+    [TestMethod]
+    public void Paste_UsesGraphFallbacksForEffectSlotsAndActionTargets()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("PasteFallbacks");
+        var fx = WwiseBankFactory.CreateItem(HircType.FxCustom, 10);
+        var bus = WwiseBankFactory.CreateItem(HircType.Bus, 20);
+        var sound = WwiseBankFactory.CreateItem(HircType.Sound, 30);
+        var action = WwiseBankFactory.CreateAction(40, ActionTypeValue.SetFX1, 20);
+        // The inspector's ID pickers do not automatically change the ShareSet and IsBus flags.
+        ((WwiserSound)sound.Item).NodeBaseParameters.FxParams.FxChunks.Add(new() { Id = 10, IsShareSet = true });
+        var set = (SetFX)((Action)action.Item).ActionParams;
+        set.FXId = 10;
+        set.IsShared = true;
+        bank.HIRC.Items.AddRange([fx, bus, sound, action]);
+
+        var owners = new WwiseHircSelection(bank, [WwiseBankOperations.GetHircKey(sound), WwiseBankOperations.GetHircKey(action)]);
+        var all = new WwiseHircSelection(bank, bank.HIRC.Items.Select(WwiseBankOperations.GetHircKey));
+        owners.Paste(bank);
+        var items = bank.HIRC.Items;
+        Assert.AreEqual(0, ((WwiserSound)items[4].Item).NodeBaseParameters.FxParams.FxChunks.Count);
+        var detached = (Action)items[5].Item;
+        Assert.AreEqual(0u, detached.TargetId);
+        Assert.AreEqual(0u, ((SetFX)detached.ActionParams).FXId);
+
+        all.Paste(bank);
+        Assert.AreEqual(items[6].Item.Id, ((WwiserSound)items[8].Item).NodeBaseParameters.FxParams.FxChunks.Single().Id);
+        var linked = (Action)items[9].Item;
+        Assert.AreEqual(items[7].Item.Id, linked.TargetId);
+        Assert.AreEqual(items[6].Item.Id, ((SetFX)linked.ActionParams).FXId);
+    }
+
+    [TestMethod]
+    public void Paste_ActionProperties_RemapsLocalLinksAndPreservesOrdinaryValues()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("ActionProperties");
+        var action = WwiseBankFactory.CreateAction(10, ActionTypeValue.Stop, 99);
+        var props = ((Action)action.Item).PropBundle;
+        props.AddParameter(PropId.AttenuationID, InitialParamsV62.ParameterValue.FromRawUInt(20));
+        props.AddParameter(PropId.DelayTime, InitialParamsV62.ParameterValue.FromRawUInt(20));
+        props.AddParameter(PropId.AttachedPluginFXID, InitialParamsV62.ParameterValue.FromRawUInt(30));
+        bank.HIRC.Items.AddRange([action, WwiseBankFactory.CreateItem(HircType.Attenuation, 20),
+            WwiseBankFactory.CreateItem(HircType.FxCustom, 30)]);
+
+        var all = new WwiseHircSelection(bank, bank.HIRC.Items.Select(WwiseBankOperations.GetHircKey));
+        new WwiseHircSelection(bank, [WwiseBankOperations.GetHircKey(action)]).Paste(bank);
+        var detached = ((Action)bank.HIRC.Items[3].Item).PropBundle;
+        Assert.AreEqual(PropId.DelayTime, detached.ParameterIds.Single().PropValue);
+        Assert.AreEqual(20u, detached.ParameterValues.Single().RawUInt);
+
+        all.Paste(bank);
+        var linked = ((Action)bank.HIRC.Items[4].Item).PropBundle;
+        Assert.AreEqual(bank.HIRC.Items[5].Item.Id, linked.ParameterValues[0].RawUInt);
+        Assert.AreEqual(20u, linked.ParameterValues[1].RawUInt);
+        Assert.AreEqual(bank.HIRC.Items[6].Item.Id, linked.ParameterValues[2].RawUInt);
+    }
+
+    [TestMethod]
+    public void CloneAndReId_DoNotRedirectBusExceptionsToSameIdAudioNodes()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Collision");
+        var bus = WwiseBankFactory.CreateItem(HircType.Bus, 100);
+        var sound = WwiseBankFactory.CreateItem(HircType.Sound, 100);
+        var action = WwiseBankFactory.CreateAction(200, ActionTypeValue.SetFX1, 100);
+        var set = (SetFX)((Action)action.Item).ActionParams;
+        set.ExceptParams.Exceptions.Add(new() { Id = 100, IsBus = true });
+        bank.HIRC.Items.AddRange([bus, sound, action]);
+
+        var clones = WwiseBankOperations.CloneItems(bank, 200, deepCloneSubtree: true);
+        var clonedAction = (Action)clones.Single(i => i.Item is Action).Item;
+        Assert.AreEqual(clones.Single(i => i.Item is WwiserSound).Item.Id, clonedAction.TargetId);
+        Assert.AreEqual(100u, ((SetFX)clonedAction.ActionParams).ExceptParams.Exceptions.Single().Id);
+
+        // The bus is now external. Only the audio node with ID 100 belongs to the bank being renumbered.
+        bank.HIRC.Items.Remove(bus);
+        WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions());
+        Assert.AreNotEqual(100u, sound.Item.Id);
+        Assert.AreEqual(sound.Item.Id, ((Action)action.Item).TargetId);
+        Assert.AreEqual(100u, set.ExceptParams.Exceptions.Single().Id);
     }
 
     [TestMethod]

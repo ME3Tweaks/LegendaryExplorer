@@ -379,6 +379,9 @@
                         <MenuItem Header="State" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.State}" />
                     </MenuItem>
                     <Separator />
+                    <MenuItem Header="_Copy Selected Nodes" Command="{Binding CopyNodesCommand}" InputGestureText="Ctrl+C" />
+                    <MenuItem Header="_Paste Nodes" Command="{Binding PasteNodesCommand}" InputGestureText="Ctrl+V" />
+                    <Separator />
                     <MenuItem Header="Clone Selected" Click="CloneSelected_Click" InputGestureText="Ctrl+D" />
                     <MenuItem Header="Clone Selected Subtree" Click="CloneSelectedSubtree_Click" InputGestureText="Ctrl+Shift+D" />
                     <MenuItem Header="Delete Selected" Click="DeleteSelected_Click" InputGestureText="Del" />
@@ -671,6 +674,9 @@
                                                 <MenuItem Header="Focus in Graph" Click="FocusSelectedInGraph_Click" />
                                                 <MenuItem Header="Play Audio" Click="PlaySelectedHirc_Click" />
                                                 <Separator />
+                                                <MenuItem Header="Copy" Command="{Binding CopyNodesCommand}" InputGestureText="Ctrl+C" />
+                                                <MenuItem Header="Paste" Command="{Binding PasteNodesCommand}" InputGestureText="Ctrl+V" />
+                                                <Separator />
                                                 <MenuItem Header="Clone" Click="CloneSelected_Click" IsEnabled="{Binding CanEditCurrentBank}" />
                                                 <MenuItem Header="Clone Subtree" Click="CloneSelectedSubtree_Click" IsEnabled="{Binding CanEditCurrentBank}" />
                                                 <MenuItem Header="Delete" Click="DeleteSelected_Click" IsEnabled="{Binding CanEditCurrentBank}" />
@@ -917,6 +923,7 @@
                                                                  ItemsSource="{Binding GraphNodes}"
                                                                  Connections="{Binding GraphConnections}"
                                                                  SelectedItems="{Binding SelectedGraphNodes}"
+                                                                 CanSelectMultipleItems="True"
                                                                  ConnectionCompletedCommand="{Binding GraphConnectCommand}"
                                                                  DisconnectConnectorCommand="{Binding GraphDisconnectConnectorCommand}"
                                                                  RemoveConnectionCommand="{Binding GraphRemoveConnectionCommand}"
@@ -953,6 +960,7 @@
                                                                     <MenuItem Header="Create Stop Event…" Command="{Binding Tag.CreateStopEventNodeCommand}" CommandParameter="{Binding DataContext}"
                                                                               IsEnabled="{Binding Tag.CanEditCurrentBank}" />
                                                                     <Separator />
+                                                                    <MenuItem Header="Copy" Command="{Binding Tag.CopyNodesCommand}" CommandParameter="{Binding DataContext}" InputGestureText="Ctrl+C" />
                                                                     <MenuItem Header="Clone" Command="{Binding Tag.CloneNodeCommand}" CommandParameter="{Binding DataContext}"
                                                                               IsEnabled="{Binding Tag.CanEditCurrentBank}" />
                                                                     <MenuItem Header="Clone Subtree" Command="{Binding Tag.CloneSubtreeNodeCommand}" CommandParameter="{Binding DataContext}"

@@ -8,6 +8,7 @@ using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.ParameterNode;
+using ME3Tweaks.Wwiser.Model.RTPC;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 using WwiserSound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
 
@@ -302,14 +303,14 @@ public static class WwiseBankOperations
     private static void RemoveMusicTransitionReferences(MusicTransNodeParams trans, Predicate<uint> removed)
     {
         trans.MusicNodeParams.Stingers.RemoveAll(s => removed(s.SegmentId));
-        foreach (var rule in trans.Rules)
+        trans.Rules.RemoveAll(rule =>
         {
-            rule.SrcIds.RemoveAll(removed);
-            rule.DstIds.RemoveAll(removed);
+            int removedSources = rule.SrcIds.RemoveAll(removed);
+            int removedDestinations = rule.DstIds.RemoveAll(removed);
             if (removed(rule.TransObject.SegmentId)) rule.TransObject.SegmentId = 0;
-        }
-        // A rule left with no source or destination can never apply.
-        trans.Rules.RemoveAll(rule => rule.SrcIds.Count == 0 || rule.DstIds.Count == 0);
+            // Only drop rules that lost their last source or destination.
+            return (removedSources > 0 && rule.SrcIds.Count == 0) || (removedDestinations > 0 && rule.DstIds.Count == 0);
+        });
     }
 
     /// <summary>
@@ -433,6 +434,7 @@ public static class WwiseBankOperations
 
         var toClone = new List<HircItemContainer>();
         var visited = new HashSet<WwiseHircKey>();
+        var namespaces = IndexHircNamespaces(bank.HIRC.Items);
 
         void Collect(HircItemContainer container)
         {
@@ -447,8 +449,7 @@ public static class WwiseBankOperations
                     break;
                 case Action act:
                     if (act.TargetId != 0)
-                        Collect(FindItem(bank, act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode)
-                            ?? FindItem(bank, act.TargetId));
+                        Collect(FindItem(bank, act.TargetId, TargetNamespace(act, namespaces)));
                     break;
                 default:
                     var children = GetChildrenList(container.Item);
@@ -465,12 +466,7 @@ public static class WwiseBankOperations
         var usedIds = new HashSet<uint>(bank.HIRC.Items.Select(i => i.Item.Id));
         foreach (var file in bank.EmbeddedFiles) usedIds.Add(file.Id);
 
-        var idMap = new Dictionary<uint, uint>();
-        foreach (var orig in toClone)
-        {
-            if (!idMap.ContainsKey(orig.Item.Id))
-                idMap[orig.Item.Id] = WwiseBankFactory.GenerateUniqueId(usedIds);
-        }
+        var idMap = visited.ToDictionary(key => key, _ => WwiseBankFactory.GenerateUniqueId(usedIds));
 
         uint version = bank.BKHD.BankGeneratorVersion;
         bool useFeedback = bank.BKHD.FeedbackInBank;
@@ -479,8 +475,8 @@ public static class WwiseBankOperations
         foreach (var orig in toClone)
         {
             var clone = WwiseBankFactory.DeepCloneHircItem(orig, version, useFeedback);
-            clone.Item.Id = idMap[orig.Item.Id];
-            RemapReferences(clone.Item, idMap);
+            clone.Item.Id = idMap[GetHircKey(orig)];
+            RewriteReferences(clone.Item, namespaces, key => idMap.GetValueOrDefault(key, key.Id));
             // A shallow clone of a container would otherwise list its source's children, which point back at the source.
             if (!deepCloneSubtree) ClearChildReferences(clone.Item);
             clones.Add(clone);
@@ -504,180 +500,249 @@ public static class WwiseBankOperations
         return clones;
     }
 
-    private static void RemapReferences(HircItem item, Dictionary<uint, uint> map, uint? oldBankId = null, uint? newBankId = null)
+    // Snapshot the original registries in bank order before copying, removing or renumbering objects.
+    internal static ILookup<uint, WwiseHircNamespace> IndexHircNamespaces(IEnumerable<HircItemContainer> items) =>
+        items.ToLookup(i => i.Item.Id, i => GetHircNamespace(i.Type.Value));
+
+    private static WwiseHircNamespace TargetNamespace(Action act, ILookup<uint, WwiseHircNamespace> namespaces)
     {
-        uint Map(uint id) => map.TryGetValue(id, out uint mapped) ? mapped : id;
+        if (act.Type.Value is ActionTypeValue.PlayEvent or ActionTypeValue.PlayEventUnknown
+            or ActionTypeValue.Event1 or ActionTypeValue.Event2 or ActionTypeValue.Event3)
+            return WwiseHircNamespace.Event;
+        if (act.ActionParams is SetFX { IsAudioDeviceElement: true })
+            return WwiseHircNamespace.AudioDevice;
+
+        // The inspector can change TargetId independently of IsBus. Like the graph, prefer
+        // the indicated registry, then the first matching object in the original bank.
+        var preferred = act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode;
+        var matches = namespaces[act.TargetId];
+        return matches.Contains(preferred) ? preferred : matches.FirstOrDefault(preferred);
+    }
+
+    /// <summary>
+    /// Rewrites local HIRC references in one object. A null result disconnects a link, removing its list entry
+    /// where appropriate. Numeric IDs for media, game parameters, switches, etc. are independent of HIRC.
+    /// </summary>
+    internal static void RewriteReferences(HircItem item, ILookup<uint, WwiseHircNamespace> namespaces,
+        Func<WwiseHircKey, uint?> resolve)
+    {
+        uint? Map(uint id, WwiseHircNamespace ns) =>
+            id != 0 && namespaces[id].Contains(ns) ? resolve(new(id, ns)) : id;
+        uint Audio(uint id) => Map(id, WwiseHircNamespace.AudioNode) ?? 0;
+        uint BusId(uint id) => Map(id, WwiseHircNamespace.Bus) ?? 0;
+        uint AttenuationId(uint id) => Map(id, WwiseHircNamespace.Attenuation) ?? 0;
+        // Resolve against the source bank, even if only the other FX registry was selected.
+        uint? Fx(uint id, bool preferShared)
+        {
+            var preferred = preferShared ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom;
+            var fallback = preferShared ? WwiseHircNamespace.FxCustom : WwiseHircNamespace.FxShareSet;
+            return Map(id, namespaces[id].Contains(preferred) ? preferred : fallback);
+        }
+
+        void MapList(List<uint> ids, WwiseHircNamespace ns = WwiseHircNamespace.AudioNode)
+        {
+            for (int i = ids.Count - 1; i >= 0; --i)
+            {
+                if (Map(ids[i], ns) is uint mapped) ids[i] = mapped;
+                else ids.RemoveAt(i);
+            }
+        }
+
+        void MapProperties(List<SmartPropId> ids, List<InitialParamsV62.ParameterValue> values)
+        {
+            if (ids == null || values == null) return;
+            for (int i = Math.Min(ids.Count, values.Count) - 1; i >= 0; i--)
+            {
+                uint id = values[i].RawUInt;
+                uint? mapped;
+                switch (ids[i].PropValue)
+                {
+                    case PropId.AttenuationID: mapped = Map(id, WwiseHircNamespace.Attenuation); break;
+                    case PropId.AttachedPluginFXID: mapped = Fx(id, preferShared: true); break;
+                    default: continue;
+                }
+                if (mapped == id) continue;
+                if (mapped.HasValue)
+                    values[i] = InitialParamsV62.ParameterValue.FromRawUInt(mapped.Value);
+                else
+                {
+                    ids.RemoveAt(i);
+                    values.RemoveAt(i);
+                }
+            }
+        }
+
+        void MapAux(AuxParams aux)
+        {
+            if (aux == null) return;
+            if (aux.AuxId != null)
+                for (int i = 0; i < aux.AuxId.Length; i++)
+                    aux.AuxId[i] = BusId(aux.AuxId[i]);
+            aux.ReflectionsAuxBus = BusId(aux.ReflectionsAuxBus);
+        }
+
+        void MapEffects(List<FxChunk> effects)
+        {
+            effects?.RemoveAll(fx =>
+            {
+                if (Fx(fx.Id, fx.IsShareSet) is not uint id) return true;
+                fx.Id = id;
+                return false;
+            });
+        }
+
+        void MapStates(ME3Tweaks.Wwiser.Model.State.StateChunk chunk)
+        {
+            if (chunk?.GroupChunks == null) return;
+            foreach (var group in chunk.GroupChunks)
+                group.StateGroup?.States?.RemoveAll(state =>
+                {
+                    if (Map(state.StateInstanceId, WwiseHircNamespace.State) is not uint id) return true;
+                    state.StateInstanceId = id;
+                    return false;
+                });
+        }
+
+        void MapModulators(RtpcParameterNodeBase rtpc)
+        {
+            rtpc?.Rtpcs?.RemoveAll(curve =>
+            {
+                if (curve.RtpcType.Value != RtpcType.RtpcTypeInner.Modulator) return false;
+                if (Map(curve.RtpcId, WwiseHircNamespace.Modulator) is not uint id) return true;
+                curve.RtpcId = id;
+                return false;
+            });
+        }
 
         if (item is IHasNode hasNode)
         {
-            var nbp = hasNode.NodeBaseParameters;
-            nbp.DirectParentId = Map(nbp.DirectParentId);
-            nbp.OverrideBusId = Map(nbp.OverrideBusId);
-            RemapNodeParameters(nbp, map);
+            var node = hasNode.NodeBaseParameters;
+            node.DirectParentId = Audio(node.DirectParentId);
+            node.OverrideBusId = BusId(node.OverrideBusId);
+            MapAux(node.AuxParams);
+            MapProperties(node.InitialParams62?.ParameterIds, node.InitialParams62?.ParameterValues);
+            MapEffects(node.FxParams?.FxChunks);
+            MapStates(node.StateChunk);
+            MapModulators(node.Rtpc);
+            if (node.PositioningChunk != null)
+                node.PositioningChunk.AttenuationId = AttenuationId(node.PositioningChunk.AttenuationId);
+        }
+
+        foreach (var src in GetMediaSources(item))
+        {
+            if (!IsSourcePlugin(src)) continue;
+            uint oldId = src.MediaInformation.SourceId;
+            uint newId = Fx(oldId, preferShared: false) ?? 0;
+            if (item is MusicTrack track && newId != oldId)
+                foreach (var clip in track.Playlist.Where(c => c.SourceId == oldId)) clip.SourceId = newId;
+            src.MediaInformation.SourceId = newId;
+        }
+
+        // Remove structural links before remapping. This also repairs playlist group counts and
+        // drops transition rules that lost their last source or destination.
+        if (GetChildrenList(item) is { } children)
+        {
+            bool Removed(uint id) => Map(id, WwiseHircNamespace.AudioNode) == null;
+            RemoveChildReferences(item, Removed);
+            RemoveMusicLinks(item, Removed);
+            MapList(children);
         }
 
         switch (item)
         {
             case Event ev:
-                for (int i = 0; i < ev.ActionIds.Count; i++)
-                    ev.ActionIds[i] = Map(ev.ActionIds[i]);
+                MapList(ev.ActionIds, WwiseHircNamespace.Action);
                 break;
             case Action act:
-                act.TargetId = Map(act.TargetId);
+                act.TargetId = Map(act.TargetId, TargetNamespace(act, namespaces)) ?? 0;
+                MapProperties(act.PropBundle?.ParameterIds, act.PropBundle?.ParameterValues);
                 if (act.ActionParams is SetFX setFx)
-                    setFx.FXId = Map(setFx.FXId);
-                if (oldBankId.HasValue && newBankId.HasValue && act.BankData != null && act.BankData.BankId == oldBankId.Value)
-                    act.BankData.BankId = newBankId.Value;
-                break;
-            case WwiserSound snd:
-                if (IsSourcePlugin(snd.BankSourceData))
-                    snd.BankSourceData.MediaInformation.SourceId = Map(snd.BankSourceData.MediaInformation.SourceId);
-                break;
-            case MusicTrack mt:
-                foreach (var src in mt.Sources)
+                    setFx.FXId = Fx(setFx.FXId, setFx.IsShared) ?? 0;
+                var except = act.ActionParams switch
                 {
-                    if (IsSourcePlugin(src))
-                        src.MediaInformation.SourceId = Map(src.MediaInformation.SourceId);
-                }
-                break;
-            case ActorMixer am:
-                RemapList(am.Children.ChildrenValues, map);
+                    Active active => active.ExceptParams,
+                    Seek seek => seek.ExceptParams,
+                    BypassFX bypass => bypass.ExceptParams,
+                    SetFX fx => fx.ExceptParams,
+                    UseState use => use.ExceptParams,
+                    _ => null
+                };
+                except?.Exceptions?.RemoveAll(ex =>
+                {
+                    if (Map(ex.Id, ex.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode) is not uint id) return true;
+                    ex.Id = id;
+                    return false;
+                });
                 break;
             case RandSeqContainer rs:
-                RemapList(rs.Children.ChildrenValues, map);
-                foreach (var p in rs.Playlist.Items) p.Id = Map(p.Id);
+                foreach (var p in rs.Playlist.Items) p.Id = Audio(p.Id);
                 break;
             case SwitchContainer sc:
-                RemapList(sc.Children.ChildrenValues, map);
-                foreach (var g in sc.SwitchGroups) RemapList(g.ItemIds, map);
-                foreach (var sp in sc.SwitchParams) sp.Id = Map(sp.Id);
+                foreach (var g in sc.SwitchGroups) MapList(g.ItemIds);
+                foreach (var sp in sc.SwitchParams) sp.Id = Audio(sp.Id);
                 break;
             case LayerContainer lc:
-                RemapList(lc.Children.ChildrenValues, map);
                 foreach (var layer in lc.Layers)
-                    foreach (var ac in layer.AssociatedChildren) ac.Id = Map(ac.Id);
+                {
+                    foreach (var ac in layer.AssociatedChildren) ac.Id = Audio(ac.Id);
+                    MapModulators(layer.Rtpc);
+                    if (layer.RtpcType.Value == RtpcType.RtpcTypeInner.Modulator)
+                        layer.RtpcId = Map(layer.RtpcId, WwiseHircNamespace.Modulator) ?? 0;
+                }
+                break;
+            case MusicTrack track:
+                foreach (var clip in track.Playlist)
+                    clip.EventId = Map(clip.EventId, WwiseHircNamespace.Event) ?? 0;
                 break;
             case MusicSegment seg:
-                RemapList(seg.MusicNodeParams.Children.ChildrenValues, map);
-                foreach (var s in seg.MusicNodeParams.Stingers) s.SegmentId = Map(s.SegmentId);
+                foreach (var s in seg.MusicNodeParams.Stingers) s.SegmentId = Audio(s.SegmentId);
                 break;
             case MusicRandomSequence mrs:
-                RemapList(mrs.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, map);
-                foreach (var p in mrs.Playlist.Where(p => p.NumChildren == 0)) p.SegmentId = Map(p.SegmentId);
+                foreach (var p in mrs.Playlist.Where(p => p.NumChildren == 0)) p.SegmentId = Audio(p.SegmentId);
                 RemapTransitions(mrs.MusicTransNodeParams);
                 break;
             case MusicSwitch ms:
-                RemapList(ms.MusicTransNodeParams.MusicNodeParams.Children.ChildrenValues, map);
-                foreach (var leaf in DecisionTreeLeaves(ms)) leaf.AudioNodeIdOrChildren = Map(leaf.AudioNodeIdOrChildren);
+                foreach (var leaf in DecisionTreeLeaves(ms)) leaf.AudioNodeIdOrChildren = Audio(leaf.AudioNodeIdOrChildren);
                 RemapTransitions(ms.MusicTransNodeParams);
                 break;
             case Bus b:
-                b.OverrideBusId = Map(b.OverrideBusId);
-                b.IdDeviceShareset = Map(b.IdDeviceShareset);
-                if (b.AuxParams?.AuxId != null)
-                {
-                    for (int i = 0; i < b.AuxParams.AuxId.Length; i++)
-                        b.AuxParams.AuxId[i] = Map(b.AuxParams.AuxId[i]);
-                }
-                if (b.Ducks != null)
-                {
-                    foreach (var d in b.Ducks) d.BusId = Map(d.BusId);
-                }
+                b.OverrideBusId = BusId(b.OverrideBusId);
+                b.IdDeviceShareset = Map(b.IdDeviceShareset, WwiseHircNamespace.AudioDevice) ?? 0;
+                MapAux(b.AuxParams);
+                MapProperties(b.PropBundle?.ParameterIds, b.PropBundle?.ParameterValues);
+                MapEffects(b.FxParams?.FxChunks);
                 if (b.FxParams != null)
+                    b.FxParams.FxId0 = Fx(b.FxParams.FxId0, b.FxParams.IsShareSet0) ?? 0;
+                if (b.PositioningChunk != null)
+                    b.PositioningChunk.AttenuationId = AttenuationId(b.PositioningChunk.AttenuationId);
+                b.Ducks?.RemoveAll(duck =>
                 {
-                    foreach (var fx in b.FxParams.FxChunks) fx.Id = Map(fx.Id);
-                    b.FxParams.FxId0 = Map(b.FxParams.FxId0);
-                }
-                if (b.PropBundle != null)
-                {
-                    int bCount = Math.Min(b.PropBundle.ParameterIds.Count, b.PropBundle.ParameterValues.Count);
-                    for (int i = 0; i < bCount; i++)
-                    {
-                        if (b.PropBundle.ParameterIds[i].PropValue is PropId.AttenuationID or PropId.AttachedPluginFXID)
-                        {
-                            uint cur = b.PropBundle.ParameterValues[i].RawUInt;
-                            if (map.TryGetValue(cur, out uint mapped))
-                                b.PropBundle.ParameterValues[i] = InitialParamsV62.ParameterValue.FromRawUInt(mapped);
-                        }
-                    }
-                }
-                if (b.PositioningChunk != null && b.PositioningChunk.AttenuationId != 0)
-                    b.PositioningChunk.AttenuationId = Map(b.PositioningChunk.AttenuationId);
-                RemapStateChunk(b.StateChunk, map);
+                    if (Map(duck.BusId, WwiseHircNamespace.Bus) is not uint id) return true;
+                    duck.BusId = id;
+                    return false;
+                });
+                MapStates(b.StateChunk);
+                MapModulators(b.Rtpc);
                 break;
             case FxBase fxBase:
-                RemapStateChunk(fxBase.StateChunk, map);
+                MapStates(fxBase.StateChunk);
+                MapModulators(fxBase.RtpcParameterNodeBase);
+                break;
+            case Attenuation attenuation:
+                MapModulators(attenuation.Rtcp);
                 break;
         }
 
         void RemapTransitions(MusicTransNodeParams trans)
         {
-            foreach (var s in trans.MusicNodeParams.Stingers) s.SegmentId = Map(s.SegmentId);
+            foreach (var s in trans.MusicNodeParams.Stingers) s.SegmentId = Audio(s.SegmentId);
             foreach (var rule in trans.Rules)
             {
-                RemapList(rule.SrcIds, map);
-                RemapList(rule.DstIds, map);
-                rule.TransObject.SegmentId = Map(rule.TransObject.SegmentId);
+                MapList(rule.SrcIds);
+                MapList(rule.DstIds);
+                rule.TransObject.SegmentId = Audio(rule.TransObject.SegmentId);
             }
         }
-    }
-
-    private static void RemapNodeParameters(NodeBaseParameters nbp, Dictionary<uint, uint> map)
-    {
-        uint Map(uint id) => map.TryGetValue(id, out uint mapped) ? mapped : id;
-
-        if (nbp.FxParams?.FxChunks != null)
-        {
-            foreach (var fx in nbp.FxParams.FxChunks)
-                fx.Id = Map(fx.Id);
-        }
-
-        if (nbp.AuxParams?.AuxId != null)
-        {
-            for (int i = 0; i < nbp.AuxParams.AuxId.Length; i++)
-                nbp.AuxParams.AuxId[i] = Map(nbp.AuxParams.AuxId[i]);
-            nbp.AuxParams.ReflectionsAuxBus = Map(nbp.AuxParams.ReflectionsAuxBus);
-        }
-
-        if (nbp.InitialParams62 != null)
-        {
-            int count = Math.Min(nbp.InitialParams62.ParameterIds.Count, nbp.InitialParams62.ParameterValues.Count);
-            for (int i = 0; i < count; i++)
-            {
-                if (nbp.InitialParams62.ParameterIds[i].PropValue is PropId.AttenuationID or PropId.AttachedPluginFXID)
-                {
-                    uint cur = nbp.InitialParams62.ParameterValues[i].RawUInt;
-                    if (map.TryGetValue(cur, out uint mapped))
-                        nbp.InitialParams62.ParameterValues[i] = InitialParamsV62.ParameterValue.FromRawUInt(mapped);
-                }
-            }
-        }
-
-        if (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
-            nbp.PositioningChunk.AttenuationId = Map(nbp.PositioningChunk.AttenuationId);
-
-        RemapStateChunk(nbp.StateChunk, map);
-    }
-
-    private static void RemapStateChunk(ME3Tweaks.Wwiser.Model.State.StateChunk stateChunk, Dictionary<uint, uint> map)
-    {
-        if (stateChunk?.GroupChunks == null) return;
-        foreach (var gc in stateChunk.GroupChunks)
-        {
-            if (gc.StateGroup?.States == null) continue;
-            foreach (var st in gc.StateGroup.States)
-            {
-                if (map.TryGetValue(st.StateInstanceId, out uint mapped))
-                    st.StateInstanceId = mapped;
-            }
-        }
-    }
-
-    private static void RemapList(List<uint> list, Dictionary<uint, uint> map)
-    {
-        for (int i = 0; i < list.Count; i++)
-            if (map.TryGetValue(list[i], out uint mapped))
-                list[i] = mapped;
     }
 
     /// <summary>
@@ -695,136 +760,13 @@ public static class WwiseBankOperations
     {
         if (bank?.HIRC == null) return 0;
         var toDelete = new HashSet<WwiseHircKey>(keys);
+        var namespaces = cleanReferences ? IndexHircNamespaces(bank.HIRC.Items) : null;
         int removed = bank.HIRC.Items.RemoveAll(i => toDelete.Contains(GetHircKey(i)));
         if (removed == 0 || !cleanReferences) return removed;
 
-        bool IsDeleted(uint id, WwiseHircNamespace ns) => id != 0 && toDelete.Contains(new WwiseHircKey(id, ns));
-
         foreach (var container in bank.HIRC.Items)
-        {
-            if (container.Item is IHasNode hasNode)
-            {
-                if (IsDeleted(hasNode.NodeBaseParameters.DirectParentId, WwiseHircNamespace.AudioNode))
-                    hasNode.NodeBaseParameters.DirectParentId = 0;
-                if (IsDeleted(hasNode.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus))
-                    hasNode.NodeBaseParameters.OverrideBusId = 0;
-                CleanAuxParams(hasNode.NodeBaseParameters.AuxParams, id => IsDeleted(id, WwiseHircNamespace.Bus));
-                if (hasNode.NodeBaseParameters.PositioningChunk != null &&
-                    IsDeleted(hasNode.NodeBaseParameters.PositioningChunk.AttenuationId, WwiseHircNamespace.Attenuation))
-                    hasNode.NodeBaseParameters.PositioningChunk.AttenuationId = 0;
-                CleanPropList(hasNode.NodeBaseParameters.InitialParams62?.ParameterIds, hasNode.NodeBaseParameters.InitialParams62?.ParameterValues);
-                if (hasNode.NodeBaseParameters.FxParams?.FxChunks != null)
-                {
-                    hasNode.NodeBaseParameters.FxParams.FxChunks.RemoveAll(fx =>
-                        IsDeleted(fx.Id, fx.IsShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom));
-                }
-                CleanStateChunk(hasNode.NodeBaseParameters.StateChunk, id => IsDeleted(id, WwiseHircNamespace.State));
-            }
-
-            switch (container.Item)
-            {
-                case Event ev:
-                    ev.ActionIds.RemoveAll(aid => IsDeleted(aid, WwiseHircNamespace.Action));
-                    break;
-                case Action act:
-                    if (IsDeleted(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode))
-                        act.TargetId = 0;
-                    switch (act.ActionParams)
-                    {
-                        case ME3Tweaks.Wwiser.Model.Action.Active active:
-                            CleanExceptParams(active.ExceptParams);
-                            break;
-                        case ME3Tweaks.Wwiser.Model.Action.Seek seek:
-                            CleanExceptParams(seek.ExceptParams);
-                            break;
-                        case ME3Tweaks.Wwiser.Model.Action.BypassFX bfx:
-                            CleanExceptParams(bfx.ExceptParams);
-                            break;
-                        case ME3Tweaks.Wwiser.Model.Action.SetFX sfx:
-                            if (IsDeleted(sfx.FXId, sfx.IsShared ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom))
-                                sfx.FXId = 0;
-                            CleanExceptParams(sfx.ExceptParams);
-                            break;
-                    }
-                    break;
-                case Bus b:
-                    if (IsDeleted(b.OverrideBusId, WwiseHircNamespace.Bus)) b.OverrideBusId = 0;
-                    if (IsDeleted(b.IdDeviceShareset, WwiseHircNamespace.AudioDevice)) b.IdDeviceShareset = 0;
-                    CleanAuxParams(b.AuxParams, id => IsDeleted(id, WwiseHircNamespace.Bus));
-                    CleanPropList(b.PropBundle?.ParameterIds, b.PropBundle?.ParameterValues);
-                    b.Ducks?.RemoveAll(d => IsDeleted(d.BusId, WwiseHircNamespace.Bus));
-                    if (b.FxParams?.FxChunks != null)
-                    {
-                        b.FxParams.FxChunks.RemoveAll(fx =>
-                            IsDeleted(fx.Id, fx.IsShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom));
-                    }
-                    if (b.FxParams != null && IsDeleted(b.FxParams.FxId0, b.FxParams.IsShareSet0 ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom))
-                        b.FxParams.FxId0 = 0;
-                    CleanStateChunk(b.StateChunk, id => IsDeleted(id, WwiseHircNamespace.State));
-                    break;
-                case FxBase fxBase:
-                    CleanStateChunk(fxBase.StateChunk, id => IsDeleted(id, WwiseHircNamespace.State));
-                    break;
-            }
-
-            foreach (var src in GetMediaSources(container.Item))
-            {
-                if (IsSourcePlugin(src) &&
-                    (IsDeleted(src.MediaInformation.SourceId, WwiseHircNamespace.FxShareSet) ||
-                     IsDeleted(src.MediaInformation.SourceId, WwiseHircNamespace.FxCustom)))
-                {
-                    src.MediaInformation.SourceId = 0;
-                }
-            }
-
-            RemoveChildReferences(container.Item, cid => IsDeleted(cid, WwiseHircNamespace.AudioNode));
-            RemoveMusicLinks(container.Item, cid => IsDeleted(cid, WwiseHircNamespace.AudioNode));
-        }
-
+            RewriteReferences(container.Item, namespaces, key => toDelete.Contains(key) ? null : key.Id);
         return removed;
-
-        void CleanExceptParams(ME3Tweaks.Wwiser.Model.Action.ExceptParams exceptParams)
-        {
-            exceptParams?.Exceptions?.RemoveAll(ex =>
-                IsDeleted(ex.Id, ex.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode));
-        }
-
-        void CleanPropList(List<SmartPropId> ids, List<InitialParamsV62.ParameterValue> values)
-        {
-            if (ids == null || values == null) return;
-            for (int i = Math.Min(ids.Count, values.Count) - 1; i >= 0; i--)
-            {
-                var prop = ids[i].PropValue;
-                uint val = values[i].RawUInt;
-                bool remove = (prop == PropId.AttenuationID && IsDeleted(val, WwiseHircNamespace.Attenuation)) ||
-                              (prop == PropId.AttachedPluginFXID &&
-                               (IsDeleted(val, WwiseHircNamespace.FxShareSet) || IsDeleted(val, WwiseHircNamespace.FxCustom)));
-                if (remove)
-                {
-                    ids.RemoveAt(i);
-                    values.RemoveAt(i);
-                }
-            }
-        }
-
-        static void CleanAuxParams(AuxParams aux, Predicate<uint> removedBus)
-        {
-            if (aux == null) return;
-            if (aux.AuxId != null)
-            {
-                for (int i = 0; i < aux.AuxId.Length; i++)
-                    if (removedBus(aux.AuxId[i])) aux.AuxId[i] = 0;
-            }
-            if (removedBus(aux.ReflectionsAuxBus))
-                aux.ReflectionsAuxBus = 0;
-        }
-
-        static void CleanStateChunk(ME3Tweaks.Wwiser.Model.State.StateChunk stateChunk, Predicate<uint> removedState)
-        {
-            if (stateChunk?.GroupChunks == null) return;
-            foreach (var gc in stateChunk.GroupChunks)
-                gc.StateGroup?.States?.RemoveAll(st => removedState(st.StateInstanceId));
-        }
     }
 
     /// <summary>
@@ -1182,16 +1124,19 @@ public static class WwiseBankOperations
         // Apply HIRC item IDs, internal references, and media source IDs
         if (bank.HIRC?.Items != null)
         {
+            var namespaces = IndexHircNamespaces(bank.HIRC.Items);
             foreach (var container in bank.HIRC.Items)
             {
                 if (hircIdMap.TryGetValue(container.Item.Id, out uint newHircId))
                     container.Item.Id = newHircId;
 
-                RemapReferences(container.Item, hircIdMap, oldBankId, newBankId);
+                RewriteReferences(container.Item, namespaces, key => hircIdMap.GetValueOrDefault(key.Id, key.Id));
+                if (container.Item is Action { BankData: { } data } && data.BankId == oldBankId)
+                    data.BankId = newBankId;
 
                 foreach (var src in GetMediaSources(container.Item))
                 {
-                    // Source Plugin SourceIds were already remapped via hircIdMap inside RemapReferences above.
+                    // Source Plugin SourceIds were already remapped via hircIdMap inside RewriteReferences above.
                     if (IsSourcePlugin(src)) continue;
                     uint sid = src.MediaInformation.SourceId;
                     if (sid == 0) continue;

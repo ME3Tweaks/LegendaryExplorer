@@ -28,6 +28,39 @@ public class WwiseBankEditorTests
     // Core authoring operations are covered in LegendaryExplorerCore.Tests/WwiseBankAuthoringTests.cs.
 
     [TestMethod]
+    public void Paste_AfterUnloadingSource_IsOneUndoableEditAndCanBeRepeated()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwisePaste.pcc", MEGame.LE3);
+        var source = new WwiseBankEditorState();
+        source.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Source"));
+        source.PerformEdit("Create chain", bank =>
+            WwiseBankOperations.CreateSoundEventChain(bank, "Play_Test", 123, StreamType.StreamTypeInner.Streaming, 0));
+        var selection = new WwiseHircSelection(source.Draft, source.Draft.HIRC.Items.Select(WwiseBankOperations.GetHircKey));
+        source.Unload();
+
+        var destination = new WwiseBankEditorState();
+        destination.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Destination"));
+        Assert.IsTrue(destination.PerformEdit("Paste", bank => selection.Paste(bank)));
+        Assert.AreEqual(3, destination.Draft.HIRC.Items.Count);
+        Assert.IsTrue(destination.Undo());
+        Assert.AreEqual(0, destination.Draft.HIRC?.Items.Count ?? 0);
+        Assert.IsFalse(destination.IsDirty);
+        Assert.IsTrue(destination.Redo());
+
+        var first = destination.Draft.HIRC.Items;
+        var action = (Action)first[1].Item;
+        Assert.AreEqual(destination.Draft.BKHD.SoundBankId, action.BankData.BankId);
+        Assert.AreEqual(first[0].Item.Id, action.TargetId);
+        Assert.AreEqual(action.Id, ((Event)first[2].Item).ActionIds.Single());
+        destination.PerformEdit("Disconnect", _ => action.TargetId = 0);
+        Assert.IsTrue(destination.PerformEdit("Paste", bank => selection.Paste(bank)));
+        Assert.AreEqual(6, first.Select(i => i.Item.Id).Distinct().Count());
+        Assert.AreEqual(first[3].Item.Id, ((Action)first[4].Item).TargetId);
+        Assert.AreEqual(first[4].Item.Id, ((Event)first[5].Item).ActionIds.Single());
+        Assert.AreEqual(0u, action.TargetId);
+    }
+
+    [TestMethod]
     public void EditorState_RedoOntoADiscardedBranch_StaysDirty()
     {
         using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseDirty.pcc", MEGame.LE3);
@@ -1507,6 +1540,65 @@ public class WwiseBankEditorTests
         });
         if (caught != null)
             Assert.Fail($"STA test threw: {caught}");
+    }
+
+    [TestMethod]
+    public void WwiseEditorWindow_CopySelection_PastesIntoAnotherWindowAfterSourceCloses()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseWindows.pcc", MEGame.LE3);
+            var source = new WwiseBankEditorState();
+            var from = new WwiseEditorWindow(source);
+            try
+            {
+                source.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_From"));
+                source.PerformEdit("Add chain", bank =>
+                    WwiseBankOperations.CreateSoundEventChain(bank, "Play_Test", 123, StreamType.StreamTypeInner.Streaming, 0));
+                var ev = from.GraphNodes.Single(n => n.HircType == HircType.Event);
+                var action = from.GraphNodes.Single(n => n.HircType == HircType.Action);
+                ev.Location = new System.Windows.Point(40, 10);
+                action.Location = new System.Windows.Point(340, 60);
+                from.SelectedGraphNodes.Clear();
+                from.SelectedGraphNodes.Add(ev);
+                from.SelectedGraphNodes.Add(action);
+                Assert.IsTrue(from.CopyNodesCommand.CanExecute(null));
+                from.CopyNodesCommand.Execute(null);
+            }
+            finally
+            {
+                source.Unload();
+                from.Close();
+            }
+
+            var destination = new WwiseBankEditorState();
+            var to = new WwiseEditorWindow(destination);
+            try
+            {
+                destination.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_To"));
+                destination.PerformEdit("Add mixer", bank => bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100)));
+                Assert.IsTrue(to.PasteNodesCommand.CanExecute(null));
+                to.PasteNodesCommand.Execute(new System.Windows.Point(200, 400));
+                Assert.AreEqual(2, to.SelectedGraphNodes.Count);
+                var ev = to.SelectedGraphNodes.Single(n => n.HircType == HircType.Event);
+                var action = to.SelectedGraphNodes.Single(n => n.HircType == HircType.Action);
+                Assert.AreEqual(new System.Windows.Point(200, 400), ev.Location);
+                Assert.AreEqual(new System.Windows.Point(500, 450), action.Location);
+                Assert.AreEqual(action.Id, ((Event)ev.HircContainer.Item).ActionIds.Single());
+                Assert.AreEqual(0u, ((Action)action.HircContainer.Item).TargetId);
+                Assert.AreEqual(3, to.GraphNodes.Count);
+                to.UndoCommand.Execute(null);
+                Assert.AreEqual(1, to.GraphNodes.Count);
+                to.PasteNodesCommand.Execute(new System.Windows.Point(300, 500));
+                Assert.AreEqual(2, to.SelectedGraphNodes.Count);
+                Assert.AreEqual(3, to.GraphNodes.Count);
+            }
+            finally
+            {
+                destination.Unload();
+                to.Close();
+            }
+        });
     }
 
     [TestMethod]
