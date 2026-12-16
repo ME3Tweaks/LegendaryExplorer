@@ -222,12 +222,17 @@ public partial class MeshRenderContext : RenderContext
     public float Time { get; private set; }
     /// <summary>
     /// The time materials see: Time expressions' (and panners' and rotators'), flipbook textures', and time-varying instances' curves', which play as
-    /// if activated at 0, as the game plays auto-activated ones from the level's start. It ticks with <see cref="Time"/> while
-    /// <see cref="MaterialTimeTicks"/>; the material editor's timeline sets it
+    /// if activated at 0, as the game plays auto-activated ones from the level's start (see <see cref="PlaysUnactivatedCurves"/> for the others).
+    /// It ticks with <see cref="Time"/> while <see cref="MaterialTimeTicks"/>; the material editor's timeline sets it
     /// </summary>
     public float MaterialTime { get; set; }
     /// <summary>Whether <see cref="MaterialTime"/> ticks. Off, time-based material effects hold still where they are</summary>
     public bool MaterialTimeTicks { get; set; } = true;
+    /// <summary>
+    /// Whether time-varying instances' curves that don't auto-activate play too, as if script had activated them: for previewing a material by itself.
+    /// Off, they're as the game loads them, with the value of the instance's parent
+    /// </summary>
+    public bool PlaysUnactivatedCurves { get; init; } = true;
     public uint NumFrames { get; private set; }
 
     private float FPS;

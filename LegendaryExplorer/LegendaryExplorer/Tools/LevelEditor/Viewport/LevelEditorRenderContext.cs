@@ -484,6 +484,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         Camera.FirstPerson = true;
         TransformWidget = new Widget();
         IsReadOnly = readOnly;
+        // A level is drawn as the game loads it
+        PlaysUnactivatedCurves = false;
     }
 
     const int HitTestSize = 3;
