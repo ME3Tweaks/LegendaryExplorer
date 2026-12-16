@@ -319,7 +319,7 @@ public sealed class WwiseBankGraphIndex
                             AddUnique(idx.ChildrenByParentId, bus.OverrideBusId, id);
                         }
                     }
-                    if (bus.IdDeviceShareset != 0)
+                    if (bus.OverrideBusId == 0 && bus.IdDeviceShareset != 0)
                         AddShareSetUser(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice), ownerKey);
                     if (bus.FxParams != null)
                     {
@@ -527,41 +527,112 @@ public sealed class WwiseBankGraphIndex
     }
 }
 
+public enum WwiseLinkCategory
+{
+    /// <summary>Execution / playback flow (UE Event → Event → Action → Target, playable Container → Child, Sound → Media/Source).</summary>
+    Flow,
+
+    /// <summary>Structural / property-inheritance ownership (Actor-Mixer → child Actor-Mixer/Container/Sound, Child Bus → Parent Bus).</summary>
+    Hierarchy,
+
+    /// <summary>Attached modifiers, ShareSets, and bus/aux routing (Effect FX, Attenuation, State, Bus Override, Aux Bus, Auto-Duck, Device).</summary>
+    Variable
+}
+
 public enum WwisePinKind
 {
+    // Flow pins
     EventExportOut,
     EventIn,
     EventActionsOut,
     ActionIn,
     ActionTargetOut,
-    NodeIn,
-    ChildrenOut,
-    BusIn,
-    BusOut,
+    FlowIn,
+    FlowChildrenOut,
     MediaOut,
     MediaIn,
-    FxOut
+
+    // Hierarchy pins
+    HierarchyIn,
+    HierarchyChildrenOut,
+    ParentBusOut,
+
+    // Variable pins
+    EffectFxOut,
+    EffectFxIn,
+    AttenuationOut,
+    AttenuationIn,
+    StateOut,
+    StateIn,
+    BusOut,
+    BusRouteIn,
+    AuxBusOut,
+    DuckOut,
+    DeviceOut,
+    DeviceIn,
+    GenericRefIn
 }
 
 public enum WwiseConnectionKind
 {
+    // Flow links
+    ExportLink,
     EventToAction,
     ActionToTarget,
-    ParentToChild,
-    BusRoute,
-    ExportLink,
+    PlaybackChild,
     SourcePlugin,
+
+    // Hierarchy links
+    HierarchyParent,
+    BusHierarchy,
+
+    // Variable links
     EffectFx,
-    StateLink
+    AttenuationLink,
+    StateLink,
+    BusRoute,
+    AuxBusRoute,
+    AudioDeviceLink,
+    DuckTarget
+}
+
+public static class WwiseLinkSemantics
+{
+    public static WwiseLinkCategory GetCategory(WwisePinKind kind) => kind switch
+    {
+        WwisePinKind.EventExportOut or WwisePinKind.EventIn or WwisePinKind.EventActionsOut
+            or WwisePinKind.ActionIn or WwisePinKind.ActionTargetOut or WwisePinKind.FlowIn
+            or WwisePinKind.FlowChildrenOut or WwisePinKind.MediaOut or WwisePinKind.MediaIn => WwiseLinkCategory.Flow,
+
+        WwisePinKind.HierarchyIn or WwisePinKind.HierarchyChildrenOut or WwisePinKind.ParentBusOut => WwiseLinkCategory.Hierarchy,
+
+        _ => WwiseLinkCategory.Variable
+    };
+
+    public static WwiseLinkCategory GetCategory(WwiseConnectionKind kind) => kind switch
+    {
+        WwiseConnectionKind.ExportLink or WwiseConnectionKind.EventToAction or WwiseConnectionKind.ActionToTarget
+            or WwiseConnectionKind.PlaybackChild or WwiseConnectionKind.SourcePlugin => WwiseLinkCategory.Flow,
+
+        WwiseConnectionKind.HierarchyParent or WwiseConnectionKind.BusHierarchy => WwiseLinkCategory.Hierarchy,
+
+        _ => WwiseLinkCategory.Variable
+    };
+
+    public static bool IsPlaybackContainer(HircItem item) => item is
+        RandSeqContainer or SwitchContainer or LayerContainer
+        or MusicSwitch or MusicRandomSequence or MusicSegment;
 }
 
 public sealed class WwiseGraphPin : NotifyPropertyChangedBase
 {
     public WwiseGraphNode Owner { get; }
     public WwisePinKind Kind { get; }
+    public WwiseLinkCategory Category { get; }
     public bool IsInput { get; }
     public string Title { get; }
     public Brush Color { get; }
+    public string ToolTipText { get; }
 
     private Point _anchor;
     public Point Anchor
@@ -577,13 +648,15 @@ public sealed class WwiseGraphPin : NotifyPropertyChangedBase
         set => SetProperty(ref _isConnected, value);
     }
 
-    public WwiseGraphPin(WwiseGraphNode owner, WwisePinKind kind, bool isInput, string title, Brush color)
+    public WwiseGraphPin(WwiseGraphNode owner, WwisePinKind kind, bool isInput, string title, Brush color, string toolTip = null)
     {
         Owner = owner;
         Kind = kind;
+        Category = WwiseLinkSemantics.GetCategory(kind);
         IsInput = isInput;
         Title = title;
         Color = color;
+        ToolTipText = toolTip ?? $"{Category} · {title}";
     }
 }
 
@@ -592,6 +665,7 @@ public sealed class WwiseGraphConnection : NotifyPropertyChangedBase
     public WwiseGraphPin From { get; }
     public WwiseGraphPin To { get; }
     public WwiseConnectionKind Kind { get; }
+    public WwiseLinkCategory Category { get; }
     public Brush Stroke { get; }
     public DoubleCollection DashArray { get; }
 
@@ -621,6 +695,7 @@ public sealed class WwiseGraphConnection : NotifyPropertyChangedBase
         From = from;
         To = to;
         Kind = kind;
+        Category = WwiseLinkSemantics.GetCategory(kind);
         Stroke = stroke;
         ToolTipText = tooltip;
         DashArray = dashArray;
@@ -688,6 +763,21 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
     public ObservableCollection<WwiseGraphPin> Inputs { get; } = [];
     public ObservableCollection<WwiseGraphPin> Outputs { get; } = [];
 
+    /// <summary>Horizontal left-side inputs (Flow &amp; Hierarchy).</summary>
+    public ObservableCollection<WwiseGraphPin> SideInputs { get; } = [];
+    /// <summary>Horizontal right-side outputs (Flow &amp; Hierarchy).</summary>
+    public ObservableCollection<WwiseGraphPin> SideOutputs { get; } = [];
+    /// <summary>Vertical top-edge inputs (Variable).</summary>
+    public ObservableCollection<WwiseGraphPin> TopInputs { get; } = [];
+    /// <summary>Vertical bottom-edge outputs (Variable).</summary>
+    public ObservableCollection<WwiseGraphPin> BottomOutputs { get; } = [];
+
+    /// <summary>True for dedicated Variable nodes (Effect FX, Attenuation, State, Audio Device) rendered with a top-docked pill card.</summary>
+    public bool IsVariableNode => TopInputs.Count > 0 && SideInputs.Count == 0 && SideOutputs.Count == 0;
+    public bool HasTopInputs => TopInputs.Count > 0;
+    public bool HasBottomOutputs => BottomOutputs.Count > 0;
+    public bool HasSidePins => SideInputs.Count > 0 || SideOutputs.Count > 0;
+
     private Point _location;
     public Point Location
     {
@@ -709,6 +799,8 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         set => SetProperty(ref _issueTooltip, value);
     }
 
+    private bool pinsInitialized;
+
     public WwiseGraphPin FindPin(WwisePinKind kind) =>
         Inputs.FirstOrDefault(p => p.Kind == kind) ?? Outputs.FirstOrDefault(p => p.Kind == kind);
 
@@ -728,13 +820,14 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         IconImage = WwisePalette.GetCachedWhiteIcon(Icon);
         UpdateFrom(container, names, routing, playableIds, crossBankIndex, currentBankExport);
         BuildPins(container.Item);
+        pinsInitialized = true;
     }
 
     /// <summary>
     /// Refreshes display text, badges, bus routing summary, and playable source info in-place without
     /// replacing the node or tearing down its Nodify container.
     /// </summary>
-    public void UpdateFrom(
+    public bool UpdateFrom(
         HircItemContainer container,
         WwiseNameResolver names,
         WwiseBusRouting routing,
@@ -863,6 +956,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         }
 
         Subtitle = string.Join(" · ", subtitleParts);
+        return pinsInitialized && SyncDynamicPins(container.Item);
     }
 
     public WwiseGraphNode(ExportEntry export)
@@ -880,12 +974,15 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
 
         if (isEvent)
         {
-            Outputs.Add(new WwiseGraphPin(this, WwisePinKind.EventExportOut, false, "Triggers", WwisePalette.UeEventBrush));
+            AddPin(new WwiseGraphPin(this, WwisePinKind.EventExportOut, false, "Triggers", WwisePalette.UeEventBrush,
+                "Flow · Triggers the matching HIRC Event"));
         }
         else
         {
-            Inputs.Add(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Stream", WwisePalette.UeStreamBrush));
+            AddPin(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Stream", WwisePalette.UeStreamBrush,
+                "Flow · Audio stream referenced by Sound / MusicTrack"));
         }
+        NotifyPinLayoutChanged();
     }
 
     public void UpdateFromExport(ExportEntry export)
@@ -898,43 +995,290 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         PlayableSourceId = isEvent ? 0 : Id;
     }
 
+    private void AddPin(WwiseGraphPin pin)
+    {
+        if (pin.IsInput)
+        {
+            Inputs.Add(pin);
+            if (pin.Category == WwiseLinkCategory.Variable) TopInputs.Add(pin);
+            else SideInputs.Add(pin);
+        }
+        else
+        {
+            Outputs.Add(pin);
+            if (pin.Category == WwiseLinkCategory.Variable) BottomOutputs.Add(pin);
+            else SideOutputs.Add(pin);
+        }
+    }
+
+    private void RemovePin(WwiseGraphPin pin)
+    {
+        if (pin == null) return;
+        if (pin.IsInput)
+        {
+            Inputs.Remove(pin);
+            TopInputs.Remove(pin);
+            SideInputs.Remove(pin);
+        }
+        else
+        {
+            Outputs.Remove(pin);
+            BottomOutputs.Remove(pin);
+            SideOutputs.Remove(pin);
+        }
+    }
+
+    private void ClearInputs()
+    {
+        Inputs.Clear();
+        TopInputs.Clear();
+        SideInputs.Clear();
+    }
+
+    private void NotifyPinLayoutChanged()
+    {
+        OnPropertyChanged(nameof(IsVariableNode));
+        OnPropertyChanged(nameof(HasTopInputs));
+        OnPropertyChanged(nameof(HasBottomOutputs));
+        OnPropertyChanged(nameof(HasSidePins));
+    }
+
     private void BuildPins(HircItem item)
     {
         switch (item)
         {
             case Event:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.EventIn, true, "UE Event", WwisePalette.UeEventBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.EventActionsOut, false, "Actions", WwisePalette.EventBrush));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EventIn, true, "UE Event", WwisePalette.UeEventBrush,
+                    "Flow · Triggered by paired UE WwiseEvent export"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EventActionsOut, false, "Actions", WwisePalette.EventBrush,
+                    "Flow · Actions executed when this Event fires"));
                 break;
+
             case Action:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.ActionIn, true, "From Event", WwisePalette.EventBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.ActionTargetOut, false, "Target", WwisePalette.ActionBrush));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.ActionIn, true, "From Event", WwisePalette.EventBrush,
+                    "Flow · Triggering Event(s)"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.ActionTargetOut, false, "Target", WwisePalette.ActionBrush,
+                    "Flow · Audio object or Bus targeted by this Action"));
                 break;
+
             case Sound:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.NodeIn, true, "Parent / Trigger", WwisePalette.SoundBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.MediaOut, false, "Media", WwisePalette.StreamBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Flow In", WwisePalette.FlowBrush,
+                    "Flow · Triggered by Action or parent playable container (Rand/Seq, Switch, Layer)"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyIn, true, "Mixer", WwisePalette.HierarchyBrush,
+                    "Hierarchy · Parent Actor-Mixer (property inheritance)"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.MediaOut, false, "Media", WwisePalette.StreamBrush,
+                    "Flow · Streaming WwiseStream or Source Plugin FX"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
+                    "Variable · Insert Effect FX slots"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
+                    "Variable · Distance Attenuation ShareSet"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
+                    "Variable · Output Bus override"));
                 break;
+
+            case RandSeqContainer or SwitchContainer or LayerContainer:
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Flow In", WwisePalette.FlowBrush,
+                    "Flow · Triggered by Action or parent playable container"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyIn, true, "Mixer", WwisePalette.HierarchyBrush,
+                    "Hierarchy · Parent Actor-Mixer (property inheritance)"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowChildrenOut, false, "Children", HeaderBrush,
+                    "Flow · Playable child Sounds and Containers"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
+                    "Variable · Insert Effect FX slots"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
+                    "Variable · Distance Attenuation ShareSet"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
+                    "Variable · Output Bus override"));
+                break;
+
+            case ActorMixer:
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Trigger", WwisePalette.ActionBrush,
+                    "Flow · Actions targeting this Actor-Mixer (e.g. Stop, SetVolume)"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyIn, true, "Parent", WwisePalette.HierarchyBrush,
+                    "Hierarchy · Parent Actor-Mixer"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyChildrenOut, false, "Children", WwisePalette.HierarchyBrush,
+                    "Hierarchy · Child Actor-Mixers, Containers, and Sounds inheriting properties"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
+                    "Variable · Insert Effect FX slots"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
+                    "Variable · Distance Attenuation ShareSet"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
+                    "Variable · Output Bus override"));
+                break;
+
             case MusicTrack:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.NodeIn, true, "Segment / Trigger", WwisePalette.MusicBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.MediaOut, false, "Media", WwisePalette.StreamBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Flow In", WwisePalette.MusicBrush,
+                    "Flow · Parent Music Segment or triggering Action"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.MediaOut, false, "Media", WwisePalette.StreamBrush,
+                    "Flow · Streaming WwiseStream or Source Plugin FX"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
+                    "Variable · Insert Effect FX slots"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
+                    "Variable · Output Bus override"));
                 break;
-            case ActorMixer or RandSeqContainer or SwitchContainer or LayerContainer
-                or MusicSegment or MusicRandomSequence or MusicSwitch:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.NodeIn, true, "Parent / Trigger", HeaderBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.ChildrenOut, false, "Children", HeaderBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush));
+
+            case MusicSegment or MusicRandomSequence or MusicSwitch:
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Flow In", WwisePalette.MusicBrush,
+                    "Flow · Triggering Action or parent Music container"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowChildrenOut, false, "Children", WwisePalette.MusicBrush,
+                    "Flow · Child Music Segments, Playlists, or Tracks"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
+                    "Variable · Insert Effect FX slots"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
+                    "Variable · Output Bus override"));
                 break;
+
             case Bus:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.BusIn, true, "Routed In", WwisePalette.BusBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Parent Bus", WwisePalette.BusBrush));
-                Outputs.Add(new WwiseGraphPin(this, WwisePinKind.FxOut, false, "FX / States", WwisePalette.FxBrush));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.FlowIn, true, "Trigger", WwisePalette.ActionBrush,
+                    "Flow · Actions targeting this Bus (e.g. SetBusVolume, Stop)"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyIn, true, "Child Bus", WwisePalette.BusBrush,
+                    "Hierarchy · Child Buses in Master-Mixer hierarchy"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.BusRouteIn, true, "Routed In", WwisePalette.BusBrush,
+                    "Variable · Audio nodes, Aux sends, or Auto-Duck sources targeting this Bus"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.ParentBusOut, false, "Parent Bus", WwisePalette.BusBrush,
+                    "Hierarchy · Parent Bus in Master-Mixer hierarchy"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
+                    "Variable · Insert Effect FX slots"));
+                AddPin(new WwiseGraphPin(this, WwisePinKind.StateOut, false, "States", WwisePalette.StateBrush,
+                    "Variable · State property overrides"));
                 break;
+
+            case FxBase fxBase:
+                if (fxBase.Plugin?.PluginType == 2)
+                    AddPin(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Source", WwisePalette.FxBrush,
+                        "Flow · Sound / MusicTrack using this Source Plugin"));
+                else
+                    AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxIn, true, "Effect", WwisePalette.FxBrush,
+                        "Variable · Nodes or Buses applying this Effect FX"));
+                break;
+
+            case Attenuation:
+                AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationIn, true, "Attenuation", WwisePalette.AttenuationBrush,
+                    "Variable · Nodes or Buses using this Attenuation ShareSet"));
+                break;
+
+            case State:
+                AddPin(new WwiseGraphPin(this, WwisePinKind.StateIn, true, "State", WwisePalette.StateBrush,
+                    "Variable · Nodes, Buses, or FX referencing this State override"));
+                break;
+
             default:
-                Inputs.Add(new WwiseGraphPin(this, WwisePinKind.NodeIn, true, "Ref", HeaderBrush));
+                if (HircType == HircType.AudioDevice)
+                    AddPin(new WwiseGraphPin(this, WwisePinKind.DeviceIn, true, "Device", WwisePalette.DeviceBrush,
+                        "Variable · Master Bus referencing this Audio Device ShareSet"));
+                else
+                    AddPin(new WwiseGraphPin(this, WwisePinKind.GenericRefIn, true, "Ref", HeaderBrush,
+                        "Variable · Referenced by other HIRC objects"));
                 break;
         }
+
+        SyncDynamicPins(item);
+        NotifyPinLayoutChanged();
+    }
+
+    /// <summary>
+    /// Synchronizes optional/dynamic variable pins (States, Aux Sends, Auto-Duck, Audio Device, Action SetFX,
+    /// Music Attenuation, and FxBase Source/Effect polarity) without recreating unchanged pins.
+    /// Returns true if any pin was added, removed, or replaced (requiring Nodify anchor re-measurement).
+    /// </summary>
+    private bool SyncDynamicPins(HircItem item)
+    {
+        bool changed = false;
+
+        void EnsureOutput(WwisePinKind kind, bool needed, string title, Brush color, string tip)
+        {
+            var existing = Outputs.FirstOrDefault(p => p.Kind == kind);
+            if (needed && existing == null)
+            {
+                AddPin(new WwiseGraphPin(this, kind, false, title, color, tip));
+                changed = true;
+            }
+            else if (!needed && existing != null)
+            {
+                RemovePin(existing);
+                changed = true;
+            }
+        }
+
+        static bool HasStates(ME3Tweaks.Wwiser.Model.State.StateChunk sc) =>
+            sc?.GroupChunks != null && sc.GroupChunks.Any(g => g.StateGroup?.States != null && g.StateGroup.States.Any(s => s.StateInstanceId != 0));
+
+        static bool HasAux(ME3Tweaks.Wwiser.Model.ParameterNode.AuxParams aux) =>
+            aux != null && ((aux.HasAux && aux.AuxId != null && aux.AuxId.Any(id => id != 0)) || aux.ReflectionsAuxBus != 0);
+
+        static bool HasNonZeroProp(List<SmartPropId> ids, List<InitialParamsV62.ParameterValue> vals, PropId targetProp)
+        {
+            if (ids == null || vals == null) return false;
+            int n = Math.Min(ids.Count, vals.Count);
+            for (int i = 0; i < n; i++)
+                if (ids[i].PropValue == targetProp && vals[i].RawUInt != 0) return true;
+            return false;
+        }
+
+        switch (item)
+        {
+            case Action act:
+                EnsureOutput(WwisePinKind.EffectFxOut, act.ActionParams is SetFX, "FX", WwisePalette.FxBrush,
+                    "Variable · Effect FX assigned by this SetFX Action");
+                break;
+
+            case IHasNode hn:
+            {
+                var nbp = hn.NodeBaseParameters;
+                if (item is MusicTrack or MusicSegment or MusicRandomSequence or MusicSwitch)
+                {
+                    bool hasAtt = (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
+                        || HasNonZeroProp(nbp.InitialParams62?.ParameterIds, nbp.InitialParams62?.ParameterValues, PropId.AttenuationID);
+                    EnsureOutput(WwisePinKind.AttenuationOut, hasAtt, "Atten", WwisePalette.AttenuationBrush,
+                        "Variable · Distance Attenuation ShareSet");
+                }
+                EnsureOutput(WwisePinKind.StateOut, HasStates(nbp.StateChunk), "States", WwisePalette.StateBrush,
+                    "Variable · State property overrides");
+                EnsureOutput(WwisePinKind.AuxBusOut, HasAux(nbp.AuxParams), "Aux", WwisePalette.BusBrush,
+                    "Variable · Auxiliary Bus sends");
+                break;
+            }
+
+            case Bus bus:
+            {
+                bool hasAtt = (bus.PositioningChunk != null && bus.PositioningChunk.AttenuationId != 0)
+                    || HasNonZeroProp(bus.PropBundle?.ParameterIds, bus.PropBundle?.ParameterValues, PropId.AttenuationID);
+                EnsureOutput(WwisePinKind.AttenuationOut, hasAtt, "Atten", WwisePalette.AttenuationBrush,
+                    "Variable · Distance Attenuation ShareSet");
+                EnsureOutput(WwisePinKind.AuxBusOut, HasAux(bus.AuxParams), "Aux", WwisePalette.BusBrush,
+                    "Variable · Auxiliary Bus sends");
+                bool hasDucks = bus.Ducks != null && bus.Ducks.Any(d => d.BusId != 0);
+                EnsureOutput(WwisePinKind.DuckOut, hasDucks, "Duck", WwisePalette.BusBrush,
+                    "Variable · Buses ducked when this Bus plays");
+                EnsureOutput(WwisePinKind.DeviceOut, bus.OverrideBusId == 0 && bus.IdDeviceShareset != 0, "Device", WwisePalette.DeviceBrush,
+                    "Variable · Audio Device ShareSet");
+                break;
+            }
+
+            case FxBase fxBase:
+            {
+                bool isSource = fxBase.Plugin?.PluginType == 2;
+                WwisePinKind expectedIn = isSource ? WwisePinKind.MediaIn : WwisePinKind.EffectFxIn;
+                if (Inputs.Count == 0 || Inputs[0].Kind != expectedIn)
+                {
+                    ClearInputs();
+                    if (isSource)
+                        AddPin(new WwiseGraphPin(this, WwisePinKind.MediaIn, true, "Source", WwisePalette.FxBrush,
+                            "Flow · Sound / MusicTrack using this Source Plugin"));
+                    else
+                        AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxIn, true, "Effect", WwisePalette.FxBrush,
+                            "Variable · Nodes or Buses applying this Effect FX"));
+                    changed = true;
+                }
+                EnsureOutput(WwisePinKind.StateOut, HasStates(fxBase.StateChunk), "States", WwisePalette.StateBrush,
+                    "Variable · State property overrides");
+                break;
+            }
+        }
+
+        if (changed)
+            NotifyPinLayoutChanged();
+        return changed;
     }
 
     public static (string Label, Brush Brush, EFontAwesomeIcon Icon) GetPresentation(HircType type) => type switch
@@ -952,9 +1296,10 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         HircType.MusicSwitch => ("Music Switch", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_Sitemap),
         HircType.Bus => ("Audio Bus", WwisePalette.BusBrush, EFontAwesomeIcon.Solid_BroadcastTower),
         HircType.AuxiliaryBus => ("Aux Bus", WwisePalette.BusBrush, EFontAwesomeIcon.Solid_WaveSquare),
-        HircType.Attenuation => ("Attenuation", WwisePalette.ShareSetBrush, EFontAwesomeIcon.Solid_Bullseye),
-        HircType.State => ("State", WwisePalette.ShareSetBrush, EFontAwesomeIcon.Solid_ToggleOn),
+        HircType.Attenuation => ("Attenuation", WwisePalette.AttenuationBrush, EFontAwesomeIcon.Solid_Bullseye),
+        HircType.State => ("State", WwisePalette.StateBrush, EFontAwesomeIcon.Solid_ToggleOn),
         HircType.FxShareSet or HircType.FxCustom => ("Effect FX", WwisePalette.FxBrush, EFontAwesomeIcon.Solid_Magic),
+        HircType.AudioDevice => ("Audio Device", WwisePalette.DeviceBrush, EFontAwesomeIcon.Solid_VolumeUp),
         _ => (type.ToString(), WwisePalette.OtherBrush, EFontAwesomeIcon.Solid_Cog)
     };
 }
@@ -963,19 +1308,28 @@ public static class WwisePalette
 {
     public static readonly Brush EventBrush = Freeze("#C94A4A");
     public static readonly Brush ActionBrush = Freeze("#D1863C");
+    public static readonly Brush FlowBrush = Freeze("#49A6E8");
     public static readonly Brush SoundBrush = Freeze("#3A8FD6");
     public static readonly Brush StreamBrush = Freeze("#2FA3A8");
     public static readonly Brush ContainerBrush = Freeze("#3D9B6E");
     public static readonly Brush SwitchBrush = Freeze("#2D9988");
     public static readonly Brush MixerBrush = Freeze("#5A9A4E");
+    public static readonly Brush HierarchyBrush = Freeze("#5DB868");
     public static readonly Brush MusicBrush = Freeze("#7E63C4");
     public static readonly Brush BusBrush = Freeze("#B89635");
     public static readonly Brush ShareSetBrush = Freeze("#8B6F99");
-    public static readonly Brush FxBrush = Freeze("#B85A8F");
+    public static readonly Brush AttenuationBrush = Freeze("#9B72CF");
+    public static readonly Brush StateBrush = Freeze("#7D8CE0");
+    public static readonly Brush FxBrush = Freeze("#C65D9A");
+    public static readonly Brush DeviceBrush = Freeze("#7D899C");
     public static readonly Brush OtherBrush = Freeze("#6E7480");
     public static readonly Brush UeEventBrush = Freeze("#8E4242");
     public static readonly Brush UeStreamBrush = Freeze("#2D767A");
+
     public static readonly DoubleCollection DashedStrokeArray = FreezeDash(5, 3);
+    public static readonly DoubleCollection ExportDashArray = FreezeDash(5, 3);
+    public static readonly DoubleCollection HierarchyDashArray = FreezeDash(7, 4);
+    public static readonly DoubleCollection VariableDashArray = FreezeDash(2, 3);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<EFontAwesomeIcon, ImageSource> WhiteIconCache = new();
 
@@ -1509,10 +1863,13 @@ public static class WwiseGraphAndTreeBuilder
         ExportEntry focusExport,
         int maxDownstreamDepth = 4,
         int maxNodes = 65,
-        bool includeBusTargets = false)
+        bool includeBusTargets = false,
+        bool includeHierarchyLinks = true,
+        bool includeVariableLinks = true)
     {
         WwiseHircKey? focusKey = focusHircId.HasValue ? index?.ResolveKey(focusHircId.Value) : null;
-        return CollectScopedHircKeys(index, names, focusKey, focusExport, maxDownstreamDepth, maxNodes, includeBusTargets);
+        return CollectScopedHircKeys(index, names, focusKey, focusExport, maxDownstreamDepth, maxNodes,
+            includeBusTargets, includeHierarchyLinks, includeVariableLinks);
     }
 
     public static WwiseScopedGraphSelection CollectScopedHircKeys(
@@ -1522,7 +1879,9 @@ public static class WwiseGraphAndTreeBuilder
         ExportEntry focusExport,
         int maxDownstreamDepth = 4,
         int maxNodes = 65,
-        bool includeBusTargets = false)
+        bool includeBusTargets = false,
+        bool includeHierarchyLinks = true,
+        bool includeVariableLinks = true)
     {
         var resultKeys = new HashSet<WwiseHircKey>();
         if (index == null || index.TotalHircCount == 0)
@@ -1594,10 +1953,15 @@ public static class WwiseGraphAndTreeBuilder
             return true;
         }
 
+        bool IsHierarchyParentEdge(WwiseHircKey parentKey) =>
+            index.ItemsByKey.TryGetValue(parentKey, out var pc) && pc.Item is ActorMixer or Bus;
+
         // 1. Always add seeds + upstream parent chain + triggering Actions/Events + referencing users
+        var variableExpansionCandidates = new List<WwiseHircKey>();
         foreach (var seed in seeds)
         {
             TryAdd(seed);
+            variableExpansionCandidates.Add(seed);
 
             // Walk parent chain up to root so you see where the object lives
             var chain = new List<WwiseHircKey>();
@@ -1605,8 +1969,11 @@ public static class WwiseGraphAndTreeBuilder
             var cur = seed;
             while (index.ParentByChildKey.TryGetValue(cur, out var parentKey) && visitedUp.Add(parentKey))
             {
+                if (!includeHierarchyLinks && IsHierarchyParentEdge(parentKey))
+                    break;
                 chain.Add(parentKey);
                 TryAdd(parentKey);
+                variableExpansionCandidates.Add(parentKey);
                 cur = parentKey;
             }
 
@@ -1644,19 +2011,22 @@ public static class WwiseGraphAndTreeBuilder
                 foreach (var uk in ssUsers)
                 {
                     TryAdd(uk);
-                    // For a Bus using this FX/State, also include its parent bus chain so the hierarchy context is visible
-                    var upCur = uk;
-                    var upVis = new HashSet<WwiseHircKey> { uk };
-                    while (index.ParentByChildKey.TryGetValue(upCur, out var upParent) && upVis.Add(upParent))
+                    if (includeHierarchyLinks)
                     {
-                        if (!TryAdd(upParent)) break;
-                        upCur = upParent;
+                        // Also include the user's parent chain (e.g. parent Bus / ActorMixer) so hierarchy context is visible
+                        var upCur = uk;
+                        var upVis = new HashSet<WwiseHircKey> { uk };
+                        while (index.ParentByChildKey.TryGetValue(upCur, out var upParent) && upVis.Add(upParent))
+                        {
+                            if (!TryAdd(upParent)) break;
+                            upCur = upParent;
+                        }
                     }
                 }
             }
         }
 
-        // 2. BFS downstream from seeds up to maxDownstreamDepth & cap
+        // 2. BFS downstream from seeds up to maxDownstreamDepth & cap (Flow + Hierarchy)
         var bfsVisited = new HashSet<WwiseHircKey>(seeds);
         var queue = new Queue<(WwiseHircKey Key, int Depth)>();
         foreach (var seed in seeds) queue.Enqueue((seed, 0));
@@ -1666,8 +2036,13 @@ public static class WwiseGraphAndTreeBuilder
             var (curKey, depth) = queue.Dequeue();
             if (!index.ItemsByKey.TryGetValue(curKey, out var container)) continue;
 
-            if (includeBusTargets && container.Item is IHasNode hn && hn.NodeBaseParameters.OverrideBusId != 0)
-                TryAdd(new WwiseHircKey(hn.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus));
+            if (resultKeys.Contains(curKey))
+            {
+                if (includeBusTargets && container.Item is IHasNode hn && hn.NodeBaseParameters.OverrideBusId != 0)
+                    TryAdd(new WwiseHircKey(hn.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus));
+
+                variableExpansionCandidates.Add(curKey);
+            }
 
             if (depth >= maxDownstreamDepth) continue;
 
@@ -1696,26 +2071,13 @@ public static class WwiseGraphAndTreeBuilder
                             nextKeys.Add(mtFxKey);
                     }
                     break;
-                case Bus bus:
-                    if (index.ChildrenByParentKey.TryGetValue(curKey, out var childBuses))
+                case Bus:
+                    if (includeHierarchyLinks && index.ChildrenByParentKey.TryGetValue(curKey, out var childBuses))
                         nextKeys.AddRange(childBuses);
-                    if (bus.FxParams?.FxChunks != null)
-                    {
-                        foreach (var fx in bus.FxParams.FxChunks)
-                            if (fx.Id != 0 && index.ResolveFxKey(fx.Id, fx.IsShareSet) is { } bFx)
-                                nextKeys.Add(bFx);
-                    }
-                    if (bus.FxParams != null && bus.FxParams.FxId0 != 0 && index.ResolveFxKey(bus.FxParams.FxId0, bus.FxParams.IsShareSet0) is { } bFx0)
-                        nextKeys.Add(bFx0);
-                    if (bus.IdDeviceShareset != 0)
-                        nextKeys.Add(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice));
-                    if (bus.StateChunk?.GroupChunks != null)
-                    {
-                        foreach (var gc in bus.StateChunk.GroupChunks)
-                            foreach (var st in gc.StateGroup?.States ?? [])
-                                if (st.StateInstanceId != 0)
-                                    nextKeys.Add(new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State));
-                    }
+                    break;
+                case ActorMixer:
+                    if (includeHierarchyLinks && index.ChildrenByParentKey.TryGetValue(curKey, out var mixerKids))
+                        nextKeys.AddRange(mixerKids);
                     break;
                 default:
                     if (index.ChildrenByParentKey.TryGetValue(curKey, out var kids))
@@ -1745,8 +2107,154 @@ public static class WwiseGraphAndTreeBuilder
             }
         }
 
+        // 3. Attach Variable leaf targets (up to 2 hops so Owner -> Effect FX -> State is included)
+        // for all in-scope nodes & upstream ancestors without back-expanding unrelated users.
+        if (includeVariableLinks)
+        {
+            var expandedVars = new HashSet<WwiseHircKey>();
+            var varQueue = new Queue<(WwiseHircKey Key, int Hop)>();
+            foreach (var candidate in variableExpansionCandidates)
+            {
+                if (resultKeys.Contains(candidate) && expandedVars.Add(candidate))
+                    varQueue.Enqueue((candidate, 0));
+            }
+            while (varQueue.Count > 0)
+            {
+                var (ownerKey, hop) = varQueue.Dequeue();
+                if (!index.ItemsByKey.TryGetValue(ownerKey, out var ownerContainer)) continue;
+                foreach (var targetKey in EnumerateVariableTargetKeys(index, ownerContainer.Item, includeBusTargets))
+                {
+                    if (TryAdd(targetKey) && hop < 1 && expandedVars.Add(targetKey))
+                        varQueue.Enqueue((targetKey, hop + 1));
+                }
+            }
+        }
+
         var resultIds = new HashSet<uint>(resultKeys.Select(k => k.Id));
         return new WwiseScopedGraphSelection(resultIds, primaryFocus?.Id, Math.Max(resultKeys.Count, totalSeen), truncated, title, resultKeys, primaryFocus);
+    }
+
+    /// <summary>
+    /// Enumerates direct Variable targets referenced by a HIRC item (Effect FX, Attenuation, State, AudioDevice,
+    /// and optionally Aux Buses / Auto-Duck targets).
+    /// </summary>
+    private static IEnumerable<WwiseHircKey> EnumerateVariableTargetKeys(
+        WwiseBankGraphIndex index,
+        HircItem item,
+        bool includeBusTargets)
+    {
+        switch (item)
+        {
+            case Action act when act.ActionParams is SetFX setFx && setFx.FXId != 0:
+                if (index.ResolveFxKey(setFx.FXId, setFx.IsShared) is { } actFx)
+                    yield return actFx;
+                break;
+
+            case IHasNode hn:
+            {
+                var nbp = hn.NodeBaseParameters;
+                if (nbp.FxParams?.FxChunks != null)
+                {
+                    foreach (var fx in nbp.FxParams.FxChunks)
+                        if (fx.Id != 0 && index.ResolveFxKey(fx.Id, fx.IsShareSet) is { } fxk)
+                            yield return fxk;
+                }
+                if (nbp.InitialParams62 != null)
+                {
+                    int n = Math.Min(nbp.InitialParams62.ParameterIds.Count, nbp.InitialParams62.ParameterValues.Count);
+                    for (int i = 0; i < n; i++)
+                    {
+                        var pid = nbp.InitialParams62.ParameterIds[i].PropValue;
+                        uint raw = nbp.InitialParams62.ParameterValues[i].RawUInt;
+                        if (raw == 0) continue;
+                        if (pid == PropId.AttenuationID)
+                            yield return new WwiseHircKey(raw, WwiseHircNamespace.Attenuation);
+                        else if (pid == PropId.AttachedPluginFXID && index.ResolveFxKey(raw, isShareSet: true) is { } pfx)
+                            yield return pfx;
+                    }
+                }
+                if (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
+                    yield return new WwiseHircKey(nbp.PositioningChunk.AttenuationId, WwiseHircNamespace.Attenuation);
+                if (nbp.StateChunk?.GroupChunks != null)
+                {
+                    foreach (var gc in nbp.StateChunk.GroupChunks)
+                        foreach (var st in gc.StateGroup?.States ?? [])
+                            if (st.StateInstanceId != 0)
+                                yield return new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State);
+                }
+                if (includeBusTargets && nbp.AuxParams != null)
+                {
+                    if (nbp.AuxParams.HasAux && nbp.AuxParams.AuxId != null)
+                        foreach (uint auxId in nbp.AuxParams.AuxId)
+                            if (auxId != 0) yield return new WwiseHircKey(auxId, WwiseHircNamespace.Bus);
+                    if (nbp.AuxParams.ReflectionsAuxBus != 0)
+                        yield return new WwiseHircKey(nbp.AuxParams.ReflectionsAuxBus, WwiseHircNamespace.Bus);
+                }
+                break;
+            }
+
+            case Bus bus:
+            {
+                if (bus.FxParams?.FxChunks != null)
+                {
+                    foreach (var fx in bus.FxParams.FxChunks)
+                        if (fx.Id != 0 && index.ResolveFxKey(fx.Id, fx.IsShareSet) is { } fxk)
+                            yield return fxk;
+                }
+                if (bus.FxParams != null && bus.FxParams.FxId0 != 0 &&
+                    index.ResolveFxKey(bus.FxParams.FxId0, bus.FxParams.IsShareSet0) is { } fx0)
+                    yield return fx0;
+                if (bus.PropBundle != null)
+                {
+                    int bn = Math.Min(bus.PropBundle.ParameterIds.Count, bus.PropBundle.ParameterValues.Count);
+                    for (int i = 0; i < bn; i++)
+                    {
+                        var pid = bus.PropBundle.ParameterIds[i].PropValue;
+                        uint raw = bus.PropBundle.ParameterValues[i].RawUInt;
+                        if (raw == 0) continue;
+                        if (pid == PropId.AttenuationID)
+                            yield return new WwiseHircKey(raw, WwiseHircNamespace.Attenuation);
+                        else if (pid == PropId.AttachedPluginFXID && index.ResolveFxKey(raw, isShareSet: true) is { } pfx)
+                            yield return pfx;
+                    }
+                }
+                if (bus.PositioningChunk != null && bus.PositioningChunk.AttenuationId != 0)
+                    yield return new WwiseHircKey(bus.PositioningChunk.AttenuationId, WwiseHircNamespace.Attenuation);
+                if (bus.OverrideBusId == 0 && bus.IdDeviceShareset != 0)
+                    yield return new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice);
+                if (bus.StateChunk?.GroupChunks != null)
+                {
+                    foreach (var gc in bus.StateChunk.GroupChunks)
+                        foreach (var st in gc.StateGroup?.States ?? [])
+                            if (st.StateInstanceId != 0)
+                                yield return new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State);
+                }
+                if (bus.AuxParams != null)
+                {
+                    if (bus.AuxParams.HasAux && bus.AuxParams.AuxId != null)
+                        foreach (uint auxId in bus.AuxParams.AuxId)
+                            if (auxId != 0) yield return new WwiseHircKey(auxId, WwiseHircNamespace.Bus);
+                    if (bus.AuxParams.ReflectionsAuxBus != 0)
+                        yield return new WwiseHircKey(bus.AuxParams.ReflectionsAuxBus, WwiseHircNamespace.Bus);
+                }
+                if (bus.Ducks != null)
+                {
+                    foreach (var duck in bus.Ducks)
+                        if (duck.BusId != 0) yield return new WwiseHircKey(duck.BusId, WwiseHircNamespace.Bus);
+                }
+                break;
+            }
+
+            case FxBase fxBase:
+                if (fxBase.StateChunk?.GroupChunks != null)
+                {
+                    foreach (var gc in fxBase.StateChunk.GroupChunks)
+                        foreach (var st in gc.StateGroup?.States ?? [])
+                            if (st.StateInstanceId != 0)
+                                yield return new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State);
+                }
+                break;
+        }
     }
 
     public static (List<WwiseGraphNode> Nodes, List<WwiseGraphConnection> Connections) BuildGraph(
@@ -1763,52 +2271,19 @@ public static class WwiseGraphAndTreeBuilder
         HashSet<uint> allowedHircIds = null,
         WwisePackageCrossBankIndex crossBankIndex = null,
         ExportEntry currentBankExport = null,
-        HashSet<WwiseHircKey> allowedHircKeys = null)
+        HashSet<WwiseHircKey> allowedHircKeys = null,
+        bool showHierarchyLinks = true,
+        bool showVariableLinks = true)
     {
         var nodes = new List<WwiseGraphNode>();
         var connections = new List<WwiseGraphConnection>();
         if (bank?.HIRC == null) return (nodes, connections);
 
-        IReadOnlyDictionary<uint, ExportEntry> streamExportsById = cachedStreamExports;
-        IReadOnlyDictionary<uint, List<ExportEntry>> eventExportsById = cachedEventExports;
-        if (streamExportsById == null || eventExportsById == null)
-        {
-            var streams = new Dictionary<uint, ExportEntry>();
-            var events = new Dictionary<uint, List<ExportEntry>>();
-            if (package != null)
-            {
-                foreach (var exp in package.Exports)
-                {
-                    if (exp.IsDefaultObject) continue;
-                    if (exp.ClassName == "WwiseStream")
-                    {
-                        uint sid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                        if (sid != 0) streams.TryAdd(sid, exp);
-                    }
-                    else if (exp.ClassName == "WwiseEvent")
-                    {
-                        uint eid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                        uint nh = WwiseHelper.GetId(exp.ObjectName.Instanced);
-                        if (eid != 0) AddToMulti(events, eid, exp);
-                        if (nh != 0 && nh != eid) AddToMulti(events, nh, exp);
-                    }
-                }
-            }
-            streamExportsById = streams;
-            eventExportsById = events;
-        }
-
+        var (streamExportsById, eventExportsById) = ResolvePackageExports(package, cachedStreamExports, cachedEventExports);
         var playableIds = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
         foreach (uint sid in streamExportsById.Keys) playableIds.Add(sid);
 
-        var issueByKey = (issues ?? [])
-            .Where(i => i.ObjectKey.HasValue && i.Severity != WwiseValidationSeverity.Info)
-            .GroupBy(i => i.ObjectKey.Value)
-            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
-        var issueById = (issues ?? [])
-            .Where(i => !i.ObjectKey.HasValue && i.ObjectId.HasValue && i.Severity != WwiseValidationSeverity.Info)
-            .GroupBy(i => i.ObjectId.Value)
-            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
+        var (issueByKey, issueById) = IndexIssues(issues);
 
         var bankItemIds = new HashSet<uint>(bank.HIRC.Items.Select(i => i.Item.Id));
         var hircNodes = new Dictionary<WwiseHircKey, WwiseGraphNode>();
@@ -1837,15 +2312,6 @@ public static class WwiseGraphAndTreeBuilder
             nodes.Add(node);
         }
 
-        WwiseGraphNode FindFxNode(uint fxId, bool preferShareSet)
-        {
-            if (fxId == 0) return null;
-            var primary = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom);
-            if (hircNodes.TryGetValue(primary, out var n)) return n;
-            var fallback = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxCustom : WwiseHircNamespace.FxShareSet);
-            return hircNodes.TryGetValue(fallback, out n) ? n : null;
-        }
-
         var exportNodes = new Dictionary<int, WwiseGraphNode>();
         WwiseGraphNode GetOrAddExportNode(ExportEntry exp)
         {
@@ -1858,161 +2324,23 @@ public static class WwiseGraphAndTreeBuilder
             return n;
         }
 
-        void Connect(WwiseGraphPin from, WwiseGraphPin to, WwiseConnectionKind kind, Brush stroke, string tip, bool dashed = false)
+        var desiredEdges = new List<DesiredEdge>();
+        var desiredEdgeByKey = new Dictionary<EdgeKey, DesiredEdge>();
+        CollectDesiredEdges(
+            hircNodes, hircNodesById,
+            streamExportsById, eventExportsById,
+            GetOrAddExportNode,
+            showBusEdges, showPackageExports, showHierarchyLinks, showVariableLinks,
+            desiredEdges, desiredEdgeByKey);
+
+        foreach (var de in desiredEdges)
         {
-            if (from == null || to == null) return;
-            from.IsConnected = true;
-            to.IsConnected = true;
-            connections.Add(new WwiseGraphConnection(from, to, kind, stroke, tip,
-                dashed ? WwisePalette.DashedStrokeArray : null));
-        }
-
-        foreach (var node in hircNodes.Values.ToList())
-        {
-            var item = node.HircContainer.Item;
-            switch (item)
-            {
-                case Event ev:
-                    if (showPackageExports && eventExportsById.TryGetValue(ev.Id, out var ueEvents))
-                    {
-                        foreach (var ueEv in ueEvents)
-                        {
-                            var expNode = GetOrAddExportNode(ueEv);
-                            Connect(expNode.FindPin(WwisePinKind.EventExportOut), node.FindPin(WwisePinKind.EventIn),
-                                WwiseConnectionKind.ExportLink, WwisePalette.UeEventBrush, "UE WwiseEvent → HIRC Event", dashed: true);
-                        }
-                    }
-                    foreach (uint aid in ev.ActionIds)
-                    {
-                        if (hircNodes.TryGetValue(new WwiseHircKey(aid, WwiseHircNamespace.Action), out var actNode))
-                        {
-                            Connect(node.FindPin(WwisePinKind.EventActionsOut), actNode.FindPin(WwisePinKind.ActionIn),
-                                WwiseConnectionKind.EventToAction, WwisePalette.EventBrush, "Event → Action");
-                        }
-                    }
-                    break;
-
-                case Action act:
-                    if (act.TargetId != 0)
-                    {
-                        var primaryKey = new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode);
-                        if (!hircNodes.TryGetValue(primaryKey, out var targetNode))
-                            hircNodesById.TryGetValue(act.TargetId, out targetNode);
-                        if (targetNode != null)
-                        {
-                            var targetPin = targetNode.FindPin(WwisePinKind.NodeIn) ?? targetNode.FindPin(WwisePinKind.BusIn);
-                            Connect(node.FindPin(WwisePinKind.ActionTargetOut), targetPin,
-                                WwiseConnectionKind.ActionToTarget, WwisePalette.ActionBrush, $"Action ({act.Type.Value}) → Target");
-                        }
-                    }
-                    break;
-
-                case Sound snd:
-                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
-                    {
-                        var sndFxNode = FindFxNode(snd.BankSourceData.MediaInformation.SourceId, preferShareSet: false);
-                        if (sndFxNode != null)
-                            Connect(node.FindPin(WwisePinKind.MediaOut), sndFxNode.FindPin(WwisePinKind.NodeIn),
-                                WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Sound → Source Plugin FX", dashed: true);
-                    }
-                    else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                        streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
-                    {
-                        var expNode = GetOrAddExportNode(streamExp);
-                        Connect(node.FindPin(WwisePinKind.MediaOut), expNode.FindPin(WwisePinKind.MediaIn),
-                            WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "Sound → UE WwiseStream", dashed: true);
-                    }
-                    break;
-
-                case MusicTrack mt:
-                    foreach (var src in mt.Sources)
-                    {
-                        if (WwiseBankOperations.IsSourcePlugin(src))
-                        {
-                            var mtFxNode = FindFxNode(src.MediaInformation.SourceId, preferShareSet: false);
-                            if (mtFxNode != null)
-                                Connect(node.FindPin(WwisePinKind.MediaOut), mtFxNode.FindPin(WwisePinKind.NodeIn),
-                                    WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "MusicTrack → Source Plugin FX", dashed: true);
-                        }
-                        else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                            streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
-                        {
-                            var expNode = GetOrAddExportNode(mStreamExp);
-                            Connect(node.FindPin(WwisePinKind.MediaOut), expNode.FindPin(WwisePinKind.MediaIn),
-                                WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
-                        }
-                    }
-                    break;
-            }
-
-            // Hierarchy parent -> child edges
-            var childIds = WwiseBankOperations.GetChildrenList(item);
-            if (childIds != null)
-            {
-                var outPin = node.FindPin(WwisePinKind.ChildrenOut);
-                foreach (uint cid in childIds)
-                {
-                    if (hircNodes.TryGetValue(new WwiseHircKey(cid, WwiseHircNamespace.AudioNode), out var childNode))
-                    {
-                        Connect(outPin, childNode.FindPin(WwisePinKind.NodeIn),
-                            WwiseConnectionKind.ParentToChild, node.HeaderBrush, "Parent → Child");
-                    }
-                }
-            }
-
-            // Bus routing & Bus FX / State / Device edges
-            if (item is Bus bus)
-            {
-                if (bus.OverrideBusId != 0 && hircNodes.TryGetValue(new WwiseHircKey(bus.OverrideBusId, WwiseHircNamespace.Bus), out var parentBus))
-                {
-                    Connect(node.FindPin(WwisePinKind.BusOut), parentBus.FindPin(WwisePinKind.BusIn),
-                        WwiseConnectionKind.BusRoute, WwisePalette.BusBrush, "Child Bus → Parent Bus");
-                }
-                var fxOutPin = node.FindPin(WwisePinKind.FxOut);
-                if (fxOutPin != null)
-                {
-                    if (bus.FxParams?.FxChunks != null)
-                    {
-                        foreach (var fx in bus.FxParams.FxChunks)
-                        {
-                            var fxNode = FindFxNode(fx.Id, fx.IsShareSet);
-                            if (fxNode != null)
-                                Connect(fxOutPin, fxNode.FindPin(WwisePinKind.NodeIn),
-                                    WwiseConnectionKind.EffectFx, WwisePalette.FxBrush, $"Bus → FX Slot {fx.FxIndex}", dashed: true);
-                        }
-                    }
-                    if (bus.FxParams != null && bus.FxParams.FxId0 != 0)
-                    {
-                        var fx0Node = FindFxNode(bus.FxParams.FxId0, bus.FxParams.IsShareSet0);
-                        if (fx0Node != null)
-                            Connect(fxOutPin, fx0Node.FindPin(WwisePinKind.NodeIn),
-                                WwiseConnectionKind.EffectFx, WwisePalette.FxBrush, "Bus → FX0", dashed: true);
-                    }
-                    if (bus.IdDeviceShareset != 0 && hircNodes.TryGetValue(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice), out var devNode))
-                    {
-                        Connect(fxOutPin, devNode.FindPin(WwisePinKind.NodeIn),
-                            WwiseConnectionKind.EffectFx, WwisePalette.OtherBrush, "Bus → Audio Device", dashed: true);
-                    }
-                    if (bus.StateChunk?.GroupChunks != null)
-                    {
-                        foreach (var gc in bus.StateChunk.GroupChunks)
-                        {
-                            foreach (var st in gc.StateGroup?.States ?? [])
-                            {
-                                if (st.StateInstanceId != 0 && hircNodes.TryGetValue(new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State), out var stNode))
-                                    Connect(fxOutPin, stNode.FindPin(WwisePinKind.NodeIn),
-                                        WwiseConnectionKind.StateLink, WwisePalette.ShareSetBrush, "Bus → State", dashed: true);
-                            }
-                        }
-                    }
-                }
-            }
-            else if (showBusEdges && item is IHasNode hasNode && hasNode.NodeBaseParameters.OverrideBusId != 0 &&
-                     hircNodes.TryGetValue(new WwiseHircKey(hasNode.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus), out var targetBus))
-            {
-                Connect(node.FindPin(WwisePinKind.BusOut), targetBus.FindPin(WwisePinKind.BusIn),
-                    WwiseConnectionKind.BusRoute, WwisePalette.BusBrush, "Routes to Bus", dashed: true);
-            }
+            var fromPin = de.FromNode.FindPin(de.FromPin);
+            var toPin = de.ToNode.FindPin(de.ToPin);
+            if (fromPin == null || toPin == null) continue;
+            fromPin.IsConnected = true;
+            toPin.IsConnected = true;
+            connections.Add(new WwiseGraphConnection(fromPin, toPin, de.Kind, de.Stroke, de.Tip, de.DashArray));
         }
 
         // Apply saved positions where available; auto-layout any unpositioned nodes.
@@ -2041,7 +2369,394 @@ public static class WwiseGraphAndTreeBuilder
     private readonly record struct DesiredEdge(
         WwiseGraphNode FromNode, WwisePinKind FromPin,
         WwiseGraphNode ToNode, WwisePinKind ToPin,
-        WwiseConnectionKind Kind, Brush Stroke, string Tip, bool Dashed);
+        WwiseConnectionKind Kind, Brush Stroke, string Tip, DoubleCollection DashArray);
+
+    private static (IReadOnlyDictionary<uint, ExportEntry> Streams, IReadOnlyDictionary<uint, List<ExportEntry>> Events)
+        ResolvePackageExports(
+            IMEPackage package,
+            IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports,
+            IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports)
+    {
+        if (cachedStreamExports != null && cachedEventExports != null)
+            return (cachedStreamExports, cachedEventExports);
+
+        var streams = new Dictionary<uint, ExportEntry>();
+        var events = new Dictionary<uint, List<ExportEntry>>();
+        if (package != null)
+        {
+            foreach (var exp in package.Exports)
+            {
+                if (exp.IsDefaultObject) continue;
+                if (exp.ClassName == "WwiseStream")
+                {
+                    uint sid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                    if (sid != 0) streams.TryAdd(sid, exp);
+                }
+                else if (exp.ClassName == "WwiseEvent")
+                {
+                    uint eid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
+                    uint nh = WwiseHelper.GetId(exp.ObjectName.Instanced);
+                    if (eid != 0) AddToMulti(events, eid, exp);
+                    if (nh != 0 && nh != eid) AddToMulti(events, nh, exp);
+                }
+            }
+        }
+        return (cachedStreamExports ?? streams, cachedEventExports ?? events);
+    }
+
+    private static (Dictionary<WwiseHircKey, string> ByKey, Dictionary<uint, string> ById) IndexIssues(IReadOnlyList<WwiseValidationIssue> issues)
+    {
+        var issueByKey = (issues ?? [])
+            .Where(i => i.ObjectKey.HasValue && i.Severity != WwiseValidationSeverity.Info)
+            .GroupBy(i => i.ObjectKey.Value)
+            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
+        var issueById = (issues ?? [])
+            .Where(i => !i.ObjectKey.HasValue && i.ObjectId.HasValue && i.Severity != WwiseValidationSeverity.Info)
+            .GroupBy(i => i.ObjectId.Value)
+            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
+        return (issueByKey, issueById);
+    }
+
+    /// <summary>
+    /// Single source of truth for emitting all Flow, Hierarchy, and Variable graph edges
+    /// used by both <see cref="BuildGraph"/> and <see cref="ReconcileGraph"/>.
+    /// </summary>
+    private static void CollectDesiredEdges(
+        Dictionary<WwiseHircKey, WwiseGraphNode> hircNodes,
+        Dictionary<uint, WwiseGraphNode> hircNodesById,
+        IReadOnlyDictionary<uint, ExportEntry> streamExportsById,
+        IReadOnlyDictionary<uint, List<ExportEntry>> eventExportsById,
+        Func<ExportEntry, WwiseGraphNode> getOrAddExportNode,
+        bool showBusEdges,
+        bool showPackageExports,
+        bool showHierarchyLinks,
+        bool showVariableLinks,
+        List<DesiredEdge> desiredEdges,
+        Dictionary<EdgeKey, DesiredEdge> desiredEdgeByKey)
+    {
+        WwiseGraphNode FindFxNode(uint fxId, bool preferShareSet)
+        {
+            if (fxId == 0) return null;
+            var primary = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom);
+            if (hircNodes.TryGetValue(primary, out var n)) return n;
+            var fallback = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxCustom : WwiseHircNamespace.FxShareSet);
+            return hircNodes.TryGetValue(fallback, out n) ? n : null;
+        }
+
+        void AddEdge(WwiseGraphNode fromNode, WwisePinKind fromPin, WwiseGraphNode toNode, WwisePinKind toPin,
+            WwiseConnectionKind kind, Brush stroke, string tip, DoubleCollection dashArray = null)
+        {
+            if (fromNode == null || toNode == null) return;
+            if (fromNode.FindPin(fromPin) == null || toNode.FindPin(toPin) == null) return;
+            var ek = new EdgeKey(fromNode.NodeKey, fromPin, toNode.NodeKey, toPin, kind);
+            if (desiredEdgeByKey.ContainsKey(ek)) return;
+            var de = new DesiredEdge(fromNode, fromPin, toNode, toPin, kind, stroke, tip, dashArray);
+            desiredEdgeByKey[ek] = de;
+            desiredEdges.Add(de);
+        }
+
+        void AddFxEdge(WwiseGraphNode owner, uint fxId, bool preferShareSet, string label)
+        {
+            if (!showVariableLinks || fxId == 0) return;
+            var fxNode = FindFxNode(fxId, preferShareSet);
+            if (fxNode == null) return;
+            var inPin = fxNode.FindPin(WwisePinKind.EffectFxIn) ?? fxNode.FindPin(WwisePinKind.MediaIn);
+            if (inPin != null)
+                AddEdge(owner, WwisePinKind.EffectFxOut, fxNode, inPin.Kind,
+                    WwiseConnectionKind.EffectFx, WwisePalette.FxBrush, $"Variable · {label}", WwisePalette.VariableDashArray);
+        }
+
+        void AddAttenuationEdge(WwiseGraphNode owner, uint attId, string ownerLabel)
+        {
+            if (!showVariableLinks || attId == 0) return;
+            if (hircNodes.TryGetValue(new WwiseHircKey(attId, WwiseHircNamespace.Attenuation), out var attNode))
+                AddEdge(owner, WwisePinKind.AttenuationOut, attNode, WwisePinKind.AttenuationIn,
+                    WwiseConnectionKind.AttenuationLink, WwisePalette.AttenuationBrush,
+                    $"Variable · {ownerLabel} → Attenuation", WwisePalette.VariableDashArray);
+        }
+
+        void AddStateEdges(WwiseGraphNode owner, ME3Tweaks.Wwiser.Model.State.StateChunk stateChunk, string ownerLabel)
+        {
+            if (!showVariableLinks || stateChunk?.GroupChunks == null) return;
+            foreach (var gc in stateChunk.GroupChunks)
+            {
+                foreach (var st in gc.StateGroup?.States ?? [])
+                {
+                    if (st.StateInstanceId != 0 &&
+                        hircNodes.TryGetValue(new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State), out var stNode))
+                    {
+                        AddEdge(owner, WwisePinKind.StateOut, stNode, WwisePinKind.StateIn,
+                            WwiseConnectionKind.StateLink, WwisePalette.StateBrush,
+                            $"Variable · {ownerLabel} → State", WwisePalette.VariableDashArray);
+                    }
+                }
+            }
+        }
+
+        void AddAuxEdges(WwiseGraphNode owner, ME3Tweaks.Wwiser.Model.ParameterNode.AuxParams aux, string ownerLabel)
+        {
+            if (!showVariableLinks || aux == null) return;
+            if (aux.HasAux && aux.AuxId != null)
+            {
+                foreach (uint auxBusId in aux.AuxId)
+                {
+                    if (auxBusId != 0 && hircNodes.TryGetValue(new WwiseHircKey(auxBusId, WwiseHircNamespace.Bus), out var auxBus))
+                        AddEdge(owner, WwisePinKind.AuxBusOut, auxBus, WwisePinKind.BusRouteIn,
+                            WwiseConnectionKind.AuxBusRoute, WwisePalette.BusBrush,
+                            $"Variable · {ownerLabel} → Aux Bus Send", WwisePalette.VariableDashArray);
+                }
+            }
+            if (aux.ReflectionsAuxBus != 0 &&
+                hircNodes.TryGetValue(new WwiseHircKey(aux.ReflectionsAuxBus, WwiseHircNamespace.Bus), out var reflBus))
+            {
+                AddEdge(owner, WwisePinKind.AuxBusOut, reflBus, WwisePinKind.BusRouteIn,
+                    WwiseConnectionKind.AuxBusRoute, WwisePalette.BusBrush,
+                    $"Variable · {ownerLabel} → Reflections Aux Bus", WwisePalette.VariableDashArray);
+            }
+        }
+
+        foreach (var node in hircNodes.Values.ToList())
+        {
+            var item = node.HircContainer.Item;
+            switch (item)
+            {
+                case Event ev:
+                    if (showPackageExports && eventExportsById.TryGetValue(ev.Id, out var ueEvents))
+                    {
+                        foreach (var ueEv in ueEvents)
+                        {
+                            var expNode = getOrAddExportNode(ueEv);
+                            AddEdge(expNode, WwisePinKind.EventExportOut, node, WwisePinKind.EventIn,
+                                WwiseConnectionKind.ExportLink, WwisePalette.UeEventBrush,
+                                "Flow · UE WwiseEvent → HIRC Event", WwisePalette.ExportDashArray);
+                        }
+                    }
+                    foreach (uint aid in ev.ActionIds)
+                    {
+                        if (hircNodes.TryGetValue(new WwiseHircKey(aid, WwiseHircNamespace.Action), out var actNode))
+                        {
+                            AddEdge(node, WwisePinKind.EventActionsOut, actNode, WwisePinKind.ActionIn,
+                                WwiseConnectionKind.EventToAction, WwisePalette.EventBrush, "Flow · Event → Action");
+                        }
+                    }
+                    break;
+
+                case Action act:
+                    if (act.TargetId != 0)
+                    {
+                        var primaryKey = new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode);
+                        if (!hircNodes.TryGetValue(primaryKey, out var targetNode))
+                            hircNodesById.TryGetValue(act.TargetId, out targetNode);
+                        if (targetNode != null)
+                        {
+                            var targetPin = targetNode.FindPin(WwisePinKind.FlowIn)
+                                ?? targetNode.FindPin(WwisePinKind.EffectFxIn)
+                                ?? targetNode.FindPin(WwisePinKind.AttenuationIn)
+                                ?? targetNode.FindPin(WwisePinKind.StateIn)
+                                ?? targetNode.FindPin(WwisePinKind.GenericRefIn);
+                            if (targetPin != null)
+                                AddEdge(node, WwisePinKind.ActionTargetOut, targetNode, targetPin.Kind,
+                                    WwiseConnectionKind.ActionToTarget, WwisePalette.ActionBrush,
+                                    $"Flow · Action ({act.Type.Value}) → Target");
+                        }
+                    }
+                    if (act.ActionParams is SetFX setFx && setFx.FXId != 0)
+                        AddFxEdge(node, setFx.FXId, setFx.IsShared, "Action (SetFX) → Effect FX");
+                    break;
+
+                case Sound snd:
+                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
+                    {
+                        var sndFxNode = FindFxNode(snd.BankSourceData.MediaInformation.SourceId, preferShareSet: false);
+                        if (sndFxNode != null)
+                        {
+                            var fxPin = sndFxNode.FindPin(WwisePinKind.MediaIn) ?? sndFxNode.FindPin(WwisePinKind.EffectFxIn);
+                            if (fxPin != null)
+                                AddEdge(node, WwisePinKind.MediaOut, sndFxNode, fxPin.Kind,
+                                    WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Flow · Sound → Source Plugin FX");
+                        }
+                    }
+                    else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                        streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
+                    {
+                        var expNode = getOrAddExportNode(streamExp);
+                        AddEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
+                            WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush,
+                            "Flow · Sound → UE WwiseStream", WwisePalette.ExportDashArray);
+                    }
+                    break;
+
+                case MusicTrack mt:
+                    foreach (var src in mt.Sources)
+                    {
+                        if (WwiseBankOperations.IsSourcePlugin(src))
+                        {
+                            var mtFxNode = FindFxNode(src.MediaInformation.SourceId, preferShareSet: false);
+                            if (mtFxNode != null)
+                            {
+                                var fxPin = mtFxNode.FindPin(WwisePinKind.MediaIn) ?? mtFxNode.FindPin(WwisePinKind.EffectFxIn);
+                                if (fxPin != null)
+                                    AddEdge(node, WwisePinKind.MediaOut, mtFxNode, fxPin.Kind,
+                                        WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Flow · MusicTrack → Source Plugin FX");
+                            }
+                        }
+                        else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
+                            streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
+                        {
+                            var expNode = getOrAddExportNode(mStreamExp);
+                            AddEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
+                                WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush,
+                                "Flow · MusicTrack → UE WwiseStream", WwisePalette.ExportDashArray);
+                        }
+                    }
+                    break;
+
+                case FxBase fxBase:
+                    AddStateEdges(node, fxBase.StateChunk, "Effect FX");
+                    break;
+            }
+
+            // Parent -> Child edges:
+            // Actor-Mixer ownership is a Hierarchy link (into child's HierarchyIn slot);
+            // Playable Containers (Rand/Seq, Switch, Layer, Music*) are Flow links (into child's FlowIn slot).
+            var childIds = WwiseBankOperations.GetChildrenList(item);
+            if (childIds != null)
+            {
+                if (item is ActorMixer)
+                {
+                    if (showHierarchyLinks)
+                    {
+                        foreach (uint cid in childIds)
+                        {
+                            if (hircNodes.TryGetValue(new WwiseHircKey(cid, WwiseHircNamespace.AudioNode), out var childNode))
+                            {
+                                var childPin = childNode.FindPin(WwisePinKind.HierarchyIn) ?? childNode.FindPin(WwisePinKind.FlowIn);
+                                if (childPin != null)
+                                    AddEdge(node, WwisePinKind.HierarchyChildrenOut, childNode, childPin.Kind,
+                                        WwiseConnectionKind.HierarchyParent, WwisePalette.HierarchyBrush,
+                                        "Hierarchy · Actor-Mixer → Child", WwisePalette.HierarchyDashArray);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (uint cid in childIds)
+                    {
+                        if (hircNodes.TryGetValue(new WwiseHircKey(cid, WwiseHircNamespace.AudioNode), out var childNode))
+                        {
+                            AddEdge(node, WwisePinKind.FlowChildrenOut, childNode, WwisePinKind.FlowIn,
+                                WwiseConnectionKind.PlaybackChild, node.HeaderBrush,
+                                $"Flow · {node.TypeLabel} → Child");
+                        }
+                    }
+                }
+            }
+
+            // Variable & Hierarchy links on Bus vs IHasNode
+            if (item is Bus bus)
+            {
+                if (showHierarchyLinks && bus.OverrideBusId != 0 &&
+                    hircNodes.TryGetValue(new WwiseHircKey(bus.OverrideBusId, WwiseHircNamespace.Bus), out var parentBus))
+                {
+                    AddEdge(node, WwisePinKind.ParentBusOut, parentBus, WwisePinKind.HierarchyIn,
+                        WwiseConnectionKind.BusHierarchy, WwisePalette.BusBrush,
+                        "Hierarchy · Child Bus → Parent Bus", WwisePalette.HierarchyDashArray);
+                }
+
+                if (showVariableLinks)
+                {
+                    if (bus.FxParams?.FxChunks != null)
+                    {
+                        foreach (var fx in bus.FxParams.FxChunks)
+                            AddFxEdge(node, fx.Id, fx.IsShareSet, $"Bus → FX Slot {fx.FxIndex}");
+                    }
+                    if (bus.FxParams != null && bus.FxParams.FxId0 != 0)
+                        AddFxEdge(node, bus.FxParams.FxId0, bus.FxParams.IsShareSet0, "Bus → FX0");
+
+                    if (bus.PropBundle != null)
+                    {
+                        int bn = Math.Min(bus.PropBundle.ParameterIds.Count, bus.PropBundle.ParameterValues.Count);
+                        for (int i = 0; i < bn; i++)
+                        {
+                            var pid = bus.PropBundle.ParameterIds[i].PropValue;
+                            uint raw = bus.PropBundle.ParameterValues[i].RawUInt;
+                            if (pid == PropId.AttenuationID)
+                                AddAttenuationEdge(node, raw, "Bus");
+                            else if (pid == PropId.AttachedPluginFXID)
+                                AddFxEdge(node, raw, preferShareSet: true, "Bus → Attached FX");
+                        }
+                    }
+                    if (bus.PositioningChunk != null && bus.PositioningChunk.AttenuationId != 0)
+                        AddAttenuationEdge(node, bus.PositioningChunk.AttenuationId, "Bus");
+
+                    if (bus.OverrideBusId == 0 && bus.IdDeviceShareset != 0 &&
+                        hircNodes.TryGetValue(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice), out var devNode))
+                    {
+                        AddEdge(node, WwisePinKind.DeviceOut, devNode, WwisePinKind.DeviceIn,
+                            WwiseConnectionKind.AudioDeviceLink, WwisePalette.DeviceBrush,
+                            "Variable · Bus → Audio Device", WwisePalette.VariableDashArray);
+                    }
+
+                    AddStateEdges(node, bus.StateChunk, "Bus");
+                    AddAuxEdges(node, bus.AuxParams, "Bus");
+
+                    if (bus.Ducks != null)
+                    {
+                        foreach (var duck in bus.Ducks)
+                        {
+                            if (duck.BusId != 0 &&
+                                hircNodes.TryGetValue(new WwiseHircKey(duck.BusId, WwiseHircNamespace.Bus), out var duckTarget))
+                            {
+                                AddEdge(node, WwisePinKind.DuckOut, duckTarget, WwisePinKind.BusRouteIn,
+                                    WwiseConnectionKind.DuckTarget, WwisePalette.BusBrush,
+                                    $"Variable · Auto-Duck ({duck.DuckVolume:0.#} dB)", WwisePalette.VariableDashArray);
+                            }
+                        }
+                    }
+                }
+            }
+            else if (item is IHasNode hasNode)
+            {
+                var nbp = hasNode.NodeBaseParameters;
+                if (showVariableLinks)
+                {
+                    if (nbp.FxParams?.FxChunks != null)
+                    {
+                        foreach (var fx in nbp.FxParams.FxChunks)
+                            AddFxEdge(node, fx.Id, fx.IsShareSet, $"{node.TypeLabel} → FX Slot {fx.FxIndex}");
+                    }
+                    if (nbp.InitialParams62 != null)
+                    {
+                        int n = Math.Min(nbp.InitialParams62.ParameterIds.Count, nbp.InitialParams62.ParameterValues.Count);
+                        for (int i = 0; i < n; i++)
+                        {
+                            var pid = nbp.InitialParams62.ParameterIds[i].PropValue;
+                            uint raw = nbp.InitialParams62.ParameterValues[i].RawUInt;
+                            if (pid == PropId.AttenuationID)
+                                AddAttenuationEdge(node, raw, node.TypeLabel);
+                            else if (pid == PropId.AttachedPluginFXID)
+                                AddFxEdge(node, raw, preferShareSet: true, $"{node.TypeLabel} → Attached FX");
+                        }
+                    }
+                    if (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
+                        AddAttenuationEdge(node, nbp.PositioningChunk.AttenuationId, node.TypeLabel);
+
+                    AddStateEdges(node, nbp.StateChunk, node.TypeLabel);
+                    if (showBusEdges)
+                        AddAuxEdges(node, nbp.AuxParams, node.TypeLabel);
+                }
+
+                if (showBusEdges && nbp.OverrideBusId != 0 &&
+                    hircNodes.TryGetValue(new WwiseHircKey(nbp.OverrideBusId, WwiseHircNamespace.Bus), out var targetBus))
+                {
+                    AddEdge(node, WwisePinKind.BusOut, targetBus, WwisePinKind.BusRouteIn,
+                        WwiseConnectionKind.BusRoute, WwisePalette.BusBrush,
+                        "Variable · Output Bus Override", WwisePalette.VariableDashArray);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Incrementally updates <paramref name="liveNodes"/> and <paramref name="liveConnections"/> in-place so
@@ -2064,7 +2779,10 @@ public static class WwiseGraphAndTreeBuilder
         HashSet<uint> allowedHircIds = null,
         WwisePackageCrossBankIndex crossBankIndex = null,
         ExportEntry currentBankExport = null,
-        HashSet<WwiseHircKey> allowedHircKeys = null)
+        HashSet<WwiseHircKey> allowedHircKeys = null,
+        bool showHierarchyLinks = true,
+        bool showVariableLinks = true,
+        ICollection<WwiseGraphNode> nodesWithChangedPins = null)
     {
         if (bank?.HIRC == null)
         {
@@ -2074,46 +2792,11 @@ public static class WwiseGraphAndTreeBuilder
             return hadAny;
         }
 
-        IReadOnlyDictionary<uint, ExportEntry> streamExportsById = cachedStreamExports;
-        IReadOnlyDictionary<uint, List<ExportEntry>> eventExportsById = cachedEventExports;
-        if (streamExportsById == null || eventExportsById == null)
-        {
-            var streams = new Dictionary<uint, ExportEntry>();
-            var events = new Dictionary<uint, List<ExportEntry>>();
-            if (package != null)
-            {
-                foreach (var exp in package.Exports)
-                {
-                    if (exp.IsDefaultObject) continue;
-                    if (exp.ClassName == "WwiseStream")
-                    {
-                        uint sid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                        if (sid != 0) streams.TryAdd(sid, exp);
-                    }
-                    else if (exp.ClassName == "WwiseEvent")
-                    {
-                        uint eid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                        uint nh = WwiseHelper.GetId(exp.ObjectName.Instanced);
-                        if (eid != 0) AddToMulti(events, eid, exp);
-                        if (nh != 0 && nh != eid) AddToMulti(events, nh, exp);
-                    }
-                }
-            }
-            streamExportsById = streams;
-            eventExportsById = events;
-        }
-
+        var (streamExportsById, eventExportsById) = ResolvePackageExports(package, cachedStreamExports, cachedEventExports);
         var playableIds = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
         foreach (uint sid in streamExportsById.Keys) playableIds.Add(sid);
 
-        var issueByKey = (issues ?? [])
-            .Where(i => i.ObjectKey.HasValue && i.Severity != WwiseValidationSeverity.Info)
-            .GroupBy(i => i.ObjectKey.Value)
-            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
-        var issueById = (issues ?? [])
-            .Where(i => !i.ObjectKey.HasValue && i.ObjectId.HasValue && i.Severity != WwiseValidationSeverity.Info)
-            .GroupBy(i => i.ObjectId.Value)
-            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => $"[{x.Severity}] {x.Message}")));
+        var (issueByKey, issueById) = IndexIssues(issues);
 
         var existingByKey = new Dictionary<string, WwiseGraphNode>(liveNodes.Count);
         foreach (var n in liveNodes) existingByKey.TryAdd(n.NodeKey, n);
@@ -2144,7 +2827,8 @@ public static class WwiseGraphAndTreeBuilder
             var cbIdx = needCrossBank ? crossBankIndex : null;
             if (existingByKey.TryGetValue(key, out var existing) && !existing.IsExportNode && existing.HircType == item.Type.Value)
             {
-                existing.UpdateFrom(item, names, routing, playableIds, cbIdx, currentBankExport);
+                if (existing.UpdateFrom(item, names, routing, playableIds, cbIdx, currentBankExport))
+                    nodesWithChangedPins?.Add(existing);
                 bool hasIssue = issueByKey.TryGetValue(hKey, out string tip) || issueById.TryGetValue(item.Item.Id, out tip);
                 existing.HasIssue = hasIssue;
                 existing.IssueTooltip = hasIssue ? tip : null;
@@ -2165,15 +2849,6 @@ public static class WwiseGraphAndTreeBuilder
                 keptKeys.Add(key);
                 newlyAdded.Add(created);
             }
-        }
-
-        WwiseGraphNode FindFxNode(uint fxId, bool preferShareSet)
-        {
-            if (fxId == 0) return null;
-            var primary = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxShareSet : WwiseHircNamespace.FxCustom);
-            if (hircNodes.TryGetValue(primary, out var n)) return n;
-            var fallback = new WwiseHircKey(fxId, preferShareSet ? WwiseHircNamespace.FxCustom : WwiseHircNamespace.FxShareSet);
-            return hircNodes.TryGetValue(fallback, out n) ? n : null;
         }
 
         // 2. Collect desired UE export nodes and desired edges
@@ -2198,155 +2873,12 @@ public static class WwiseGraphAndTreeBuilder
 
         var desiredEdges = new List<DesiredEdge>();
         var desiredEdgeByKey = new Dictionary<EdgeKey, DesiredEdge>();
-        void AddDesiredEdge(WwiseGraphNode fromNode, WwisePinKind fromPin, WwiseGraphNode toNode, WwisePinKind toPin,
-            WwiseConnectionKind kind, Brush stroke, string tip, bool dashed = false)
-        {
-            if (fromNode == null || toNode == null) return;
-            if (fromNode.FindPin(fromPin) == null || toNode.FindPin(toPin) == null) return;
-            var ek = new EdgeKey(fromNode.NodeKey, fromPin, toNode.NodeKey, toPin, kind);
-            if (desiredEdgeByKey.ContainsKey(ek)) return;
-            var de = new DesiredEdge(fromNode, fromPin, toNode, toPin, kind, stroke, tip, dashed);
-            desiredEdgeByKey[ek] = de;
-            desiredEdges.Add(de);
-        }
-
-        foreach (var node in hircNodes.Values)
-        {
-            var item = node.HircContainer.Item;
-            switch (item)
-            {
-                case Event ev:
-                    if (showPackageExports && eventExportsById.TryGetValue(ev.Id, out var ueEvents))
-                    {
-                        foreach (var ueEv in ueEvents)
-                        {
-                            var expNode = GetOrAddExportNode(ueEv);
-                            AddDesiredEdge(expNode, WwisePinKind.EventExportOut, node, WwisePinKind.EventIn,
-                                WwiseConnectionKind.ExportLink, WwisePalette.UeEventBrush, "UE WwiseEvent → HIRC Event", dashed: true);
-                        }
-                    }
-                    foreach (uint aid in ev.ActionIds)
-                    {
-                        if (hircNodes.TryGetValue(new WwiseHircKey(aid, WwiseHircNamespace.Action), out var actNode))
-                            AddDesiredEdge(node, WwisePinKind.EventActionsOut, actNode, WwisePinKind.ActionIn,
-                                WwiseConnectionKind.EventToAction, WwisePalette.EventBrush, "Event → Action");
-                    }
-                    break;
-
-                case Action act:
-                    if (act.TargetId != 0)
-                    {
-                        var primaryKey = new WwiseHircKey(act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode);
-                        if (!hircNodes.TryGetValue(primaryKey, out var targetNode))
-                            hircNodesById.TryGetValue(act.TargetId, out targetNode);
-                        if (targetNode != null)
-                        {
-                            var targetPin = targetNode.FindPin(WwisePinKind.NodeIn) ?? targetNode.FindPin(WwisePinKind.BusIn);
-                            if (targetPin != null)
-                                AddDesiredEdge(node, WwisePinKind.ActionTargetOut, targetNode, targetPin.Kind,
-                                    WwiseConnectionKind.ActionToTarget, WwisePalette.ActionBrush, $"Action ({act.Type.Value}) → Target");
-                        }
-                    }
-                    break;
-
-                case Sound snd:
-                    if (WwiseBankOperations.IsSourcePlugin(snd.BankSourceData))
-                    {
-                        var sndFxNode = FindFxNode(snd.BankSourceData.MediaInformation.SourceId, preferShareSet: false);
-                        if (sndFxNode != null)
-                            AddDesiredEdge(node, WwisePinKind.MediaOut, sndFxNode, WwisePinKind.NodeIn,
-                                WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "Sound → Source Plugin FX", dashed: true);
-                    }
-                    else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                        streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
-                    {
-                        var expNode = GetOrAddExportNode(streamExp);
-                        AddDesiredEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
-                            WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "Sound → UE WwiseStream", dashed: true);
-                    }
-                    break;
-
-                case MusicTrack mt:
-                    foreach (var src in mt.Sources)
-                    {
-                        if (WwiseBankOperations.IsSourcePlugin(src))
-                        {
-                            var mtFxNode = FindFxNode(src.MediaInformation.SourceId, preferShareSet: false);
-                            if (mtFxNode != null)
-                                AddDesiredEdge(node, WwisePinKind.MediaOut, mtFxNode, WwisePinKind.NodeIn,
-                                    WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush, "MusicTrack → Source Plugin FX", dashed: true);
-                        }
-                        else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                            streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
-                        {
-                            var expNode = GetOrAddExportNode(mStreamExp);
-                            AddDesiredEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
-                                WwiseConnectionKind.ExportLink, WwisePalette.UeStreamBrush, "MusicTrack → UE WwiseStream", dashed: true);
-                        }
-                    }
-                    break;
-            }
-
-            var childIds = WwiseBankOperations.GetChildrenList(item);
-            if (childIds != null)
-            {
-                foreach (uint cid in childIds)
-                {
-                    if (hircNodes.TryGetValue(new WwiseHircKey(cid, WwiseHircNamespace.AudioNode), out var childNode))
-                        AddDesiredEdge(node, WwisePinKind.ChildrenOut, childNode, WwisePinKind.NodeIn,
-                            WwiseConnectionKind.ParentToChild, node.HeaderBrush, "Parent → Child");
-                }
-            }
-
-            if (item is Bus bus)
-            {
-                if (bus.OverrideBusId != 0 && hircNodes.TryGetValue(new WwiseHircKey(bus.OverrideBusId, WwiseHircNamespace.Bus), out var parentBus))
-                {
-                    AddDesiredEdge(node, WwisePinKind.BusOut, parentBus, WwisePinKind.BusIn,
-                        WwiseConnectionKind.BusRoute, WwisePalette.BusBrush, "Child Bus → Parent Bus");
-                }
-                if (bus.FxParams?.FxChunks != null)
-                {
-                    foreach (var fx in bus.FxParams.FxChunks)
-                    {
-                        var fxNode = FindFxNode(fx.Id, fx.IsShareSet);
-                        if (fxNode != null)
-                            AddDesiredEdge(node, WwisePinKind.FxOut, fxNode, WwisePinKind.NodeIn,
-                                WwiseConnectionKind.EffectFx, WwisePalette.FxBrush, $"Bus → FX Slot {fx.FxIndex}", dashed: true);
-                    }
-                }
-                if (bus.FxParams != null && bus.FxParams.FxId0 != 0)
-                {
-                    var fx0Node = FindFxNode(bus.FxParams.FxId0, bus.FxParams.IsShareSet0);
-                    if (fx0Node != null)
-                        AddDesiredEdge(node, WwisePinKind.FxOut, fx0Node, WwisePinKind.NodeIn,
-                            WwiseConnectionKind.EffectFx, WwisePalette.FxBrush, "Bus → FX0", dashed: true);
-                }
-                if (bus.IdDeviceShareset != 0 && hircNodes.TryGetValue(new WwiseHircKey(bus.IdDeviceShareset, WwiseHircNamespace.AudioDevice), out var devNode))
-                {
-                    AddDesiredEdge(node, WwisePinKind.FxOut, devNode, WwisePinKind.NodeIn,
-                        WwiseConnectionKind.EffectFx, WwisePalette.OtherBrush, "Bus → Audio Device", dashed: true);
-                }
-                if (bus.StateChunk?.GroupChunks != null)
-                {
-                    foreach (var gc in bus.StateChunk.GroupChunks)
-                    {
-                        foreach (var st in gc.StateGroup?.States ?? [])
-                        {
-                            if (st.StateInstanceId != 0 && hircNodes.TryGetValue(new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State), out var stNode))
-                                AddDesiredEdge(node, WwisePinKind.FxOut, stNode, WwisePinKind.NodeIn,
-                                    WwiseConnectionKind.StateLink, WwisePalette.ShareSetBrush, "Bus → State", dashed: true);
-                        }
-                    }
-                }
-            }
-            else if (showBusEdges && item is IHasNode hasNode && hasNode.NodeBaseParameters.OverrideBusId != 0 &&
-                     hircNodes.TryGetValue(new WwiseHircKey(hasNode.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus), out var targetBus))
-            {
-                AddDesiredEdge(node, WwisePinKind.BusOut, targetBus, WwisePinKind.BusIn,
-                    WwiseConnectionKind.BusRoute, WwisePalette.BusBrush, "Routes to Bus", dashed: true);
-            }
-        }
+        CollectDesiredEdges(
+            hircNodes, hircNodesById,
+            streamExportsById, eventExportsById,
+            GetOrAddExportNode,
+            showBusEdges, showPackageExports, showHierarchyLinks, showVariableLinks,
+            desiredEdges, desiredEdgeByKey);
 
         // 3. Remove obsolete connections first (before removing obsolete nodes)
         bool topologyChanged = false;
@@ -2403,8 +2935,7 @@ public static class WwiseGraphAndTreeBuilder
             var fromPin = de.FromNode.FindPin(de.FromPin);
             var toPin = de.ToNode.FindPin(de.ToPin);
             if (fromPin == null || toPin == null) continue;
-            liveConnections.Add(new WwiseGraphConnection(fromPin, toPin, de.Kind, de.Stroke, de.Tip,
-                de.Dashed ? WwisePalette.DashedStrokeArray : null));
+            liveConnections.Add(new WwiseGraphConnection(fromPin, toPin, de.Kind, de.Stroke, de.Tip, de.DashArray));
             topologyChanged = true;
         }
 
@@ -2452,7 +2983,7 @@ public static class WwiseGraphAndTreeBuilder
         var placed = new HashSet<WwiseGraphNode>(existingNodes);
         var occupied = existingNodes.Select(n => new Rect(n.Location, WwiseGraphLayout.EstimateNodeSize(n))).ToList();
 
-        Point FindFreeSpot(Point preferred, Size size)
+        Point FindFreeSpot(Point preferred, Size size, bool sweepHorizontally = false)
         {
             var pt = preferred;
             for (int tries = 0; tries < 40; tries++)
@@ -2463,7 +2994,9 @@ public static class WwiseGraphAndTreeBuilder
                     occupied.Add(new Rect(pt, size));
                     return pt;
                 }
-                pt = new Point(pt.X, pt.Y + rowStep);
+                pt = sweepHorizontally
+                    ? new Point(pt.X + size.Width + 18, pt.Y)
+                    : new Point(pt.X, pt.Y + rowStep);
             }
             occupied.Add(new Rect(pt, size));
             return pt;
@@ -2480,7 +3013,8 @@ public static class WwiseGraphAndTreeBuilder
             }
         }
 
-        // 2. Iteratively place new nodes beside already-placed connected neighbors (handles chains like UEEvent -> Event -> Action -> Sound)
+        // 2. Iteratively place new nodes beside already-placed connected neighbors
+        //    (Variable nodes drop vertically below their owner; Flow/Hierarchy nodes sit left/right)
         for (int pass = 0; pass < 5; pass++)
         {
             bool progress = false;
@@ -2488,6 +3022,24 @@ public static class WwiseGraphAndTreeBuilder
             {
                 if (placed.Contains(n)) continue;
                 var size = WwiseGraphLayout.EstimateNodeSize(n);
+
+                // Vertical Variable targets (Variable pills AND newly revealed Buses connected via BusRoute/AuxBusRoute)
+                // drop cleanly below their owning node rather than sideways over Media/WwiseStream.
+                var varEdge = edges.FirstOrDefault(e =>
+                    ReferenceEquals(e.ToNode, n) &&
+                    placed.Contains(e.FromNode) &&
+                    (n.IsVariableNode || WwiseLinkSemantics.GetCategory(e.Kind) == WwiseLinkCategory.Variable));
+                if (varEdge.FromNode != null)
+                {
+                    var varOwner = varEdge.FromNode;
+                    var ownerSize = WwiseGraphLayout.EstimateNodeSize(varOwner);
+                    double prefX = varOwner.Location.X + (ownerSize.Width - size.Width) * 0.5;
+                    double prefY = varOwner.Location.Y + ownerSize.Height + 44;
+                    n.Location = FindFreeSpot(new Point(prefX, prefY), size, sweepHorizontally: true);
+                    placed.Add(n);
+                    progress = true;
+                    continue;
+                }
 
                 // Prefer placing to the LEFT of a placed outgoing target (Event -> Action -> Sound)
                 var outNeighbor = edges.FirstOrDefault(e => ReferenceEquals(e.FromNode, n) && placed.Contains(e.ToNode)).ToNode;
@@ -2511,14 +3063,12 @@ public static class WwiseGraphAndTreeBuilder
             if (!progress) break;
         }
 
-        // 3. Any remaining unattached new nodes (or brand-new standalone Event->Action->Sound chains) get neatly laid out below existing nodes
+        // 3. Any remaining unattached new nodes (or brand-new standalone Event->Action->Sound chains) get neatly laid out below all occupied nodes
         var unplaced = newlyAdded.Where(n => !placed.Contains(n)).ToList();
         if (unplaced.Count > 0)
         {
-            double minX = existingNodes.Count > 0 ? existingNodes.Min(n => n.Location.X) : 40;
-            double bottomY = existingNodes.Count > 0
-                ? existingNodes.Max(n => n.Location.Y + WwiseGraphLayout.EstimateNodeSize(n).Height) + 60
-                : 40;
+            double minX = occupied.Count > 0 ? occupied.Min(r => r.Left) : 40;
+            double bottomY = occupied.Count > 0 ? occupied.Max(r => r.Bottom) + 60 : 40;
 
             var unplacedSet = new HashSet<WwiseGraphNode>(unplaced);
             var subEdges = new List<WwiseGraphConnection>();

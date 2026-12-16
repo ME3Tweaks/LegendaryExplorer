@@ -19,7 +19,7 @@
                AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
                PreviewKeyDown="Window_PreviewKeyDown"
                DataContext="{Binding RelativeSource={RelativeSource Self}}"
-               Icon="pack://application:,,,/Tools/Icons/16x16/WwiseBankEditor_Icon_16.ico"
+               Icon="pack://application:,,,/LegendaryExplorer;component/Tools/Icons/16x16/WwiseBankEditor_Icon_16.ico"
                Title="Wwise Bank Editor" Width="1540" Height="880" MinWidth="1060" MinHeight="560"
                Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
                FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
@@ -33,18 +33,111 @@
             <converters:NullVisibilityConverter x:Key="NullVisibilityConverter" />
             <converters:FriendlyTimeConverter x:Key="FriendlyTimeConverter" />
 
-            <ControlTemplate x:Key="WwisePinThumb" TargetType="Control">
-                <Ellipse Width="9" Height="9" StrokeThickness="1.4"
-                         Stroke="{TemplateBinding BorderBrush}" Fill="{TemplateBinding Background}" />
+            <!-- Distinct connector pin geometry per linkage category: Flow (chevron), Hierarchy (square), Variable (diamond) -->
+            <ControlTemplate x:Key="WwiseFlowPinThumb" TargetType="Control">
+                <Path Data="M 0.5,1 L 6,1 L 10,5 L 6,9 L 0.5,9 Z" Width="10.5" Height="10"
+                      StrokeThickness="1.35" StrokeLineJoin="Round"
+                      Stroke="{TemplateBinding BorderBrush}" Fill="{TemplateBinding Background}" />
+            </ControlTemplate>
+            <ControlTemplate x:Key="WwiseHierarchyPinThumb" TargetType="Control">
+                <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" StrokeThickness="1.4"
+                           Stroke="{TemplateBinding BorderBrush}" Fill="{TemplateBinding Background}" />
+            </ControlTemplate>
+            <ControlTemplate x:Key="WwiseVariablePinThumb" TargetType="Control">
+                <Path Data="M 5,0.5 L 9.5,5 L 5,9.5 L 0.5,5 Z" Width="10" Height="10"
+                      StrokeThickness="1.35" StrokeLineJoin="Round"
+                      Stroke="{TemplateBinding BorderBrush}" Fill="{TemplateBinding Background}" />
             </ControlTemplate>
 
-            <!-- Lightweight flat Nodify Node Card Template (no per-node DropShadowEffect GPU blur passes) -->
-            <DataTemplate DataType="{x:Type local:WwiseGraphNode}">
+            <Style x:Key="WwiseNodeInputStyle" TargetType="nodify:NodeInput">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseFlowPinThumb}" />
+                <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Category}" Value="{x:Static local:WwiseLinkCategory.Hierarchy}">
+                        <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseHierarchyPinThumb}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Category}" Value="{x:Static local:WwiseLinkCategory.Variable}">
+                        <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseVariablePinThumb}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="WwiseNodeOutputStyle" TargetType="nodify:NodeOutput">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseFlowPinThumb}" />
+                <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Category}" Value="{x:Static local:WwiseLinkCategory.Hierarchy}">
+                        <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseHierarchyPinThumb}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Category}" Value="{x:Static local:WwiseLinkCategory.Variable}">
+                        <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseVariablePinThumb}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- Vertical Variable connector styles (Top input dock & Bottom output tray) -->
+            <Style x:Key="WwiseTopVariableInputStyle" TargetType="nodify:NodeInput">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Orientation" Value="Vertical" />
+                <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseVariablePinThumb}" />
+                <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                <Setter Property="Foreground" Value="{StaticResource EditorMuted}" />
+                <Setter Property="FontSize" Value="9.5" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="5,0" />
+            </Style>
+
+            <Style x:Key="WwiseBottomVariableOutputStyle" TargetType="nodify:NodeOutput">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Orientation" Value="Vertical" />
+                <Setter Property="ConnectorTemplate" Value="{StaticResource WwiseVariablePinThumb}" />
+                <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                <Setter Property="Foreground" Value="{StaticResource EditorMuted}" />
+                <Setter Property="FontSize" Value="9.5" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="5,0" />
+            </Style>
+
+            <!-- Standard Flow / Hierarchy Node Card (left/right Flow & Hierarchy pins + bottom Variable output tray + optional top Variable input on Bus) -->
+            <DataTemplate x:Key="WwiseStandardNodeTemplate" DataType="{x:Type local:WwiseGraphNode}">
                 <Border MinWidth="200" MaxWidth="270" Background="{StaticResource EditorPanel}"
                         BorderBrush="#424650" BorderThickness="1" CornerRadius="4">
                     <StackPanel>
+                        <!-- Optional Top Variable Input Dock (e.g. Bus 'Routed In') -->
+                        <Border Visibility="{Binding HasTopInputs, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="#1B1D22" BorderBrush="#343842" BorderThickness="0,0,0,1"
+                                CornerRadius="3,3,0,0" Padding="6,2,6,2">
+                            <ItemsControl ItemsSource="{Binding TopInputs}" HorizontalAlignment="Center" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
+                                        <nodify:NodeInput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                                                          IsConnected="{Binding IsConnected}"
+                                                          Style="{StaticResource WwiseTopVariableInputStyle}"
+                                                          BorderBrush="{Binding Color}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+
                         <!-- Colored Node Header -->
-                        <Border Background="{Binding HeaderBrush}" CornerRadius="3,3,0,0" Padding="8,5">
+                        <Border Background="{Binding HeaderBrush}" Padding="8,5">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="3,3,0,0" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasTopInputs}" Value="True">
+                                            <Setter Property="CornerRadius" Value="0" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <DockPanel>
                                 <Border DockPanel.Dock="Right" Background="#55000000" CornerRadius="2" Padding="5,1" Margin="6,0,0,0"
                                         VerticalAlignment="Center">
@@ -68,37 +161,143 @@
                         <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource EditorMuted}" FontSize="10.5"
                                    Margin="8,4,8,4" TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
 
-                        <!-- Input & Output Connector Pins -->
-                        <Grid Margin="4,0,4,6">
+                        <!-- Horizontal Flow & Hierarchy Connector Pins -->
+                        <Grid Margin="4,0,4,6" Visibility="{Binding HasSidePins, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ItemsControl Grid.Column="0" ItemsSource="{Binding Inputs}" Focusable="False">
+                            <ItemsControl Grid.Column="0" ItemsSource="{Binding SideInputs}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
                                         <nodify:NodeInput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
                                                           IsConnected="{Binding IsConnected}"
-                                                          ConnectorTemplate="{StaticResource WwisePinThumb}"
+                                                          Style="{StaticResource WwiseNodeInputStyle}"
                                                           BorderBrush="{Binding Color}" Foreground="{StaticResource EditorText}"
                                                           FontSize="11" Margin="0,1" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <ItemsControl Grid.Column="1" ItemsSource="{Binding Outputs}" Focusable="False">
+                            <ItemsControl Grid.Column="1" ItemsSource="{Binding SideOutputs}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
                                         <nodify:NodeOutput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
                                                            IsConnected="{Binding IsConnected}"
-                                                           ConnectorTemplate="{StaticResource WwisePinThumb}"
+                                                           Style="{StaticResource WwiseNodeOutputStyle}"
                                                            BorderBrush="{Binding Color}" Foreground="{StaticResource EditorText}"
                                                            FontSize="11" HorizontalAlignment="Right" Margin="0,1" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </Grid>
+
+                        <!-- Bottom Variable Output Tray (vertical downward Variable pins: FX, Atten, Bus, States, Aux...) -->
+                        <Border Visibility="{Binding HasBottomOutputs, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="#1B1D22" BorderBrush="#343842" BorderThickness="0,1,0,0"
+                                CornerRadius="0,0,3,3" Padding="6,2,6,3">
+                            <ItemsControl ItemsSource="{Binding BottomOutputs}" HorizontalAlignment="Center" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
+                                        <nodify:NodeOutput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                                                           IsConnected="{Binding IsConnected}"
+                                                           Style="{StaticResource WwiseBottomVariableOutputStyle}"
+                                                           BorderBrush="{Binding Color}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
                     </StackPanel>
                 </Border>
+            </DataTemplate>
+
+            <!-- Compact Rounded Variable Node Card (Effect FX, Attenuation, State, Audio Device) with Top-Docked Vertical Connector -->
+            <DataTemplate x:Key="WwiseVariableNodeTemplate" DataType="{x:Type local:WwiseGraphNode}">
+                <Border MinWidth="156" MaxWidth="220" Background="#24222B"
+                        BorderBrush="{Binding HeaderBrush}" BorderThickness="1.5" CornerRadius="11">
+                    <StackPanel>
+                        <!-- Top-Docked Vertical Variable Input -->
+                        <Border Background="#2D2A37" BorderBrush="#3E394C" BorderThickness="0,0,0,1"
+                                CornerRadius="9.5,9.5,0,0" Padding="8,2,8,2">
+                            <ItemsControl ItemsSource="{Binding TopInputs}" HorizontalAlignment="Center" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
+                                        <nodify:NodeInput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                                                          IsConnected="{Binding IsConnected}"
+                                                          Style="{StaticResource WwiseTopVariableInputStyle}"
+                                                          BorderBrush="{Binding Color}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+
+                        <!-- Compact Variable Title + Badge + Subtitle -->
+                        <StackPanel Margin="9,5,9,6">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Left" Background="{Binding HeaderBrush}" CornerRadius="4"
+                                        Padding="4,3" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Image Source="{Binding IconImage}" Width="10" Height="10" IsHitTestVisible="False" />
+                                </Border>
+                                <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" FontSize="11.5"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <DockPanel Margin="0,3,0,0">
+                                <Border DockPanel.Dock="Right" Background="{Binding HeaderBrush}" Opacity="0.85"
+                                        CornerRadius="3" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="9.5" FontWeight="SemiBold" />
+                                </Border>
+                                <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource EditorMuted}" FontSize="10"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </StackPanel>
+
+                        <!-- Optional Bottom Variable Output Tray (e.g. Effect FX -> States) -->
+                        <Border Visibility="{Binding HasBottomOutputs, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="#1C1A22" BorderBrush="#3E394C" BorderThickness="0,1,0,0"
+                                CornerRadius="0,0,9.5,9.5" Padding="6,2,6,3">
+                            <ItemsControl ItemsSource="{Binding BottomOutputs}" HorizontalAlignment="Center" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:WwiseGraphPin}">
+                                        <nodify:NodeOutput Header="{Binding Title}" Anchor="{Binding Anchor, Mode=OneWayToSource}"
+                                                           IsConnected="{Binding IsConnected}"
+                                                           Style="{StaticResource WwiseBottomVariableOutputStyle}"
+                                                           BorderBrush="{Binding Color}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+
+            <!-- Dynamic Node Template Selector (instantiates only one visual tree per node so Anchor bindings never collide) -->
+            <DataTemplate DataType="{x:Type local:WwiseGraphNode}">
+                <ContentControl Content="{Binding}" Focusable="False">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl">
+                            <Setter Property="ContentTemplate" Value="{StaticResource WwiseStandardNodeTemplate}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsVariableNode}" Value="True">
+                                    <Setter Property="ContentTemplate" Value="{StaticResource WwiseVariableNodeTemplate}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentControl.Style>
+                </ContentControl>
             </DataTemplate>
         </ResourceDictionary>
     </Window.Resources>
@@ -195,6 +394,10 @@
                     <MenuItem Header="Frame All Nodes" Click="FrameGraph_Click" InputGestureText="F"
                               IsEnabled="{Binding IsBankLoaded}" />
                     <Separator />
+                    <MenuItem x:Name="ShowHierarchyLinksMenuItem" Header="Show Hierarchy Links (Actor-Mixer / Bus Tree)" IsCheckable="True"
+                              IsChecked="{Binding ShowHierarchyLinks, Mode=TwoWay}" />
+                    <MenuItem x:Name="ShowVariableLinksMenuItem" Header="Show Variable Links (Effect FX / Attenuation / States)" IsCheckable="True"
+                              IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" />
                     <MenuItem x:Name="ShowBusEdgesMenuItem" Header="Show Bus Routing Edges" IsCheckable="True"
                               IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" />
                     <MenuItem x:Name="ShowPackageExportsMenuItem" Header="Show Linked UE Exports (WwiseEvent / WwiseStream)" IsCheckable="True"
@@ -358,6 +561,14 @@
                                         <TextBlock Text="Layout" FontSize="12" />
                                     </StackPanel>
                                 </Button>
+                                <ToggleButton IsChecked="{Binding ShowHierarchyLinks, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
+                                              ToolTip="Show Hierarchy links (Actor-Mixer → children, Child Bus → Parent Bus)">
+                                    <TextBlock Text="Hierarchy" FontSize="12" />
+                                </ToggleButton>
+                                <ToggleButton IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
+                                              ToolTip="Show Variable links (Effect FX, Attenuation, States, Aux Sends)">
+                                    <TextBlock Text="Variables" FontSize="12" />
+                                </ToggleButton>
                                 <ToggleButton IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
                                               ToolTip="Show Bus Routing edges in graph">
                                     <TextBlock Text="Buses" FontSize="12" />
@@ -769,7 +980,21 @@
                                                 <nodify:NodifyEditor.PendingConnectionTemplate>
                                                     <DataTemplate>
                                                         <nodify:PendingConnection AllowOnlyConnectors="True" EnableSnapping="True"
-                                                                                  Stroke="#85B9DD" StrokeThickness="2" />
+                                                                                  StrokeThickness="2.2">
+                                                            <nodify:PendingConnection.Style>
+                                                                <Style TargetType="nodify:PendingConnection">
+                                                                    <Setter Property="Stroke" Value="{Binding Source.Color, RelativeSource={RelativeSource Self}, FallbackValue=#85B9DD}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Source.Category, RelativeSource={RelativeSource Self}}" Value="{x:Static local:WwiseLinkCategory.Hierarchy}">
+                                                                            <Setter Property="StrokeDashArray" Value="7 4" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Source.Category, RelativeSource={RelativeSource Self}}" Value="{x:Static local:WwiseLinkCategory.Variable}">
+                                                                            <Setter Property="StrokeDashArray" Value="2 3" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </nodify:PendingConnection.Style>
+                                                        </nodify:PendingConnection>
                                                     </DataTemplate>
                                                 </nodify:NodifyEditor.PendingConnectionTemplate>
                                                 <nodify:NodifyEditor.ConnectionTemplate>
@@ -780,12 +1005,31 @@
                                                             <nodify:Connection.Style>
                                                                 <Style TargetType="nodify:Connection">
                                                                     <Setter Property="Stroke" Value="{Binding Stroke}" />
+                                                                    <Setter Property="Fill" Value="{Binding Stroke}" />
                                                                     <Setter Property="StrokeDashArray" Value="{Binding DashArray}" />
                                                                     <Setter Property="Opacity" Value="{Binding Opacity}" />
-                                                                    <Setter Property="StrokeThickness" Value="2" />
+                                                                    <Setter Property="StrokeThickness" Value="2.2" />
+                                                                    <Setter Property="ArrowEnds" Value="End" />
+                                                                    <Setter Property="ArrowShape" Value="Arrowhead" />
+                                                                    <Setter Property="ArrowSize" Value="7,6" />
                                                                     <Setter Property="OutlineBrush" Value="Transparent" />
                                                                     <Setter Property="OutlineThickness" Value="6" />
                                                                     <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Category}" Value="{x:Static local:WwiseLinkCategory.Hierarchy}">
+                                                                            <Setter Property="StrokeThickness" Value="1.9" />
+                                                                            <Setter Property="ArrowShape" Value="Rectangle" />
+                                                                            <Setter Property="ArrowSize" Value="5,5" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Category}" Value="{x:Static local:WwiseLinkCategory.Variable}">
+                                                                            <Setter Property="SourceOrientation" Value="Vertical" />
+                                                                            <Setter Property="TargetOrientation" Value="Vertical" />
+                                                                            <Setter Property="SourceOffset" Value="6,0" />
+                                                                            <Setter Property="TargetOffset" Value="6,0" />
+                                                                            <Setter Property="Spacing" Value="6" />
+                                                                            <Setter Property="StrokeThickness" Value="1.65" />
+                                                                            <Setter Property="ArrowShape" Value="Ellipse" />
+                                                                            <Setter Property="ArrowSize" Value="5,5" />
+                                                                        </DataTrigger>
                                                                         <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
                                                                             <Setter Property="StrokeThickness" Value="3.2" />
                                                                         </DataTrigger>
@@ -795,6 +1039,7 @@
                                                                         </Trigger>
                                                                         <Trigger Property="nodify:CuttingLine.IsOverElement" Value="True">
                                                                             <Setter Property="Stroke" Value="#F0524A" />
+                                                                            <Setter Property="Fill" Value="#F0524A" />
                                                                             <Setter Property="StrokeThickness" Value="3.5" />
                                                                             <Setter Property="Opacity" Value="1" />
                                                                         </Trigger>
@@ -811,6 +1056,32 @@
                                                     </DataTemplate>
                                                 </nodify:NodifyEditor.ConnectionTemplate>
                                             </nodify:NodifyEditor>
+
+                                            <!-- Compact Linkage Legend Overlay -->
+                                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10"
+                                                    Background="#CC1F2126" BorderBrush="#404550" BorderThickness="1" CornerRadius="4"
+                                                    Padding="8,4" IsHitTestVisible="False"
+                                                    Visibility="{Binding IsBankLoaded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <!-- Flow -->
+                                                    <Path Data="M 0.5,1 L 6,1 L 10,5 L 6,9 L 0.5,9 Z" Width="10.5" Height="10"
+                                                          Fill="#49A6E8" Stroke="#49A6E8" StrokeThickness="1" VerticalAlignment="Center" />
+                                                    <Line X1="0" Y1="5" X2="18" Y2="5" Stroke="#49A6E8" StrokeThickness="2.1" Margin="4,0,5,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="Flow" Foreground="#D8DCE4" FontSize="10.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+
+                                                    <!-- Hierarchy -->
+                                                    <Rectangle Width="8.5" Height="8.5" RadiusX="2" RadiusY="2"
+                                                               Fill="#5DB868" Stroke="#5DB868" StrokeThickness="1" VerticalAlignment="Center" />
+                                                    <Line X1="0" Y1="5" X2="18" Y2="5" Stroke="#5DB868" StrokeThickness="1.9" StrokeDashArray="5 3" Margin="4,0,5,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="Hierarchy" Foreground="#D8DCE4" FontSize="10.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+
+                                                    <!-- Variable (vertical top-to-bottom) -->
+                                                    <Path Data="M 5,0.5 L 9.5,5 L 5,9.5 L 0.5,5 Z" Width="10" Height="10"
+                                                          Fill="#C65D9A" Stroke="#C65D9A" StrokeThickness="1" VerticalAlignment="Center" />
+                                                    <Line X1="5" Y1="0" X2="5" Y2="13" Stroke="#C65D9A" StrokeThickness="1.65" StrokeDashArray="2 2" Margin="2,0,4,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="Variable (vertical)" Foreground="#D8DCE4" FontSize="10.5" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
 
                                             <TextBlock Text="Select a SoundBank on the left to inspect and edit its hierarchy."
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"

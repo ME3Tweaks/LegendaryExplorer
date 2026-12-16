@@ -20,8 +20,13 @@ public static class WwiseGraphLayout
 {
     private const double MinNodeWidth = 200;
     private const double MaxNodeWidth = 270;
+    private const double MinVarNodeWidth = 156;
+    private const double MaxVarNodeWidth = 220;
     private const double ColumnGap = 110;
     private const double RowGap = 28;
+    private const double VariableVerticalGap = 44;
+    private const double VariableHorizontalGap = 14;
+    private const int MaxVarsPerRow = 3;
     private const double DummyNodeHeight = 14;
     private const double DummyRowGap = 10;
     private const double BusDummyNodeHeight = 6;
@@ -37,6 +42,7 @@ public static class WwiseGraphLayout
         public bool IsDummy => GraphNode == null;
         public bool IsLowPriorityDummy;
         public double Width;
+        public double SatelliteWidth;
         public double Height;
         public double GapAfter;
         public int Rank;
@@ -99,6 +105,13 @@ public static class WwiseGraphLayout
         foreach (var n in nodes) adjUndirected[n] = [];
         foreach (var c in validConns)
         {
+            // Keep Bus routing edges (AudioNode -> Bus / AuxBus) as vertical inter-component links so the
+            // Master-Mixer Bus hierarchy naturally stacks cleanly below the Audio Flow hierarchy.
+            if (c.Kind is WwiseConnectionKind.BusRoute or WwiseConnectionKind.AuxBusRoute
+                && c.From.Owner.HircType is not (HircType.Bus or HircType.AuxiliaryBus)
+                && c.To.Owner.HircType is HircType.Bus or HircType.AuxiliaryBus)
+                continue;
+
             adjUndirected[c.From.Owner].Add(c.To.Owner);
             adjUndirected[c.To.Owner].Add(c.From.Owner);
         }
@@ -167,40 +180,73 @@ public static class WwiseGraphLayout
         int titleLen = node.Title?.Length ?? 0;
         int badgeLen = node.BadgeText?.Length ?? 0;
         int subtitleLen = node.Subtitle?.Length ?? 0;
+
+        if (node.IsVariableNode)
+        {
+            double varTitleWidth = 34 + titleLen * 6.8 + badgeLen * 5.8;
+            double varSubWidth = 20 + subtitleLen * 5.6;
+            double varBottomWidth = node.HasBottomOutputs ? node.BottomOutputs.Count * 54 + 20 : 0;
+            double varW = Math.Clamp(Math.Max(Math.Max(varTitleWidth, varSubWidth), varBottomWidth), MinVarNodeWidth, MaxVarNodeWidth);
+            double varH = 92 + (node.HasBottomOutputs ? 42 : 0);
+            return new Size(varW, varH);
+        }
+
         double titleWidth = 36 + titleLen * 7.0 + badgeLen * 6.2 + (node.CanPlayAudio ? 24 : 0);
         double subWidth = 20 + subtitleLen * 5.8;
-        double width = Math.Clamp(Math.Max(titleWidth, subWidth), MinNodeWidth, MaxNodeWidth);
+        double bottomTrayWidth = node.HasBottomOutputs ? node.BottomOutputs.Count * 52 + 20 : 0;
+        double width = Math.Clamp(Math.Max(Math.Max(titleWidth, subWidth), bottomTrayWidth), MinNodeWidth, MaxNodeWidth);
 
-        int pinRows = Math.Max(1, Math.Max(node.Inputs.Count, node.Outputs.Count));
-        double height = 58 + pinRows * 22;
+        int sidePinRows = Math.Max(1, Math.Max(node.SideInputs.Count, node.SideOutputs.Count));
+        double topTrayH = node.HasTopInputs ? 42 : 0;
+        double bottomTrayH = node.HasBottomOutputs ? 42 : 0;
+        double height = topTrayH + 58 + sidePinRows * 22 + bottomTrayH;
         return new Size(width, height);
     }
 
     private static double EstimatePinOffsetY(WwiseGraphNode node, WwiseGraphPin pin, double nodeHeight)
     {
         if (node == null || pin == null) return nodeHeight * 0.5;
-        var list = pin.IsInput ? node.Inputs : node.Outputs;
+        if (pin.Category == WwiseLinkCategory.Variable)
+            return pin.IsInput ? 6 : nodeHeight - 6;
+
+        var list = pin.IsInput ? node.SideInputs : node.SideOutputs;
         int idx = list.IndexOf(pin);
         if (idx < 0) return nodeHeight * 0.5;
-        // Header (~28px) + Subtitle (~22px) + Margin (~4px) + pin row center (22px per row)
-        return Math.Min(nodeHeight - 10, 54 + idx * 22 + 11);
+        double topTrayH = node.HasTopInputs ? 42 : 0;
+        // Top tray (if any) + Header (~28px) + Subtitle (~22px) + Margin (~4px) + pin row center (22px per row)
+        return Math.Min(nodeHeight - 10, topTrayH + 54 + idx * 22 + 11);
     }
 
-    private static double GetEdgeWeight(WwiseGraphConnection c) => c.Kind switch
+    private static double GetEdgeWeight(WwiseGraphConnection c, int targetVarInDegree) => c.Kind switch
     {
+        // Flow links: highest priority so playback chains stay straight and horizontally aligned
         WwiseConnectionKind.ExportLink => 2.6,
-        WwiseConnectionKind.EventToAction => 2.3,
-        WwiseConnectionKind.ParentToChild => 2.1,
-        WwiseConnectionKind.ActionToTarget => 1.9,
+        WwiseConnectionKind.EventToAction => 2.4,
+        WwiseConnectionKind.PlaybackChild => 2.3,
         WwiseConnectionKind.SourcePlugin => 2.2,
-        WwiseConnectionKind.EffectFx => 1.8,
-        WwiseConnectionKind.StateLink => 1.6,
-        WwiseConnectionKind.BusRoute => c.From.Owner.HircType is HircType.Bus or HircType.AuxiliaryBus ? 2.1 : 0.45,
+        WwiseConnectionKind.ActionToTarget => 2.1,
+
+        // Hierarchy links: strong structural alignment, slightly subordinate to primary Flow
+        WwiseConnectionKind.BusHierarchy => 2.1,
+        WwiseConnectionKind.HierarchyParent => 1.9,
+
+        // Variable links: tuck dedicated ShareSets beside their owner, keep heavily shared hubs lightweight
+        WwiseConnectionKind.EffectFx => targetVarInDegree > 2 ? 0.55 : 1.25,
+        WwiseConnectionKind.AttenuationLink => targetVarInDegree > 2 ? 0.55 : 1.25,
+        WwiseConnectionKind.StateLink => targetVarInDegree > 2 ? 0.50 : 1.15,
+        WwiseConnectionKind.AudioDeviceLink => 1.2,
+        WwiseConnectionKind.BusRoute => 0.45,
+        WwiseConnectionKind.AuxBusRoute => 0.50,
+        WwiseConnectionKind.DuckTarget => 0.50,
         _ => 1.0
     };
 
-    private static bool IsLowPriorityEdge(WwiseGraphConnection c) =>
-        c.Kind == WwiseConnectionKind.BusRoute && c.From.Owner.HircType is not (HircType.Bus or HircType.AuxiliaryBus);
+    private static bool IsLowPriorityEdge(WwiseGraphConnection c, int targetVarInDegree) => c.Kind switch
+    {
+        WwiseConnectionKind.BusRoute or WwiseConnectionKind.AuxBusRoute or WwiseConnectionKind.DuckTarget => true,
+        WwiseConnectionKind.EffectFx or WwiseConnectionKind.AttenuationLink or WwiseConnectionKind.StateLink => targetVarInDegree > 2,
+        _ => false
+    };
 
     private static int GetNodeSemanticPriority(WwiseGraphNode n)
     {
@@ -222,36 +268,171 @@ public static class WwiseGraphLayout
         List<WwiseGraphConnection> compConns,
         Dictionary<WwiseGraphNode, Size> nodeSizes)
     {
-        // Build internal graph nodes (preserve deterministic bank order)
-        var lNodes = new List<LayoutNode>(compNodes.Count);
-        var map = new Dictionary<WwiseGraphNode, LayoutNode>(compNodes.Count);
-        for (int i = 0; i < compNodes.Count; i++)
+        // Partition into primary horizontal nodes (Flow / Hierarchy) and vertical Variable satellite nodes
+        // (Effect FX, Attenuation, State, Audio Device) so Variable links drop cleanly top-to-bottom.
+        var varNodeSet = new HashSet<WwiseGraphNode>(compNodes.Where(n => n.IsVariableNode));
+        var primaryNodes = compNodes.Where(n => !varNodeSet.Contains(n)).ToList();
+
+        // Degenerate case: component contains only Variable nodes (e.g., standalone Effect FX -> State)
+        if (primaryNodes.Count == 0)
+            return LayoutVerticalVariableOnlyComponent(compNodes, compConns, nodeSizes);
+
+        // Identify incoming owners for every Variable node
+        var varOwners = new Dictionary<WwiseGraphNode, List<WwiseGraphConnection>>();
+        foreach (var v in varNodeSet) varOwners[v] = [];
+        foreach (var c in compConns)
         {
-            var gn = compNodes[i];
+            if (varNodeSet.Contains(c.To.Owner))
+                varOwners[c.To.Owner].Add(c);
+        }
+
+        // Privately dock single-owner Variable nodes (and multi-hop chains like Bus -> FX -> State) directly below their owner.
+        var privateParent = new Dictionary<WwiseGraphNode, WwiseGraphNode>();
+        var dockedPinOrder = new Dictionary<WwiseGraphNode, int>();
+        foreach (var v in varNodeSet)
+        {
+            var distinctOwners = varOwners[v].Select(c => c.From.Owner).Distinct().ToList();
+            if (distinctOwners.Count == 1)
+            {
+                var owner = distinctOwners[0];
+                privateParent[v] = owner;
+                var firstConn = varOwners[v][0];
+                int pinIdx = owner.BottomOutputs.IndexOf(firstConn.From);
+                dockedPinOrder[v] = pinIdx >= 0 ? pinIdx : int.MaxValue;
+            }
+        }
+
+        // Break any hypothetical cycles in privateParent while allowing private children to dock under either
+        // a primary node OR a non-cyclic shared Variable root (e.g. Shared FX -> private State).
+        var sharedVars = new List<WwiseGraphNode>();
+        var dockedChildren = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        foreach (var v in varNodeSet)
+        {
+            if (!privateParent.ContainsKey(v))
+            {
+                sharedVars.Add(v);
+                continue;
+            }
+
+            bool hasCycle = false;
+            var seen = new HashSet<WwiseGraphNode> { v };
+            var cur = v;
+            while (privateParent.TryGetValue(cur, out var p))
+            {
+                if (!varNodeSet.Contains(p))
+                    break;
+                if (!seen.Add(p))
+                {
+                    hasCycle = true;
+                    break;
+                }
+                cur = p;
+            }
+
+            if (!hasCycle)
+            {
+                var p = privateParent[v];
+                if (!dockedChildren.TryGetValue(p, out var list))
+                    dockedChildren[p] = list = [];
+                list.Add(v);
+            }
+            else
+            {
+                privateParent.Remove(v);
+                sharedVars.Add(v);
+            }
+        }
+
+        // Sort each owner's docked Variable pills to match the left-to-right order of its bottom Variable pins
+        foreach (var list in dockedChildren.Values)
+        {
+            list.Sort((a, b) =>
+            {
+                int cmp = dockedPinOrder.GetValueOrDefault(a).CompareTo(dockedPinOrder.GetValueOrDefault(b));
+                if (cmp != 0) return cmp;
+                return StringComparer.OrdinalIgnoreCase.Compare(a.Title, b.Title);
+            });
+        }
+
+        // Recursively compute satellite shelf dimensions for every node that has docked Variable children
+        var satBounds = new Dictionary<WwiseGraphNode, Size>();
+        Size GetSatelliteBounds(WwiseGraphNode parent)
+        {
+            if (satBounds.TryGetValue(parent, out var cached)) return cached;
+            if (!dockedChildren.TryGetValue(parent, out var kids) || kids.Count == 0)
+                return satBounds[parent] = new Size(0, 0);
+
+            double maxRowW = 0;
+            double totalH = 0;
+            int rows = (int)Math.Ceiling(kids.Count / (double)MaxVarsPerRow);
+            for (int r = 0; r < rows; r++)
+            {
+                double rowW = 0;
+                double rowH = 0;
+                int start = r * MaxVarsPerRow;
+                int end = Math.Min(kids.Count, start + MaxVarsPerRow);
+                for (int i = start; i < end; i++)
+                {
+                    var kid = kids[i];
+                    var ksz = nodeSizes[kid];
+                    var sub = GetSatelliteBounds(kid);
+                    double effW = Math.Max(ksz.Width, sub.Width);
+                    double effH = ksz.Height + (sub.Height > 0 ? VariableVerticalGap + sub.Height : 0);
+                    if (i > start) rowW += VariableHorizontalGap;
+                    rowW += effW;
+                    if (effH > rowH) rowH = effH;
+                }
+                if (rowW > maxRowW) maxRowW = rowW;
+                if (r > 0) totalH += VariableVerticalGap;
+                totalH += rowH;
+            }
+            return satBounds[parent] = new Size(maxRowW, totalH);
+        }
+
+        foreach (var p in primaryNodes) GetSatelliteBounds(p);
+        foreach (var sv in sharedVars) GetSatelliteBounds(sv);
+
+        // Build internal graph nodes for Primary nodes only (reserving GapAfter + SatelliteWidth for docked Variables)
+        var lNodes = new List<LayoutNode>(primaryNodes.Count);
+        var map = new Dictionary<WwiseGraphNode, LayoutNode>(primaryNodes.Count);
+        for (int i = 0; i < primaryNodes.Count; i++)
+        {
+            var gn = primaryNodes[i];
             var sz = nodeSizes[gn];
+            var sat = satBounds.GetValueOrDefault(gn);
             var ln = new LayoutNode
             {
                 Id = i,
                 GraphNode = gn,
                 Width = sz.Width,
+                SatelliteWidth = sat.Width,
                 Height = sz.Height,
-                GapAfter = RowGap
+                GapAfter = sat.Height > 0 ? RowGap + VariableVerticalGap + sat.Height : RowGap
             };
             lNodes.Add(ln);
             map[gn] = ln;
         }
 
-        // Collapse parallel edges between same ordered pair (u, v) while preserving pin offsets and summed weights
+        // Count incoming Variable links per target among primary nodes
+        var varInDegree = new Dictionary<WwiseGraphNode, int>();
+        foreach (var c in compConns)
+        {
+            if (c.Category == WwiseLinkCategory.Variable && map.ContainsKey(c.To.Owner))
+                varInDegree[c.To.Owner] = varInDegree.GetValueOrDefault(c.To.Owner) + 1;
+        }
+
+        // Collapse parallel horizontal edges between primary nodes
         var edgeLookup = new Dictionary<(int, int), LayoutEdge>();
         var edges = new List<LayoutEdge>();
         foreach (var c in compConns)
         {
-            var u = map[c.From.Owner];
-            var v = map[c.To.Owner];
-            double w = GetEdgeWeight(c);
+            if (!map.TryGetValue(c.From.Owner, out var u) || !map.TryGetValue(c.To.Owner, out var v))
+                continue;
+            int targetVarIn = varInDegree.GetValueOrDefault(c.To.Owner);
+            double w = GetEdgeWeight(c, targetVarIn);
             double fromOff = EstimatePinOffsetY(c.From.Owner, c.From, u.Height);
             double toOff = EstimatePinOffsetY(c.To.Owner, c.To, v.Height);
-            bool lowPrio = IsLowPriorityEdge(c);
+            bool lowPrio = IsLowPriorityEdge(c, targetVarIn);
 
             var key = (u.Id, v.Id);
             if (edgeLookup.TryGetValue(key, out var existing))
@@ -301,13 +482,17 @@ public static class WwiseGraphLayout
         // Phase 5: Exact constrained quadratic vertical coordinate assignment via PAV
         AssignVerticalCoordinates(layers);
 
-        // Phase 6: Horizontal column X placement
+        // Phase 6: Horizontal column X placement (accounting for docked Variable shelf widths!)
         var colWidths = new double[maxRank + 1];
         for (int r = 0; r <= maxRank; r++)
         {
             double w = 0;
             foreach (var n in layers[r])
-                if (!n.IsDummy && n.Width > w) w = n.Width;
+            {
+                if (n.IsDummy) continue;
+                double effW = Math.Max(n.Width, n.SatelliteWidth);
+                if (effW > w) w = effW;
+            }
             colWidths[r] = w > 0 ? w : 40;
         }
 
@@ -315,33 +500,136 @@ public static class WwiseGraphLayout
         for (int r = 1; r <= maxRank; r++)
             colX[r] = colX[r - 1] + colWidths[r - 1] + ColumnGap;
 
-        // Normalize real nodes to (0, 0) top-left origin
-        double minY = double.PositiveInfinity;
-        double maxY = double.NegativeInfinity;
-        double maxX = 0;
+        var rawPos = new Dictionary<WwiseGraphNode, Point>(compNodes.Count);
         foreach (var ln in lNodes)
+            rawPos[ln.GraphNode] = new Point(colX[ln.Rank], ln.Y);
+
+        // Phase 7: Place privately docked Variable pills directly underneath their owners
+        void PlaceDockedSubtree(WwiseGraphNode parent)
         {
-            if (ln.Y < minY) minY = ln.Y;
-            if (ln.Y + ln.Height > maxY) maxY = ln.Y + ln.Height;
-            double right = colX[ln.Rank] + ln.Width;
-            if (right > maxX) maxX = right;
+            if (!dockedChildren.TryGetValue(parent, out var kids) || kids.Count == 0) return;
+            var pPos = rawPos[parent];
+            var pSize = nodeSizes[parent];
+            double curRowY = pPos.Y + pSize.Height + VariableVerticalGap;
+
+            int rows = (int)Math.Ceiling(kids.Count / (double)MaxVarsPerRow);
+            for (int r = 0; r < rows; r++)
+            {
+                int start = r * MaxVarsPerRow;
+                int end = Math.Min(kids.Count, start + MaxVarsPerRow);
+                double rowW = 0;
+                double rowH = 0;
+                for (int i = start; i < end; i++)
+                {
+                    var kid = kids[i];
+                    var ksz = nodeSizes[kid];
+                    var sub = satBounds.GetValueOrDefault(kid);
+                    double effW = Math.Max(ksz.Width, sub.Width);
+                    double effH = ksz.Height + (sub.Height > 0 ? VariableVerticalGap + sub.Height : 0);
+                    if (i > start) rowW += VariableHorizontalGap;
+                    rowW += effW;
+                    if (effH > rowH) rowH = effH;
+                }
+
+                // Center under parent when shelf fits within parent card (or inside a pre-centered Variable subtree);
+                // for wide primary shelves, left-align with the column so Col+1 stays completely clear.
+                double curX = (rowW <= pSize.Width || parent.IsVariableNode)
+                    ? pPos.X + (pSize.Width - rowW) * 0.5
+                    : pPos.X;
+                for (int i = start; i < end; i++)
+                {
+                    var kid = kids[i];
+                    var ksz = nodeSizes[kid];
+                    var sub = satBounds.GetValueOrDefault(kid);
+                    double effW = Math.Max(ksz.Width, sub.Width);
+                    double kidX = curX + (effW - ksz.Width) * 0.5;
+                    rawPos[kid] = new Point(kidX, curRowY);
+                    PlaceDockedSubtree(kid);
+                    curX += effW + VariableHorizontalGap;
+                }
+
+                curRowY += rowH + VariableVerticalGap;
+            }
         }
+
+        foreach (var p in primaryNodes) PlaceDockedSubtree(p);
+
+        // Phase 8: Place shared Variable nodes (referenced by 2+ owners) in tidy horizontal shelves below their owners.
+        // Process in dependency waves so a State shared by two shared FX nodes lands cleanly below those FX nodes.
+        if (sharedVars.Count > 0)
+        {
+            var remainingShared = new List<WwiseGraphNode>(sharedVars);
+            while (remainingShared.Count > 0)
+            {
+                var wave = remainingShared
+                    .Where(sv => varOwners[sv].All(c => rawPos.ContainsKey(c.From.Owner) || !remainingShared.Contains(c.From.Owner)))
+                    .ToList();
+                if (wave.Count == 0)
+                    wave = [.. remainingShared];
+
+                double currentBottomY = rawPos.Max(kv => kv.Value.Y + nodeSizes[kv.Key].Height);
+                double shelfY = currentBottomY + VariableVerticalGap + 8;
+
+                var orderedWave = wave
+                    .Select(sv =>
+                    {
+                        var ownerPositions = varOwners[sv]
+                            .Select(c => c.From.Owner)
+                            .Where(rawPos.ContainsKey)
+                            .Distinct()
+                            .Select(o => rawPos[o].X + nodeSizes[o].Width * 0.5)
+                            .ToList();
+                        double avgX = ownerPositions.Count > 0 ? ownerPositions.Average() : 0;
+                        return (Node: sv, AvgX: avgX);
+                    })
+                    .OrderBy(x => x.AvgX)
+                    .ThenBy(x => x.Node.Title, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                double nextFreeX = double.NegativeInfinity;
+                foreach (var (sv, avgX) in orderedWave)
+                {
+                    var ksz = nodeSizes[sv];
+                    var sub = satBounds.GetValueOrDefault(sv);
+                    double effW = Math.Max(ksz.Width, sub.Width);
+                    double desiredLeft = Math.Max(0, avgX - effW * 0.5);
+                    double placedLeft = double.IsNegativeInfinity(nextFreeX) ? desiredLeft : Math.Max(desiredLeft, nextFreeX);
+                    rawPos[sv] = new Point(placedLeft + (effW - ksz.Width) * 0.5, shelfY);
+                    PlaceDockedSubtree(sv);
+                    nextFreeX = placedLeft + effW + VariableHorizontalGap;
+                    remainingShared.Remove(sv);
+                }
+            }
+        }
+
+        // Normalize all real nodes (primary + docked + shared variables) to (0, 0) top-left origin
+        double minX = double.PositiveInfinity;
+        double minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity;
+        double maxY = double.NegativeInfinity;
+        foreach (var (gn, pt) in rawPos)
+        {
+            var sz = nodeSizes[gn];
+            if (pt.X < minX) minX = pt.X;
+            if (pt.Y < minY) minY = pt.Y;
+            if (pt.X + sz.Width > maxX) maxX = pt.X + sz.Width;
+            if (pt.Y + sz.Height > maxY) maxY = pt.Y + sz.Height;
+        }
+        if (!double.IsFinite(minX)) minX = 0;
         if (!double.IsFinite(minY)) minY = 0;
 
-        var relPos = new Dictionary<WwiseGraphNode, Point>(lNodes.Count);
-        foreach (var ln in lNodes)
-        {
-            relPos[ln.GraphNode] = new Point(Math.Round(colX[ln.Rank]), Math.Round(ln.Y - minY));
-        }
+        var relPos = new Dictionary<WwiseGraphNode, Point>(rawPos.Count);
+        foreach (var (gn, pt) in rawPos)
+            relPos[gn] = new Point(Math.Round(pt.X - minX), Math.Round(pt.Y - minY));
 
         // Determine component category & sort key
         bool hasEventOrAudio = compNodes.Any(n => (n.IsExportNode && n.Export?.ClassName == "WwiseEvent")
             || n.HircType is HircType.Event or HircType.Sound or HircType.MusicTrack or HircType.MusicSegment
                 or HircType.MusicRandomSequence or HircType.MusicSwitch or HircType.ActorMixer
                 or HircType.RandomSequenceContainer or HircType.SwitchContainer or HircType.LayerContainer);
-        bool isBusOnly = !hasEventOrAudio && compNodes.All(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus);
+        bool isBusOnly = !hasEventOrAudio && primaryNodes.All(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus);
         int catPrio = hasEventOrAudio ? 0 : isBusOnly ? 1 : 2;
-        string sortKey = compNodes
+        string sortKey = primaryNodes
             .OrderBy(GetNodeSemanticPriority)
             .ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase)
             .First().Title ?? "";
@@ -350,10 +638,84 @@ public static class WwiseGraphLayout
         {
             Nodes = compNodes,
             RelativePositions = relPos,
-            Width = Math.Max(MinNodeWidth, Math.Round(maxX)),
+            Width = Math.Max(MinVarNodeWidth, Math.Round(maxX - minX)),
             Height = Math.Max(80, Math.Round(maxY - minY)),
             CategoryPriority = catPrio,
             SortKey = sortKey
+        };
+    }
+
+    private static ComponentLayout LayoutVerticalVariableOnlyComponent(
+        List<WwiseGraphNode> compNodes,
+        List<WwiseGraphConnection> compConns,
+        Dictionary<WwiseGraphNode, Size> nodeSizes)
+    {
+        // Simple top-to-bottom layered layout for standalone Variable-only chains (e.g. Effect FX -> State)
+        var inDeg = compNodes.ToDictionary(n => n, _ => 0);
+        var outMap = compNodes.ToDictionary(n => n, _ => new List<WwiseGraphNode>());
+        foreach (var c in compConns)
+        {
+            if (outMap.ContainsKey(c.From.Owner) && inDeg.ContainsKey(c.To.Owner))
+            {
+                outMap[c.From.Owner].Add(c.To.Owner);
+                inDeg[c.To.Owner]++;
+            }
+        }
+
+        // Longest-path topological layering (Kahn's algorithm with cycle-safe fallback) so diamond DAGs rank accurately
+        var depth = compNodes.ToDictionary(n => n, _ => 0);
+        var remInDeg = new Dictionary<WwiseGraphNode, int>(inDeg);
+        var ready = new Queue<WwiseGraphNode>(compNodes.Where(n => remInDeg[n] == 0));
+        var processed = new HashSet<WwiseGraphNode>();
+
+        while (processed.Count < compNodes.Count)
+        {
+            if (ready.Count == 0)
+            {
+                // Cycle fallback: pick the lowest-remaining-in-degree unprocessed node
+                var nextRoot = compNodes.Where(n => !processed.Contains(n)).OrderBy(n => remInDeg[n]).First();
+                ready.Enqueue(nextRoot);
+            }
+            while (ready.Count > 0)
+            {
+                var cur = ready.Dequeue();
+                if (!processed.Add(cur)) continue;
+                foreach (var nxt in outMap[cur])
+                {
+                    if (processed.Contains(nxt)) continue;
+                    if (depth[nxt] < depth[cur] + 1) depth[nxt] = depth[cur] + 1;
+                    if (--remInDeg[nxt] <= 0) ready.Enqueue(nxt);
+                }
+            }
+        }
+
+        var rows = compNodes.GroupBy(n => depth[n]).OrderBy(g => g.Key).ToList();
+        var relPos = new Dictionary<WwiseGraphNode, Point>(compNodes.Count);
+        double curY = 0;
+        double maxW = 0;
+        foreach (var row in rows)
+        {
+            double curX = 0;
+            double rowH = 0;
+            foreach (var n in row)
+            {
+                var sz = nodeSizes[n];
+                relPos[n] = new Point(Math.Round(curX), Math.Round(curY));
+                curX += sz.Width + VariableHorizontalGap;
+                if (sz.Height > rowH) rowH = sz.Height;
+            }
+            maxW = Math.Max(maxW, curX - VariableHorizontalGap);
+            curY += rowH + VariableVerticalGap;
+        }
+
+        return new ComponentLayout
+        {
+            Nodes = compNodes,
+            RelativePositions = relPos,
+            Width = Math.Max(MinVarNodeWidth, Math.Round(maxW)),
+            Height = Math.Max(80, Math.Round(curY - VariableVerticalGap)),
+            CategoryPriority = 2,
+            SortKey = compNodes.OrderBy(n => n.Title, StringComparer.OrdinalIgnoreCase).First().Title ?? ""
         };
     }
 

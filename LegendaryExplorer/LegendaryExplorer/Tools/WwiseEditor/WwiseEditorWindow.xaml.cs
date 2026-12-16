@@ -32,6 +32,8 @@ using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using ME3Tweaks.Wwiser.Model.ParameterNode;
+using ME3Tweaks.Wwiser.Model.State;
 using Microsoft.Win32;
 using Nodify;
 using Nodify.Interactivity;
@@ -204,6 +206,28 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     {
         get => _statusText;
         set => SetProperty(ref _statusText, value);
+    }
+
+    private bool _showHierarchyLinks = true;
+    public bool ShowHierarchyLinks
+    {
+        get => _showHierarchyLinks;
+        set
+        {
+            if (SetProperty(ref _showHierarchyLinks, value) && editorState.IsLoaded)
+                RebuildGraph();
+        }
+    }
+
+    private bool _showVariableLinks = true;
+    public bool ShowVariableLinks
+    {
+        get => _showVariableLinks;
+        set
+        {
+            if (SetProperty(ref _showVariableLinks, value) && editorState.IsLoaded)
+                RebuildGraph();
+        }
     }
 
     private bool _showBusRoutingEdges;
@@ -776,6 +800,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
+            bool showHierarchy = ShowHierarchyLinks;
+            bool showVariables = ShowVariableLinks;
             int maxDepth = scopedMaxDepth;
             int maxNodes = scopedMaxNodes;
             string search = HircSearchBox?.Text;
@@ -818,7 +844,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                             resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
                         snapshot = BuildBankViewSnapshot(prepared.Draft, toSelect.Export, pkg, resolver, index,
-                            showBus, showExports, null, search, cat,
+                            showBus, showExports, showHierarchy, showVariables, null, search, cat,
                             WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
                     }
                 }
@@ -957,6 +983,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             var index = packageIndex;
             bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
+            bool showHierarchy = ShowHierarchyLinks;
+            bool showVariables = ShowVariableLinks;
             int maxDepth = scopedMaxDepth;
             int maxNodes = scopedMaxNodes;
             string search = HircSearchBox?.Text;
@@ -972,7 +1000,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                         resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
                     snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index,
-                        showBus, showExports, null, search, cat,
+                        showBus, showExports, showHierarchy, showVariables, null, search, cat,
                         WwiseGraphScopeMode.SelectedFlow, initialSelectHircId, null, maxDepth, maxNodes);
                 }
                 return (prep, snap);
@@ -1190,6 +1218,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         PackageWwiseIndex pkgIndex,
         bool showBusEdges,
         bool showPackageExports,
+        bool showHierarchyLinks,
+        bool showVariableLinks,
         IReadOnlyDictionary<string, Point> savedLocations,
         string treeSearch,
         string treeCategory,
@@ -1276,7 +1306,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (scopeMode == WwiseGraphScopeMode.SelectedFlow)
         {
             scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(
-                gIndex, resolver, initialFocus, focusExport, maxDepth, maxNodes, showBusEdges);
+                gIndex, resolver, initialFocus, focusExport, maxDepth, maxNodes, showBusEdges,
+                showHierarchyLinks, showVariableLinks);
             allowedKeys = scopeSelection.HircKeys;
             initialFocus = scopeSelection.FocusHircKey;
         }
@@ -1291,7 +1322,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             savedLocations, issues,
             pkgIndex.StreamExportsById, pkgIndex.EventExportsById,
             allowedHircIds: null, pkgIndex.CrossBankIndex, bankExport,
-            allowedHircKeys: allowedKeys);
+            allowedHircKeys: allowedKeys,
+            showHierarchyLinks: showHierarchyLinks,
+            showVariableLinks: showVariableLinks);
 
         return new BankViewSnapshot
         {
@@ -1385,7 +1418,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
         scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(
             graphIndex, nameResolver, graphScopeFocusKey ?? selectedHircKey, graphScopeFocusExport ?? selectedExportNode,
-            scopedMaxDepth, scopedMaxNodes, ShowBusRoutingEdges);
+            scopedMaxDepth, scopedMaxNodes, ShowBusRoutingEdges, ShowHierarchyLinks, ShowVariableLinks);
         if (!graphScopeFocusKey.HasValue && scopeSelection.FocusHircKey.HasValue)
             graphScopeFocusKey = scopeSelection.FocusHircKey;
         return scopeSelection.HircKeys;
@@ -1590,14 +1623,20 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             GraphConnections.Clear();
             GraphNodes.Clear();
         }
+        var pinsChangedNodes = new List<WwiseGraphNode>();
         bool graphTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
             GraphNodes, GraphConnections, bank, Pcc, nameResolver, busRouting,
             ShowBusRoutingEdges, ShowPackageExportsInGraph,
             preserveGraphPositions ? savedNodePositions : null,
             issues, packageIndex.StreamExportsById, packageIndex.EventExportsById,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
-            allowedHircKeys: allowedKeys);
+            allowedHircKeys: allowedKeys,
+            showHierarchyLinks: ShowHierarchyLinks,
+            showVariableLinks: ShowVariableLinks,
+            nodesWithChangedPins: pinsChangedNodes);
         suppressingSelectionSync = false;
+        if (pinsChangedNodes.Count > 0)
+            ScheduleConnectorAnchorRefresh(pinsChangedNodes);
         UpdateScopeBanner(scopeSelection, GraphNodes.Count);
 
         // 2. Rebuild Hierarchy Tree only when structure or labels actually changed (preserving expansion state)
@@ -1814,6 +1853,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             GraphConnections.Clear();
             GraphNodes.Clear();
         }
+        var pinsChangedNodes = new List<WwiseGraphNode>();
         WwiseGraphAndTreeBuilder.ReconcileGraph(
             GraphNodes, GraphConnections, editorState.Draft, Pcc, nameResolver, busRouting,
             ShowBusRoutingEdges, ShowPackageExportsInGraph,
@@ -1821,11 +1861,46 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             issues ?? ValidationIssues.ToList(),
             packageIndex.StreamExportsById, packageIndex.EventExportsById,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
-            allowedHircKeys: allowedKeys);
+            allowedHircKeys: allowedKeys,
+            showHierarchyLinks: ShowHierarchyLinks,
+            showVariableLinks: ShowVariableLinks,
+            nodesWithChangedPins: pinsChangedNodes);
         suppressingSelectionSync = false;
+        if (pinsChangedNodes.Count > 0)
+            ScheduleConnectorAnchorRefresh(pinsChangedNodes);
 
         UpdateScopeBanner(scopeSelection, GraphNodes.Count);
         SyncSelectionAcrossViews(syncTree);
+    }
+
+    /// <summary>
+    /// Forces Nodify Connectors inside affected node containers to re-measure their anchor coordinates
+    /// after dynamic pins shift inside a centered tray (which does not change ItemContainer.RenderSize).
+    /// </summary>
+    private void ScheduleConnectorAnchorRefresh(IReadOnlyList<WwiseGraphNode> affectedNodes)
+    {
+        if (affectedNodes == null || affectedNodes.Count == 0 || GraphCanvas == null) return;
+        var targets = affectedNodes.ToList();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(() =>
+        {
+            foreach (var node in targets)
+            {
+                if (GraphCanvas.ItemContainerGenerator.ContainerFromItem(node) is DependencyObject container)
+                    RefreshConnectorAnchors(container);
+            }
+        }));
+    }
+
+    private static void RefreshConnectorAnchors(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Connector connector)
+                connector.UpdateAnchor();
+            RefreshConnectorAnchors(child);
+        }
     }
 
     private void CaptureCurrentGraphPositions()
@@ -2031,6 +2106,21 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
+    internal static bool WouldCreateBusCycle(WwiserBank bank, uint childBusId, uint candidateParentBusId)
+    {
+        if (childBusId == 0 || candidateParentBusId == 0) return false;
+        if (childBusId == candidateParentBusId) return true;
+        var visited = new HashSet<uint> { childBusId };
+        uint cur = candidateParentBusId;
+        while (cur != 0 && visited.Add(cur))
+        {
+            if (WwiseBankOperations.FindItem(bank, cur, WwiseHircNamespace.Bus)?.Item is not Bus b)
+                break;
+            cur = b.OverrideBusId;
+        }
+        return cur == childBusId;
+    }
+
     private void HandleGraphConnect(object param)
     {
         if (!CanEditCurrentBank) return;
@@ -2047,45 +2137,399 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var srcKey = outPin.Owner.HircKey;
         var dstKey = inPin.Owner.HircKey;
 
+        // 1. Flow connections
         if (outPin.Kind == WwisePinKind.EventActionsOut && inPin.Kind == WwisePinKind.ActionIn)
         {
             CommitEdit($"Link Event {srcId} → Action {dstId}", bank => WwiseBankOperations.LinkEventToAction(bank, srcId, dstId));
         }
-        else if (outPin.Kind == WwisePinKind.ActionTargetOut && inPin.Kind is WwisePinKind.NodeIn or WwisePinKind.BusIn)
+        else if (outPin.Kind == WwisePinKind.ActionTargetOut && inPin.Kind == WwisePinKind.FlowIn)
         {
             CommitEdit($"Set Action {srcId} Target → {dstId}", bank =>
             {
                 if (WwiseBankOperations.FindItem(bank, srcId, WwiseHircNamespace.Action)?.Item is Action act)
                 {
                     act.TargetId = dstId;
-                    act.IsBus = inPin.Kind == WwisePinKind.BusIn;
+                    act.IsBus = dstKey.Namespace == WwiseHircNamespace.Bus;
                 }
             });
         }
-        else if (outPin.Kind == WwisePinKind.ChildrenOut && inPin.Kind == WwisePinKind.NodeIn)
+        else if (outPin.Kind == WwisePinKind.FlowChildrenOut && inPin.Kind == WwisePinKind.FlowIn)
         {
             var draft = editorState.Draft;
             var parent = WwiseBankOperations.FindItem(draft, srcKey);
             var child = WwiseBankOperations.FindItem(draft, dstKey);
             if (parent != null && child != null && !WwiseBankOperations.CanParent(parent.Item, child.Item))
-                StatusText = $"Cannot attach: a {child.Type.Value} can't go under a {parent.Type.Value}.";
+                StatusText = $"Cannot attach: a {child.Type.Value} can't be a child of {parent.Type.Value}.";
             else if (WwiseBankOperations.WouldCreateCycle(draft, dstId, srcId))
                 StatusText = "Cannot attach: would create a hierarchy cycle.";
             else
                 CommitEdit($"Attach {dstId} under {srcId}", bank => WwiseBankOperations.SetDirectParent(bank, dstId, srcId));
         }
-        else if (outPin.Kind == WwisePinKind.BusOut && inPin.Kind == WwisePinKind.BusIn)
+        // 2. Hierarchy connections
+        else if (outPin.Kind == WwisePinKind.HierarchyChildrenOut && inPin.Kind == WwisePinKind.HierarchyIn &&
+                 dstKey.Namespace == WwiseHircNamespace.AudioNode)
+        {
+            var draft = editorState.Draft;
+            var parent = WwiseBankOperations.FindItem(draft, srcKey);
+            var child = WwiseBankOperations.FindItem(draft, dstKey);
+            if (parent != null && child != null && !WwiseBankOperations.CanParent(parent.Item, child.Item))
+                StatusText = $"Cannot attach: a {child.Type.Value} can't go under {parent.Type.Value}.";
+            else if (WwiseBankOperations.WouldCreateCycle(draft, dstId, srcId))
+                StatusText = "Cannot attach: would create a hierarchy cycle.";
+            else
+                CommitEdit($"Attach {dstId} under Actor-Mixer {srcId}", bank => WwiseBankOperations.SetDirectParent(bank, dstId, srcId));
+        }
+        else if (outPin.Kind == WwisePinKind.ParentBusOut && inPin.Kind == WwisePinKind.HierarchyIn &&
+                 srcKey.Namespace == WwiseHircNamespace.Bus && dstKey.Namespace == WwiseHircNamespace.Bus)
+        {
+            if (WouldCreateBusCycle(editorState.Draft, srcId, dstId))
+                StatusText = "Cannot parent Bus: would create a bus hierarchy cycle.";
+            else
+                CommitEdit($"Set Bus {srcId} Parent → Bus {dstId}", bank =>
+                {
+                    if (WwiseBankOperations.FindItem(bank, srcKey)?.Item is Bus bus && srcId != dstId)
+                    {
+                        bus.OverrideBusId = dstId;
+                        // IdDeviceShareset only serializes on Master Buses (OverrideBusId == 0)
+                        bus.IdDeviceShareset = 0;
+                    }
+                });
+        }
+        // 3. Variable connections
+        else if (outPin.Kind == WwisePinKind.EffectFxOut && inPin.Kind == WwisePinKind.EffectFxIn)
+        {
+            bool isShareSet = inPin.Owner.HircType == HircType.FxShareSet;
+            var draftSrc = WwiseBankOperations.FindItem(editorState.Draft, srcKey)?.Item;
+            if (draftSrc is not (Action { ActionParams: SetFX }))
+            {
+                List<FxChunk> draftChunks = draftSrc switch
+                {
+                    IHasNode hn => hn.NodeBaseParameters.FxParams?.FxChunks,
+                    Bus bus => bus.FxParams?.FxChunks,
+                    _ => null
+                };
+                if (draftChunks == null) return;
+                if (draftChunks.Any(fx => fx.Id == dstId && fx.IsShareSet == isShareSet))
+                {
+                    StatusText = $"Effect FX {dstId} is already attached to {srcId}.";
+                    return;
+                }
+                if (draftChunks.Count >= 4)
+                {
+                    StatusText = "Cannot attach Effect FX: all 4 insert FX slots are already occupied.";
+                    return;
+                }
+            }
+
+            CommitEdit($"Attach Effect FX {dstId} to {srcId}", bank =>
+                ApplyEffectFxConnection(bank, srcKey, dstId, isShareSet));
+        }
+        else if (outPin.Kind == WwisePinKind.AttenuationOut && inPin.Kind == WwisePinKind.AttenuationIn)
+        {
+            CommitEdit($"Set Attenuation {dstId} on {srcId}", bank =>
+                ApplyAttenuationConnection(bank, srcKey, dstId));
+        }
+        else if (outPin.Kind == WwisePinKind.BusOut && inPin.Kind == WwisePinKind.BusRouteIn)
         {
             CommitEdit($"Route {srcId} → Bus {dstId}", bank =>
             {
-                var srcItem = WwiseBankOperations.FindItem(bank, srcKey)?.Item;
-                if (srcItem is IHasNode hasNode) hasNode.NodeBaseParameters.OverrideBusId = dstId;
-                else if (srcItem is Bus bus && srcId != dstId) bus.OverrideBusId = dstId;
+                if (WwiseBankOperations.FindItem(bank, srcKey)?.Item is IHasNode hasNode)
+                    hasNode.NodeBaseParameters.OverrideBusId = dstId;
             });
+        }
+        else if (outPin.Kind == WwisePinKind.AuxBusOut && inPin.Kind == WwisePinKind.BusRouteIn)
+        {
+            var draftSrc = WwiseBankOperations.FindItem(editorState.Draft, srcKey)?.Item;
+            AuxParams draftAux = draftSrc switch
+            {
+                IHasNode hn => hn.NodeBaseParameters.AuxParams,
+                Bus bus => bus.AuxParams,
+                _ => null
+            };
+            if (draftAux == null) return;
+            uint[] existingIds = draftAux.AuxId ?? [];
+            if (draftAux.HasAux && existingIds.Contains(dstId))
+            {
+                StatusText = $"Aux Bus {dstId} is already assigned on {srcId}.";
+                return;
+            }
+            if (draftAux.HasAux && existingIds.Length >= 4 && Array.IndexOf(existingIds, 0u) < 0)
+            {
+                StatusText = "Cannot add Aux Bus send: all 4 Aux Bus slots are already occupied.";
+                return;
+            }
+
+            CommitEdit($"Add Aux Bus {dstId} on {srcId}", bank =>
+                ApplyAuxBusConnection(bank, srcKey, dstId));
+        }
+        else if (outPin.Kind == WwisePinKind.DeviceOut && inPin.Kind == WwisePinKind.DeviceIn)
+        {
+            if (WwiseBankOperations.FindItem(editorState.Draft, srcKey)?.Item is not Bus draftBus) return;
+            if (draftBus.OverrideBusId != 0)
+            {
+                StatusText = "Audio Device ShareSets can only be assigned to a Master Bus (OverrideBusId = 0).";
+                return;
+            }
+            CommitEdit($"Set Audio Device {dstId} on Bus {srcId}", bank =>
+            {
+                if (WwiseBankOperations.FindItem(bank, srcKey)?.Item is Bus bus && bus.OverrideBusId == 0)
+                    bus.IdDeviceShareset = dstId;
+            });
+        }
+        else if (outPin.Kind == WwisePinKind.DuckOut && inPin.Kind == WwisePinKind.BusRouteIn)
+        {
+            if (WwiseBankOperations.FindItem(editorState.Draft, srcKey)?.Item is not Bus draftBus) return;
+            if (draftBus.Ducks != null && draftBus.Ducks.Any(d => d.BusId == dstId))
+            {
+                StatusText = $"Bus {dstId} is already in {srcId}'s Auto-Duck list.";
+                return;
+            }
+            CommitEdit($"Add Auto-Duck Target {dstId} on Bus {srcId}", bank =>
+            {
+                if (WwiseBankOperations.FindItem(bank, srcKey)?.Item is Bus bus)
+                {
+                    bus.Ducks ??= [];
+                    if (!bus.Ducks.Any(d => d.BusId == dstId))
+                        bus.Ducks.Add(new DuckInfo { BusId = dstId, DuckVolume = -6f, FadeOutTime = 100, FadeInTime = 200 });
+                }
+            });
+        }
+        else if (outPin.Kind == WwisePinKind.StateOut && inPin.Kind == WwisePinKind.StateIn)
+        {
+            StatusText = "States require a State Group & State ID — assign them in the Inspector's State Groups section.";
+        }
+        else if (outPin.Category != inPin.Category)
+        {
+            StatusText = $"Cannot connect {outPin.Category} '{outPin.Title}' to {inPin.Category} '{inPin.Title}' — match Flow, Hierarchy, or Variable slots.";
         }
         else
         {
             StatusText = $"Cannot connect {outPin.Title} to {inPin.Title}.";
+        }
+    }
+
+    internal static void ApplyEffectFxConnection(WwiserBank bank, WwiseHircKey srcKey, uint dstId, bool isShareSet)
+    {
+        var srcItem = WwiseBankOperations.FindItem(bank, srcKey)?.Item;
+        if (srcItem is Action act && act.ActionParams is SetFX setFx)
+        {
+            setFx.FXId = dstId;
+            setFx.IsShared = isShareSet;
+            return;
+        }
+
+        List<FxChunk> chunks = srcItem switch
+        {
+            IHasNode hn => hn.NodeBaseParameters.FxParams?.FxChunks,
+            Bus bus => bus.FxParams?.FxChunks,
+            _ => null
+        };
+        if (chunks == null || chunks.Count >= 4 || chunks.Any(fx => fx.Id == dstId && fx.IsShareSet == isShareSet))
+            return;
+
+        byte nextSlot = 0;
+        while (nextSlot < 4 && chunks.Any(fx => fx.FxIndex == nextSlot)) nextSlot++;
+        chunks.Add(new FxChunk { FxIndex = nextSlot, Id = dstId, IsShareSet = isShareSet });
+    }
+
+    internal static void ApplyAttenuationConnection(WwiserBank bank, WwiseHircKey srcKey, uint dstId)
+    {
+        var srcItem = WwiseBankOperations.FindItem(bank, srcKey)?.Item;
+        if (srcItem is IHasNode hn)
+        {
+            var ip = hn.NodeBaseParameters.InitialParams62;
+            if (ip != null)
+            {
+                int idx = ip.ParameterIds.FindIndex(p => p.PropValue == PropId.AttenuationID);
+                if (idx >= 0 && idx < ip.ParameterValues.Count)
+                    ip.ParameterValues[idx] = InitialParamsV62.ParameterValue.FromRawUInt(dstId);
+                else
+                    ip.AddParameter(PropId.AttenuationID, InitialParamsV62.ParameterValue.FromRawUInt(dstId));
+            }
+            if (hn.NodeBaseParameters.PositioningChunk != null && hn.NodeBaseParameters.PositioningChunk.AttenuationId != 0)
+                hn.NodeBaseParameters.PositioningChunk.AttenuationId = dstId;
+        }
+        else if (srcItem is Bus bus)
+        {
+            if (bus.PropBundle != null)
+            {
+                int idx = bus.PropBundle.ParameterIds.FindIndex(p => p.PropValue == PropId.AttenuationID);
+                if (idx >= 0 && idx < bus.PropBundle.ParameterValues.Count)
+                    bus.PropBundle.ParameterValues[idx] = InitialParamsV62.ParameterValue.FromRawUInt(dstId);
+                else
+                    bus.PropBundle.AddParameter(PropId.AttenuationID, InitialParamsV62.ParameterValue.FromRawUInt(dstId));
+            }
+            if (bus.PositioningChunk != null && bus.PositioningChunk.AttenuationId != 0)
+                bus.PositioningChunk.AttenuationId = dstId;
+        }
+    }
+
+    internal static void ApplyAuxBusConnection(WwiserBank bank, WwiseHircKey srcKey, uint dstId)
+    {
+        var srcItem = WwiseBankOperations.FindItem(bank, srcKey)?.Item;
+        AuxParams aux = srcItem switch
+        {
+            IHasNode hn => hn.NodeBaseParameters.AuxParams,
+            Bus bus => bus.AuxParams,
+            _ => null
+        };
+        if (aux == null) return;
+        uint[] slots = aux.AuxId is { Length: >= 4 } existing
+            ? existing
+            : new uint[4];
+        if (!aux.HasAux)
+        {
+            // Freshly enabling user aux sends: clear any stale unserialized values before writing slot 0
+            Array.Clear(slots, 0, slots.Length);
+        }
+        if (slots.Contains(dstId)) return;
+        int freeIdx = Array.IndexOf(slots, 0u);
+        if (freeIdx < 0) return;
+        slots[freeIdx] = dstId;
+        aux.AuxId = slots;
+        aux.HasAux = true;
+    }
+
+    internal static void RemoveConnectionFromBank(WwiserBank b, WwiseGraphConnection conn)
+    {
+        if (b == null || conn == null || conn.From.Owner.IsExportNode || conn.To.Owner.IsExportNode) return;
+
+        uint fromId = conn.From.Owner.Id;
+        uint toId = conn.To.Owner.Id;
+        var fromKey = conn.From.Owner.HircKey;
+
+        static void RemovePropUInt(List<SmartPropId> ids, List<InitialParamsV62.ParameterValue> vals, PropId targetProp, uint targetVal)
+        {
+            if (ids == null || vals == null) return;
+            for (int i = Math.Min(ids.Count, vals.Count) - 1; i >= 0; i--)
+            {
+                if (ids[i].PropValue == targetProp && vals[i].RawUInt == targetVal)
+                {
+                    ids.RemoveAt(i);
+                    vals.RemoveAt(i);
+                }
+            }
+        }
+
+        static void RemoveStateInstance(StateChunk sc, uint stateId)
+        {
+            if (sc?.GroupChunks == null) return;
+            foreach (var gc in sc.GroupChunks)
+                gc.StateGroup?.States?.RemoveAll(s => s.StateInstanceId == stateId);
+            sc.GroupChunks.RemoveAll(gc => gc.StateGroup?.States == null || gc.StateGroup.States.Count == 0);
+        }
+
+        switch (conn.Kind)
+        {
+            case WwiseConnectionKind.EventToAction:
+                WwiseBankOperations.UnlinkEventFromAction(b, fromId, toId);
+                break;
+
+            case WwiseConnectionKind.ActionToTarget:
+                if (WwiseBankOperations.FindItem(b, fromId, WwiseHircNamespace.Action)?.Item is Action act && act.TargetId == toId)
+                    act.TargetId = 0;
+                break;
+
+            case WwiseConnectionKind.PlaybackChild:
+            case WwiseConnectionKind.HierarchyParent:
+                WwiseBankOperations.SetDirectParent(b, toId, 0);
+                break;
+
+            case WwiseConnectionKind.BusHierarchy:
+                if (WwiseBankOperations.FindItem(b, fromKey)?.Item is Bus busH && busH.OverrideBusId == toId)
+                    busH.OverrideBusId = 0;
+                break;
+
+            case WwiseConnectionKind.BusRoute:
+                if (WwiseBankOperations.FindItem(b, fromKey)?.Item is IHasNode hnB && hnB.NodeBaseParameters.OverrideBusId == toId)
+                    hnB.NodeBaseParameters.OverrideBusId = 0;
+                break;
+
+            case WwiseConnectionKind.EffectFx:
+            {
+                bool isShareSet = conn.To.Owner.HircType == HircType.FxShareSet;
+                var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
+                switch (item)
+                {
+                    case Action actFx when actFx.ActionParams is SetFX setFx && setFx.FXId == toId && setFx.IsShared == isShareSet:
+                        setFx.FXId = 0;
+                        break;
+                    case IHasNode hnFx:
+                        hnFx.NodeBaseParameters.FxParams?.FxChunks?.RemoveAll(fx => fx.Id == toId && fx.IsShareSet == isShareSet);
+                        if (isShareSet)
+                            RemovePropUInt(hnFx.NodeBaseParameters.InitialParams62?.ParameterIds,
+                                hnFx.NodeBaseParameters.InitialParams62?.ParameterValues, PropId.AttachedPluginFXID, toId);
+                        break;
+                    case Bus busFx:
+                        busFx.FxParams?.FxChunks?.RemoveAll(fx => fx.Id == toId && fx.IsShareSet == isShareSet);
+                        if (busFx.FxParams != null && busFx.FxParams.FxId0 == toId && busFx.FxParams.IsShareSet0 == isShareSet)
+                            busFx.FxParams.FxId0 = 0;
+                        if (isShareSet)
+                            RemovePropUInt(busFx.PropBundle?.ParameterIds, busFx.PropBundle?.ParameterValues, PropId.AttachedPluginFXID, toId);
+                        break;
+                }
+                break;
+            }
+
+            case WwiseConnectionKind.AttenuationLink:
+            {
+                var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
+                if (item is IHasNode hnAtt)
+                {
+                    RemovePropUInt(hnAtt.NodeBaseParameters.InitialParams62?.ParameterIds,
+                        hnAtt.NodeBaseParameters.InitialParams62?.ParameterValues, PropId.AttenuationID, toId);
+                    if (hnAtt.NodeBaseParameters.PositioningChunk != null && hnAtt.NodeBaseParameters.PositioningChunk.AttenuationId == toId)
+                        hnAtt.NodeBaseParameters.PositioningChunk.AttenuationId = 0;
+                }
+                else if (item is Bus busAtt)
+                {
+                    RemovePropUInt(busAtt.PropBundle?.ParameterIds, busAtt.PropBundle?.ParameterValues, PropId.AttenuationID, toId);
+                    if (busAtt.PositioningChunk != null && busAtt.PositioningChunk.AttenuationId == toId)
+                        busAtt.PositioningChunk.AttenuationId = 0;
+                }
+                break;
+            }
+
+            case WwiseConnectionKind.StateLink:
+            {
+                var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
+                switch (item)
+                {
+                    case IHasNode hnSt: RemoveStateInstance(hnSt.NodeBaseParameters.StateChunk, toId); break;
+                    case Bus busSt: RemoveStateInstance(busSt.StateChunk, toId); break;
+                    case FxBase fxSt: RemoveStateInstance(fxSt.StateChunk, toId); break;
+                }
+                break;
+            }
+
+            case WwiseConnectionKind.AuxBusRoute:
+            {
+                var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
+                AuxParams aux = item switch
+                {
+                    IHasNode hnAux => hnAux.NodeBaseParameters.AuxParams,
+                    Bus busAux => busAux.AuxParams,
+                    _ => null
+                };
+                if (aux == null) break;
+                if (aux.AuxId != null)
+                {
+                    for (int i = 0; i < aux.AuxId.Length; i++)
+                        if (aux.AuxId[i] == toId) aux.AuxId[i] = 0;
+                }
+                if (aux.ReflectionsAuxBus == toId) aux.ReflectionsAuxBus = 0;
+                break;
+            }
+
+            case WwiseConnectionKind.AudioDeviceLink:
+                if (WwiseBankOperations.FindItem(b, fromKey)?.Item is Bus busDev && busDev.IdDeviceShareset == toId)
+                    busDev.IdDeviceShareset = 0;
+                break;
+
+            case WwiseConnectionKind.DuckTarget:
+                if (WwiseBankOperations.FindItem(b, fromKey)?.Item is Bus busDuck)
+                    busDuck.Ducks?.RemoveAll(d => d.BusId == toId);
+                break;
         }
     }
 
@@ -2096,40 +2540,42 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         uint fromId = conn.From.Owner.Id;
         uint toId = conn.To.Owner.Id;
-        var fromKey = conn.From.Owner.HircKey;
-
-        switch (conn.Kind)
+        string desc = conn.Kind switch
         {
-            case WwiseConnectionKind.EventToAction:
-                CommitEdit($"Unlink Event {fromId} → Action {toId}", b => WwiseBankOperations.UnlinkEventFromAction(b, fromId, toId));
-                break;
-            case WwiseConnectionKind.ActionToTarget:
-                CommitEdit($"Clear Action {fromId} Target", b =>
-                {
-                    if (WwiseBankOperations.FindItem(b, fromId, WwiseHircNamespace.Action)?.Item is Action act && act.TargetId == toId)
-                        act.TargetId = 0;
-                });
-                break;
-            case WwiseConnectionKind.ParentToChild:
-                CommitEdit($"Detach {toId} from {fromId}", b => WwiseBankOperations.SetDirectParent(b, toId, 0));
-                break;
-            case WwiseConnectionKind.BusRoute:
-                CommitEdit($"Clear Bus Override on {fromId}", b =>
-                {
-                    var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
-                    if (item is IHasNode hn) hn.NodeBaseParameters.OverrideBusId = 0;
-                    else if (item is Bus bus) bus.OverrideBusId = 0;
-                });
-                break;
-        }
+            WwiseConnectionKind.EventToAction => $"Unlink Event {fromId} → Action {toId}",
+            WwiseConnectionKind.ActionToTarget => $"Clear Action {fromId} Target",
+            WwiseConnectionKind.PlaybackChild or WwiseConnectionKind.HierarchyParent => $"Detach {toId} from {fromId}",
+            WwiseConnectionKind.BusHierarchy => $"Clear Parent Bus on {fromId}",
+            WwiseConnectionKind.BusRoute => $"Clear Bus Override on {fromId}",
+            WwiseConnectionKind.EffectFx => $"Detach Effect FX {toId} from {fromId}",
+            WwiseConnectionKind.AttenuationLink => $"Clear Attenuation {toId} on {fromId}",
+            WwiseConnectionKind.StateLink => $"Remove State {toId} from {fromId}",
+            WwiseConnectionKind.AuxBusRoute => $"Clear Aux Bus {toId} on {fromId}",
+            WwiseConnectionKind.AudioDeviceLink => $"Clear Audio Device on Bus {fromId}",
+            WwiseConnectionKind.DuckTarget => $"Remove Auto-Duck Target {toId} from Bus {fromId}",
+            _ => null
+        };
+        if (desc == null) return;
+        CommitEdit(desc, b => RemoveConnectionFromBank(b, conn));
     }
 
     private void HandleGraphDisconnectConnector(object param)
     {
         if (!CanEditCurrentBank || param is not WwiseGraphPin pin) return;
-        var toRemove = GraphConnections.Where(c => c.From == pin || c.To == pin).ToList();
-        foreach (var conn in toRemove)
-            HandleGraphRemoveConnection(conn);
+        var toRemove = GraphConnections
+            .Where(c => (c.From == pin || c.To == pin) && !c.From.Owner.IsExportNode && !c.To.Owner.IsExportNode)
+            .ToList();
+        if (toRemove.Count == 0) return;
+        if (toRemove.Count == 1)
+        {
+            HandleGraphRemoveConnection(toRemove[0]);
+            return;
+        }
+        CommitEdit($"Disconnect {pin.Title} ({toRemove.Count} links)", b =>
+        {
+            foreach (var conn in toRemove)
+                RemoveConnectionFromBank(b, conn);
+        });
     }
 
     private void GraphCanvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)

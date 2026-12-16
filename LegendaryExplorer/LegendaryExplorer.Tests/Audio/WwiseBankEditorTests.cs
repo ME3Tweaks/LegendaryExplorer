@@ -498,16 +498,25 @@ public class WwiseBankEditorTests
         var resolver = new WwiseNameResolver();
         resolver.SetUserLabel(firstEventId, "Play_Impact_0");
 
-        // 1. Focusing on Play_Impact_0 should ONLY pull in Event + Action + RandSeq + its 20 sounds (23 nodes), NOT all 347!
+        // 1. Focusing on Play_Impact_0 should pull in Event + Action + RandSeq + its 20 sounds + attached FxShareSet 9999 (24 nodes), NOT all 347!
         var evScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, firstEventId, null, maxDownstreamDepth: 4, maxNodes: 65);
         Assert.IsFalse(evScope.WasTruncated);
-        Assert.AreEqual(23, evScope.HircIds.Count);
+        Assert.AreEqual(24, evScope.HircIds.Count);
         Assert.IsTrue(evScope.HircIds.Contains(sampleSoundId));
+        Assert.IsTrue(evScope.HircIds.Contains(9999u));
 
         var (scopedNodes, scopedConns) = WwiseGraphAndTreeBuilder.BuildGraph(
             bank, null, resolver, WwiseBusRouting.FromBank(bank), false, false, null, [], allowedHircIds: evScope.HircIds);
-        Assert.AreEqual(23, scopedNodes.Count);
-        Assert.AreEqual(22, scopedConns.Count);
+        Assert.AreEqual(24, scopedNodes.Count);
+        Assert.AreEqual(23, scopedConns.Count);
+        Assert.IsTrue(scopedConns.Any(c => c.Kind == WwiseConnectionKind.EffectFx && c.From.Owner.Id == sampleSoundId && c.To.Owner.Id == 9999));
+
+        // Disabling Variable links excludes the FX leaf and leaves only the 23 Flow nodes / 22 Flow edges
+        var evFlowOnly = WwiseGraphAndTreeBuilder.CollectScopedHircIds(
+            index, resolver, firstEventId, null, maxDownstreamDepth: 4, maxNodes: 65,
+            includeBusTargets: false, includeHierarchyLinks: true, includeVariableLinks: false);
+        Assert.AreEqual(23, evFlowOnly.HircIds.Count);
+        Assert.IsFalse(evFlowOnly.HircIds.Contains(9999u));
 
         // 2. Focusing on the mega root ActorMixer (315 descendants) must cap cleanly at maxNodes=65 and report truncation!
         var rootScope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, resolver, 100, null, maxDownstreamDepth: 4, maxNodes: 65);
@@ -1230,6 +1239,599 @@ public class WwiseBankEditorTests
         thread.Join();
 
         if (caught != null) Assert.Fail($"STA ReviewRegressions test threw: {caught}");
+    }
+
+    [TestMethod]
+    public void GraphLinkCategories_SeparatesFlowHierarchyAndVariableSlotsOnSoundAndActorMixer()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("LinkCategoriesTest");
+
+        var rootMixer = WwiseBankFactory.CreateActorMixer(100);
+        var subMixer = WwiseBankFactory.CreateActorMixer(101);
+        var randSeq = WwiseBankFactory.CreateRandSeqContainer(200);
+        var soundUnderRand = WwiseBankFactory.CreateSound(301, 501, StreamType.StreamTypeInner.Streaming, 0);
+        var soundUnderMixer = WwiseBankFactory.CreateSound(302, 502, StreamType.StreamTypeInner.Streaming, 0);
+        var masterBus = WwiseBankFactory.CreateBus(400, 0);
+        var sfxBus = WwiseBankFactory.CreateBus(401, 400);
+        var fxShareSet = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+        ((FxShareSet)fxShareSet.Item).Plugin.PluginId = 0x006A0003; // Wwise Delay
+        var attenuation = WwiseBankFactory.CreateAttenuation(601);
+        var stateObj = WwiseBankFactory.CreateState(602);
+
+        bank.HIRC.Items.AddRange([rootMixer, subMixer, randSeq, soundUnderRand, soundUnderMixer, masterBus, sfxBus, fxShareSet, attenuation, stateObj]);
+
+        // Hierarchy: rootMixer -> subMixer -> randSeq, and subMixer -> soundUnderMixer
+        WwiseBankOperations.SetDirectParent(bank, 101, 100);
+        WwiseBankOperations.SetDirectParent(bank, 200, 101);
+        WwiseBankOperations.SetDirectParent(bank, 302, 101);
+
+        // Flow: randSeq -> soundUnderRand
+        WwiseBankOperations.SetDirectParent(bank, 301, 200);
+
+        // Flow triggers: Event1 -> Action1 -> randSeq, Event2 -> Action2 -> soundUnderMixer
+        var (evRand, actRand) = WwiseBankOperations.CreateEventForTarget(bank, 200, ActionTypeValue.Play, "Play_Rand");
+        var (evSnd, actSnd) = WwiseBankOperations.CreateEventForTarget(bank, 302, ActionTypeValue.Play, "Play_DirectSound");
+
+        // Variable links on subMixer: Effect FX, Attenuation, State
+        var subNbp = ((ActorMixer)subMixer.Item).NodeBaseParameters;
+        subNbp.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
+        subNbp.InitialParams62.AddParameter(ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(601));
+        subNbp.StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = 1234,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup
+            {
+                States = [new ME3Tweaks.Wwiser.Model.State.State { Id = 5678, StateInstanceId = 602 }]
+            }
+        });
+
+        // Variable bus override on soundUnderMixer
+        ((Sound)soundUnderMixer.Item).NodeBaseParameters.OverrideBusId = 401;
+
+        var resolver = new WwiseNameResolver();
+        var routing = WwiseBusRouting.FromBank(bank);
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing,
+            showBusEdges: true, showPackageExports: false, savedLocations: null, issues: []);
+
+        // 1. On soundUnderMixer (302), Flow trigger (Action -> Sound) and Hierarchy parent (Actor-Mixer -> Sound)
+        // MUST arrive on completely separate input pins and categories!
+        var triggerToSound = conns.Single(c => c.From.Owner.Id == actSnd.Item.Id && c.To.Owner.Id == 302);
+        var mixerToSound = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 302);
+        Assert.AreEqual(WwiseLinkCategory.Flow, triggerToSound.Category);
+        Assert.AreEqual(WwisePinKind.FlowIn, triggerToSound.To.Kind);
+        Assert.AreEqual(WwiseLinkCategory.Hierarchy, mixerToSound.Category);
+        Assert.AreEqual(WwisePinKind.HierarchyIn, mixerToSound.To.Kind);
+        Assert.AreNotSame(triggerToSound.To, mixerToSound.To, "Flow trigger and Actor-Mixer hierarchy must occupy distinct input slots on Sound.");
+        Assert.IsNull(triggerToSound.DashArray, "HIRC Flow wires must be solid.");
+        Assert.AreSame(WwisePalette.HierarchyDashArray, mixerToSound.DashArray, "Hierarchy wires must use the Hierarchy dash pattern.");
+
+        // 2. Flow chain: Event -> Action -> RandSeq -> Sound
+        var evToAct = conns.Single(c => c.From.Owner.Id == evRand.Item.Id && c.To.Owner.Id == actRand.Item.Id);
+        var actToRand = conns.Single(c => c.From.Owner.Id == actRand.Item.Id && c.To.Owner.Id == 200);
+        var randToSnd = conns.Single(c => c.From.Owner.Id == 200 && c.To.Owner.Id == 301);
+        Assert.AreEqual(WwiseLinkCategory.Flow, evToAct.Category);
+        Assert.AreEqual(WwiseLinkCategory.Flow, actToRand.Category);
+        Assert.AreEqual(WwiseLinkCategory.Flow, randToSnd.Category);
+        Assert.AreEqual(WwiseConnectionKind.PlaybackChild, randToSnd.Kind);
+        Assert.AreEqual(WwisePinKind.FlowChildrenOut, randToSnd.From.Kind);
+        Assert.AreEqual(WwisePinKind.FlowIn, randToSnd.To.Kind);
+
+        // 3. Hierarchy chains: ActorMixer -> child ActorMixer -> RandSeq, and Child Bus -> Parent Bus
+        var mixerToSub = conns.Single(c => c.From.Owner.Id == 100 && c.To.Owner.Id == 101);
+        var subToRand = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 200);
+        var busToMaster = conns.Single(c => c.From.Owner.Id == 401 && c.To.Owner.Id == 400);
+        Assert.AreEqual(WwiseLinkCategory.Hierarchy, mixerToSub.Category);
+        Assert.AreEqual(WwiseConnectionKind.HierarchyParent, mixerToSub.Kind);
+        Assert.AreEqual(WwisePinKind.HierarchyChildrenOut, mixerToSub.From.Kind);
+        Assert.AreEqual(WwisePinKind.HierarchyIn, mixerToSub.To.Kind);
+        Assert.AreEqual(WwiseLinkCategory.Hierarchy, subToRand.Category);
+        Assert.AreNotSame(actToRand.To, subToRand.To, "RandSeq must separate Flow trigger input from Actor-Mixer hierarchy input.");
+        Assert.AreEqual(WwiseLinkCategory.Hierarchy, busToMaster.Category);
+        Assert.AreEqual(WwiseConnectionKind.BusHierarchy, busToMaster.Kind);
+
+        // 4. Variable links: Actor-Mixer -> Effect FX, Attenuation, State; Sound -> Bus
+        var mixerToFx = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 600);
+        var mixerToAtt = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 601);
+        var mixerToState = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 602);
+        var sndToBus = conns.Single(c => c.From.Owner.Id == 302 && c.To.Owner.Id == 401);
+        foreach (var vc in new[] { mixerToFx, mixerToAtt, mixerToState, sndToBus })
+        {
+            Assert.AreEqual(WwiseLinkCategory.Variable, vc.Category);
+            Assert.AreSame(WwisePalette.VariableDashArray, vc.DashArray);
+            CollectionAssert.Contains(vc.From.Owner.BottomOutputs, vc.From, "Variable outputs must be on the bottom edge.");
+            CollectionAssert.Contains(vc.To.Owner.TopInputs, vc.To, "Variable inputs must attach to the top edge.");
+        }
+        Assert.AreEqual(WwiseConnectionKind.EffectFx, mixerToFx.Kind);
+        Assert.AreEqual(WwiseConnectionKind.AttenuationLink, mixerToAtt.Kind);
+        Assert.AreEqual(WwiseConnectionKind.StateLink, mixerToState.Kind);
+        Assert.AreEqual(WwiseConnectionKind.BusRoute, sndToBus.Kind);
+
+        // 4b. Dedicated Variable nodes use the Variable pill shape and sit vertically BELOW their owner!
+        var byId = nodes.ToDictionary(n => n.Id);
+        Assert.IsFalse(byId[101].IsVariableNode);
+        Assert.IsFalse(byId[401].IsVariableNode);
+        Assert.IsTrue(byId[401].HasTopInputs, "Bus must expose a top Variable input for Routed In.");
+        Assert.IsTrue(byId[600].IsVariableNode);
+        Assert.IsTrue(byId[601].IsVariableNode);
+        Assert.IsTrue(byId[602].IsVariableNode);
+
+        double subMixerBottom = byId[101].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[101]).Height;
+        Assert.IsTrue(byId[600].Location.Y > subMixerBottom, "Effect FX must sit vertically below Actor-Mixer.");
+        Assert.IsTrue(byId[601].Location.Y > subMixerBottom, "Attenuation must sit vertically below Actor-Mixer.");
+        Assert.IsTrue(byId[602].Location.Y > subMixerBottom, "State must sit vertically below Actor-Mixer.");
+        Assert.IsTrue(byId[600].Location.X < byId[601].Location.X && byId[601].Location.X < byId[602].Location.X,
+            "Docked Variable pills should order left-to-right matching the parent's bottom pins (FX, Atten, States).");
+        double soundBottom = byId[302].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[302]).Height;
+        Assert.IsTrue(byId[401].Location.Y > soundBottom, "Bus hierarchy should sit below Audio Flow so Sound -> Bus drops vertically.");
+
+        // 5. Filter toggles cleanly suppress Hierarchy or Variable edges independently
+        var (_, noHierConns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing,
+            showBusEdges: true, showPackageExports: false, savedLocations: null, issues: [],
+            showHierarchyLinks: false, showVariableLinks: true);
+        Assert.IsFalse(noHierConns.Any(c => c.Category == WwiseLinkCategory.Hierarchy));
+        Assert.IsTrue(noHierConns.Any(c => c.Category == WwiseLinkCategory.Flow));
+        Assert.IsTrue(noHierConns.Any(c => c.Category == WwiseLinkCategory.Variable));
+
+        var (_, noVarConns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing,
+            showBusEdges: false, showPackageExports: false, savedLocations: null, issues: [],
+            showHierarchyLinks: true, showVariableLinks: false);
+        Assert.IsFalse(noVarConns.Any(c => c.Category == WwiseLinkCategory.Variable));
+        Assert.IsTrue(noVarConns.Any(c => c.Category == WwiseLinkCategory.Flow));
+        Assert.IsTrue(noVarConns.Any(c => c.Category == WwiseLinkCategory.Hierarchy));
+
+        // 6. Auto-layout across all 3 link categories produces zero node overlaps
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var rA = new System.Windows.Rect(nodes[i].Location, WwiseGraphLayout.EstimateNodeSize(nodes[i]));
+            for (int j = i + 1; j < nodes.Count; j++)
+            {
+                var rB = new System.Windows.Rect(nodes[j].Location, WwiseGraphLayout.EstimateNodeSize(nodes[j]));
+                Assert.IsFalse(rA.IntersectsWith(rB), $"Overlap between {nodes[i].Title} and {nodes[j].Title}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ScopedFlowGraph_IncludesAncestorActorMixerVariablesWithoutLeakingUnrelatedUsers()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("ScopedVarLeafTest");
+        var mixer = WwiseBankFactory.CreateActorMixer(100);
+        var sndA = WwiseBankFactory.CreateSound(201, 501, StreamType.StreamTypeInner.Streaming, 0);
+        var sndB = WwiseBankFactory.CreateSound(202, 502, StreamType.StreamTypeInner.Streaming, 0);
+        var sharedAtt = WwiseBankFactory.CreateAttenuation(600);
+        var mixerFx = WwiseBankFactory.CreateItem(HircType.FxShareSet, 601);
+        ((FxShareSet)mixerFx.Item).Plugin.PluginId = 0x006A0003;
+        bank.HIRC.Items.AddRange([mixer, sndA, sndB, sharedAtt, mixerFx]);
+
+        WwiseBankOperations.SetDirectParent(bank, 201, 100);
+        WwiseBankOperations.SetDirectParent(bank, 202, 100);
+
+        // Attach FX & Attenuation to Actor-Mixer, AND attach shared Attenuation directly to sndB as well
+        ((ActorMixer)mixer.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 601, IsShareSet = true });
+        ((ActorMixer)mixer.Item).NodeBaseParameters.InitialParams62.AddParameter(ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID, ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(600));
+        ((Sound)sndB.Item).NodeBaseParameters.InitialParams62.AddParameter(ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID, ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(600));
+
+        var (evA, actA) = WwiseBankOperations.CreateEventForTarget(bank, 201, ActionTypeValue.Play, "Play_A");
+        var (evB, _) = WwiseBankOperations.CreateEventForTarget(bank, 202, ActionTypeValue.Play, "Play_B");
+
+        var index = WwiseBankGraphIndex.Build(bank);
+        var scopeA = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, new WwiseNameResolver(),
+            new WwiseHircKey(201, WwiseHircNamespace.AudioNode), null);
+
+        // Must include sndA, its trigger Event/Action, its parent Actor-Mixer, and the Actor-Mixer's FX & Attenuation
+        Assert.IsTrue(scopeA.HircIds.Contains(201u));
+        Assert.IsTrue(scopeA.HircIds.Contains(evA.Item.Id));
+        Assert.IsTrue(scopeA.HircIds.Contains(actA.Item.Id));
+        Assert.IsTrue(scopeA.HircIds.Contains(100u));
+        Assert.IsTrue(scopeA.HircIds.Contains(600u), "Ancestor Actor-Mixer Attenuation must be included in scope.");
+        Assert.IsTrue(scopeA.HircIds.Contains(601u), "Ancestor Actor-Mixer Effect FX must be included in scope.");
+
+        // Must NOT back-expand through shared Attenuation 600 into unrelated sndB or evB
+        Assert.IsFalse(scopeA.HircIds.Contains(202u), "Unrelated sound sharing Attenuation must not leak into scope.");
+        Assert.IsFalse(scopeA.HircIds.Contains(evB.Item.Id));
+    }
+
+    [TestMethod]
+    public void ReconcileGraph_DynamicVariablePinsAppearAndDisappearInPlaceWithoutReplacingNode()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("DynamicPinsTest");
+        var snd = WwiseBankFactory.CreateSound(300, 500, StreamType.StreamTypeInner.Streaming, 0);
+        var stateObj = WwiseBankFactory.CreateState(700);
+        bank.HIRC.Items.AddRange([snd, stateObj]);
+
+        var liveNodes = new System.Collections.Generic.List<WwiseGraphNode>();
+        var liveConns = new System.Collections.Generic.List<WwiseGraphConnection>();
+        var resolver = new WwiseNameResolver();
+        var routing = WwiseBusRouting.FromBank(bank);
+
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, false, null, []);
+        var sndNode = liveNodes.Single(n => n.Id == 300);
+        Assert.IsNull(sndNode.FindPin(WwisePinKind.StateOut), "Sound without states should not clutter outputs with StateOut.");
+        Assert.AreEqual(0, liveConns.Count);
+
+        // Add a State reference to Sound and reconcile in-place
+        ((Sound)snd.Item).NodeBaseParameters.StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = 10,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup
+            {
+                States = [new ME3Tweaks.Wwiser.Model.State.State { Id = 20, StateInstanceId = 700 }]
+            }
+        });
+        var changedPins = new System.Collections.Generic.List<WwiseGraphNode>();
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, false, null, [],
+            nodesWithChangedPins: changedPins);
+        Assert.AreSame(sndNode, liveNodes.Single(n => n.Id == 300), "Node instance must be updated in-place.");
+        Assert.IsNotNull(sndNode.FindPin(WwisePinKind.StateOut), "Dynamic StateOut pin must appear once Sound references a State.");
+        CollectionAssert.Contains(changedPins, sndNode, "ReconcileGraph must report nodes whose dynamic pins changed so Nodify anchors refresh.");
+        Assert.IsTrue(liveConns.Any(c => c.Kind == WwiseConnectionKind.StateLink && c.From.Owner == sndNode && c.To.Owner.Id == 700));
+
+        // Remove State reference and reconcile again
+        ((Sound)snd.Item).NodeBaseParameters.StateChunk.GroupChunks.Clear();
+        changedPins.Clear();
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, false, null, [],
+            nodesWithChangedPins: changedPins);
+        Assert.AreSame(sndNode, liveNodes.Single(n => n.Id == 300));
+        Assert.IsNull(sndNode.FindPin(WwisePinKind.StateOut), "Dynamic StateOut pin should be removed once unused.");
+        CollectionAssert.Contains(changedPins, sndNode);
+        Assert.AreEqual(0, liveConns.Count);
+    }
+
+    private static readonly Lazy<System.Windows.Threading.Dispatcher> SharedStaDispatcher = new(() =>
+    {
+        var ready = new System.Threading.ManualResetEventSlim(false);
+        System.Windows.Threading.Dispatcher disp = null;
+        var t = new System.Threading.Thread(() =>
+        {
+            disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            if (System.Windows.Application.Current == null)
+                _ = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            ready.Set();
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        t.SetApartmentState(System.Threading.ApartmentState.STA);
+        t.IsBackground = true;
+        t.Start();
+        ready.Wait();
+        return disp;
+    });
+
+    private static void RunOnSharedStaThread(System.Action action)
+    {
+        Exception caught = null;
+        SharedStaDispatcher.Value.Invoke(() =>
+        {
+            try { action(); }
+            catch (Exception ex) { caught = ex; }
+        });
+        if (caught != null)
+            Assert.Fail($"STA test threw: {caught}");
+    }
+
+    [TestMethod]
+    public void WwiseEditorWindow_XamlResourcesAndTemplates_InstantiateCleanly()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            var win = new WwiseEditorWindow();
+
+            Assert.IsInstanceOfType(win.Resources["WwiseFlowPinThumb"], typeof(System.Windows.Controls.ControlTemplate));
+            Assert.IsInstanceOfType(win.Resources["WwiseHierarchyPinThumb"], typeof(System.Windows.Controls.ControlTemplate));
+            Assert.IsInstanceOfType(win.Resources["WwiseVariablePinThumb"], typeof(System.Windows.Controls.ControlTemplate));
+
+            // All 4 pin styles must override Nodify's default #2D2D30 background to Transparent
+            foreach (string styleKey in new[] { "WwiseNodeInputStyle", "WwiseNodeOutputStyle", "WwiseTopVariableInputStyle", "WwiseBottomVariableOutputStyle" })
+            {
+                var st = win.Resources[styleKey] as System.Windows.Style;
+                Assert.IsNotNull(st, $"Missing style {styleKey}");
+                var bgSetter = st.Setters.OfType<System.Windows.Setter>().FirstOrDefault(s => s.Property == System.Windows.Controls.Control.BackgroundProperty);
+                Assert.IsNotNull(bgSetter, $"{styleKey} must explicitly set Background.");
+                Assert.AreEqual(System.Windows.Media.Brushes.Transparent, bgSetter.Value, $"{styleKey} must have Transparent background.");
+            }
+
+            // Force-load both Standard and Variable node card templates + connection & pending-connection templates
+            var stdTemplate = win.Resources["WwiseStandardNodeTemplate"] as System.Windows.DataTemplate;
+            var varTemplate = win.Resources["WwiseVariableNodeTemplate"] as System.Windows.DataTemplate;
+            var nodeTemplate = win.Resources[new System.Windows.DataTemplateKey(typeof(WwiseGraphNode))] as System.Windows.DataTemplate;
+            Assert.IsNotNull(stdTemplate);
+            Assert.IsNotNull(varTemplate);
+            Assert.IsNotNull(nodeTemplate);
+            Assert.IsNotNull(stdTemplate.LoadContent());
+            Assert.IsNotNull(varTemplate.LoadContent());
+            Assert.IsNotNull(nodeTemplate.LoadContent());
+
+            var editor = win.FindName("GraphCanvas") as Nodify.NodifyEditor;
+            Assert.IsNotNull(editor);
+            Assert.IsNotNull(editor.PendingConnectionTemplate?.LoadContent());
+
+            // Instantiate live Nodify.Connection instances for Flow and Variable edges to verify Fill == Stroke and vertical offsets
+            var bank = WwiseBankFactory.CreateEmptyBank("LiveConnTest");
+            var mixer = WwiseBankFactory.CreateActorMixer(100);
+            var fx = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+            ((FxShareSet)fx.Item).Plugin.PluginId = 0x006A0003;
+            ((ActorMixer)mixer.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
+            var (ev, _) = WwiseBankOperations.CreateEventForTarget(bank, 100, ActionTypeValue.Stop, "Stop_Mixer");
+            bank.HIRC.Items.AddRange([mixer, fx]);
+            var (_, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+
+            Nodify.Connection InstantiateConnection(WwiseGraphConnection model)
+            {
+                var cp = new System.Windows.Controls.ContentPresenter
+                {
+                    Content = model,
+                    ContentTemplate = editor.ConnectionTemplate
+                };
+                cp.ApplyTemplate();
+                cp.Measure(new System.Windows.Size(400, 400));
+                cp.Arrange(new System.Windows.Rect(0, 0, 400, 400));
+                var connEl = System.Windows.Media.VisualTreeHelper.GetChild(cp, 0) as Nodify.Connection;
+                Assert.IsNotNull(connEl);
+                return connEl;
+            }
+
+            var flowConnModel = conns.First(c => c.Category == WwiseLinkCategory.Flow);
+            var flowConnEl = InstantiateConnection(flowConnModel);
+            Assert.AreSame(flowConnModel.Stroke, flowConnEl.Stroke, $"Expected Stroke={flowConnModel.Stroke}, got {flowConnEl.Stroke}");
+            Assert.AreSame(flowConnModel.Stroke, flowConnEl.Fill, $"Flow arrowhead Fill must match Stroke={flowConnModel.Stroke}, got {flowConnEl.Fill}");
+
+            var varConnModel = conns.First(c => c.Category == WwiseLinkCategory.Variable);
+            var varConnEl = InstantiateConnection(varConnModel);
+            Assert.AreSame(varConnModel.Stroke, varConnEl.Fill, $"Variable end-cap Fill must match Stroke={varConnModel.Stroke}, got {varConnEl.Fill}");
+            Assert.AreEqual(System.Windows.Controls.Orientation.Vertical, varConnEl.SourceOrientation);
+            Assert.AreEqual(System.Windows.Controls.Orientation.Vertical, varConnEl.TargetOrientation);
+            Assert.AreEqual(new System.Windows.Size(6, 0), varConnEl.SourceOffset);
+            Assert.AreEqual(new System.Windows.Size(6, 0), varConnEl.TargetOffset);
+            Assert.AreEqual(6.0, varConnEl.Spacing, 0.01);
+        });
+    }
+
+    [TestMethod]
+    public void GraphReviewRegressions_SharedVarChildDocking_MultiRowSatellites_AndDiamondVarOnly()
+    {
+        // 1. Shared FX (used by 2 ActorMixers) with its own private child State -> State must dock directly below Shared FX (not X=0 on same row!)
+        var bank = WwiseBankFactory.CreateEmptyBank("SharedChildDockTest");
+        var root = WwiseBankFactory.CreateActorMixer(100);
+        var mA = WwiseBankFactory.CreateActorMixer(101);
+        var mB = WwiseBankFactory.CreateActorMixer(102);
+        var sharedFx = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+        ((FxShareSet)sharedFx.Item).Plugin.PluginId = 0x006A0003;
+        var privateState = WwiseBankFactory.CreateState(601);
+        bank.HIRC.Items.AddRange([root, mA, mB, sharedFx, privateState]);
+        WwiseBankOperations.SetDirectParent(bank, 101, 100);
+        WwiseBankOperations.SetDirectParent(bank, 102, 100);
+
+        ((ActorMixer)mA.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
+        ((ActorMixer)mB.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
+        ((FxShareSet)sharedFx.Item).StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = 1,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup
+            {
+                States = [new ME3Tweaks.Wwiser.Model.State.State { Id = 2, StateInstanceId = 601 }]
+            }
+        });
+
+        // Also add 5 private variables onto mA (tests multi-row > MaxVarsPerRow=3 wrapping without overlap)
+        var extraStates = new System.Collections.Generic.List<ME3Tweaks.Wwiser.Model.State.State>();
+        for (uint sId = 701; sId <= 705; sId++)
+        {
+            bank.HIRC.Items.Add(WwiseBankFactory.CreateState(sId));
+            extraStates.Add(new ME3Tweaks.Wwiser.Model.State.State { Id = sId, StateInstanceId = sId });
+        }
+        ((ActorMixer)mA.Item).NodeBaseParameters.StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = 99,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup { States = extraStates }
+        });
+
+        var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+        var byId = nodes.ToDictionary(n => n.Id);
+
+        double sharedFxBottom = byId[600].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[600]).Height;
+        Assert.IsTrue(byId[601].Location.Y > sharedFxBottom, "Private State under a Shared FX must dock vertically below Shared FX.");
+        double fxCenterX = byId[600].Location.X + WwiseGraphLayout.EstimateNodeSize(byId[600]).Width * 0.5;
+        double stCenterX = byId[601].Location.X + WwiseGraphLayout.EstimateNodeSize(byId[601]).Width * 0.5;
+        Assert.AreEqual(fxCenterX, stCenterX, 2.0, "Private State must be centered directly underneath its Shared FX parent.");
+
+        // Zero pairwise overlaps across all nodes including 5-item multi-row satellite cluster
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var rA = new System.Windows.Rect(nodes[i].Location, WwiseGraphLayout.EstimateNodeSize(nodes[i]));
+            for (int j = i + 1; j < nodes.Count; j++)
+            {
+                var rB = new System.Windows.Rect(nodes[j].Location, WwiseGraphLayout.EstimateNodeSize(nodes[j]));
+                Assert.IsFalse(rA.IntersectsWith(rB), $"Overlap between {nodes[i].Title} ({rA}) and {nodes[j].Title} ({rB})");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void GraphReviewRegressions_TwoHopScope_AuxBusParity_DynamicPinsAndBusPlacement()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("ScopeParityTest");
+        var snd = WwiseBankFactory.CreateSound(300, 500, StreamType.StreamTypeInner.Streaming, 0);
+        var fx = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+        ((FxShareSet)fx.Item).Plugin.PluginId = 0x006A0003;
+        var fxState = WwiseBankFactory.CreateState(601);
+        var auxBus = WwiseBankFactory.CreateItem(HircType.AuxiliaryBus, 800);
+        var busWithZeroAtt = WwiseBankFactory.CreateBus(801, 0);
+        ((Bus)busWithZeroAtt.Item).PropBundle.AddParameter(
+            ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(0));
+        bank.HIRC.Items.AddRange([snd, fx, fxState, auxBus, busWithZeroAtt]);
+
+        // Sound -> FX -> State (2-hop variable chain) + Sound -> AuxBus (AuxParams)
+        var nbp = ((Sound)snd.Item).NodeBaseParameters;
+        nbp.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
+        nbp.AuxParams.HasAux = true;
+        nbp.AuxParams.AuxId = [800, 0, 0, 0];
+        ((FxShareSet)fx.Item).StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = 5,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup
+            {
+                States = [new ME3Tweaks.Wwiser.Model.State.State { Id = 6, StateInstanceId = 601 }]
+            }
+        });
+
+        var index = WwiseBankGraphIndex.Build(bank);
+        var names = new WwiseNameResolver();
+        var routing = WwiseBusRouting.FromBank(bank);
+
+        // 1. 2-hop Variable scoping must include fxState (601) when focusing Sound (300)
+        var scopeNoBus = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names,
+            new WwiseHircKey(300, WwiseHircNamespace.AudioNode), null, includeBusTargets: false);
+        Assert.IsTrue(scopeNoBus.HircIds.Contains(600u), "1st-hop Effect FX must be in scope.");
+        Assert.IsTrue(scopeNoBus.HircIds.Contains(601u), "2nd-hop FX State must be in scope.");
+        Assert.IsFalse(scopeNoBus.HircIds.Contains(800u), "AuxBus must stay out of scope when includeBusTargets == false.");
+
+        // 2. Full Bank BuildGraph with showBusEdges == false must match Selected Flow (no AuxBusRoute wire from Sound)
+        var (fullNodesNoBus, fullConnsNoBus) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, null, names, routing, showBusEdges: false, showPackageExports: false, savedLocations: null, issues: []);
+        Assert.IsFalse(fullConnsNoBus.Any(c => c.Kind == WwiseConnectionKind.AuxBusRoute && c.From.Owner.Id == 300));
+        // Zero-valued AttenuationID on busWithZeroAtt (801) must NOT create an empty Atten pin
+        Assert.IsNull(fullNodesNoBus.Single(n => n.Id == 801).FindPin(WwisePinKind.AttenuationOut));
+
+        // 3. With showBusEdges == true, AuxBus IS included in both scope and graph, and ReconcileGraph places newly revealed Bus vertically BELOW Sound
+        var liveNodes = new System.Collections.Generic.List<WwiseGraphNode>();
+        var liveConns = new System.Collections.Generic.List<WwiseGraphConnection>();
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, names, routing,
+            showBusEdges: false, showPackageExports: false, savedLocations: null, issues: [],
+            allowedHircKeys: scopeNoBus.HircKeys);
+        var sndLive = liveNodes.Single(n => n.Id == 300);
+        double sndBottom = sndLive.Location.Y + WwiseGraphLayout.EstimateNodeSize(sndLive).Height;
+
+        var scopeWithBus = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names,
+            new WwiseHircKey(300, WwiseHircNamespace.AudioNode), null, includeBusTargets: true);
+        Assert.IsTrue(scopeWithBus.HircIds.Contains(800u));
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, names, routing,
+            showBusEdges: true, showPackageExports: false, savedLocations: null, issues: [],
+            allowedHircKeys: scopeWithBus.HircKeys);
+        var auxLive = liveNodes.Single(n => n.Id == 800);
+        Assert.IsTrue(auxLive.Location.Y > sndBottom, "Newly revealed AuxBus must be placed vertically below Sound.");
+        Assert.IsTrue(liveConns.Any(c => c.Kind == WwiseConnectionKind.AuxBusRoute && c.From.Owner.Id == 300 && c.To.Owner.Id == 800));
+    }
+
+    [TestMethod]
+    public void GraphReviewRegressions_ConnectAndDisconnectHelpers_EnforceSlotsShareSetAndBusInvariants()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("WiringInvariantsTest");
+        var snd = WwiseBankFactory.CreateSound(300, 500, StreamType.StreamTypeInner.Streaming, 0);
+        var masterBus = WwiseBankFactory.CreateBus(400, 0);
+        ((Bus)masterBus.Item).IdDeviceShareset = 900;
+        var childBus = WwiseBankFactory.CreateBus(401, 400);
+        var fxShare = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+        var fxCustomSameId = WwiseBankFactory.CreateItem(HircType.FxCustom, 600);
+        var att = WwiseBankFactory.CreateAttenuation(601);
+        bank.HIRC.Items.AddRange([snd, masterBus, childBus, fxShare, fxCustomSameId, att]);
+
+        var sndKey = new WwiseHircKey(300, WwiseHircNamespace.AudioNode);
+        var busKey = new WwiseHircKey(400, WwiseHircNamespace.Bus);
+
+        // 1. Bus cycle detection rejects parenting Master (400) under its child (401)
+        Assert.IsTrue(WwiseEditorWindow.WouldCreateBusCycle(bank, 400, 401));
+        Assert.IsFalse(WwiseEditorWindow.WouldCreateBusCycle(bank, 401, 400));
+
+        // 2. EffectFx attach respects 4-slot limit and preserves IsShareSet distinction on remove
+        WwiseEditorWindow.ApplyEffectFxConnection(bank, sndKey, 600, isShareSet: true);
+        WwiseEditorWindow.ApplyEffectFxConnection(bank, sndKey, 600, isShareSet: false);
+        WwiseEditorWindow.ApplyEffectFxConnection(bank, sndKey, 602, isShareSet: true);
+        WwiseEditorWindow.ApplyEffectFxConnection(bank, sndKey, 603, isShareSet: true);
+        WwiseEditorWindow.ApplyEffectFxConnection(bank, sndKey, 604, isShareSet: true); // 5th slot must be ignored
+        Assert.AreEqual(4, ((Sound)snd.Item).NodeBaseParameters.FxParams.FxChunks.Count);
+
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+        var shareConn = conns.Single(c => c.Kind == WwiseConnectionKind.EffectFx && c.To.Owner.HircType == HircType.FxShareSet);
+        WwiseEditorWindow.RemoveConnectionFromBank(bank, shareConn);
+        var remaining = ((Sound)snd.Item).NodeBaseParameters.FxParams.FxChunks;
+        Assert.IsFalse(remaining.Any(f => f.Id == 600 && f.IsShareSet), "FxShareSet 600 must be removed.");
+        Assert.IsTrue(remaining.Any(f => f.Id == 600 && !f.IsShareSet), "Same-ID FxCustom 600 must remain intact.");
+
+        // 3. Attenuation attach works on both IHasNode and Bus.PropBundle
+        WwiseEditorWindow.ApplyAttenuationConnection(bank, sndKey, 601);
+        WwiseEditorWindow.ApplyAttenuationConnection(bank, busKey, 601);
+        Assert.IsTrue(((Sound)snd.Item).NodeBaseParameters.InitialParams62.ParameterValues.Any(v => v.RawUInt == 601));
+        Assert.IsTrue(((Bus)masterBus.Item).PropBundle.ParameterValues.Any(v => v.RawUInt == 601));
+
+        // 4. AuxBus attach clears stale unserialized slots on fresh enable and enforces 4-slot cap
+        var aux = ((Sound)snd.Item).NodeBaseParameters.AuxParams;
+        aux.HasAux = false;
+        aux.AuxId = [999, 998, 997, 996];
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 401);
+        Assert.IsTrue(aux.HasAux);
+        CollectionAssert.AreEqual(new uint[] { 401, 0, 0, 0 }, aux.AuxId);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 402);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 403);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 404);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 405); // 5th slot ignored
+        CollectionAssert.AreEqual(new uint[] { 401, 402, 403, 404 }, aux.AuxId);
+    }
+
+    [TestMethod]
+    public void VerticalVariableLayout_DocksChainedAndSharedVariablesBelowOwnersWithZeroOverlap()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("VerticalVarChainTest");
+        var rootMixer = WwiseBankFactory.CreateActorMixer(100);
+        var mixerA = WwiseBankFactory.CreateActorMixer(101);
+        var mixerB = WwiseBankFactory.CreateActorMixer(102);
+        var sndA = WwiseBankFactory.CreateSound(201, 501, StreamType.StreamTypeInner.Streaming, 0);
+        var sndB = WwiseBankFactory.CreateSound(202, 502, StreamType.StreamTypeInner.Streaming, 0);
+        var fxA = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+        ((FxShareSet)fxA.Item).Plugin.PluginId = 0x006A0003;
+        var fxState = WwiseBankFactory.CreateState(601);
+        var sharedAtt = WwiseBankFactory.CreateAttenuation(602);
+        bank.HIRC.Items.AddRange([rootMixer, mixerA, mixerB, sndA, sndB, fxA, fxState, sharedAtt]);
+
+        WwiseBankOperations.SetDirectParent(bank, 101, 100);
+        WwiseBankOperations.SetDirectParent(bank, 102, 100);
+        WwiseBankOperations.SetDirectParent(bank, 201, 101);
+        WwiseBankOperations.SetDirectParent(bank, 202, 102);
+
+        // 2-hop private vertical chain: mixerA -> fxA -> fxState
+        ((ActorMixer)mixerA.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
+        ((FxShareSet)fxA.Item).StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
+        {
+            Id = 10,
+            StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup
+            {
+                States = [new ME3Tweaks.Wwiser.Model.State.State { Id = 20, StateInstanceId = 601 }]
+            }
+        });
+
+        // Shared variable: both mixerA and mixerB reference sharedAtt
+        ((ActorMixer)mixerA.Item).NodeBaseParameters.InitialParams62.AddParameter(
+            ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(602));
+        ((ActorMixer)mixerB.Item).NodeBaseParameters.InitialParams62.AddParameter(
+            ME3Tweaks.Wwiser.Model.ParameterNode.PropId.AttenuationID,
+            ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(602));
+
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(),
+            WwiseBusRouting.FromBank(bank), false, false, null, []);
+        var byId = nodes.ToDictionary(n => n.Id);
+
+        // 2-hop chain cascades straight down: mixerA -> fxA -> fxState
+        double mixerABottom = byId[101].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[101]).Height;
+        double fxABottom = byId[600].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[600]).Height;
+        Assert.IsTrue(byId[600].Location.Y > mixerABottom, "fxA must sit below mixerA.");
+        Assert.IsTrue(byId[601].Location.Y > fxABottom, "fxState must sit below fxA.");
+
+        // Shared Attenuation sits below both mixerA and mixerB
+        double mixerBBottom = byId[102].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[102]).Height;
+        Assert.IsTrue(byId[602].Location.Y > Math.Max(mixerABottom, mixerBBottom),
+            "Shared Attenuation must sit below both referencing Actor-Mixers.");
+
+        // Zero pairwise overlaps across all 8 nodes
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var rA = new System.Windows.Rect(nodes[i].Location, WwiseGraphLayout.EstimateNodeSize(nodes[i]));
+            for (int j = i + 1; j < nodes.Count; j++)
+            {
+                var rB = new System.Windows.Rect(nodes[j].Location, WwiseGraphLayout.EstimateNodeSize(nodes[j]));
+                Assert.IsFalse(rA.IntersectsWith(rB), $"Overlap between {nodes[i].Title} ({rA}) and {nodes[j].Title} ({rB})");
+            }
+        }
     }
 
     private static System.Collections.Generic.IEnumerable<T> FindDescendants<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
