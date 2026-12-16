@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using FontAwesome5;
 using LegendaryExplorer.MainWindow;
 using LegendaryExplorer.Tools.WwiseEditor;
 using LegendaryExplorerCore;
@@ -15,6 +16,8 @@ using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.Plugins;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using NAudio.Wave;
+using NSubstitute;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 using MessageBoxResult = System.Windows.MessageBoxResult;
 using Sound = ME3Tweaks.Wwiser.Model.Hierarchy.Sound;
@@ -1542,6 +1545,145 @@ public class WwiseBankEditorTests
         });
         if (caught != null)
             Assert.Fail($"STA test threw: {caught}");
+    }
+
+    private static MemoryStream SilentWave()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new WaveFileWriter(buffer, new WaveFormat(8000, 16, 1)))
+            writer.Write(new byte[16000], 0, 16000);
+        return new MemoryStream(buffer.ToArray());
+    }
+
+    [TestMethod]
+    public async Task WwiseEditorWindow_LateStopCannotResetOrLoopAnotherPreview()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var first = Substitute.For<IWavePlayer>();
+            var second = Substitute.For<IWavePlayer>();
+            var loop = Substitute.For<IWavePlayer>();
+            var outputs = new System.Collections.Generic.Queue<IWavePlayer>([first, second, loop]);
+            var window = new WwiseEditorWindow { CreateAudioOutput = outputs.Dequeue, LoopAudio = true };
+            try
+            {
+                var firstStream = SilentWave();
+                var secondStream = SilentWave();
+                await window.PlayAudioAsync(1, "First", () => firstStream);
+                await window.PlayAudioAsync(2, "Second", () => secondStream);
+                first.Received().Stop();
+                window.AudioPosition = 0.5;
+                first.PlaybackStopped += Raise.EventWith(first, new StoppedEventArgs());
+
+                Assert.IsFalse(firstStream.CanRead);
+                Assert.IsTrue(secondStream.CanRead);
+                Assert.AreEqual(1, outputs.Count);
+                Assert.AreEqual("Second", window.NowPlayingText);
+                Assert.AreEqual(0.5, window.AudioPosition);
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Pause, window.PlayPauseIcon);
+                window.AudioPlayPauseButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                second.Received().Pause();
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Play, window.PlayPauseIcon);
+                window.AudioPlayPauseButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                second.Received(2).Play();
+
+                second.PlaybackStopped += Raise.EventWith(second, new StoppedEventArgs());
+                loop.Received().Play();
+                Assert.AreEqual(0, window.AudioPosition);
+                window.AudioStopButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                loop.Received().Stop();
+                loop.PlaybackStopped += Raise.EventWith(loop, new StoppedEventArgs());
+                Assert.IsFalse(secondStream.CanRead);
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Play, window.PlayPauseIcon);
+                Assert.AreEqual("Second", window.NowPlayingText);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task WwiseEditorWindow_OnlyLatestDecodeCanStartPlayback()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var output = Substitute.For<IWavePlayer>();
+            var window = new WwiseEditorWindow { CreateAudioOutput = () => output };
+            try
+            {
+                using var releaseFirst = new System.Threading.ManualResetEventSlim();
+                var obsolete = SilentWave();
+                var first = window.PlayAudioAsync(1, "First", () =>
+                {
+                    releaseFirst.Wait(TimeSpan.FromSeconds(5));
+                    return obsolete;
+                });
+                bool decodedSecond = false;
+                var skipped = window.PlayAudioAsync(2, "Second", () =>
+                {
+                    decodedSecond = true;
+                    return SilentWave();
+                });
+                var latest = window.PlayAudioAsync(3, "Third", SilentWave);
+                releaseFirst.Set();
+                await Task.WhenAll(first, skipped, latest);
+
+                Assert.IsFalse(obsolete.CanRead);
+                Assert.IsFalse(decodedSecond);
+                Assert.AreEqual("Third", window.NowPlayingText);
+                output.Received(1).Play();
+                output.PlaybackStopped += Raise.EventWith(output, new StoppedEventArgs());
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Play, window.PlayPauseIcon);
+
+                using var releasePending = new System.Threading.ManualResetEventSlim();
+                var pending = SilentWave();
+                var play = window.PlayAudioAsync(4, "Fourth", () =>
+                {
+                    releasePending.Wait(TimeSpan.FromSeconds(5));
+                    return pending;
+                });
+                window.AudioStopButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                releasePending.Set();
+                await play;
+                Assert.IsFalse(pending.CanRead);
+                output.Received(1).Play();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task WwiseEditorWindow_OutputErrorDoesNotLoopAndNextSoundCanPlay()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var failed = Substitute.For<IWavePlayer>();
+            var next = Substitute.For<IWavePlayer>();
+            var outputs = new System.Collections.Generic.Queue<IWavePlayer>([failed, next]);
+            var window = new WwiseEditorWindow { CreateAudioOutput = outputs.Dequeue, LoopAudio = true };
+            try
+            {
+                await window.PlayAudioAsync(1, "First", SilentWave);
+                failed.PlaybackStopped += Raise.EventWith(failed, new StoppedEventArgs(new IOException("Device lost")));
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Play, window.PlayPauseIcon);
+                StringAssert.Contains(window.StatusText, "Device lost");
+                next.DidNotReceive().Play();
+
+                await window.PlayAudioAsync(2, "Second", SilentWave);
+                next.Received().Play();
+                Assert.AreEqual(EFontAwesomeIcon.Solid_Pause, window.PlayPauseIcon);
+            }
+            finally
+            {
+                window.Close();
+                next.PlaybackStopped += Raise.EventWith(next, new StoppedEventArgs());
+            }
+        }).Task.Unwrap();
     }
 
     [TestMethod]

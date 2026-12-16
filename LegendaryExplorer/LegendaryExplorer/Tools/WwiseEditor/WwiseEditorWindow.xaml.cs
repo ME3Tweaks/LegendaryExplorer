@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -35,6 +36,7 @@ using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.ParameterNode;
 using ME3Tweaks.Wwiser.Model.State;
 using Microsoft.Win32;
+using NAudio.Wave;
 using Nodify;
 using Nodify.Interactivity;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
@@ -130,12 +132,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     // Inline Audio Player state
     private readonly DispatcherTimer audioTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private SoundpanelAudioPlayer audioPlayer;
-    private Stream currentAudioStream;
-    private bool isDraggingSeek;
-    private bool isPlaying;
+    internal Func<IWavePlayer> CreateAudioOutput { get; init; } = () => new WaveOutEvent();
+    private readonly SemaphoreSlim audioDecodeLock = new(1);
+    private int audioGeneration;
     private bool isPaused;
     private uint? currentAudioSourceId;
-    private string currentAudioLabel;
 
     public WwiseEditorWindow() : this(new WwiseBankEditorState()) { }
 
@@ -3774,26 +3775,52 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     public void PlayMediaSource(uint sourceId, string label)
     {
         if (sourceId == 0) return;
-        byte[] rawMedia = ResolvePlayableMedia(sourceId, out string resolvedLabel);
-        if (rawMedia == null)
-        {
-            StatusText = $"Audio source 0x{sourceId:X8} could not be located in this bank or package.";
-            return;
-        }
-
         try
         {
-            StopAudioPlayback();
-            currentAudioStream = WwiseAudio.DecodeWave(rawMedia);
-            currentAudioSourceId = sourceId;
-            currentAudioLabel = string.IsNullOrEmpty(label) ? resolvedLabel : label;
-            NowPlayingText = currentAudioLabel;
-            StartAudioStream();
+            byte[] rawMedia = ResolvePlayableMedia(sourceId, out string resolvedLabel);
+            if (rawMedia == null)
+            {
+                StatusText = $"Audio source 0x{sourceId:X8} could not be located in this bank or package.";
+                return;
+            }
+            _ = PlayAudioAsync(sourceId, string.IsNullOrEmpty(label) ? resolvedLabel : label,
+                () => WwiseAudio.DecodeWave(rawMedia));
         }
         catch (Exception ex)
         {
+            StatusText = $"Playback error: {ex.Message}";
+        }
+    }
+
+    internal async Task PlayAudioAsync(uint sourceId, string label, Func<Stream> decode)
+    {
+        StopAudioPlayback();
+        int generation = audioGeneration;
+        currentAudioSourceId = sourceId;
+        NowPlayingText = label;
+
+        // Decode one preview at a time. Skip superseded selections before launching another decoder.
+        await audioDecodeLock.WaitAsync();
+        try
+        {
+            if (generation != audioGeneration) return;
+            var stream = await Task.Run(decode);
+            if (generation != audioGeneration)
+            {
+                stream.Dispose();
+                return;
+            }
+            StartAudioStream(stream);
+        }
+        catch (Exception ex)
+        {
+            if (generation != audioGeneration) return;
             StopAudioPlayback();
             StatusText = $"Playback error: {ex.Message}";
+        }
+        finally
+        {
+            audioDecodeLock.Release();
         }
     }
 
@@ -3820,68 +3847,83 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         return null;
     }
 
-    private void StartAudioStream()
+    private void StartAudioStream(Stream stream)
     {
-        if (currentAudioStream == null) return;
-        currentAudioStream.Position = 0;
-        audioPlayer = new SoundpanelAudioPlayer(currentAudioStream, AudioVolume)
+        SoundpanelAudioPlayer player = null;
+        try
         {
-            PlaybackStopType = SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedReachingEndOfFile
-        };
-        audioPlayer.PlaybackStopped += AudioPlayer_PlaybackStopped;
-        audioPlayer.PlaybackPaused += () => Dispatcher.BeginInvoke(new System.Action(() =>
-        {
-            isPlaying = false;
-            isPaused = true;
-            PlayPauseIcon = EFontAwesomeIcon.Solid_Play;
-        }));
-        audioPlayer.PlaybackResumed += () => Dispatcher.BeginInvoke(new System.Action(() =>
-        {
-            isPlaying = true;
-            isPaused = false;
-            PlayPauseIcon = EFontAwesomeIcon.Solid_Pause;
-        }));
-
-        AudioDuration = audioPlayer.GetLengthInSeconds();
-        AudioPosition = 0;
-        audioPlayer.Play(NAudio.Wave.PlaybackState.Stopped, AudioVolume);
-        audioTimer.Start();
-    }
-
-    private void AudioPlayer_PlaybackStopped()
-    {
-        Dispatcher.BeginInvoke(new System.Action(() =>
-        {
-            bool reachedEnd = audioPlayer?.PlaybackStopType == SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedReachingEndOfFile;
-            audioTimer.Stop();
-            isPlaying = false;
-            isPaused = false;
-            PlayPauseIcon = EFontAwesomeIcon.Solid_Play;
-            AudioPosition = 0;
-            audioPlayer = null;
-
-            if (reachedEnd && LoopAudio && currentAudioStream != null)
+            stream.Position = 0;
+            player = new SoundpanelAudioPlayer(stream, CreateAudioOutput());
+            player.PlaybackStopped += () =>
             {
-                StartAudioStream();
-            }
-        }));
+                if (Dispatcher.CheckAccess()) AudioPlayerStopped(player, stream);
+                else Dispatcher.BeginInvoke(() => AudioPlayerStopped(player, stream));
+            };
+            audioPlayer = player;
+            AudioDuration = player.GetLengthInSeconds();
+            player.Play(PlaybackState.Stopped, AudioVolume);
+            PlayPauseIcon = EFontAwesomeIcon.Solid_Pause;
+            audioTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            audioPlayer = null;
+            player?.Dispose();
+            stream.Dispose();
+            StopAudioPlayback();
+            StatusText = $"Playback error: {ex.Message}";
+        }
     }
 
-    private void StopAudioPlayback()
+    private void AudioPlayerStopped(SoundpanelAudioPlayer player, Stream stream)
+    {
+        // Stop is asynchronous. An old player's completion must never reset or loop its replacement.
+        if (player != audioPlayer)
+        {
+            stream.Dispose();
+            return;
+        }
+
+        audioPlayer = null;
+        ResetAudioControls();
+        if (player.PlaybackError != null)
+            StatusText = $"Playback error: {player.PlaybackError.Message}";
+        else if (LoopAudio)
+        {
+            StartAudioStream(stream);
+            return;
+        }
+        stream.Dispose();
+    }
+
+    private void StopAudioPlayback(bool clearSource = true)
+    {
+        ++audioGeneration;
+        var player = audioPlayer;
+        audioPlayer = null;
+        ResetAudioControls();
+        if (clearSource)
+        {
+            currentAudioSourceId = null;
+            NowPlayingText = "No audio loaded";
+            AudioDuration = 0;
+        }
+        try
+        {
+            player?.Stop();
+        }
+        catch (Exception ex)
+        {
+            player.Dispose();
+            StatusText = $"Playback error: {ex.Message}";
+        }
+    }
+
+    private void ResetAudioControls()
     {
         audioTimer.Stop();
-        if (audioPlayer != null)
-        {
-            audioPlayer.PlaybackStopType = SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedByUser;
-            audioPlayer.Stop();
-            audioPlayer = null;
-        }
-        currentAudioStream?.Dispose();
-        currentAudioStream = null;
-        isPlaying = false;
         isPaused = false;
         AudioPosition = 0;
-        AudioDuration = 0;
         PlayPauseIcon = EFontAwesomeIcon.Solid_Play;
     }
 
@@ -3890,43 +3932,44 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (audioPlayer == null)
         {
             if (currentAudioSourceId.HasValue)
-                PlayMediaSource(currentAudioSourceId.Value, currentAudioLabel);
+                PlayMediaSource(currentAudioSourceId.Value, NowPlayingText);
             else
                 PlaySelectedHirc_Click(sender, e);
             return;
         }
 
-        if (isPlaying)
-            audioPlayer.Pause();
-        else if (isPaused)
-            audioPlayer.Play(NAudio.Wave.PlaybackState.Paused, AudioVolume);
-    }
-
-    private void AudioStop_Click(object sender, RoutedEventArgs e)
-    {
-        if (audioPlayer != null)
+        try
         {
-            audioPlayer.PlaybackStopType = SoundpanelAudioPlayer.PlaybackStopTypes.PlaybackStoppedByUser;
-            audioPlayer.Stop();
+            if (isPaused)
+                audioPlayer.Play(PlaybackState.Paused, AudioVolume);
+            else
+                audioPlayer.Pause();
+            isPaused = !isPaused;
+            PlayPauseIcon = isPaused ? EFontAwesomeIcon.Solid_Play : EFontAwesomeIcon.Solid_Pause;
+        }
+        catch (Exception ex)
+        {
+            StopAudioPlayback(clearSource: false);
+            StatusText = $"Playback error: {ex.Message}";
         }
     }
 
+    private void AudioStop_Click(object sender, RoutedEventArgs e) => StopAudioPlayback(clearSource: false);
+
     private void AudioVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        audioPlayer?.SetVolume(AudioVolume);
+        audioPlayer?.SetVolume((float)e.NewValue);
     }
-
-    private void AudioSeekSlider_MouseDown(object sender, MouseButtonEventArgs e) => isDraggingSeek = true;
 
     private void AudioSeekSlider_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        isDraggingSeek = false;
         audioPlayer?.SetPosition(AudioSeekSlider.Value);
     }
 
     private void AudioTimer_Tick(object sender, EventArgs e)
     {
-        if (audioPlayer != null && isPlaying && !isDraggingSeek)
+        if (audioPlayer != null && !isPaused && !AudioSeekSlider.IsMouseCaptureWithin &&
+            !(AudioSeekSlider.IsMouseOver && Mouse.LeftButton == MouseButtonState.Pressed))
             AudioPosition = audioPlayer.GetPositionInSeconds();
     }
 

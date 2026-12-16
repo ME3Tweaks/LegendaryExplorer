@@ -1128,7 +1128,6 @@
                                     </DockPanel>
                                     <Slider x:Name="AudioSeekSlider" Minimum="0" Maximum="{Binding AudioDuration, Mode=OneWay}"
                                             Value="{Binding AudioPosition, Mode=TwoWay}" IsMoveToPointEnabled="True"
-                                            PreviewMouseLeftButtonDown="AudioSeekSlider_MouseDown"
                                             PreviewMouseLeftButtonUp="AudioSeekSlider_MouseUp"
                                             Margin="0,0,0,6" />
                                     <Grid>
@@ -1140,10 +1139,10 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="84" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" Click="AudioPlayPause_Click" Padding="8,4" Margin="0,0,4,0" ToolTip="Play / Pause">
+                                        <Button x:Name="AudioPlayPauseButton" Grid.Column="0" Click="AudioPlayPause_Click" Padding="8,4" Margin="0,0,4,0" ToolTip="Play / Pause">
                                             <fa:ImageAwesome Icon="{Binding PlayPauseIcon}" Width="12" Height="12" Foreground="{StaticResource EditorText}" />
                                         </Button>
-                                        <Button Grid.Column="1" Click="AudioStop_Click" Padding="8,4" Margin="0,0,4,0" ToolTip="Stop">
+                                        <Button x:Name="AudioStopButton" Grid.Column="1" Click="AudioStop_Click" Padding="8,4" Margin="0,0,4,0" ToolTip="Stop">
                                             <fa:ImageAwesome Icon="Solid_Stop" Width="12" Height="12" Foreground="{StaticResource EditorText}" />
                                         </Button>
                                         <ToggleButton Grid.Column="2" IsChecked="{Binding LoopAudio, Mode=TwoWay}" Padding="7,4" ToolTip="Loop audio">
