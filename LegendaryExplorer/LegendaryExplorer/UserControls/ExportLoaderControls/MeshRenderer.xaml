@@ -54,13 +54,15 @@
                         <xctk:ColorPicker Kind="Byte" Name="Background_ColorPicker" UsingAlphaChannel="False" SelectedColor="{Binding BackgroundColor}"
                                           Width="45" VerticalAlignment="Center" Margin="0,2" ToolTip="Viewport background color"/>
                         <Separator Style="{DynamicResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="2,0"/>
-                        <Button Command="{Binding UModelExportCommand}"  ToolTip="Export with umodel" Margin="2,0"
-            sharedUi:Bindings.VisibilityToEnabled="true">
+                        <Button Command="{Binding UModelExportCommand}" ToolTip="Export with umodel (legacy)" Margin="2,0" VerticalAlignment="Center">
                             <Image Source="/Resources/Images/umodel.ico" Width="16" RenderOptions.BitmapScalingMode="HighQuality"/>
                         </Button>
-                        <Button Command="{Binding GltfExportCommand}"  ToolTip="Export to glTF (Experimental)" Margin="2,0"
-            sharedUi:Bindings.VisibilityToEnabled="true">
-                            glTF
+                        <Button Command="{Binding ExportToFileCommand}" ToolTip="Export to file — GLB (default), glTF, PSKX, or PSK for skeletal meshes; then choose texture options (image format for PSK, include or not for glTF)" Margin="2,0" VerticalAlignment="Center">
+                            Export to File
+                        </Button>
+                        <Separator Style="{DynamicResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="2,0"/>
+                        <Button Command="{Binding ReplaceFromFileCommand}" ToolTip="Replace the loaded mesh from a file — glTF (.glb or .gltf) for any mesh; PSKX/PSK for skeletal meshes" Margin="2,0" VerticalAlignment="Center">
+                            Replace from File
                         </Button>
                     </StackPanel>
                 </StackPanel>

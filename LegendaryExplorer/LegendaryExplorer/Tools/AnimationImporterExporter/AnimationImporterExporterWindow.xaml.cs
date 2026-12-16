@@ -31,7 +31,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
     {
         public const string PSAFilter = "*.psa|*.psa";
         public const string BVHFilter = "*.bvh|*.bvh";
-        public const string GLTFFilter = "glTF binary|*.glb|glTF|*.gltf";
 
         public AnimationImporterExporterWindow() : base("Animation Importer/Exporter")
         {
@@ -118,7 +117,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         public ICommand ExportAnimSeqToBVHCommand { get; set; }
         public ICommand ImportFromBVHCommand { get; set; }
         public ICommand ReplaceFromBVHCommand { get; set; }
-        public ICommand ExportAnimSeqToGLTFCommand { get; set; }
+        public ICommand ExportAnimSeqCommand { get; set; }
 
         private void LoadCommands()
         {
@@ -134,7 +133,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             ExportAnimSeqToBVHCommand = new GenericCommand(ExportAnimSeqToBVH, IsAnimSequenceSelected);
             ImportFromBVHCommand = new GenericCommand(ImportFromBVH, IsPackageLoaded);
             ReplaceFromBVHCommand = new GenericCommand(ReplaceFromBVH, IsAnimSequenceSelected);
-            ExportAnimSeqToGLTFCommand = new GenericCommand(ExportAnimSeqToGLTF, IsAnimSequenceSelected);
+            ExportAnimSeqCommand = new GenericCommand(ExportAnimSeq, IsAnimSequenceSelected);
         }
 
         #endregion
@@ -306,10 +305,9 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             }
         }
 
-        private void ExportAnimSeqToGLTF()
+        private void ExportAnimSeq()
         {
-            // Shared with Package Editor, which dispatches on the selected export type there.
-            GltfHelper.ExportAnimToGltf(this, CurrentExport);
+            AnimationImportExportHelper.ExportAnimationToFile(this, null, Pcc, CurrentExport);
         }
         private void ReplaceFromPSA()
         {

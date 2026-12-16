@@ -1,7 +1,5 @@
-﻿using System;
 using System.Collections.Generic;
 using System.Windows;
-using System.Windows.Controls;
 using LegendaryExplorer.Misc;
 using LegendaryExplorerCore.Misc;
 
@@ -12,7 +10,7 @@ namespace LegendaryExplorer.Dialogs
         public ObservableCollectionExtended<string> Items { get; } = new();
         public string Response => (string)Selection_Combobox.SelectedItem;
 
-        public DropdownPromptDialog(string question, string title, string watermark, IEnumerable<string> items, Window owner)
+        public DropdownPromptDialog(string question, string title, string watermark, IEnumerable<string> items, Window owner, int defaultIndex = -1)
         {
             Owner = owner;
             InitializeComponent();
@@ -20,6 +18,10 @@ namespace LegendaryExplorer.Dialogs
             Title = title;
             Selection_Combobox.Watermark = watermark;
             Items.AddRange(items);
+            if (defaultIndex >= 0 && defaultIndex < Items.Count)
+            {
+                Selection_Combobox.SelectedIndex = defaultIndex;
+            }
         }
 
         private void btnOk_Click(object sender, RoutedEventArgs e)

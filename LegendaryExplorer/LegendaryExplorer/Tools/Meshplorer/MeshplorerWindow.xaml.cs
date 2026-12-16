@@ -150,11 +150,9 @@ namespace LegendaryExplorer.Tools.Meshplorer
         public ICommand ExportToUDKCommand { get; set; }
         public ICommand ReplaceLODFromUDKCommand { get; set; }
         public ICommand ExportToPSKUModelCommand { get; set; }
-        public ICommand ExportToPSKCommand { get; set; }
-        public ICommand ExportToGltfCommand { get; set; }
-        public ICommand ExportToGltfTexturesCommand { get; set; }
-        public ICommand ReplaceFromGltfCommand { get; set; }
-        public ICommand ImportNewFromGltfCommand { get; set; }
+        public ICommand ExportToFileCommand { get; set; }
+        public ICommand ReplaceFromFileCommand { get; set; }
+        public ICommand ImportNewCommand { get; set; }
         private void LoadCommands()
         {
             OpenFileCommand = new GenericCommand(OpenFile);
@@ -168,51 +166,22 @@ namespace LegendaryExplorer.Tools.Meshplorer
             ExportToUDKCommand = new GenericCommand(ExportToUDK, IsMeshSelected);
             ReplaceLODFromUDKCommand = new GenericCommand(ImportLODFromUDK, IsSkeletalMeshSelected);
             ExportToPSKUModelCommand = new GenericCommand(() => Mesh3DViewer.EnsureUModelAndExport(), IsMeshSelected);
-            ExportToPSKCommand = new GenericCommand(ExportToPSK, IsSkeletalMeshSelected);
-            ExportToGltfCommand = new GenericCommand(() => ExportToGltf(GLTF.MaterialExportLevel.NameOnly), IsMeshSelected);
-            ExportToGltfTexturesCommand = new GenericCommand(() => ExportToGltf(GLTF.MaterialExportLevel.Basic), IsMeshSelected);
-            ReplaceFromGltfCommand = new GenericCommand(ReplaceFromGltf, IsMeshSelected);
-            ImportNewFromGltfCommand = new GenericCommand(ImportNewFromGltf);
-        }
-
-        private void ExportToGltf(GLTF.MaterialExportLevel materialExportLevel)
-        {
-            GltfHelper.ExportMeshToGltf(this, null, this.Pcc, CurrentExport, materialExportLevel);
-        }
-
-        private void ReplaceFromGltf()
-        {
-            GltfHelper.ReplaceFromGltf(this, CurrentExport);
-        }
-
-        private void ImportNewFromGltf()
-        {
-            GltfHelper.ImportNewFromGltf(this);
-        }
-
-        private void ExportToPSK()
-        {
-            var d = new SaveFileDialog { Filter = "PSK|*.psk" };
-            if (d.ShowDialog() == true)
+            ExportToFileCommand = new GenericCommand(() => MeshImportExportHelper.ExportMeshToFile(this, null, this.Pcc, CurrentExport), IsMeshSelected);
+            ReplaceFromFileCommand = new GenericCommand(() => MeshImportExportHelper.ReplaceMeshFromFile(this, null, this.Pcc, CurrentExport), IsMeshSelected);
+            ImportNewCommand = new GenericCommand(() =>
             {
-                try
+                var newMesh = MeshImportExportHelper.ImportNewMeshToFile(this, null, this.Pcc);
+                if (newMesh == null)
                 {
-                    switch (ObjectBinary.From(CurrentExport))
-                    {
-                        case SkeletalMesh skelMesh:
-                            PSK.CreateFromSkeletalMesh(skelMesh).ToFile(d.FileName);
-                            break;
-                        default:
-                            MessageBox.Show($"Cannot export a '{CurrentExport.ClassName}' to PSK");
-                            return;
-                    }
-                    MessageBox.Show(this, "Done!");
+                    return;
                 }
-                catch (Exception e)
+                // The package's update may not have refreshed the list yet; add it if missing, then select.
+                if (!MeshExports.Contains(newMesh))
                 {
-                    new ExceptionHandlerDialog(e).ShowDialog();
+                    MeshExports.Add(newMesh);
                 }
-            }
+                CurrentExport = newMesh;
+            });
         }
 
         private void ImportLODFromUDK()

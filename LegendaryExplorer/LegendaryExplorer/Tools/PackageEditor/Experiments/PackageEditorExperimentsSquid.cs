@@ -1,7 +1,7 @@
-﻿using CommunityToolkit.HighPerformance;
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.ExperimentsTools;
+using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Gammtek.Extensions.Collections.Generic;
 using LegendaryExplorerCore.Helpers;
@@ -36,8 +36,6 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
 {
     static internal class PackageEditorExperimentsSquid
     {
-        // the Mass Effect binary mesh format enforces there be a maximum of 4 bone influences per vertex
-        const int MaxBoneInfluences = 4;
 
         public static void BulkImportTextures(PackageEditorWindow pew)
         {
@@ -515,735 +513,6 @@ $@"        {{
             }
         }
 
-        public static void ImportAnimSet(PackageEditorWindow pew)
-        {
-            if (GetPsaFromFile(pew, out var psa, out var filePath))
-            {
-                var name = Path.GetFileNameWithoutExtension(filePath).Replace(" ", "_");
-
-                // first, create a new package export
-                var pkg = ExportCreator.CreatePackageExport(pew.Pcc, pew.Pcc.GetNextIndexedName(name + "_ex_a"));
-
-                // create an animSet, animSetData, and a list of sequences, one per animation in the psa
-                var animSet = ExportCreator.CreateExport(pew.Pcc, name, "AnimSet", pkg, indexed: false);
-                var animSetData = ExportCreator.CreateExport(pew.Pcc, name + "_BioAnimSetData", "BioAnimSetData", pkg, indexed: false);
-
-                animSet.WriteProperty(new ObjectProperty(animSetData, "m_pBioAnimSetData"));
-
-                animSetData.WriteProperty(new ArrayProperty<NameProperty>(psa.Bones.Select(x => new NameProperty(x.Name)), "TrackBoneNames"));
-
-                // not sure how important this is
-                animSetData.WriteProperty(new ArrayProperty<NameProperty>([new NameProperty("Root"), new NameProperty("Prop01"), new NameProperty("Prop02")], "UseTranslationBoneNames"));
-
-                var animSequences = psa.GetAnimSequences();
-
-                if (animSequences.IsEmpty())
-                {
-                    ShowError("this PSA contains no sequences.");
-                    return;
-                }
-
-                List<ExportEntry> sequenceExports = [];
-                foreach (AnimSequence seq in animSequences)
-                {
-                    var seqExp = ExportCreator.CreateExport(pew.Pcc, NameReference.FromInstancedString(seq.Name), "AnimSequence", pkg, indexed: false);
-                    var props = seqExp.GetProperties();
-                    // the compression format does not matter much, so we will use the one most comonly used by vanilla meshes which is the smallest one
-                    seq.UpdateProps(props, pew.Pcc.Game, AnimationCompressionFormat.ACF_BioFixed48, forceUpdate: true);
-                    props.AddOrReplaceProp(new ObjectProperty(animSetData, "m_pBioAnimSetData"));
-                    seqExp.WriteProperties(props);
-                    seqExp.WriteBinary(seq);
-                    sequenceExports.Add(seqExp);
-                }
-
-                animSet.WriteProperty(new ArrayProperty<ObjectProperty>(sequenceExports.Select(x => (ObjectProperty)x), "Sequences"));
-
-                // copy the footstep/sound/event notifies from the selected set onto this one
-                if (GetSelectedItem(pew, "AnimSet", out var selectedAnimSet))
-                {
-                    var originalSequences = selectedAnimSet.GetProperty<ArrayProperty<ObjectProperty>>("Sequences").Select(x => x.ResolveToExport(pew.Pcc, new PackageCache()));
-                    foreach (var seq in sequenceExports)
-                    {
-                        var seqName = seq.GetProperty<NameProperty>("SequenceName").Value;
-                        var correspondingSequence = originalSequences.FirstOrDefault(x => x.GetProperty<NameProperty>("SequenceName").Value == seqName);
-                        if (correspondingSequence == null)
-                        {
-                            continue;
-                        }
-                        var originalNotifies = correspondingSequence.GetProperty<ArrayProperty<StructProperty>>("Notifies");
-                        if (originalNotifies == null)
-                        {
-                            continue;
-                        }
-                        var notifies = new ArrayProperty<StructProperty>("Notifies");
-                        foreach (var notify in originalNotifies)
-                        {
-                            var newEntry = EntryCloner.CloneTree(notify.GetProp<ObjectProperty>("Notify").ResolveToEntry(pew.Pcc), false);
-                            newEntry.Parent = seq;
-                            var newNotify = notify.DeepClone();
-                            newNotify.Properties.AddOrReplaceProp(new ObjectProperty(newEntry, "Notify"));
-                            notifies.Add(newNotify);
-                        }
-                        seq.WriteProperty(notifies);
-                    }
-                }
-            }
-        }
-
-
-        private static SkeletalMesh CreateSkeletalMeshFromPsks(PackageEditorWindow pew, PSK[] psks, out ArrayProperty<StructProperty> lodInfoProp)
-        {
-            var meshBin = SkeletalMesh.Create();
-
-            // TODO make sure the skeleton matches between all LODs
-            SetupSkeleton(psks[0], meshBin);
-            SetupBounds(psks[0], meshBin);
-
-            // so, I need to make a slot for all materials, deduplicated from across the LODs
-            List<string> materials = [];
-            foreach (var psk in psks)
-            {
-                foreach (var mat in psk.Materials)
-                {
-                    if (!materials.Contains(mat.Name))
-                    {
-                        materials.Add(mat.Name);
-                    }
-                }
-            }
-            SetupMaterials(pew, materials, meshBin);
-
-            meshBin.LODModels = [.. psks.Select(x => SetupLOD(x, meshBin))];
-
-            /* things I have not implemented: 
-             * net Index (probably not important unless you are doing ME3MP modding, and you can set it manually easily enough)
-             * Clothing Assets (all null anyway in vanilla)
-             * LOD size (doesn't seem to be important; UDK imports have it set to 0, and I don't know how it is calculated)
-             * PerPolyBoneKDOPS (no idea what this is, it's mostly empty in vanilla)
-             * importing to OT1 (the format is slightly different in ways I don't care to implement), you can probably use debug build to port into OT1 if you must
-             * */
-
-            lodInfoProp = MeshHelper.GetLodInfoForSkeletalMesh(meshBin, pew.Pcc.Game);
-
-            return meshBin;
-
-
-            static (Influences bones, Influences influences) DistributeWeights(IEnumerable<(byte bone, float weight)> weights)
-            {
-                const byte totalInfluence = 255;
-                // we have some number of bone weights as floats
-                // we need to convert to 4 or fewer byte weights adding to exactly 255
-
-                // sort by influence descending
-                // drop any after the first 4
-                var contributingWeights = weights.OrderByDescending(x => x.weight).Take(MaxBoneInfluences).ToArray();
-                var sum = contributingWeights.Select(x => x.weight).Sum();
-                // normalize remaining to sum to 255 (float)
-                var floatWeights = contributingWeights.Select(x => (x.bone, floatWeight: x.weight * totalInfluence / sum)).ToArray();
-                // start with an empty array of exactly 4 full of byte zeros
-                var byteWeights = new byte[MaxBoneInfluences];
-                var boneIndices = new byte[MaxBoneInfluences];
-                // fill in the integer portions of each one
-                byte remaining = totalInfluence;
-                for (int i = 0; i < floatWeights.Length; i++)
-                {
-                    // copy the bone index
-                    boneIndices[i] = floatWeights[i].bone;
-                    // copy the integer portion of the float weight
-                    byteWeights[i] = (byte)floatWeights[i].floatWeight;
-                    // save the remainder of each weight
-                    floatWeights[i].floatWeight -= byteWeights[i];
-                    // change this to the index within the array; we will need it later
-                    floatWeights[i].bone = (byte)i;
-                    // keep track of the remaining amount to be distributed
-                    remaining -= byteWeights[i];
-                }
-
-                // apportion any remaining by greatest remaining non integer portion
-                if (remaining > 0)
-                {
-                    foreach (var (bone, floatWeight) in floatWeights.OrderByDescending(x => x.floatWeight))
-                    {
-                        if (remaining > 0)
-                        {
-                            byteWeights[bone] += 1;
-                            remaining--;
-                        }
-                    }
-                }
-
-                // if any of the influences fell to 0 in this process, clean up the bone index
-                for (int i = 0; i < MaxBoneInfluences; i++)
-                {
-                    if (byteWeights[i] == 0)
-                    {
-                        boneIndices[i] = 0;
-                    }
-                }
-
-                return (
-                    new Influences(boneIndices[0], boneIndices[1], boneIndices[2], boneIndices[3]),
-                    new Influences(byteWeights[0], byteWeights[1], byteWeights[2], byteWeights[3]));
-            }
-
-            static void SetupSkeleton(PSK psk, SkeletalMesh meshBin)
-            {
-                // set up the skeleton
-                // initialize the array to the right size
-                meshBin.RefSkeleton = new MeshBone[psk.Bones.Count];
-                // keep track of the depth of each bone so we can get the overall skeletal depth
-                var skeletalDepth = Enumerable.Repeat(-1, psk.Bones.Count).ToArray();
-
-                int GetDepth(int i)
-                {
-                    // check if we have already calculated this one
-                    if (skeletalDepth[i] != -1)
-                    {
-                        return skeletalDepth[i];
-                    }
-                    var parentIndex = psk.Bones[i].ParentIndex;
-                    // check for the case that this is the root bone of the skeleton, where it points to itself (usually 0) as its own parent
-                    if (parentIndex == -1 || parentIndex == i)
-                    {
-                        skeletalDepth[i] = 1;
-                        return 1;
-                    }
-                    // next, get the depth of the parent + 1
-                    skeletalDepth[i] = GetDepth(parentIndex) + 1;
-                    return skeletalDepth[i]; ;
-                }
-                for (var i = 0; i < psk.Bones.Count; i++)
-                {
-                    var currentBone = psk.Bones[i];
-                    meshBin.NameIndexMap.Add(currentBone.Name, i);
-                    meshBin.RefSkeleton[i] = new MeshBone()
-                    {
-                        Name = currentBone.Name,
-                        NumChildren = currentBone.NumChildren,
-                        BoneColor = new LegendaryExplorerCore.SharpDX.Color(new Vector4(1, 1, 1, 1)),
-                        Flags = currentBone.Flags,
-                        ParentIndex = currentBone.ParentIndex,
-                        Position = new Vector3(currentBone.Position.X, currentBone.Position.Y * -1, currentBone.Position.Z),
-                        Orientation = new Quaternion(currentBone.Rotation.X, currentBone.Rotation.Y * -1, currentBone.Rotation.Z, currentBone.Rotation.W)
-                    };
-
-                    // make sure we calculate the depth
-                    GetDepth(i);
-                }
-
-                // now find the maximum depth and set that as the skeletal depth
-                meshBin.SkeletalDepth = skeletalDepth.Max();
-            }
-
-            static void SetupBounds(PSK psk, SkeletalMesh meshBin)
-            {
-                // bounds are important at least for the camera display preview in LEX, and possibly important for when to cull meshes based on visibility in game
-                // separate out the coordinates for each axis so we can operate on them
-                var xCoords = psk.Points.Select(x => x.X);
-                var yCoords = psk.Points.Select(x => -x.Y);
-                var zCoords = psk.Points.Select(x => x.Z);
-
-                // get the origin by averaging all vertex positions; it'll probably be close enough
-                var origin = new Vector3(xCoords.Average(), yCoords.Average(), zCoords.Average());
-
-                var xRange = xCoords.Select(coord => Math.Abs(coord - origin.X)).Max();
-                var yRange = yCoords.Select(coord => Math.Abs(coord - origin.Y)).Max();
-                var zRange = zCoords.Select(coord => Math.Abs(coord - origin.Z)).Max();
-                var boxExtent = new Vector3(xRange, yRange, zRange);
-
-                var sphereRad = boxExtent.Length();
-                meshBin.Bounds = new BoxSphereBounds
-                {
-                    Origin = origin,
-                    // best guess at a reasonable margin
-                    BoxExtent = boxExtent * 2,
-                    SphereRadius = sphereRad * 2
-                };
-            }
-
-            static void SetupMaterials(PackageEditorWindow pew, IList<string> materials, SkeletalMesh meshBin)
-            {
-                SetNumMaterialSlots(meshBin, materials.Count);
-                for (int i = 0; i < materials.Count; i++)
-                {
-                    // Does not work because it is looking for the full instanced path; can I export using that?
-                    var entry = pew.Pcc.FindEntry(materials[i]);
-                    // a good enough heuristic for now
-                    entry ??= pew.Pcc.Exports.FirstOrDefault(x => x.ObjectName == materials[i] && x.ClassName.Contains("Material"));
-                    entry ??= pew.Pcc.Imports.FirstOrDefault(x => x.ObjectName == materials[i] && x.ClassName.Contains("Material"));
-                    if (entry != null)
-                    {
-                        meshBin.Materials[i] = entry.UIndex;
-                    }
-                }
-            }
-
-            static void CalculateNormalsIfNeeded(PSK psk)
-            {
-                // If the normals are not present already, calculate them here by averaging the normals of the faces containing each vertex, weighted by the angle containing that vertex, so as not to introduce artifacts due to triangulation
-                if (psk.VertexNormals == null || psk.VertexNormals.Count == 0)
-                {
-                    // things we need per triangle:
-                    // normal vector
-                    // point index/angle pairs
-                    float GetAngle(Vector3 p0, Vector3 p1, Vector3 p2)
-                    {
-                        var dot = Vector3.Dot(p1 - p0, p2 - p0);
-                        var m1 = Vector3.Distance(p0, p1);
-                        var m2 = Vector3.Distance(p0, p2);
-                        var temp = dot / (m1 * m2);
-                        return (float)Math.Acos(temp);
-                    }
-
-                    // need to calculate the normal per face
-                    // need to group faces by point index, but with dupes
-                    var summedNormals = new Vector3[psk.Points.Count];
-                    foreach (var face in psk.Faces)
-                    {
-                        // point index of each vertex of the triangle
-                        var i0 = psk.Wedges[face.WedgeIdx0].PointIndex;
-                        var i1 = psk.Wedges[face.WedgeIdx1].PointIndex;
-                        var i2 = psk.Wedges[face.WedgeIdx2].PointIndex;
-                        // position of each vertex of the triangle
-                        var p0 = psk.Points[i0];
-                        var p1 = psk.Points[i1];
-                        var p2 = psk.Points[i2];
-
-                        // angle (in rad) of each angle of the triangle by point it contains
-                        var a0 = GetAngle(p0, p1, p2);
-                        var a1 = GetAngle(p1, p0, p2);
-                        var a2 = GetAngle(p2, p1, p0);
-
-                        var faceNormal = Vector3.Normalize(Vector3.Cross(p2 - p0, p1 - p0));
-
-                        // accumulate the face normals for each point, weighted by the angle
-                        summedNormals[i0] += faceNormal * a0;
-                        summedNormals[i1] += faceNormal * a1;
-                        summedNormals[i2] += faceNormal * a2;
-                    }
-                    psk.VertexNormals = [.. summedNormals.Select(x => Vector3.Normalize(x))];
-                }
-            }
-
-            static void GetAllVertices(PSK psk, out List<TempVertex> vertsInWedgeOrder, out TempVertex[] finalVerts)
-            {
-                // I need this psk to be set up such that each point corresponds to a wedge, and all are paired like this.
-                // So no loose points not assiciated with any triangles, and no points shared across UV/material seams. those points need to be duplicated for each wedge that shares them
-                // check if this condition is already met and if so, maintain the point order
-
-                bool preserveOrder;
-                // group wedges by point index
-                var groups = psk.Wedges.GroupBy(x => x.PointIndex);
-                // get the count of each group
-                var groupLengths = groups.Select(x => x.Count());
-                // make sure none are greater than 1 (would indicate a shared point across a UV/material seam)
-                // and the counts are equal (if points was greater this would indicate loose points not corresponding to any wedge)
-                if (groupLengths.Max() == 1 && psk.Points.Count == psk.Wedges.Count)
-                {
-                    preserveOrder = true;
-                }
-                else
-                {
-                    preserveOrder = false;
-                }
-
-                // the numbers don't match; we need to rebuild these and update the corresponding stuff accordingly
-                // wedges reference point index (will need to be updated)
-                // triangles reference wedge indices (will need to be updated if we reorded to make materials contiguous, which I think we should do)
-                // nevermind on the above, we don't need to reorder wegdes?
-                // but we may want to reorder triangles to get nice even sections
-                // we can do that even if we maintain vertex order
-                // weights reference point, will need to be udpated
-                // vertex normals go by points, I think, and will need to be reordered accordingly
-                // if we are handling morphs, those reference points and will need to be updated
-
-                var weightsByPoint = psk.Weights.GroupBy(x => x.Point).ToDictionary(g => g.Key, g => g.ToList());
-                vertsInWedgeOrder = [];
-                for (int i = 0; i < psk.Wedges.Count; i++)
-                {
-                    var wedge = psk.Wedges[i];
-                    var point = psk.Points[wedge.PointIndex];
-                    weightsByPoint.TryGetValue(wedge.PointIndex, out var weights);
-                    weights ??= [];
-
-                    var normal = psk.VertexNormals[wedge.PointIndex];
-
-                    vertsInWedgeOrder.Add(new TempVertex()
-                    {
-                        OriginalWedgeIndex = (ushort)i,
-                        OriginalPointIndex = wedge.PointIndex,
-                        MaterialIndex = wedge.MatIndex,
-                        U = wedge.U,
-                        V = wedge.V,
-                        Position = point,
-                        Weights = weights,
-                        Normal = normal,
-                    });
-                }
-
-                // order by point index, then by wedge index implicitly if there are duplicates; this should maintain order if that is important
-                IEnumerable<TempVertex> orderedVerts = vertsInWedgeOrder.OrderBy(x => x.OriginalPointIndex);
-
-                // if we don't need to preserve order, order by material so we get contiguous chunks, and the same number as there are materials, like vanilla does it
-                if (!preserveOrder)
-                {
-                    orderedVerts = orderedVerts.GroupBy(x => x.MaterialIndex).OrderBy(x => x.Key).SelectMany(x => x);
-                }
-
-                finalVerts = [.. orderedVerts];
-                for (var i = 0; i < finalVerts.Length; i++)
-                {
-                    finalVerts[i].Index = (ushort)i;
-                }
-            }
-
-            static void CalcualteTangents(PSK psk, List<TempVertex> vertsInWedgeOrder)
-            {
-                // generate tangents using the MikkTSpace algorithm which is used by most tools these days
-
-                // callback to get vertex positions
-                TempVertex GetVert(int face, int vert)
-                {
-                    var tri = psk.Faces[face];
-                    return vert switch
-                    {
-                        0 => vertsInWedgeOrder[tri.WedgeIdx0],
-                        1 => vertsInWedgeOrder[tri.WedgeIdx1],
-                        2 => vertsInWedgeOrder[tri.WedgeIdx2],
-                        _ => throw new IndexOutOfRangeException()
-                    };
-                }
-                void vertPositionHandler(int face, int vertex, out float x, out float y, out float z)
-                {
-                    var vert = GetVert(face, vertex);
-
-                    x = vert.Position.X; y = vert.Position.Y; z = vert.Position.Z;
-                }
-                // callback to get vertex normals
-                void VertNormHandler(int face, int vertex, out float x, out float y, out float z)
-                {
-                    var vert = GetVert(face, vertex);
-
-                    x = vert.Normal.X; y = vert.Normal.Y; z = vert.Normal.Z;
-                }
-                void VertUVHandler(int face, int vertex, out float u, out float v)
-                {
-                    var vert = GetVert(face, vertex);
-
-                    u = vert.U; v = vert.V;
-                }
-                void BasicTangentHandler(int face, int vertex, float x, float y, float z, float sign)
-                {
-                    var vert = GetVert(face, vertex);
-
-                    // this is needed to store the bitangent sign in the Vertex Normal W component. It is important
-                    // it is basically whether the UV mapping at this part of the mesh is mirrored, and everything will look bad if it's not set correctly.
-                    vert.BiTangentSign = sign;
-
-                    // this is the tangent vector for this vertex
-                    vert.Tangent = new Vector3(x, y, z);
-                }
-                Mikktspace.NET.MikkGenerator.GenerateTangentSpace(
-                    // number of faces
-                    psk.Faces.Count,
-                    // number of verts per face; the algorithm supports quads, but it will always be triangles in a psk
-                    _ => 3,
-                    // callbacks to get the position, normal, and UV coordinates of a vertex
-                    vertPositionHandler,
-                    VertNormHandler,
-                    VertUVHandler,
-                    // callback to recieve the results: a tangent and BiNormal sign per vertex
-                    BasicTangentHandler);
-            }
-
-            static void SetupSectionsAndChunks(PSK psk, SkeletalMesh meshBin, List<TempVertex> vertsInWedgeOrder, TempVertex[] finalVerts, out StaticLODModel LOD, out List<MeshChunk> chunks)
-            {
-                // next, write out the sections and chunks
-                // the triangles, grouped by material
-                var matGroups = psk.Faces.GroupBy(x => x.MatIndex).OrderBy(x => x.Key);
-
-                LOD = new StaticLODModel
-                {
-                    // convert to the new point indices and make sure the order is correct to have the right normals (intentionally flipping 1 and 0)
-                    IndexBuffer = [.. matGroups.SelectMany(x => x).SelectMany<PSK.PSKTriangle, ushort>(x => [vertsInWedgeOrder[x.WedgeIdx1].Index, vertsInWedgeOrder[x.WedgeIdx0].Index, vertsInWedgeOrder[x.WedgeIdx2].Index])],
-                    // TODO filter this down to bones that actually have any weighting?
-                    RequiredBones = [.. Enumerable.Range(0, psk.Bones.Count).Select(x => (byte)x)]
-                };
-                List<MeshSection> sections = [];
-                var startIndex = 0;
-                foreach (var matGroup in matGroups)
-                {
-                    var section = new MeshSection
-                    {
-                        Triangles = [.. matGroup],
-                        BaseTriIndex = startIndex,
-                        MatIndex = matGroup.Key,
-                    };
-
-                    // calculate the min and max vertex indices within this section
-                    var sectionIndices = matGroup.SelectMany<PSK.PSKTriangle, ushort>(x => [vertsInWedgeOrder[x.WedgeIdx0].Index, vertsInWedgeOrder[x.WedgeIdx1].Index, vertsInWedgeOrder[x.WedgeIdx2].Index]);
-                    section.MinVertIndex = sectionIndices.Min();
-                    section.MaxVertIndex = sectionIndices.Max();
-
-                    sections.Add(section);
-                    startIndex += matGroup.Count();
-                }
-
-                // given this, I then need to make the fewest number of chunks with non overlapping vertex ranges
-                // in the best case this means the same number of chunks as sections
-                // in the worst case we fold them into a single chunk
-                // hypothetically we could split the sections to avoid merging chunks but I haven't tested that and it won't work in all cases
-
-                // first, sort the sections by min vert index then max vert index, so we can enumerate them in that order
-                sections = [.. sections.OrderBy(x => x.MinVertIndex).ThenBy(x => x.MaxVertIndex)];
-                chunks = [];
-                chunks.Add(new MeshChunk
-                {
-                    VertIndexStart = 0,
-                    VertIndexEnd = sections[0].MaxVertIndex,
-                    InfluenceBones = []
-                });
-                foreach (var section in sections)
-                {
-                    if (section.MinVertIndex > chunks[^1].VertIndexEnd)
-                    {
-                        // sections have non overlapping vertices; make a new chunk
-                        chunks.Add(new MeshChunk
-                        {
-                            VertIndexStart = section.MinVertIndex,
-                            VertIndexEnd = section.MaxVertIndex,
-                            InfluenceBones = []
-                        });
-                    }
-                    else
-                    {
-                        // sections have overlapping vertices and we need to combine the chunks
-                        chunks[^1].VertIndexEnd = Math.Max(section.MaxVertIndex, chunks[^1].VertIndexEnd);
-                    }
-                }
-
-                // now, assign a chunk index to each section
-                for (var i = 0; i < sections.Count; i++)
-                {
-                    sections[i].ChunkIndex = chunks.FindIndex(x => x.VertIndexStart <= sections[i].MinVertIndex && x.VertIndexEnd >= sections[i].MaxVertIndex);
-                }
-
-                // next, we need to see which bones influence each chunk
-                // as well as count the rigid and soft vertices (not positive if that matters in game or not, but I am trying to emulate vanilla as closely as possible)
-                foreach (var chunk in chunks)
-                {
-                    for (var i = chunk.VertIndexStart; i <= chunk.VertIndexEnd; i++)
-                    {
-                        var weights = finalVerts[i].Weights;
-                        switch (weights.Count)
-                        {
-                            case <= 1:
-                                chunk.RigidVerts++;
-                                break;
-                            default:
-                                chunk.SoftVerts++;
-                                break;
-                        }
-                        if (weights.Count > chunk.maxBoneInfluences)
-                        {
-                            chunk.maxBoneInfluences = weights.Count;
-                        }
-                        // TODO limit this to the 4 influences highest influences?
-                        foreach (var weight in weights)
-                        {
-                            chunk.InfluenceBones.Add((ushort)weight.Bone);
-                        }
-                    }
-                    // the indices into the bone mapping array are bytes, so we can't have too many here without splitting the chunk up, which I have not implemented because it is extraorinarily unlikely to come up in real world usage
-                    if (chunk.InfluenceBones.Count > 255)
-                    {
-                        throw new Exception("there are too many influence bones in this chunk; Send the psk to Squid and tell him to implement chunk splitting logic.");
-                    }
-                }
-
-                ushort GetMeshBoneIndex(ushort pskIndex)
-                {
-                    var pskBone = psk.Bones[pskIndex];
-                    return (ushort)meshBin.RefSkeleton.FindIndex(x => x.Name == pskBone.Name);
-                }
-
-                LOD.Sections = [..sections.Select(x => new SkelMeshSection
-                {
-                    BaseIndex = (uint)(x.BaseTriIndex * 3),
-                    ChunkIndex = (ushort)x.ChunkIndex,
-                    MaterialIndex = (ushort)x.MatIndex,
-                    NumTriangles = x.Triangles.Length
-                })];
-
-                LOD.Chunks = [..chunks.Select(x => new SkelMeshChunk
-                {
-                    BaseVertexIndex = (uint)x.VertIndexStart,
-                    MaxBoneInfluences = Math.Min(x.maxBoneInfluences, 4),
-                    NumRigidVertices = x.RigidVerts,
-                    NumSoftVertices = x.SoftVerts,
-                    BoneMap = [.. x.InfluenceBones.Select(GetMeshBoneIndex).Order()]
-                })];
-            }
-
-            static StaticLODModel SetupLOD(PSK psk, SkeletalMesh meshBin)
-            {
-                CalculateNormalsIfNeeded(psk);
-                GetAllVertices(psk, out List<TempVertex> vertsInWedgeOrder, out TempVertex[] finalVerts);
-                CalcualteTangents(psk, vertsInWedgeOrder);
-
-                SetupSectionsAndChunks(psk, meshBin, vertsInWedgeOrder, finalVerts, out StaticLODModel LOD, out List<MeshChunk> chunks);
-
-                LOD.ActiveBoneIndices = [.. Enumerable.Range(0, psk.Bones.Count).Select(x => (ushort)x)];
-
-                // finally, write out the vertex data!
-                LOD.NumVertices = (uint)finalVerts.Length;
-
-                LOD.VertexBufferGPUSkin = new SkeletalMeshVertexBuffer
-                {
-                    VertexData = new GPUSkinVertex[finalVerts.Length],
-                    MeshExtension = new Vector3(1, 1, 1)
-                };
-
-                for (int chunkIndex = 0; chunkIndex < LOD.Chunks.Length; chunkIndex++)
-                {
-                    var LODChunk = LOD.Chunks[chunkIndex];
-                    var chunk = chunks[chunkIndex];
-                    for (var i = chunk.VertIndexStart; i <= chunk.VertIndexEnd; i++)
-                    {
-                        var tempVert = finalVerts[i];
-                        var newVert = new GPUSkinVertex
-                        {
-                            UV = new Vector2DHalf(tempVert.U, tempVert.V),
-                            Position = tempVert.Position with { Y = tempVert.Position.Y * -1 }
-                        };
-
-                        var vertNorm = tempVert.Normal with { Y = -tempVert.Normal.Y };
-                        var packedNorm = (PackedNormal)Vector3.Normalize(vertNorm);
-                        // the w component of the normal is stores the bitangent sign, indicating whether the UV mapping is mirorred here
-                        var normalW = tempVert.BiTangentSign > 0 ? (byte)255 : (byte)0;
-                        newVert.TangentZ = new PackedNormal(packedNorm.X, packedNorm.Y, packedNorm.Z, normalW);
-
-                        var vertTangent = tempVert.Tangent with { Y = -tempVert.Tangent.Y };
-                        var packedTangent = (PackedNormal)Vector3.Normalize(vertTangent);
-                        newVert.TangentX = packedTangent;
-
-                        // add in the bone influences
-                        byte GetMappedBoneIndex(PSK.PSKWeight influence)
-                        {
-                            var boneName = psk.Bones[influence.Bone].Name;
-                            var meshBoneIndex = meshBin.RefSkeleton.FindIndex(x => x.Name == boneName);
-                            return (byte)LODChunk.BoneMap.IndexOf((ushort)meshBoneIndex);
-                        }
-
-                        (newVert.InfluenceBones, newVert.InfluenceWeights) = DistributeWeights(tempVert.Weights.Select(x => (GetMappedBoneIndex(x), x.Weight)));
-
-                        LOD.VertexBufferGPUSkin.VertexData[i] = newVert;
-                    }
-                }
-
-                return LOD;
-            }
-        }
-
-        public static void ImportPskAsNewMesh(PackageEditorWindow pew)
-        {
-            if (pew.Pcc.Game == MEGame.ME1)
-            {
-                ShowError("This experiment does not yet support OT1; if you must do this, import it into another game and port it to OT1");
-            }
-            if (pew.Pcc.Game == MEGame.UDK)
-            {
-                ShowError("This experiment does not support UDK files;");
-            }
-            if (GetPskFromFile(out var psks, out var path))
-            {
-                if (!psks[0].Bones.Any())
-                {
-                    throw new NotImplementedException("You can't make a static mesh yet");
-                }
-
-                var meshBin = CreateSkeletalMeshFromPsks(pew, psks, out var lodInfoProp);
-
-                var meshExport = ExportCreator.CreateExport(pew.Pcc, Path.GetFileNameWithoutExtension(path), "SkeletalMesh");
-
-                meshExport.WriteBinary(meshBin);
-
-                // copy the sockets from the selected mesh onto the new one
-                if (GetSelectedItem(pew, "SkeletalMesh", out var selectedMesh))
-                {
-                    var oldSocketsProp = selectedMesh.GetProperty<ArrayProperty<ObjectProperty>>("Sockets");
-                    if (oldSocketsProp != null)
-                    {
-                        var newSocketsProp = new ArrayProperty<ObjectProperty>("Sockets");
-                        foreach (var socket in oldSocketsProp)
-                        {
-                            var newEntry = EntryCloner.CloneEntry(socket.ResolveToEntry(pew.Pcc), incrementIndex: false);
-                            newEntry.Parent = meshExport;
-                            newSocketsProp.Add(new ObjectProperty(newEntry));
-                        }
-                        meshExport.WriteProperty(newSocketsProp);
-                    }
-                }
-
-                meshExport.WriteProperty(lodInfoProp);
-            }
-        }
-
-        public static void ImportPskOverMesh(PackageEditorWindow pew)
-        {
-            if (pew.Pcc.Game == MEGame.ME1)
-            {
-                ShowError("This experiment does not yet support OT1; if you must do this, import it into another game and port it to OT1");
-            }
-            if (pew.Pcc.Game == MEGame.UDK)
-            {
-                ShowError("This experiment does not support UDK files;");
-            }
-            if (GetSelectedItem(pew, "SkeletalMesh", out var selectedMesh))
-            {
-                if (GetPskFromFile(out var psks, out var path))
-                {
-                    if (!psks[0].Bones.Any())
-                    {
-                        throw new NotImplementedException("You can't make a static mesh yet");
-                    }
-
-                    var meshBin = CreateSkeletalMeshFromPsks(pew, psks, out var lodInfoProp);
-                    selectedMesh.WriteBinary(meshBin);
-
-                    var newProps = new PropertyCollection();
-                    var oldSocketsProp = selectedMesh.GetProperty<ArrayProperty<ObjectProperty>>("Sockets");
-                    if (oldSocketsProp != null)
-                    {
-                        newProps.Add(oldSocketsProp);
-                    }
-
-                    newProps.Add(lodInfoProp);
-
-                    selectedMesh.WriteProperties(newProps);
-                }
-            }
-            else
-            {
-                ShowError("You must select an existing SkelelalMesh to replace");
-            }
-        }
-
-        private class TempVertex
-        {
-            public ushort Index { get; set; }
-            public ushort OriginalPointIndex { get; set; }
-            public ushort OriginalWedgeIndex { get; set; }
-            public Vector3 Position { get; set; }
-            public Vector3 Normal { get; set; }
-            public Vector3 Tangent { get; set; }
-            public float U { get; set; }
-            public float V { get; set; }
-            public byte MaterialIndex { get; set; }
-            public List<PSK.PSKWeight> Weights { get; set; }
-            public float BiTangentSign { get; set; }
-        }
-
         public static void ExportSelectedToPsx(PackageEditorWindow pew)
         {
             var selectedEntryClass = pew.SelectedItem?.Entry?.ClassName;
@@ -1251,17 +520,13 @@ $@"        {{
             switch (selectedEntryClass)
             {
                 case "SkeletalMesh":
-                    ExportSkeletalMeshToPskx(pew);
+                case "StaticMesh":
+                    ExportToPsk(pew, pew.SelectedItem?.Entry);
                     return;
                 case "AnimSet":
                 case "BioDynamicAnimSet":
-                    ExportAnimSetToPsa(pew);
-                    return;
                 case "AnimSequence":
-                    ExportAnimSequenceToPsa(pew);
-                    return;
-                case "StaticMesh":
-                    ExportStaticMeshToPskx(pew);
+                    AnimationImportExportHelper.ExportAnimationToFile(pew, null, pew.Pcc, pew.SelectedItem?.Entry as ExportEntry);
                     return;
                 case "BioMorphFace":
                     BioMorphFaceToPskxAndPsa(pew);
@@ -1276,95 +541,61 @@ $@"        {{
             }
         }
 
-        private static void ExportAnimSequenceToPsa(PackageEditorWindow pew)
+        /// <summary>
+        /// Exports the selected skeletal or static mesh to PSK files: LOD0 plus every additional LOD as
+        /// sibling files, and all material textures into a "_Textures" folder next to them. Skeletal meshes
+        /// can choose plain PSK (official format) or PSKX (default); static meshes are PSKX-only.
+        /// </summary>
+        public static void ExportToPsk(WPFBase window, IEntry selectedEntry)
         {
-            if (GetSelectedItem(pew, "AnimSequence", out var animSeqExport))
+            if (window.Pcc == null)
             {
-                var d = new SaveFileDialog { Filter = "PSA|*.psa" };
-                if (d.ShowDialog() == true)
-                {
-                    var psa = PSA.CreateFrom(animSeqExport.GetBinaryData<AnimSequence>());
-
-                    psa.ToFile(d.FileName);
-                }
+                return;
             }
+            // Same support matrix as the glTF exporter: every game except UDK, originals and remasters alike
+            if (window.Pcc.Game == MEGame.UDK)
+            {
+                ShowError("The PSK exporter does not support UDK files;");
+                return;
+            }
+            if (!FilterSelectedItem(selectedEntry, PskPsaHelper.PskExportTypes, out var export))
+            {
+                ShowError("You must select a SkeletalMesh or StaticMesh");
+                return;
+            }
+            bool isSkeletal = export.IsA("SkeletalMesh");
+            var d = new SaveFileDialog
+            {
+                // PSK is the official (outdated) format, usable by old tools like UDK; PSKX adds nonstandard
+                // extensions only some tools read. Skeletal meshes can export either way; static meshes are
+                // PSKX-only. PSKX first so it is the default choice.
+                Filter = isSkeletal ? "PSKX|*.pskx|PSK|*.psk" : "PSKX|*.pskx",
+                FileName = export.ObjectNameString
+            };
+            if (d.ShowDialog(window) != true)
+            {
+                return;
+            }
+            PskPsaHelper.ExportMeshToPskFiles(window, window.Pcc, export, d.FileName, true);
         }
 
-        private static void ExportAnimSetToPsa(PackageEditorWindow pew)
+        private static bool FilterSelectedItem(IEntry selectedItem, string[] expectedTypes, out ExportEntry entry)
         {
-            if (GetSelectedItem(pew, ["AnimSet", "BioDynamicAnimSet"], out var animSetExport))
+            entry = null;
+            if (selectedItem == null)
             {
-                var d = new SaveFileDialog { Filter = "PSA|*.psa" };
-                if (d.ShowDialog() == true)
-                {
-                    var sequences = animSetExport.GetProperty<ArrayProperty<ObjectProperty>>("Sequences").Select(x => (x.ResolveToExport(pew.Pcc, new PackageCache())).GetBinaryData<AnimSequence>());
-
-                    var psa = PSA.CreateFrom([.. sequences]);
-
-                    psa.ToFile(d.FileName);
-                }
-            }
-        }
-
-        private static void ExportSkeletalMeshToPskx(PackageEditorWindow pew)
-        {
-            var d = new SaveFileDialog { Filter = "PSKX|*.pskx", FileName = $"{pew.SelectedItem.Entry.ObjectNameString}" };
-            if (d.ShowDialog() == true)
-            {
-                var meshBin = ((ExportEntry)pew.SelectedItem.Entry).GetBinaryData<SkeletalMesh>();
-                PSK.CreateFromSkeletalMesh(meshBin, 0, true).ToFile(d.FileName);
-                for (int i = 1; i < meshBin.LODModels.Length; i++)
-                {
-                    PSK.CreateFromSkeletalMesh(meshBin, i, true).ToFile($"{d.FileName[..^5]}_LOD{i}.pskx");
-                }
-                // export the textures as well
-                var textureDirectory = $"{d.FileName[..^5]}_Textures";
-                Directory.CreateDirectory(textureDirectory);
-                foreach (var matIdx in meshBin.Materials)
-                {
-                    var entry = pew.Pcc.GetEntry(matIdx);
-                    if (entry != null)
-                    {
-                        var matExport = SharedMethods.ResolveEntryToExport(entry, new PackageCache());
-                        GltfHelper.ExportMaterialTextures(matExport, textureDirectory);
-                    }
-                }
-            }
-        }
-
-        private static void ExportStaticMeshToPskx(PackageEditorWindow pew)
-        {
-            // for now, only support ME3 and LE. ME1 and ME2 have a different static mesh format.
-            if (!(pew.Pcc.Game.IsGame3() || pew.Pcc.Game.IsLEGame()))
-            {
-                ShowError("This experiment does not yet support OT1 or OT2 for static meshes.");
+                return false;
             }
 
-            var d = new SaveFileDialog { Filter = "PSKX|*.pskx", FileName = $"{pew.SelectedItem.Entry.ObjectNameString}" };
-            if (d.ShowDialog() == true)
+            foreach (var expectedType in expectedTypes)
             {
-                var meshBin = ((ExportEntry)pew.SelectedItem.Entry).GetBinaryData<StaticMesh>();
-                PSK.CreateFromStaticMesh(meshBin, 0).ToFile(d.FileName);
-                for (int i = 1; i < meshBin.LODModels.Length; i++)
+                if (selectedItem.IsA(expectedType))
                 {
-                    PSK.CreateFromStaticMesh(meshBin, i).ToFile($"{d.FileName[..^5]}_LOD{i}.pskx");
-                }
-                // TODO export the collision mesh, if present
-                // export the textures as well
-                var textureDirectory = $"{d.FileName[..^5]}_Textures";
-                Directory.CreateDirectory(textureDirectory);
-                // get all the material indices across all LODs
-                var materials = meshBin.LODModels.SelectMany(x => x.Elements.Select(y => y.Material)).Distinct();
-                foreach (var matIdx in materials)
-                {
-                    var entry = pew.Pcc.GetEntry(matIdx);
-                    if (entry != null)
-                    {
-                        var matExport = SharedMethods.ResolveEntryToExport(entry, new PackageCache());
-                        GltfHelper.ExportMaterialTextures(matExport, textureDirectory);
-                    }
+                    entry = (ExportEntry)selectedItem;
+                    return entry != null;
                 }
             }
+            return false;
         }
 
         private static void BioMorphFaceToPskxAndPsa(PackageEditorWindow pew)
@@ -1616,7 +847,7 @@ $@"        {{
                     return;
                 }
 
-                var psk = PSK.CreateFromSkeletalMesh(baseHeadMesh, includeVertexNormals: true);
+                var psk = PSK.CreateFromSkeletalMesh(baseHeadMesh, IncludeUnofficialExtensions: true);
 
                 // update the vertex positions:
                 for (int i = 0; i < headmorph.Lod0Vertices.Count; i++)
@@ -2757,41 +1988,6 @@ defaultproperties
             return false;
         }
 
-        private static bool GetPskFromFile(out PSK[] psks, out string filePath)
-        {
-            var d = new OpenFileDialog
-            {
-                Filter = "PSK|*.psk;*.pskx",
-                Title = "Select a psk file"
-            };
-            if (d.ShowDialog() == true)
-            {
-                filePath = d.FileName;
-                var folder = Path.GetDirectoryName(filePath);
-                var extension = Path.GetExtension(filePath);
-                var baseName = Path.GetFileNameWithoutExtension(filePath);
-                var LOD0 = PSK.FromFile(filePath);
-                List<PSK> lods = [LOD0];
-                var lod = 1;
-                do
-                {
-                    var path = Path.Combine(folder, $"{baseName}_LOD{lod++}{extension}");
-                    if (!File.Exists(path))
-                    {
-                        break;
-                    }
-                    var lodPsk = PSK.FromFile(path);
-                    lods.Add(lodPsk);
-                } while (true);
-                psks = [.. lods];
-                return LOD0 != null;
-            }
-
-            psks = [];
-            filePath = null;
-            return false;
-        }
-
         private static bool GetHeadmorphFromFile(out HeadMorph headmorph, out string filePath)
         {
             var d = new OpenFileDialog
@@ -2821,31 +2017,11 @@ defaultproperties
             tex.Replace(new LegendaryExplorerCore.Textures.Image(s, ".tga"), texExport.GetProperties(), forcedTFCName: tfcName);
         }
 
-        private class MeshSection
-        {
-            public PSK.PSKTriangle[] Triangles;
-            public int BaseTriIndex;
-            public int ChunkIndex;
-            public int MatIndex;
-            public int MinVertIndex;
-            public int MaxVertIndex;
-        }
-
-        private class MeshChunk
-        {
-            public int VertIndexStart;
-            public int VertIndexEnd;
-            public HashSet<ushort> InfluenceBones;
-            public int RigidVerts;
-            public int SoftVerts;
-            public int maxBoneInfluences;
-        }
-
         public static void ReplaceBMFDataFromPskAndPsa(PackageEditorWindow pew)
         {
             if (GetSelectedItem(pew, "BioMorphFace", out var bmfExport))
             {
-                if (GetPskFromFile(out var psks, out _))
+                if (PskPsaHelper.GetPskFilesFromUser(out var psks, out _))
                 {
                     var bmfBin = bmfExport.GetBinaryData<BioMorphFace>();
 
@@ -3053,7 +2229,7 @@ defaultproperties
         {
             if (GetHeadmorphFromFile(out var headMorph, out var ronFilePath))
             {
-                if (GetPskFromFile(out var psks, out _))
+                if (PskPsaHelper.GetPskFilesFromUser(out var psks, out _))
                 {
                     headMorph.Lod0Vertices = new List<Vector3>(psks[0].Points.Count);
                     for (int i = 0; i < psks[0].Points.Count; i++)
@@ -3217,7 +2393,7 @@ defaultproperties
             var baseMeshBinary = baseMesh.GetBinaryData<SkeletalMesh>();
 
             // using bitwise | so it evaluates the second even if the first evaluates to true
-            if (GetPskFromFile(out var psks, out var pskName) | GetPsaFromFile(pew, out var psa, out var psaName))
+            if (PskPsaHelper.GetPskFilesFromUser(out var psks, out var pskName) | GetPsaFromFile(pew, out var psa, out var psaName))
             {
                 var morphTargetName = Path.GetFileNameWithoutExtension(pskName ?? psaName);
 

@@ -1,11 +1,8 @@
-using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
-using LegendaryExplorer.UnrealExtensions.Classes;
-using LegendaryExplorerCore.Gammtek;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
@@ -500,17 +497,38 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         }
 
         public ICommand UModelExportCommand { get; set; }
-        public ICommand GltfExportCommand { get; set; }
+        public ICommand ExportToFileCommand { get; set; }
+        public ICommand ReplaceFromFileCommand { get; set; }
 
         private void LoadCommands()
         {
-            UModelExportCommand = new GenericCommand(EnsureUModelAndExport, CanExportViaUModel);
-            GltfExportCommand = new GenericCommand(ExportToGltf, CanExportViaUModel);
+            UModelExportCommand = new GenericCommand(EnsureUModelAndExport, CanExportMesh);
+            ExportToFileCommand = new GenericCommand(ExportToFile, CanExportMesh);
+            ReplaceFromFileCommand = new GenericCommand(ReplaceFromFile, CanReplaceFromFile);
+        }
+
+        /// <summary>
+        /// Set to true to disable editing actions (mesh replacement). Hosts that show game files
+        /// read-only, like the asset database, set this; mirrors TextureViewerExportLoader.ViewerModeOnly.
+        /// </summary>
+        public bool ViewerModeOnly
+        {
+            get => (bool)GetValue(ViewerModeOnlyProperty);
+            set => SetValue(ViewerModeOnlyProperty, value);
+        }
+
+        public static readonly DependencyProperty ViewerModeOnlyProperty = DependencyProperty.Register(
+            nameof(ViewerModeOnly), typeof(bool), typeof(MeshRenderer), new PropertyMetadata(false, ViewerModeOnlyCallback));
+
+        private static void ViewerModeOnlyCallback(DependencyObject obj, DependencyPropertyChangedEventArgs e)
+        {
+            MeshRenderer i = (MeshRenderer)obj;
+            i.OnPropertyChanged(nameof(ViewerModeOnly));
         }
 
         public event EventHandler IsBusyChanged;
 
-        private bool CanExportViaUModel() => CurrentLoadedExport != null && (IsStaticMesh || IsSkeletalMesh);
+        private bool CanExportMesh() => CurrentLoadedExport != null && (IsStaticMesh || IsSkeletalMesh);
 
         public static bool CanParseStatic(ExportEntry exportEntry)
         {
@@ -731,20 +749,30 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         /// </summary>
         public List<IEntry> OverlayMaterials { get; set; }
 
-        public void ExportToGltf()
+        /// <summary>
+        /// Unified replace import, shared with the mesh explorer: picks glTF/glb for any mesh, or
+        /// PSK/PSKX for skeletal meshes, and replaces the loaded mesh with its contents.
+        /// </summary>
+        private void ReplaceFromFile()
         {
-            var prompt = new DropdownPromptDialog("Select how you want the materials exported.",
-                    "Material Export", "Textures", ["Name only", "Diff and Normal Textures"], Window.GetWindow(this));
-            prompt.ShowDialog();
-            var materialSetting = GLTF.MaterialExportLevel.NameOnly;
-            if (prompt.DialogResult == true)
+            var export = CurrentLoadedExport;
+            if (export == null || export.FileRef == null)
             {
-                if (prompt.Response != "Name only")
-                {
-                    materialSetting = GLTF.MaterialExportLevel.Basic;
-                }
+                return;
             }
-            GltfHelper.ExportMeshToGltf(Window.GetWindow(this) as WPFBase, this, Pcc, CurrentLoadedExport, materialSetting);
+            MeshImportExportHelper.ReplaceMeshFromFile(Window.GetWindow(this) as WPFBase, this, export.FileRef, export);
+        }
+
+        private bool CanReplaceFromFile() => !ViewerModeOnly && GltfHelper.CanReplaceMesh(CurrentLoadedExport);
+
+        /// <summary>
+        /// Unified export, shared with the package editor's "Export Mesh" context menu item: first lets the
+        /// user pick the file type in the save dialog (GLB default, glTF, PSKX, plus PSK for skeletal meshes),
+        /// then asks about textures based on the chosen format.
+        /// </summary>
+        private void ExportToFile()
+        {
+            MeshImportExportHelper.ExportMeshToFile(Window.GetWindow(this) as WPFBase, this, Pcc, CurrentLoadedExport);
         }
 
         /// <summary>
@@ -1083,7 +1111,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             if (CurrentLoadedExport != null)
             {
-                var elhw = new ExportLoaderHostedWindow(new MeshRenderer(), CurrentLoadedExport)
+                var elhw = new ExportLoaderHostedWindow(new MeshRenderer { ViewerModeOnly = ViewerModeOnly }, CurrentLoadedExport)
                 {
                     Title = $"Mesh Renderer - {CurrentLoadedExport.UIndex} {CurrentLoadedExport.InstancedFullPath} - {CurrentLoadedExport.FileRef.FilePath}"
                 };

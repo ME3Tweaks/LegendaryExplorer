@@ -1,6 +1,7 @@
 ﻿using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc.ExperimentsTools;
 using LegendaryExplorer.SharedUI.Bases;
+using LegendaryExplorer.SharedUI.Controls;
 using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.UserControls.ExportLoaderControls;
 using LegendaryExplorerCore.GameFilesystem;
@@ -9,7 +10,6 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -26,97 +26,55 @@ namespace LegendaryExplorer.Misc
     /// </summary>
     public static class GltfHelper
     {
-        public static void ExportMeshToGltf(WPFBase owningWindow, MeshRenderer meshRenderer, IMEPackage package, IEntry selectedEntry, GLTF.MaterialExportLevel materialExportLevel = GLTF.MaterialExportLevel.NameOnly)
+        /// <summary>
+        /// Exports an already-chosen entry to the glTF file at filePath, with no dialogs. owningWindow may be null
+        /// for hosts that are not WPFBase (e.g. the asset database); busyFallback (the mesh renderer hosting
+        /// the button) then carries the busy text instead.
+        /// </summary>
+        public static void ExportMeshToGltfFile(WPFBase owningWindow, ExportEntry export, string filePath, GLTF.MaterialExportLevel materialExportLevel, MeshRenderer busyFallback = null)
         {
-            if (package == null)
+            Task.Run(() =>
             {
-                return;
-            }
-            if (package.Game == MEGame.UDK)
-            {
-                ShowError("The glTF exporter does not support UDK files;");
-                return;
-            }
-            if (FilterSelectedItem(selectedEntry, MeshExportTypes, out var export))
-            {
-                // Actors carry a descriptive Tag (e.g. hench_humanmale); prefer it over the generic
-                // export name (BioPawn_10) as the default filename when set
-                var tag = export.GetProperty<NameProperty>("Tag")?.Value.Name;
-                if (!string.IsNullOrWhiteSpace(tag))
+                SetBusy(owningWindow, busyFallback, "Exporting to glTF...");
+                var version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
+                if (export.ClassName == "MorphTargetSet" || export.IsA("MorphTargetSet"))
                 {
-                    foreach (char c in Path.GetInvalidFileNameChars())
-                    {
-                        tag = tag.Replace(c, '_');
-                    }
+                    GLTF.ExportMorphTargetSetToGltf(export, filePath, materialExportLevel, version);
                 }
-                var d = new SaveFileDialog { Filter = "glTF binary|*.glb|glTF|*.glTF", FileName = $"{(string.IsNullOrWhiteSpace(tag) ? selectedEntry.ObjectName.Instanced : tag)}.glb" };
-                if (d.ShowDialog() == true)
+                else if (export.ClassName == "BioMorphFace" || export.IsA("BioMorphFace"))
                 {
-                    Task.Run(() =>
-                    {
-                        if (owningWindow != null)
-                        {
-                            owningWindow.BusyText = "Exporting to glTF...";
-                            owningWindow.IsBusy = true;
-                        }
-                        else
-                        {
-                            meshRenderer?.BusyText = "Exporting to glTF...";
-                            meshRenderer?.IsBusy = true;
-                        }
-                        var version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
-                        if (export.ClassName == "MorphTargetSet" || export.IsA("MorphTargetSet"))
-                        {
-                            GLTF.ExportMorphTargetSetToGltf(export, d.FileName, materialExportLevel, version);
-                        }
-                        else if (export.ClassName == "BioMorphFace" || export.IsA("BioMorphFace"))
-                        {
-                            GLTF.ExportBioMorphFaceToGltf(export, d.FileName, materialExportLevel, version);
-                        }
-                        else
-                        {
-                            GLTF.ExportMeshToGltf(export, d.FileName, materialExportLevel, version);
-                        }
-                    }).ContinueWithOnUIThread(x =>
-                    {
-                        if (owningWindow != null)
-                        {
-                            owningWindow?.IsBusy = false;
-                        }
-                        else
-                        {
-                            meshRenderer?.IsBusy = false;
-                        }
-                        if (x.Exception != null)
-                        {
-                            ShowError(x.Exception.FlattenException());
-                        }
-                    });
+                    GLTF.ExportBioMorphFaceToGltf(export, filePath, materialExportLevel, version);
                 }
-            }
-            else
+                else
+                {
+                    GLTF.ExportMeshToGltf(export, filePath, materialExportLevel, version);
+                }
+            }).ContinueWithOnUIThread(x =>
             {
-                ShowError("You must select a skeletal mesh, static mesh, SkeletalMeshComponent, SFXStuntActor, SkeletalMeshActor, BioPawn, MorphTargetSet, or BioMorphFace");
-            }
+                ClearBusy(owningWindow, busyFallback);
+                if (x.Exception != null)
+                {
+                    ShowError(x.Exception.FlattenException());
+                }
+            });
         }
 
-        public static void ReplaceFromGltf(WPFBase window, IEntry selectedEntry)
+        /// <summary>
+        /// Replaces an existing mesh export with the contents of the glTF/glb file at filePath, picking
+        /// which mesh in the file to use when it holds several. window may be null for hosts that are not
+        /// WPFBase; busyFallback (the mesh renderer hosting the button) then carries the busy text.
+        /// Callers validate the package first (MeshImportExportHelper owns the support matrix), so this core
+        /// assumes a non-null, supported package.
+        /// </summary>
+        public static void ReplaceFromGltfFile(WPFBase window, IMEPackage package, ExportEntry targetMesh, string filePath, MeshRenderer busyFallback = null)
         {
-            if (window.Pcc == null)
+            try
             {
-                return;
-            }
-            if (window.Pcc.Game == MEGame.UDK)
-            {
-                ShowError("The glTF importer does not support UDK files;");
-                return;
-            }
-            if (GetGltfFromFile(out var gltf, out string _))
-            {
-                FilterSelectedItem(selectedEntry, ReplaceFromGltfTypes, out ExportEntry selectedMeshToReplace);
+                SetBusy(window, busyFallback, "Importing glTF…");
+                var gltf = SharpGLTF.Schema2.ModelRoot.Load(filePath, SharpGLTF.Validation.ValidationMode.Skip);
                 GLTF.QueryMeshes(gltf, out var skeletalMeshes, out var staticMeshes);
                 string specificMesh = null;
-                if (selectedMeshToReplace.ClassName == "SkeletalMesh")
+                if (targetMesh.ClassName == "SkeletalMesh")
                 {
                     var meshCount = skeletalMeshes.Count();
                     if (meshCount == 0)
@@ -136,7 +94,7 @@ namespace LegendaryExplorer.Misc
                         else { return; }
                     }
                 }
-                else if (selectedMeshToReplace.ClassName == "StaticMesh")
+                else if (targetMesh.ClassName == "StaticMesh")
                 {
                     var meshCount = staticMeshes.Count();
                     if (meshCount == 0)
@@ -156,37 +114,55 @@ namespace LegendaryExplorer.Misc
                         else { return; }
                     }
                 }
-                GLTF.ConvertGltfToMesh(gltf, window.Pcc, selectedMeshToReplace, specificMesh);
+                GLTF.ConvertGltfToMesh(gltf, package, targetMesh, specificMesh);
+            }
+            catch (Exception ex)
+            {
+                ShowError(ex.FlattenException());
+            }
+            finally
+            {
+                ClearBusy(window, busyFallback);
             }
         }
 
-        public static void ImportNewFromGltf(WPFBase window, IEntry parentEntry = null)
+        /// <summary>
+        /// Creates new mesh export(s) in the package from the glTF/glb file at filePath. window may be null
+        /// for hosts that are not WPFBase; busyFallback then carries the busy text. Callers validate the
+        /// package first (MeshImportExportHelper owns the support matrix), so this core assumes a non-null,
+        /// supported package.
+        /// Returns the first created mesh export, or null if nothing was imported.
+        /// </summary>
+        public static ExportEntry ImportNewFromGltfFile(WPFBase window, IMEPackage package, string filePath, MeshRenderer busyFallback = null, IEntry parentEntry = null)
         {
-            if (window.Pcc == null)
+            try
             {
-                return;
-            }
-            if (window.Pcc.Game == MEGame.UDK)
-            {
-                ShowError("The glTF importer does not support UDK files;");
-                return;
-            }
-            if (GetGltfFromFile(out var gltf, out string _))
-            {
+                SetBusy(window, busyFallback, "Importing glTF…");
+                var gltf = SharpGLTF.Schema2.ModelRoot.Load(filePath, SharpGLTF.Validation.ValidationMode.Skip);
                 GLTF.QueryMeshes(gltf, out var skeletalMeshes, out var staticMeshes);
                 if (!skeletalMeshes.Any() && !staticMeshes.Any())
                 {
                     ShowError("The gltf you are trying to import does not contain any meshes.");
-                    return;
+                    return null;
                 }
-                GLTF.ConvertGltfToMesh(gltf, window.Pcc, parentEntry: parentEntry);
+                return GLTF.ConvertGltfToMesh(gltf, package, parentEntry: parentEntry).FirstOrDefault();
+            }
+            catch (Exception ex)
+            {
+                ShowError(ex.FlattenException());
+                return null;
+            }
+            finally
+            {
+                ClearBusy(window, busyFallback);
             }
         }
 
         /// <summary>
         /// Exports every texture the selected material uses - its instance chain's parameter textures plus the
-        /// base material's uniform expression textures - as PNGs into a folder the user picks. Moved out of the
-        /// experiments menu; the mesh variant below reuses it per material.
+        /// base material's uniform expression textures - into a folder the user picks, in an image format the
+        /// user picks (png, dds, or tga). Moved out of the experiments menu; the mesh variant below reuses it
+        /// per material, one subfolder each.
         /// </summary>
         public static void ExportMaterialTexturesToFolder(WPFBase window, IEntry selectedEntry)
         {
@@ -201,14 +177,14 @@ namespace LegendaryExplorer.Misc
             }
             if (PickExportFolder(out var exportDirectory))
             {
-                ExportMaterialTextures(materialExport, exportDirectory);
+                ExportMaterialTextures(materialExport, exportDirectory, PickTextureFormat());
             }
         }
 
         /// <summary>
         /// Exports the textures of every material on the selected skeletal or static mesh - deduplicated, in
-        /// declaration order - into one folder the user picks, using the same per-material code as
-        /// <see cref="ExportMaterialTexturesToFolder"/>.
+        /// declaration order - into a folder the user picks, each material's textures in a subfolder named
+        /// after that material, using the same per-material code as <see cref="ExportMaterialTexturesToFolder"/>.
         /// </summary>
         public static void ExportMeshMaterialTexturesToFolder(WPFBase window, IEntry selectedEntry)
         {
@@ -241,20 +217,27 @@ namespace LegendaryExplorer.Misc
             }
             if (PickExportFolder(out var exportDirectory))
             {
+                var format = PickTextureFormat();
                 foreach (var matExport in materials)
                 {
-                    ExportMaterialTextures(matExport, exportDirectory);
+                    // Each material gets its own subfolder so its textures stay grouped
+                    var safeName = string.Join("_", matExport.ObjectNameString.Split(Path.GetInvalidFileNameChars()));
+                    ExportMaterialTextures(matExport, exportDirectory, format, safeName);
                 }
             }
         }
 
         /// <summary>
         /// Writes every texture a material uses - its parameter textures via the instance chain, plus the base
-        /// material's uniform expression textures - as PNGs into exportDirectory, skipping files that already exist.
+        /// material's uniform expression textures - into exportDirectory (or exportDirectory/subDirectory when
+        /// given), in the given image format, skipping files that already exist. DDS and TGA go through the
+        /// Windows-only native converter (as TextureViewerExportLoader does); PNG works everywhere.
         /// </summary>
-        public static void ExportMaterialTextures(ExportEntry materialExport, string exportDirectory)
+        public static void ExportMaterialTextures(ExportEntry materialExport, string exportDirectory, string format = "png", string subDirectory = null)
         {
             var textureExports = materialExport.GetMaterialTextures(out var baseTextures);
+            var targetDirectory = subDirectory == null ? exportDirectory : Path.Combine(exportDirectory, subDirectory);
+            Directory.CreateDirectory(targetDirectory);
 
             foreach (var tex in baseTextures.Concat(textureExports.Values))
             {
@@ -263,12 +246,29 @@ namespace LegendaryExplorer.Misc
                     continue;
                 }
                 var texture = new ExportTexture2D(tex);
-                var exportPath = Path.Combine(exportDirectory, $"{tex.ObjectNameString}.png");
+                var exportPath = Path.Combine(targetDirectory, $"{tex.ObjectNameString}.{format}");
                 if (!File.Exists(exportPath))
                 {
+#if WINDOWS
+                    texture.ExportToFile(exportPath);
+#else
                     texture.ExportToPNG(exportPath);
+#endif
                 }
             }
+        }
+
+        /// <summary>
+        /// Asks which image format to export textures in. DDS and TGA need the Windows-only native converter,
+        /// so other platforms only get PNG, matching TextureViewerExportLoader's per-texture export.
+        /// </summary>
+        private static string PickTextureFormat()
+        {
+#if WINDOWS
+            return InputComboBoxWPF.GetValue(null, "Select the image format to export textures in.", "Texture format", new[] { "png", "dds", "tga" }, "png");
+#else
+            return "png";
+#endif
         }
 
         private static bool PickExportFolder(out string exportDirectory)
@@ -294,132 +294,48 @@ namespace LegendaryExplorer.Misc
         // from the asset database (see TryGetRefSkeletonFromDB); programmatic callers pass their own to the
         // GLTF.ExportAnimSequenceToGltf / GLTF.ExportAnimSetToGltf methods directly.
         public static readonly string[] MeshExportTypes = ["SkeletalMesh", "StaticMesh", "SkeletalMeshComponent", "BioPawn", "SFXStuntActor", "SkeletalMeshActor", "MorphTargetSet", "BioMorphFace"];
-        public static readonly string[] AnimExportTypes = ["AnimSequence", "BioAnimSetData", "AnimSet", "BioDynamicAnimSet"];
-        public static readonly string[] ReplaceFromGltfTypes = ["SkeletalMesh", "StaticMesh"];
+        
+        public static readonly string[] ReplaceMeshTypes = ["SkeletalMesh", "StaticMesh"];
         public static readonly string[] MaterialTextureExportTypes = ["MaterialInstanceConstant", "BioMaterialInstanceConstant", "Material", "RvrEffectsMaterialUser"];
         public static readonly string[] MeshMaterialTextureExportTypes = ["SkeletalMesh", "StaticMesh"];
 
-        public static bool CanExportToGltf(IEntry entry) => entry != null && (SupportsAny(entry, MeshExportTypes) || SupportsAny(entry, AnimExportTypes));
+        public static bool CanExportToGltf(IEntry entry) => entry != null && (SupportsAny(entry, MeshExportTypes) || SupportsAny(entry, AnimationImportExportHelper.AnimExportTypes));
 
         public static bool CanExportMeshToGltf(IEntry entry) => entry != null && SupportsAny(entry, MeshExportTypes);
 
-        public static bool CanExportAnimToGltf(IEntry entry) => entry != null && SupportsAny(entry, AnimExportTypes);
-
-        public static bool CanReplaceFromGltf(IEntry entry) => entry != null && SupportsAny(entry, ReplaceFromGltfTypes);
+        public static bool CanReplaceMesh(IEntry entry) => entry != null && SupportsAny(entry, ReplaceMeshTypes);
 
         public static bool CanExportMaterialTextures(IEntry entry) => entry != null && SupportsAny(entry, MaterialTextureExportTypes);
 
         public static bool CanExportMeshMaterialTextures(IEntry entry) => entry != null && SupportsAny(entry, MeshMaterialTextureExportTypes);
 
         /// <summary>
-        /// Exports the selected entry to glTF: mesh/morph types go through <see cref="ExportMeshToGltf"/>,
-        /// animation types through <see cref="ExportAnimToGltf"/>.
+        /// Exports resolved anim sequences as a skeleton-only glTF/glb to filePath. The user picks the
+        /// reference skeleton from the asset database; programmatic callers should use the GLTF export
+        /// methods directly with their own skeleton. Callers validate support and resolve the sequences.
         /// </summary>
-        public static void ExportSelectedToGltf(WPFBase owningWindow, IEntry selectedEntry, GLTF.MaterialExportLevel materialExportLevel = GLTF.MaterialExportLevel.NameOnly)
+        public static async void ExportAnimSequencesToGltfFile(WPFBase window, MeshRenderer busyFallback, ExportEntry export, List<AnimSequence> animSequences, string filePath)
         {
-            if (selectedEntry == null)
-            {
-                return;
-            }
-            if (SupportsAny(selectedEntry, AnimExportTypes))
-            {
-                ExportAnimToGltf(owningWindow, selectedEntry);
-            }
-            else
-            {
-                ExportMeshToGltf(owningWindow, null, owningWindow.Pcc, selectedEntry, materialExportLevel);
-            }
-        }
+            // An AnimSet names a preview mesh we can offer as the skeleton picker's default
+            string previewMeshName = export.IsA("AnimSet") ? export.GetProperty<NameProperty>("PreviewSkelMeshName")?.Value.Instanced : null;
 
-        /// <summary>
-        /// Exports an AnimSequence (single animation), an AnimSet/BioDynamicAnimSet (its Sequences list, with the
-        /// preview mesh offered as the skeleton picker default), or a BioAnimSetData (sequences resolved via
-        /// back-reference) as a skeleton-only glTF/glb. The user picks the reference skeleton from the asset
-        /// database; programmatic callers should use the GLTF export methods directly with their own skeleton.
-        /// </summary>
-        public static async void ExportAnimToGltf(WPFBase owningWindow, IEntry selectedEntry)
-        {
-            if (owningWindow.Pcc == null)
-            {
-                return;
-            }
-            if (owningWindow.Pcc.Game == MEGame.UDK)
-            {
-                ShowError("The glTF exporter does not support UDK files;");
-                return;
-            }
-            if (!FilterSelectedItem(selectedEntry, AnimExportTypes, out var export))
-            {
-                ShowError("You must select an AnimSequence, AnimSet, BioDynamicAnimSet, or BioAnimSetData");
-                return;
-            }
-
-            var animSequences = new List<AnimSequence>();
-            string previewMeshName = null;
-            bool isAnimSet = export.IsA("AnimSet");
-            bool isBioAnimSetData = export.IsA("BioAnimSetData");
-            if (isAnimSet)
-            {
-                // AnimSet lists its sequences directly and names a preview mesh we can offer as the picker default.
-                // ResolveToExports handles cross-package references (BioDynamicAnimSets often point at the
-                // global anim set's package) and filters out unresolved entries.
-                var seqProp = export.GetProperty<ArrayProperty<ObjectProperty>>("Sequences");
-                if (seqProp is not null)
-                {
-                    foreach (var seqExport in seqProp.ResolveToExports(owningWindow.Pcc, new PackageCache()))
-                    {
-                        if (seqExport.IsA("AnimSequence"))
-                        {
-                            animSequences.Add(seqExport.GetBinaryData<AnimSequence>());
-                        }
-                    }
-                }
-                previewMeshName = export.GetProperty<NameProperty>("PreviewSkelMeshName")?.Value.Instanced;
-            }
-            else if (isBioAnimSetData)
-            {
-                animSequences = ResolveAnimSetSequences(owningWindow.Pcc, export);
-            }
-            else if (ObjectBinary.From(export) is not AnimSequence singleSequence)
-            {
-                ShowError("Could not load the AnimSequence binary data.");
-                return;
-            }
-            else
-            {
-                animSequences.Add(singleSequence);
-            }
-
-            if (animSequences.Count == 0)
-            {
-                ShowError(isAnimSet || isBioAnimSetData ? "This animation set has no AnimSequences!" : "Could not load any animations.");
-                return;
-            }
-
-            var refSkeleton = await TryGetRefSkeletonFromDB(owningWindow, owningWindow.Pcc.Game, previewMeshName);
+            var refSkeleton = await TryGetRefSkeletonFromDB(window, export.Game, previewMeshName);
             if (refSkeleton is null)
             {
                 return;
             }
 
-            var d = new SaveFileDialog { Filter = "glTF binary|*.glb|glTF|*.glTF", FileName = $"{export.ObjectName.Instanced}.glb", AddExtension = true };
-            if (d.ShowDialog(owningWindow) != true)
-            {
-                return;
-            }
-
-            owningWindow.IsBusy = true;
-            owningWindow.BusyText = "Exporting to glTF…";
+            SetBusy(window, busyFallback, "Exporting to glTF…");
             try
             {
                 string version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
                 if (export.IsA("AnimSequence"))
                 {
-                    GLTF.ExportAnimSequenceToGltf(animSequences[0], refSkeleton, d.FileName, version);
+                    GLTF.ExportAnimSequenceToGltf(animSequences[0], refSkeleton, filePath, version);
                 }
                 else
                 {
-                    GLTF.ExportAnimSetToGltf(animSequences, refSkeleton, d.FileName, version);
+                    GLTF.ExportAnimSetToGltf(animSequences, refSkeleton, filePath, version);
                 }
                 MessageBox.Show("Done!", "glTF Export", MessageBoxButton.OK);
             }
@@ -429,25 +345,8 @@ namespace LegendaryExplorer.Misc
             }
             finally
             {
-                owningWindow.IsBusy = false;
+                ClearBusy(window, busyFallback);
             }
-        }
-
-        /// <summary>
-        /// Resolves every AnimSequence belonging to a BioAnimSetData. ME3-style BioAnimSetData has no Sequences
-        /// property; the AnimSequences reference back at it via m_pBioAnimSetData.
-        /// </summary>
-        public static List<AnimSequence> ResolveAnimSetSequences(IMEPackage package, ExportEntry animSetData)
-        {
-            var sequences = new List<AnimSequence>();
-            foreach (var candidate in package.Exports)
-            {
-                if (candidate.ClassName == "AnimSequence" && candidate.GetProperty<ObjectProperty>("m_pBioAnimSetData")?.Value == animSetData.UIndex)
-                {
-                    sequences.Add(candidate.GetBinaryData<AnimSequence>());
-                }
-            }
-            return sequences;
         }
 
         /// <summary>
@@ -484,8 +383,7 @@ namespace LegendaryExplorer.Misc
                 return (null, null);
             }
 
-            window.IsBusy = true;
-            window.BusyText = "Loading asset database…";
+            SetBusy(window, null, "Loading asset database…");
             var db = new AssetDB();
             try
             {
@@ -493,7 +391,7 @@ namespace LegendaryExplorer.Misc
             }
             finally
             {
-                window.IsBusy = false;
+                ClearBusy(window, null);
             }
 
             var skeletalMeshes = db.Meshes.Where(m => m.IsSkeleton).OrderBy(m => m.MeshName).ToList();
@@ -596,23 +494,30 @@ namespace LegendaryExplorer.Misc
             return false;
         }
 
-        private static bool GetGltfFromFile(out SharpGLTF.Schema2.ModelRoot gltf, out string filePath)
+        public static void SetBusy(WPFBase window, MeshRenderer busyFallback, string text)
         {
-            var d = new OpenFileDialog
+            if (window != null)
             {
-                Filter = "gLTF|*.gltf;*.glb",
-                Title = "Select a gLTF or glb file"
-            };
-            if (d.ShowDialog() == true)
-            {
-                filePath = d.FileName;
-                gltf = SharpGLTF.Schema2.ModelRoot.Load(filePath, SharpGLTF.Validation.ValidationMode.Skip);
-                return true;
+                window.IsBusy = true;
+                window.BusyText = text;
             }
+            else if (busyFallback != null)
+            {
+                busyFallback.IsBusy = true;
+                busyFallback.BusyText = text;
+            }
+        }
 
-            gltf = null;
-            filePath = null;
-            return false;
+        public static void ClearBusy(WPFBase window, MeshRenderer busyFallback)
+        {
+            if (window != null)
+            {
+                window.IsBusy = false;
+            }
+            else if (busyFallback != null)
+            {
+                busyFallback.IsBusy = false;
+            }
         }
 
         private static void ShowError(string errMsg)

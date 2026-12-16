@@ -1,4 +1,4 @@
-﻿<bases:WPFBase x:Class="LegendaryExplorer.Tools.PackageEditor.PackageEditorWindow"
+<bases:WPFBase x:Class="LegendaryExplorer.Tools.PackageEditor.PackageEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -91,19 +91,19 @@
                 <MenuItem Header="Complete export data"  Command="{Binding ExportAllDataCommand}" ToolTip="Export all export data (properties + binary) to a .bin file. This is not for porting data across files, this is for advanced users only!"/>
                 <MenuItem Header="Binary data only"   Command="{Binding ExportBinaryDataCommand}" ToolTip="Export only binary data (bytes after properties) to a .bin file. This is not for porting data across files, this is for advanced users only!"/>
                 <Separator Visibility="{Binding ExportHelpersApplicable, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                <MenuItem Header="To glTF (with textures)" Command="{Binding ExportToGltfWithTexturesCommand}" ToolTip="Export the selected mesh to a .glb file, including basic materials with diffuse and normal textures." SharedUI:Bindings.VisibilityToEnabled="True"/>
-                <MenuItem Header="To glTF (without textures)" Command="{Binding ExportToGltfWithoutTexturesCommand}" ToolTip="Export the selected mesh to a .glb file, with material names only." SharedUI:Bindings.VisibilityToEnabled="True"/>
-                <MenuItem Header="To glTF (animation)" Command="{Binding ExportAnimToGltfCommand}" ToolTip="Export the selected animation - AnimSequence, AnimSet, BioDynamicAnimSet, or BioAnimSetData - as a skeleton-only .glb, picking its reference skeleton from the asset database." SharedUI:Bindings.VisibilityToEnabled="True"/>
-                <MenuItem Header="All textures from material" Command="{Binding ExportMaterialTexturesCommand}" ToolTip="Exports every texture the selected material uses (instance chain plus base material) as PNGs to a folder." SharedUI:Bindings.VisibilityToEnabled="True"/>
-                <MenuItem Header="All textures from mesh materials" Command="{Binding ExportMeshMaterialTexturesCommand}" ToolTip="Exports the textures of every material on the selected skeletal or static mesh as PNGs to one folder." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="Mesh to file" Command="{Binding ExportMeshCommand}" ToolTip="Export the selected mesh to a file — GLB (default), glTF, PSKX, or PSK for skeletal meshes; then choose texture options (image format for PSK, include or not for glTF)." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="Animation to file" Command="{Binding ExportAnimationCommand}" ToolTip="Export the selected animation - AnimSequence, AnimSet, or BioDynamicAnimSet - to a file: skeleton-only glTF (.glb/.gltf) with its reference skeleton picked from the asset database, or PSA with all of its sequences." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="All textures from material" Command="{Binding ExportMaterialTexturesCommand}" ToolTip="Exports every texture the selected material uses (instance chain plus base material) to a folder, picking the image format (png, dds, or tga)." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                <MenuItem Header="All textures from mesh materials" Command="{Binding ExportMeshMaterialTexturesCommand}" ToolTip="Exports the textures of every material on the selected skeletal or static mesh to one folder, each material's textures in a subfolder named after the material, picking the image format (png, dds, or tga)." SharedUI:Bindings.VisibilityToEnabled="True"/>
             </MenuItem>
             <MenuItem Header="Import..." IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                 <MenuItem Header="Embedded file*" Command="{Binding ImportEmbeddedFileCommand}" ToolTip="{Binding Converter={StaticResource EmbeddedFileToolTipConverter}, ConverterParameter='Import'}" SharedUI:Bindings.VisibilityToEnabled="True"/>
                 <MenuItem Header="Complete export data*"  Command="{Binding ImportAllDataCommand}" ToolTip="Import a .bin file and replace the contents of this export. This does NOT relink the data - this is for advanced users only!"/>
                 <MenuItem Header="Binary data only*"  Command="{Binding ImportBinaryDataCommand}" ToolTip="Import a .bin file and replace only the binary section of this export. This does NOT relink the data - this is for advanced users only!"/>
                 <Separator Visibility="{Binding ImportHelpersApplicable, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                    <MenuItem Header="Replace from glTF" Command="{Binding ReplaceFromGltfCommand}" ToolTip="Replace the selected mesh's data with a glTF file. Existing material references are matched by name when possible." SharedUI:Bindings.VisibilityToEnabled="True"/>
-                    <MenuItem Header="Import new from glTF" Command="{Binding ImportNewFromGltfCommand}" ToolTip="Imports a glTF/glb file as a new skeletal or static mesh, added under the package root or a Package export used for organization." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                    <MenuItem Header="Mesh from file (Replace current export)" Command="{Binding ReplaceFromFileCommand}" ToolTip="Replace the selected mesh's data with a file: glTF (.glb/.gltf) for any mesh, PSKX/PSK for skeletal meshes. Existing material references are matched by name when possible." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                    <MenuItem Header="Mesh(es) from file" Command="{Binding ImportNewCommand}" ToolTip="Imports a glTF/glb or PSKX/PSK file as a new skeletal mesh, added under the package root or a Package export used for organization." SharedUI:Bindings.VisibilityToEnabled="True"/>
+                    <MenuItem Header="Animation(s) from File" Command="{Binding ImportAnimationCommand}" ToolTip="Imports a PSA as a new AnimSet with one AnimSequence per animation. Select an existing anim set first to copy its notifies onto the import. glTF animation import is not supported yet." SharedUI:Bindings.VisibilityToEnabled="True"/>
             </MenuItem>
             <Separator Visibility="{Binding ShowExperiments, Converter={StaticResource BoolToVisibilityConverter}}"/>
             <MenuItem 

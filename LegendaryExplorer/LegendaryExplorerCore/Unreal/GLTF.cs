@@ -1201,6 +1201,11 @@ namespace LegendaryExplorerCore.Unreal
                             }
                         }
                         var meshNode = new NodeBuilder();
+                        // hide lower LODs by default; Blender doesn't import this as of this writing, but they are actively working on it and it is safely ignored for now.
+                        if (lod.Index != 0)
+                        {
+                            meshNode.IsVisible = false;
+                        }
                         containerNode.AddNode(meshNode);
                         var rigidMesh = scene.AddRigidMesh(mb, meshNode);
                         rigidMesh.WithName(name);
@@ -1252,6 +1257,11 @@ namespace LegendaryExplorerCore.Unreal
                             }
                         }
                         var meshNode = new NodeBuilder();
+                        // hide lower LODs by default; Blender doesn't import this as of this writing, but they are actively working on it and it is safely ignored for now.
+                        if (lod.Index != 0)
+                        {
+                            meshNode.IsVisible = false;
+                        }
                         containerNode.AddNode(meshNode);
                         var rigidMesh = scene.AddRigidMesh(mb, meshNode);
                         rigidMesh.WithName(name);
@@ -1261,7 +1271,9 @@ namespace LegendaryExplorerCore.Unreal
 
                 if (mesh.CollisionMeshElements != null)
                 {
-                    var collisionMat = new MaterialBuilder("CollisionMaterial");
+                    var collisionMat = new MaterialBuilder("CollisionMaterial")
+                        // white, semitransparent material
+                        .WithBaseColor(new Vector4(1,1,1,0.3f)).WithAlpha(SharpGLTF.Materials.AlphaMode.BLEND); 
 
                     for (int i = 0; i < mesh.CollisionMeshElements.Count; i++)
                     {
@@ -1569,13 +1581,14 @@ namespace LegendaryExplorerCore.Unreal
         /// <param name="existingMesh">The existing mesh export to be replaced (optional)</param>
         /// <param name="specificMesh">the name of the mesh to use as the replacement in the case that there are more than one. (optional)</param>
         /// <exception cref="ArgumentException">If you try to replace a mesh when there are more than one mesh to replace it with without specifying which one to use, or if you specify an invalid one</exception>
-        public static void ConvertGltfToMesh(ModelRoot gltf, IMEPackage pcc, ExportEntry existingMesh = null, string specificMesh = null, IEntry parentEntry = null)
+        /// <returns>The mesh exports created in the package, in import order (skeletal first, then static).</returns>
+        public static List<ExportEntry> ConvertGltfToMesh(ModelRoot gltf, IMEPackage pcc, ExportEntry existingMesh = null, string specificMesh = null, IEntry parentEntry = null)
         {
             CollectMeshes(gltf, out var skeletalMeshes, out var staticMeshes);
             if (skeletalMeshes.Count == 0 && staticMeshes.Count == 0)
             {
                 // TODO show a warning or something?
-                return;
+                return [];
             }
             // if there is an existing mesh to replace, make sure we know which one to replace it with
             if (existingMesh != null)
@@ -1641,19 +1654,22 @@ namespace LegendaryExplorerCore.Unreal
                     }
                 }
             }
+            var createdMeshes = new List<ExportEntry>();
             foreach (var skelMesh in skeletalMeshes)
             {
                 var intermediateMesh = ToIntermediateMesh(skelMesh.Item1, skelMesh.Item2);
                 CleanUpIntermediateMesh(intermediateMesh);
                 var exportEntry = ToSkeletalMesh(intermediateMesh, pcc, existingMesh, parentEntry);
                 CalculateClothData(intermediateMesh, exportEntry);
+                createdMeshes.Add(exportEntry);
             }
             foreach (var statMesh in staticMeshes)
             {
                 var intermediateMesh = ToIntermediateMesh(statMesh.Item1, statMesh.Item2);
                 CleanUpIntermediateMesh(intermediateMesh);
-                ToStaticMesh(intermediateMesh, pcc, existingMesh, parentEntry);
+                createdMeshes.Add(ToStaticMesh(intermediateMesh, pcc, existingMesh, parentEntry));
             }
+            return createdMeshes;
         }
 
         private static void CalculateClothData(IntermediateMesh intermediateMesh, ExportEntry skelMeshExport)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -1687,11 +1687,6 @@ namespace LegendaryExplorer.UserControls.PackageEditorControls
             PackageEditorExperimentsSquid.RemoveLODs(GetPEWindow());
         }
 
-        private void ImportAnimSet_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ImportAnimSet(GetPEWindow());
-        }
-
         // AMM specific things:
         private void MakeCustomMorphTargetSet_Click(object sender, RoutedEventArgs e)
         {
@@ -1712,17 +1707,6 @@ namespace LegendaryExplorer.UserControls.PackageEditorControls
         private void ExportRonToPsx_Click(object sender, RoutedEventArgs e)
         {
             PackageEditorExperimentsSquid.RonFileToPskx(GetPEWindow());
-        }
-
-        private void ImportPskOverMesh_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ImportPskOverMesh(GetPEWindow());
-        }
-
-        // import a mesh like object
-        private void ImportPskAsNewMesh_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ImportPskAsNewMesh(GetPEWindow());
         }
 
         private void MakeHeterochromia_Click(object sender, RoutedEventArgs e)

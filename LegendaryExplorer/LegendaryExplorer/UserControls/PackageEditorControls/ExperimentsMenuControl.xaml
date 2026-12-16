@@ -1,4 +1,4 @@
-﻿
+
     <MenuItem x:Class="LegendaryExplorer.UserControls.PackageEditorControls.ExperimentsMenuControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -219,11 +219,8 @@
             <MenuItem Header="replace ron vertex + bone data from psk + psa" Click="UpdateRonFromPskAndPsa_Click" ToolTip="Updates the vertex positions in a ron file with those from a psk"/>
         </MenuItem>
         <MenuItem Header="Import Mesh/Animation">
-            <MenuItem Header="Import PSK/PSKX over existing mesh" Click="ImportPskOverMesh_Click" ToolTip="Directly imports a psk/pskx file over an existing skeletal mesh, maintaining sockets."/>
-            <MenuItem Header="Import PSK/PSKX as new mesh" Click="ImportPskAsNewMesh_Click" ToolTip="Directly imports a psk/pskx file as a new skeletal mesh. Select an existing one to copy the sockets from it to the new one."/>
             <MenuItem Header="Add/Update a new MorphTarget from a psk + psa" Click="AddNewMorphTargetFromPskAndPsa_Click" ToolTip="Converts a psk to a morph target as a delta to the base mesh. select a morphTargetSet to use this. "/>
             <MenuItem Header="import psk + psa to BioMorphFace" Click="ImportPskAndPsaToBmf_Click" ToolTip="Applies the vetex positions from a psk file onto a BioMorphFace. "/>
-            <MenuItem Header="Import AnimSet" Click="ImportAnimSet_Click" ToolTip="bulk import an entire animSet from a PSA; select an existing animSet when running this to copy notifies from that animSet to the newly created one. "/>
         </MenuItem>
         <MenuItem Header="Convert stuff">
             <MenuItem Header="Convert BioMorphFace to a unique mesh" Click="MorphFaceToMesh_Click" ToolTip="Converts a BioMoprhFace to a new mesh with the vertices and materials applied, which can then be edited in external programs"/>
