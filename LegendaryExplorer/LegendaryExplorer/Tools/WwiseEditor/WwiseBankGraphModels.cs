@@ -706,12 +706,13 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
 {
     public uint Id { get; private set; }
     public bool IsExportNode { get; }
-    public ExportEntry Export { get; }
+    public WwiseExportReference ExportReference { get; private set; }
+    public ExportEntry Export => ExportReference?.Export;
     public HircItemContainer HircContainer { get; private set; }
     public HircType HircType => HircContainer?.Type.Value ?? HircType.None;
     public WwiseHircNamespace HircNamespace => WwiseBankOperations.GetHircNamespace(HircType);
     public WwiseHircKey HircKey => new(Id, HircNamespace);
-    public string NodeKey => IsExportNode ? $"EXP:{Export.UIndex}" : KeyFor(HircKey);
+    public string NodeKey => IsExportNode ? ExportReference.NodeKey : KeyFor(HircKey);
     internal static string KeyFor(WwiseHircKey key) => $"HIRC:{(int)key.Namespace}:{key.Id}";
 
     public string TypeLabel { get; }
@@ -960,11 +961,10 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         return pinsInitialized && SyncDynamicPins(container.Item);
     }
 
-    public WwiseGraphNode(ExportEntry export)
+    public WwiseGraphNode(WwiseExportReference export)
     {
-        Export = export;
         IsExportNode = true;
-        bool isEvent = export.ClassName == "WwiseEvent";
+        bool isEvent = export.IsEvent;
         TypeLabel = isEvent ? "UE WwiseEvent" : "UE WwiseStream";
         HeaderBrush = isEvent ? WwisePalette.UeEventBrush : WwisePalette.UeStreamBrush;
         BadgeBrush = HeaderBrush;
@@ -986,12 +986,13 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         NotifyPinLayoutChanged();
     }
 
-    public void UpdateFromExport(ExportEntry export)
+    public void UpdateFromExport(WwiseExportReference export)
     {
-        bool isEvent = export.ClassName == "WwiseEvent";
-        Id = unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0));
-        Title = export.ObjectName.Instanced;
-        Subtitle = $"Export #{export.UIndex} · ID {Id}";
+        ExportReference = export;
+        bool isEvent = export.IsEvent;
+        Id = export.Id;
+        Title = export.Name;
+        Subtitle = export.IsPending ? $"Pending · ID {Id}" : $"Export #{export.Export.UIndex} · ID {Id}";
         CanPlayAudio = !isEvent;
         PlayableSourceId = isEvent ? 0 : Id;
     }
@@ -1440,22 +1441,30 @@ public sealed class WwiseMediaEntry
     public byte[] Data { get; init; }
 }
 
-public sealed class WwiseStreamListEntry
+public sealed class WwiseStreamListEntry(WwiseExportReference stream, int referenceCount)
 {
-    public ExportEntry Export { get; init; }
-    public uint Id { get; init; }
+    public ExportEntry Export => stream.Export;
+    public uint Id => stream.Id;
     public string IdHex => $"0x{Id:X8}";
-    public string Name => Export.ObjectName.Instanced;
-    public string Storage { get; init; }
-    public int SizeBytes { get; init; }
-    public int ReferenceCount { get; init; }
+    public string Name => stream.Name;
+    public string Storage => stream.IsPending ? $"{stream.Storage} · Pending" : stream.Storage;
+    public int ReferenceCount => referenceCount;
 }
 
 public sealed class WwiseBankListItem : NotifyPropertyChangedBase
 {
     public ExportEntry Export { get; }
     public int UIndex => Export.UIndex;
-    public string Name => Export.ObjectName.Instanced;
+    private string draftName;
+    public string Name => draftName ?? Export.ObjectName.Instanced;
+
+    internal void SetDraftName(string name)
+    {
+        if (draftName == name) return;
+        draftName = name;
+        OnPropertyChanged(nameof(Name));
+    }
+
     public string ParentPath => Export.ParentFullPath;
     public string VersionTag { get; private set; }
     public bool IsReadOnly { get; private set; }
@@ -1861,7 +1870,7 @@ public static class WwiseGraphAndTreeBuilder
         WwiseBankGraphIndex index,
         WwiseNameResolver names,
         uint? focusHircId,
-        ExportEntry focusExport,
+        WwiseExportReference focusExport,
         int maxDownstreamDepth = 4,
         int maxNodes = 65,
         bool includeBusTargets = false,
@@ -1877,7 +1886,7 @@ public static class WwiseGraphAndTreeBuilder
         WwiseBankGraphIndex index,
         WwiseNameResolver names,
         WwiseHircKey? focusHircKey,
-        ExportEntry focusExport,
+        WwiseExportReference focusExport,
         int maxDownstreamDepth = 4,
         int maxNodes = 65,
         bool includeBusTargets = false,
@@ -1903,17 +1912,17 @@ public static class WwiseGraphAndTreeBuilder
         }
         else if (focusExport != null)
         {
-            title = focusExport.ObjectName.Instanced;
-            uint expId = unchecked((uint)(focusExport.GetProperty<IntProperty>("Id")?.Value ?? 0));
-            if (focusExport.ClassName == "WwiseEvent")
+            title = focusExport.Name;
+            uint expId = focusExport.Id;
+            if (focusExport.IsEvent)
             {
-                uint nameHash = WwiseHelper.GetId(focusExport.ObjectName.Instanced);
+                uint nameHash = WwiseHelper.GetId(focusExport.Name);
                 var k1 = new WwiseHircKey(expId, WwiseHircNamespace.Event);
                 var k2 = new WwiseHircKey(nameHash, WwiseHircNamespace.Event);
                 if (expId != 0 && index.ItemsByKey.ContainsKey(k1)) seeds.Add(k1);
                 if (nameHash != 0 && nameHash != expId && index.ItemsByKey.ContainsKey(k2)) seeds.Add(k2);
             }
-            else if (focusExport.ClassName == "WwiseStream" && expId != 0 && index.ItemsBySourceKey.TryGetValue(expId, out var users))
+            else if (expId != 0 && index.ItemsBySourceKey.TryGetValue(expId, out var users))
             {
                 seeds.AddRange(users.Take(16));
             }
@@ -2267,8 +2276,7 @@ public static class WwiseGraphAndTreeBuilder
         bool showPackageExports,
         IReadOnlyDictionary<string, Point> savedLocations,
         IReadOnlyList<WwiseValidationIssue> issues,
-        IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
-        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null,
+        WwiseExportIndex exports = null,
         HashSet<uint> allowedHircIds = null,
         WwisePackageCrossBankIndex crossBankIndex = null,
         ExportEntry currentBankExport = null,
@@ -2280,9 +2288,9 @@ public static class WwiseGraphAndTreeBuilder
         var connections = new List<WwiseGraphConnection>();
         if (bank?.HIRC == null) return (nodes, connections);
 
-        var (streamExportsById, eventExportsById) = ResolvePackageExports(package, cachedStreamExports, cachedEventExports);
+        exports ??= WwiseExportIndex.Build(package);
         var playableIds = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
-        foreach (uint sid in streamExportsById.Keys) playableIds.Add(sid);
+        playableIds.UnionWith(exports.StreamIds);
 
         var (issueByKey, issueById) = IndexIssues(issues);
 
@@ -2313,13 +2321,13 @@ public static class WwiseGraphAndTreeBuilder
             nodes.Add(node);
         }
 
-        var exportNodes = new Dictionary<int, WwiseGraphNode>();
-        WwiseGraphNode GetOrAddExportNode(ExportEntry exp)
+        var exportNodes = new Dictionary<string, WwiseGraphNode>();
+        WwiseGraphNode GetOrAddExportNode(WwiseExportReference exp)
         {
-            if (!exportNodes.TryGetValue(exp.UIndex, out var n))
+            if (!exportNodes.TryGetValue(exp.NodeKey, out var n))
             {
                 n = new WwiseGraphNode(exp);
-                exportNodes[exp.UIndex] = n;
+                exportNodes[exp.NodeKey] = n;
                 nodes.Add(n);
             }
             return n;
@@ -2329,7 +2337,7 @@ public static class WwiseGraphAndTreeBuilder
         var desiredEdgeByKey = new Dictionary<EdgeKey, DesiredEdge>();
         CollectDesiredEdges(
             hircNodes, hircNodesById,
-            streamExportsById, eventExportsById,
+            exports,
             GetOrAddExportNode,
             showBusEdges, showPackageExports, showHierarchyLinks, showVariableLinks,
             desiredEdges, desiredEdgeByKey);
@@ -2372,39 +2380,6 @@ public static class WwiseGraphAndTreeBuilder
         WwiseGraphNode ToNode, WwisePinKind ToPin,
         WwiseConnectionKind Kind, Brush Stroke, string Tip, DoubleCollection DashArray);
 
-    private static (IReadOnlyDictionary<uint, ExportEntry> Streams, IReadOnlyDictionary<uint, List<ExportEntry>> Events)
-        ResolvePackageExports(
-            IMEPackage package,
-            IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports,
-            IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports)
-    {
-        if (cachedStreamExports != null && cachedEventExports != null)
-            return (cachedStreamExports, cachedEventExports);
-
-        var streams = new Dictionary<uint, ExportEntry>();
-        var events = new Dictionary<uint, List<ExportEntry>>();
-        if (package != null)
-        {
-            foreach (var exp in package.Exports)
-            {
-                if (exp.IsDefaultObject) continue;
-                if (exp.ClassName == "WwiseStream")
-                {
-                    uint sid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                    if (sid != 0) streams.TryAdd(sid, exp);
-                }
-                else if (exp.ClassName == "WwiseEvent")
-                {
-                    uint eid = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                    uint nh = WwiseHelper.GetId(exp.ObjectName.Instanced);
-                    if (eid != 0) AddToMulti(events, eid, exp);
-                    if (nh != 0 && nh != eid) AddToMulti(events, nh, exp);
-                }
-            }
-        }
-        return (cachedStreamExports ?? streams, cachedEventExports ?? events);
-    }
-
     private static (Dictionary<WwiseHircKey, string> ByKey, Dictionary<uint, string> ById) IndexIssues(IReadOnlyList<WwiseValidationIssue> issues)
     {
         var issueByKey = (issues ?? [])
@@ -2425,9 +2400,8 @@ public static class WwiseGraphAndTreeBuilder
     private static void CollectDesiredEdges(
         Dictionary<WwiseHircKey, WwiseGraphNode> hircNodes,
         Dictionary<uint, WwiseGraphNode> hircNodesById,
-        IReadOnlyDictionary<uint, ExportEntry> streamExportsById,
-        IReadOnlyDictionary<uint, List<ExportEntry>> eventExportsById,
-        Func<ExportEntry, WwiseGraphNode> getOrAddExportNode,
+        WwiseExportIndex exports,
+        Func<WwiseExportReference, WwiseGraphNode> getOrAddExportNode,
         bool showBusEdges,
         bool showPackageExports,
         bool showHierarchyLinks,
@@ -2522,7 +2496,7 @@ public static class WwiseGraphAndTreeBuilder
             switch (item)
             {
                 case Event ev:
-                    if (showPackageExports && eventExportsById.TryGetValue(ev.Id, out var ueEvents))
+                    if (showPackageExports && exports.Events.TryGetValue(ev.Id, out var ueEvents))
                     {
                         foreach (var ueEv in ueEvents)
                         {
@@ -2578,7 +2552,7 @@ public static class WwiseGraphAndTreeBuilder
                         }
                     }
                     else if (showPackageExports && snd.BankSourceData.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                        streamExportsById.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
+                        exports.Streams.TryGetValue(snd.BankSourceData.MediaInformation.SourceId, out var streamExp))
                     {
                         var expNode = getOrAddExportNode(streamExp);
                         AddEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
@@ -2602,7 +2576,7 @@ public static class WwiseGraphAndTreeBuilder
                             }
                         }
                         else if (showPackageExports && src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                            streamExportsById.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
+                            exports.Streams.TryGetValue(src.MediaInformation.SourceId, out var mStreamExp))
                         {
                             var expNode = getOrAddExportNode(mStreamExp);
                             AddEdge(node, WwisePinKind.MediaOut, expNode, WwisePinKind.MediaIn,
@@ -2775,8 +2749,7 @@ public static class WwiseGraphAndTreeBuilder
         bool showPackageExports,
         IReadOnlyDictionary<string, Point> savedLocations,
         IReadOnlyList<WwiseValidationIssue> issues,
-        IReadOnlyDictionary<uint, ExportEntry> cachedStreamExports = null,
-        IReadOnlyDictionary<uint, List<ExportEntry>> cachedEventExports = null,
+        WwiseExportIndex exports = null,
         HashSet<uint> allowedHircIds = null,
         WwisePackageCrossBankIndex crossBankIndex = null,
         ExportEntry currentBankExport = null,
@@ -2793,9 +2766,9 @@ public static class WwiseGraphAndTreeBuilder
             return hadAny;
         }
 
-        var (streamExportsById, eventExportsById) = ResolvePackageExports(package, cachedStreamExports, cachedEventExports);
+        exports ??= WwiseExportIndex.Build(package);
         var playableIds = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
-        foreach (uint sid in streamExportsById.Keys) playableIds.Add(sid);
+        playableIds.UnionWith(exports.StreamIds);
 
         var (issueByKey, issueById) = IndexIssues(issues);
 
@@ -2853,20 +2826,20 @@ public static class WwiseGraphAndTreeBuilder
         }
 
         // 2. Collect desired UE export nodes and desired edges
-        var exportNodes = new Dictionary<int, WwiseGraphNode>();
-        WwiseGraphNode GetOrAddExportNode(ExportEntry exp)
+        var exportNodes = new Dictionary<string, WwiseGraphNode>();
+        WwiseGraphNode GetOrAddExportNode(WwiseExportReference exp)
         {
-            if (exportNodes.TryGetValue(exp.UIndex, out var cached)) return cached;
-            string key = $"EXP:{exp.UIndex}";
-            if (existingByKey.TryGetValue(key, out var existing) && existing.IsExportNode && existing.Export == exp)
+            if (exportNodes.TryGetValue(exp.NodeKey, out var cached)) return cached;
+            string key = exp.NodeKey;
+            if (existingByKey.TryGetValue(key, out var existing) && existing.IsExportNode)
             {
                 existing.UpdateFromExport(exp);
-                exportNodes[exp.UIndex] = existing;
+                exportNodes[exp.NodeKey] = existing;
                 keptKeys.Add(key);
                 return existing;
             }
             var created = new WwiseGraphNode(exp);
-            exportNodes[exp.UIndex] = created;
+            exportNodes[exp.NodeKey] = created;
             keptKeys.Add(key);
             newlyAdded.Add(created);
             return created;
@@ -2876,7 +2849,7 @@ public static class WwiseGraphAndTreeBuilder
         var desiredEdgeByKey = new Dictionary<EdgeKey, DesiredEdge>();
         CollectDesiredEdges(
             hircNodes, hircNodesById,
-            streamExportsById, eventExportsById,
+            exports,
             GetOrAddExportNode,
             showBusEdges, showPackageExports, showHierarchyLinks, showVariableLinks,
             desiredEdges, desiredEdgeByKey);
@@ -2906,7 +2879,7 @@ public static class WwiseGraphAndTreeBuilder
             var n = liveNodes[i];
             if (!keptKeys.Contains(n.NodeKey) ||
                 (!n.IsExportNode && (!hircNodes.TryGetValue(n.HircKey, out var kept) || !ReferenceEquals(kept, n))) ||
-                (n.IsExportNode && (!exportNodes.TryGetValue(n.Export.UIndex, out var keptExp) || !ReferenceEquals(keptExp, n))))
+                (n.IsExportNode && (!exportNodes.TryGetValue(n.NodeKey, out var keptExp) || !ReferenceEquals(keptExp, n))))
             {
                 liveNodes.RemoveAt(i);
                 topologyChanged = true;
@@ -3104,15 +3077,5 @@ public static class WwiseGraphAndTreeBuilder
         IReadOnlyDictionary<WwiseGraphNode, Size> measuredSizes = null)
     {
         WwiseGraphLayout.Arrange(nodes, connections, measuredSizes);
-    }
-
-    private static void AddToMulti<TKey, TVal>(Dictionary<TKey, List<TVal>> dict, TKey key, TVal val)
-    {
-        if (!dict.TryGetValue(key, out var list))
-        {
-            list = [];
-            dict[key] = list;
-        }
-        if (!list.Contains(val)) list.Add(val);
     }
 }

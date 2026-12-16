@@ -11,14 +11,50 @@ using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
 
+/// <summary>The same encoded audio backs playback in the draft and export creation on Apply.</summary>
+public sealed record PendingWwiseStream(uint Id, string Name, byte[] Wem, string AfcName = null, bool Dialogue = false)
+{
+    public string Name { get; } = WwisePackageSync.GetStreamExportName(Name, Id);
+    public string Storage => string.IsNullOrWhiteSpace(AfcName) ? "PCC"
+        : AfcName.EndsWith(".afc", StringComparison.OrdinalIgnoreCase) ? AfcName : $"{AfcName}.afc";
+
+    internal ExportEntry CreateExport(ExportEntry bank) =>
+        WwisePackageSync.CreateWwiseStreamExport(bank.FileRef, bank, Name, Id, Wem, AfcName,
+            Dialogue ? WwisePackageSync.FindDialogueStreamParent(bank.FileRef, bank) : null);
+}
+
+public sealed record PendingWwiseEvent(uint Id, string Name, float? DurationSeconds = null,
+    bool Localised = false, bool LinkStreams = true, bool EstimateDuration = true)
+{
+    /// <summary>
+    /// Writes the export under this event's own ID. <paramref name="draftId"/> is the event's ID in the draft, which
+    /// differs when the bank was re-ID'd after this change; <paramref name="streams"/> is keyed by the draft's IDs.
+    /// </summary>
+    internal void Write(ExportEntry bank, WwiserBank draft, uint draftId, IReadOnlyDictionary<uint, ExportEntry> streams)
+    {
+        var ids = LinkStreams ? WwisePackageSync.CollectReachableStreamIds(draft, draftId) : [];
+        float? duration = EstimateDuration
+            ? WwisePackageSync.EstimateEventDurationSeconds(draft, draftId, streams) ?? DurationSeconds
+            : DurationSeconds;
+        WwisePackageSync.CreateOrUpdateWwiseEventExport(bank.FileRef, bank, Name, Id,
+            ids.Where(streams.ContainsKey).Select(id => streams[id]), duration, Localised ? true : null);
+    }
+}
+
+public sealed record PendingBankReId(string BankName, WwiseBankReIdResult Result,
+    IReadOnlyDictionary<uint, string> EventNames, IReadOnlyDictionary<uint, string> StreamNames);
+
 /// <summary>
 /// A package change an edit depends on, such as the WwiseStream export holding audio the edit imported.
 /// It runs when the edit is applied, so undoing or discarding the edit before then leaves the package untouched.
 /// </summary>
-public sealed class PendingPackageChange(string description, Action<ExportEntry> apply)
+public sealed class PendingPackageChange(string description, Action<ExportEntry> apply = null)
 {
     public string Description { get; } = description;
     internal Action<ExportEntry> Apply { get; } = apply;
+    public IReadOnlyList<PendingWwiseStream> Streams { get; init; } = [];
+    public IReadOnlyList<PendingWwiseEvent> Events { get; init; } = [];
+    public PendingBankReId ReId { get; internal set; }
     public bool IsApplied { get; internal set; }
 }
 
@@ -88,6 +124,11 @@ public sealed class WwiseBankEditorState
 
     /// <summary>Whether applying will create or change package exports beside the bank.</summary>
     public bool HasPendingPackageChanges => undoStack.Any(s => s.PackageChange is { IsApplied: false });
+
+    // Replay the same edits in order for the preview and for Apply, including successive bank re-IDs.
+    public IEnumerable<PendingPackageChange> PendingChanges => undoStack.Reverse()
+        .Select(step => step.PackageChange).Where(change => change is { IsApplied: false });
+    public IEnumerable<PendingWwiseStream> PendingStreams => PendingChanges.SelectMany(change => change.Streams);
 
     /// <summary>Whether something other than this editor changed the bank export since it was loaded or applied.</summary>
     public bool ExportChangedOutsideEditor =>
@@ -301,14 +342,8 @@ public sealed class WwiseBankEditorState
         if (issues.Any(i => i.Severity == WwiseValidationSeverity.Error))
             return issues;
 
-        foreach (var step in undoStack.Reverse())
-        {
-            if (step.PackageChange is { IsApplied: false } change)
-            {
-                change.Apply(BankExport);
-                change.IsApplied = true;
-            }
-        }
+        var changes = PendingChanges.ToList();
+        if (changes.Count > 0) ApplyPackageChanges(changes);
 
         byte[] structureBytes = currentStructureBytes ?? SerializeStructure(Draft);
         currentStructureBytes = structureBytes;
@@ -325,6 +360,46 @@ public sealed class WwiseBankEditorState
         savedUndoDepth = undoStack.Count;
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Applied));
         return issues;
+    }
+
+    private void ApplyPackageChanges(List<PendingPackageChange> changes)
+    {
+        // An event can precede its audio in the undo history. Resolve links against the final draft
+        // and the live package, including streams created during this Apply.
+        var package = BankExport.FileRef;
+        var streams = WwiseExportIndex.StreamExports(package);
+        foreach (var stream in changes.SelectMany(change => change.Streams))
+        {
+            if (!streams.ContainsKey(stream.Id))
+                streams.Add(stream.Id, stream.CreateExport(BankExport));
+        }
+
+        // The draft already has every re-ID, while the package gets them one at a time.
+        var reIds = changes.Where(change => change.ReId != null).Select(change => change.ReId.Result).ToList();
+        var streamsByDraftId = new Dictionary<uint, ExportEntry>();
+        foreach (var (id, export) in streams)
+            streamsByDraftId.TryAdd(WwiseBankReIdResult.MapStreamSourceId(id, reIds), export);
+
+        foreach (var change in changes)
+        {
+            change.Apply?.Invoke(BankExport);
+            foreach (var ev in change.Events)
+                ev.Write(BankExport, Draft, WwiseBankReIdResult.MapHircId(ev.Id, reIds), streamsByDraftId);
+            if (change.ReId is { } rename)
+            {
+                reIds.RemoveAt(0);
+                WwisePackageSync.ApplyBankReIdToPackage(package, BankExport, Draft, rename.Result,
+                    rename.BankName, rename.EventNames, rename.StreamNames, reIds);
+            }
+            change.IsApplied = true;
+        }
+
+        // LE2 streams name their bank, which a re-ID above may have renamed since they were created.
+        if (package.Game == MEGame.LE2)
+        {
+            foreach (var stream in changes.SelectMany(change => change.Streams))
+                streams[stream.Id].WriteProperty(new LegendaryExplorerCore.Unreal.NameProperty(BankExport.ObjectName.Instanced, "BankName"));
+        }
     }
 
     /// <summary>Serializes the bank without its embedded media, which snapshots share by reference.</summary>

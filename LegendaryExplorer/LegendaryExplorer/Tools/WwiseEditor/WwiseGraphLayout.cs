@@ -250,7 +250,7 @@ public static class WwiseGraphLayout
 
     private static int GetNodeSemanticPriority(WwiseGraphNode n)
     {
-        if (n.IsExportNode && n.Export?.ClassName == "WwiseEvent") return 0;
+        if (n.ExportReference?.IsEvent == true) return 0;
         return n.HircType switch
         {
             HircType.Event => 1,
@@ -623,7 +623,7 @@ public static class WwiseGraphLayout
             relPos[gn] = new Point(Math.Round(pt.X - minX), Math.Round(pt.Y - minY));
 
         // Determine component category & sort key
-        bool hasEventOrAudio = compNodes.Any(n => (n.IsExportNode && n.Export?.ClassName == "WwiseEvent")
+        bool hasEventOrAudio = compNodes.Any(n => (n.ExportReference?.IsEvent == true)
             || n.HircType is HircType.Event or HircType.Sound or HircType.MusicTrack or HircType.MusicSegment
                 or HircType.MusicRandomSequence or HircType.MusicSwitch or HircType.ActorMixer
                 or HircType.RandomSequenceContainer or HircType.SwitchContainer or HircType.LayerContainer);

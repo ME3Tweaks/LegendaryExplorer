@@ -9,7 +9,6 @@ using System.Windows.Media;
 using FontAwesome5;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
-using LegendaryExplorerCore.Unreal;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
@@ -22,8 +21,6 @@ namespace LegendaryExplorer.Tools.WwiseEditor;
 public interface IWwiseContentsHost : IWwiseInspectorHost
 {
     WwiseBankGraphIndex GraphIndex { get; }
-    IReadOnlyDictionary<uint, ExportEntry> PackageStreamExports { get; }
-    IReadOnlyDictionary<uint, List<ExportEntry>> PackageEventExports { get; }
 
     void FocusInFlowGraph(uint hircId);
     void FocusInFlowGraph(WwiseHircKey key) => FocusInFlowGraph(key.Id);
@@ -36,7 +33,7 @@ public sealed class WwiseContentsRow
     internal uint ContextHircId { get; set; }
     public uint HircId { get; init; }
     public WwiseHircKey? HircKey { get; init; }
-    public ExportEntry Export { get; init; }
+    public WwiseExportReference Export { get; init; }
     public ExportEntry ExternalBankExport { get; init; }
     public string RoleBadge { get; init; }
     public Brush RoleBrush { get; init; }
@@ -72,13 +69,13 @@ public static class WwiseContentsViewBuilder
         return b;
     }
 
-    public static UIElement Build(IWwiseContentsHost host, uint? selectedHircId, ExportEntry selectedExport)
+    public static UIElement Build(IWwiseContentsHost host, uint? selectedHircId, WwiseExportReference selectedExport)
     {
         WwiseHircKey? key = selectedHircId.HasValue ? host?.GraphIndex?.ResolveKey(selectedHircId.Value) : null;
         return Build(host, key, selectedExport);
     }
 
-    public static UIElement Build(IWwiseContentsHost host, WwiseHircKey? selectedHircKey, ExportEntry selectedExport)
+    public static UIElement Build(IWwiseContentsHost host, WwiseHircKey? selectedHircKey, WwiseExportReference selectedExport)
     {
         if (host?.DraftBank == null || host.GraphIndex == null)
             return EmptyMessage("Open a SoundBank and select an object in the Hierarchy tree to inspect its contents and references.");
@@ -443,7 +440,7 @@ public static class WwiseContentsViewBuilder
                     {
                         var st = snd.BankSourceData.StreamType.Value;
                         string srcDetail = DescribeMediaSource(host, sid, st, snd.BankSourceData.MediaInformation.InMemoryMediaSize);
-                        ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
+                        var linkedStream = st == StreamType.StreamTypeInner.DataBnk ? null : host.Exports.Streams.GetValueOrDefault(sid);
                         rows.Add(new WwiseContentsRow
                         {
                             HircId = id,
@@ -453,8 +450,8 @@ public static class WwiseContentsViewBuilder
                             RoleBrush = st == StreamType.StreamTypeInner.DataBnk ? WwisePalette.SoundBrush : WwisePalette.StreamBrush,
                             Icon = EFontAwesomeIcon.Solid_FileAudio,
                             AccentBrush = WwisePalette.StreamBrush,
-                            Name = linkedStream != null ? linkedStream.ObjectName.Instanced : $"Media Source 0x{sid:X8}",
-                            TypeLabel = linkedStream != null ? $"UE WwiseStream #{linkedStream.UIndex}" : "Bank Media",
+                            Name = linkedStream?.Name ?? $"Media Source 0x{sid:X8}",
+                            TypeLabel = linkedStream != null ? $"UE {linkedStream.Label}" : "Bank Media",
                             Detail = srcDetail,
                             CanPlay = sid != 0 && IsPlayable(host, sid),
                             PlaySourceId = sid
@@ -493,7 +490,7 @@ public static class WwiseContentsViewBuilder
                         continue;
                     }
                     var st = src.StreamType.Value;
-                    ExportEntry linkedStream = st != StreamType.StreamTypeInner.DataBnk && host.PackageStreamExports.TryGetValue(sid, out var se) ? se : null;
+                    var linkedStream = st == StreamType.StreamTypeInner.DataBnk ? null : host.Exports.Streams.GetValueOrDefault(sid);
                     rows.Add(new WwiseContentsRow
                     {
                         HircId = id,
@@ -503,7 +500,7 @@ public static class WwiseContentsViewBuilder
                         RoleBrush = WwisePalette.MusicBrush,
                         Icon = EFontAwesomeIcon.Solid_Music,
                         AccentBrush = WwisePalette.MusicBrush,
-                        Name = linkedStream != null ? linkedStream.ObjectName.Instanced : $"Media Source 0x{sid:X8}",
+                        Name = linkedStream?.Name ?? $"Media Source 0x{sid:X8}",
                         TypeLabel = st.ToString(),
                         Detail = DescribeMediaSource(host, sid, st, src.MediaInformation.InMemoryMediaSize),
                         CanPlay = sid != 0 && IsPlayable(host, sid),
@@ -722,7 +719,7 @@ public static class WwiseContentsViewBuilder
         }
 
         // 4. Linked UE WwiseEvent exports (when inspecting an Event)
-        if (container.Item is Event && host.PackageEventExports.TryGetValue(id, out var ueEvents))
+        if (container.Item is Event && host.Exports.Events.TryGetValue(id, out var ueEvents))
         {
             foreach (var ueEv in ueEvents)
             {
@@ -733,9 +730,9 @@ public static class WwiseContentsViewBuilder
                     RoleBrush = WwisePalette.UeEventBrush,
                     Icon = EFontAwesomeIcon.Solid_Cube,
                     AccentBrush = WwisePalette.UeEventBrush,
-                    Name = ueEv.ObjectName.Instanced,
-                    TypeLabel = $"WwiseEvent #{ueEv.UIndex}",
-                    Detail = ueEv.InstancedFullPath
+                    Name = ueEv.Name,
+                    TypeLabel = ueEv.Label,
+                    Detail = ueEv.IsPending ? $"ID {ueEv.Id}" : ueEv.Export.InstancedFullPath
                 });
             }
         }
@@ -744,15 +741,15 @@ public static class WwiseContentsViewBuilder
             "No incoming references found in this bank.", rows, id);
     }
 
-    private static UIElement BuildExportContents(IWwiseContentsHost host, ExportEntry export)
+    private static UIElement BuildExportContents(IWwiseContentsHost host, WwiseExportReference export)
     {
-        bool isEvent = export.ClassName == "WwiseEvent";
-        uint expId = unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0));
+        bool isEvent = export.IsEvent;
+        uint expId = export.Id;
         var rows = new List<WwiseContentsRow>();
 
         if (isEvent)
         {
-            uint nh = WwiseHelper.GetId(export.ObjectName.Instanced);
+            uint nh = WwiseHelper.GetId(export.Name);
             foreach (uint candidate in new[] { expId, nh }.Distinct().Where(x => x != 0))
             {
                 if (host.GraphIndex.ItemsByKey.TryGetValue(new WwiseHircKey(candidate, WwiseHircNamespace.Event), out var evC))
@@ -769,14 +766,17 @@ public static class WwiseContentsViewBuilder
         }
 
         var dock = new DockPanel { Margin = new Thickness(8) };
-        var openBtn = MakeActionButton("Open in Package Editor", EFontAwesomeIcon.Solid_ExternalLinkAlt, AccentBg);
-        openBtn.Click += (_, _) => host.OpenExportInPackageEditor(export);
         var hdr = new DockPanel();
-        DockPanel.SetDock(openBtn, Dock.Right);
-        hdr.Children.Add(openBtn);
+        if (export.Export != null)
+        {
+            var openBtn = MakeActionButton("Open in Package Editor", EFontAwesomeIcon.Solid_ExternalLinkAlt, AccentBg);
+            openBtn.Click += (_, _) => host.OpenExportInPackageEditor(export.Export);
+            DockPanel.SetDock(openBtn, Dock.Right);
+            hdr.Children.Add(openBtn);
+        }
         hdr.Children.Add(new TextBlock
         {
-            Text = $"{export.ClassName} #{export.UIndex} — {export.ObjectName.Instanced} (ID {expId})",
+            Text = $"{export.Label} — {export.Name} (ID {expId})",
             FontSize = 13.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = TextCol,
@@ -874,14 +874,16 @@ public static class WwiseContentsViewBuilder
 
     internal static void NavigateToRow(IWwiseContentsHost host, WwiseContentsRow row)
     {
-        if (row.ExternalBankExport != null && row.HircId != 0)
+        if (row.Export is { IsPending: true })
+            host.SelectExport(row.Export);
+        else if (row.ExternalBankExport != null && row.HircId != 0)
             host.OpenExternalHirc(row.ExternalBankExport, row.HircId);
         else if (row.HircKey.HasValue && host.GraphIndex.ItemsByKey.ContainsKey(row.HircKey.Value))
             host.SelectHirc(row.HircKey.Value);
         else if (row.HircId != 0 && host.GraphIndex.ItemsById.ContainsKey(row.HircId))
             host.SelectHircById(row.HircId);
-        else if (row.Export != null)
-            host.OpenExportInPackageEditor(row.Export);
+        else if (row.Export?.Export != null)
+            host.OpenExportInPackageEditor(row.Export.Export);
     }
 
     private static WwiseContentsRow MakeExternalHircRow(IWwiseContentsHost host, WwiseExternalHircRef ext, string badge)
@@ -1003,7 +1005,7 @@ public static class WwiseContentsViewBuilder
     };
 
     private static bool IsPlayable(IWwiseContentsHost host, uint sourceId) =>
-        sourceId != 0 && (host.DraftBank.EmbeddedFiles.Any(f => f.Id == sourceId) || host.PackageStreamExports.ContainsKey(sourceId));
+        sourceId != 0 && (host.DraftBank.EmbeddedFiles.Any(f => f.Id == sourceId) || host.Exports.Streams.ContainsKey(sourceId));
 
     private static string DescribeMediaSource(IWwiseContentsHost host, uint sourceId, StreamType.StreamTypeInner streamType, uint inMemSize)
     {
@@ -1011,11 +1013,8 @@ public static class WwiseContentsViewBuilder
         var emb = host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == sourceId);
         if (emb != null)
             return $"Embedded WEM · {emb.Data.Length:N0} bytes (InMemorySize: {inMemSize:N0})";
-        if (host.PackageStreamExports.TryGetValue(sourceId, out var se))
-        {
-            string fn = se.GetProperty<NameProperty>("Filename")?.Value.Instanced;
-            return string.IsNullOrEmpty(fn) ? "PCC-stored WwiseStream" : $"External AFC: {fn}.afc";
-        }
+        if (host.Exports.Streams.TryGetValue(sourceId, out var stream))
+            return $"{stream.Label} · {stream.Storage}";
         return $"{streamType} · Source 0x{sourceId:X8}";
     }
 

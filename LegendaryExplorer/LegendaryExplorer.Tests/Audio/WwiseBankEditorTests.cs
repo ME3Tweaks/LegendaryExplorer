@@ -1731,6 +1731,426 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    [DataRow(WwiseImportStorageMode.PccStream)]
+    [DataRow(WwiseImportStorageMode.AfcStream)]
+    public async Task MusicTrack_ImportedStreamIsVisibleAndPlayableBeforeApply(WwiseImportStorageMode storage)
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_Track_");
+            string wav = Path.Combine(folder.FullName, "TestTrack.wav");
+            string afc = Path.Combine(folder.FullName, $"{folder.Name}.afc");
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage(Path.Combine(folder.FullName, "Track.pcc"), MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            var dialog = new WwiseQuickImportDialog(folder.Name, [], createEventMode: false, initialStorage: storage);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Track"));
+                state.PerformEdit("Add track", b => b.HIRC.Items.Add(WwiseBankFactory.CreateMusicTrack(100, 123)));
+                window.SelectHircById(100);
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.FilePathBox.Text = wav;
+                await window.ExecuteAudioImportAsync(dialog, 100, 0);
+
+                var pending = state.PendingStreams.Single();
+                Assert.IsNull(WwisePackageSync.FindWwiseStreamExport(pkg, pending.Id));
+                Assert.IsFalse(File.Exists(afc));
+                Assert.AreSame(pending.Wem, window.ResolvePlayableMedia(pending.Id, out _));
+                Assert.AreEqual("TestTrack", window.PackageStreams.Single().Name);
+                Assert.IsTrue(FindDescendants<System.Windows.Controls.TextBlock>(window.InspectorHost)
+                    .Any(t => t.Text.Contains("WwiseStream") && t.Text.Contains("TestTrack")));
+                Assert.IsFalse(window.ValidationIssues.Any(i => i.Message.Contains("not found as a WwiseStream")));
+                var link = window.GraphConnections.Single(c => c.Kind == WwiseConnectionKind.ExportLink);
+                Assert.AreEqual(HircType.MusicTrack, link.From.Owner.HircType);
+                Assert.IsTrue(link.From.Owner.CanPlayAudio);
+                Assert.AreEqual(pending.Id, link.To.Owner.PlayableSourceId);
+                Assert.IsNull(link.To.Owner.Export);
+
+                Assert.IsTrue(state.Undo());
+                Assert.IsFalse(window.GraphNodes.Any(n => n.IsExportNode));
+                Assert.IsEmpty(window.PackageStreams);
+                Assert.IsNull(window.ResolvePlayableMedia(pending.Id, out _));
+                Assert.IsTrue(state.Redo());
+                window.ShowPackageExportsInGraph = false;
+                Assert.IsFalse(window.GraphNodes.Any(n => n.IsExportNode));
+                window.ShowPackageExportsInGraph = true;
+                var node = window.GraphNodes.Single(n => n.IsExportNode);
+                node.Location = new System.Windows.Point(500, 250);
+                window.SelectedGraphNodes.Clear();
+                window.SelectedGraphNodes.Add(node);
+                Assert.IsTrue(window.TryApplyBank());
+                Assert.AreSame(node, window.GraphNodes.Single(n => n.IsExportNode));
+                Assert.AreEqual(new System.Windows.Point(500, 250), node.Location);
+                Assert.IsNotNull(node.Export);
+                Assert.AreSame(WwisePackageSync.FindWwiseStreamExport(pkg, pending.Id), node.Export);
+                Assert.AreSame(node.Export, window.PackageStreams.Single().Export);
+                Assert.AreEqual(storage == WwiseImportStorageMode.AfcStream, File.Exists(afc));
+                Assert.IsEmpty(state.PendingStreams);
+            }
+            finally
+            {
+                dialog.Close();
+                state.Unload();
+                window.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    [DataRow(WwiseImportStorageMode.PccStream)]
+    [DataRow(WwiseImportStorageMode.Embedded)]
+    public async Task ImportWithEvents_PreviewsPlayAndStopAndPromotesTheSelectedNode(WwiseImportStorageMode storage)
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("ImportEvents.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            var dialog = new WwiseQuickImportDialog("Test", [], initialStorage: storage);
+            string wav = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "TestBank"));
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.FilePathBox.Text = wav;
+                dialog.EventNameBox.Text = "Play_Test";
+                dialog.CreateStopEventCheckBox.IsChecked = true;
+                dialog.StopEventNameBox.Text = "Stop_Test";
+                await window.ExecuteAudioImportAsync(dialog, null, -1);
+
+                uint play = WwiseHelper.GetId("Play_Test");
+                uint stop = WwiseHelper.GetId("Stop_Test");
+                Assert.IsEmpty(pkg.Exports.Where(e => e.ClassName == "WwiseEvent"));
+                Assert.IsFalse(window.ValidationIssues.Any(i => i.Message.Contains("no matching WwiseEvent")));
+                Assert.IsTrue(FindDescendants<System.Windows.Controls.TextBlock>(window.InspectorHost)
+                    .Any(t => t.Text.Contains("Play_Test") && t.Text.Contains("pending")));
+                var row = FindDescendants<System.Windows.Controls.ListBox>(window.ContentsHost)
+                    .SelectMany(list => list.Items.OfType<WwiseContentsRow>()).Single(r => r.Name == "Play_Test" && r.Export != null);
+                WwiseContentsViewBuilder.NavigateToRow(window, row);
+                Assert.AreSame(row.Export, window.SelectedGraphNodes.Single().ExportReference);
+                window.SelectHircById(stop);
+                Assert.IsTrue(window.GraphConnections.Any(c => c.From.Owner.ExportReference?.IsEvent == true
+                    && c.From.Owner.Id == stop && c.To.Owner.HircType == HircType.Event));
+
+                Assert.IsTrue(state.Undo());
+                Assert.IsEmpty(window.GraphNodes);
+                Assert.IsTrue(state.Redo());
+                window.SelectHircById(play);
+                var node = window.GraphNodes.Single(n => n.IsExportNode && n.Id == play);
+                Assert.IsTrue(node.ExportReference.IsPending);
+                Assert.IsFalse(node.CanPlayAudio);
+                node.Location = new System.Windows.Point(-400, 75);
+                window.SelectedGraphNodes.Clear();
+                window.SelectedGraphNodes.Add(node);
+                Assert.IsTrue(window.TryApplyBank());
+                Assert.AreSame(node, window.SelectedGraphNodes.Single());
+                Assert.AreEqual(new System.Windows.Point(-400, 75), node.Location);
+                Assert.IsFalse(node.ExportReference.IsPending);
+                Assert.AreSame(node.Export, WwisePackageSync.FindWwiseEventExports(pkg, play).Single());
+                var links = node.Export.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams;
+                if (storage == WwiseImportStorageMode.PccStream)
+                    Assert.AreEqual(window.PackageStreams.Single().Export.UIndex, links.Single());
+                else Assert.IsEmpty(links);
+                var stopExport = WwisePackageSync.FindWwiseEventExports(pkg, stop).Single();
+                Assert.IsEmpty(stopExport.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams);
+            }
+            finally
+            {
+                dialog.Close();
+                state.Unload();
+                window.Close();
+                File.Delete(wav);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public void ManualEventPairing_WaitsForPendingStreamAndCanBeUndoneSeparately()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Pairing.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "TestBank"));
+                state.PerformEdit("Add audio", b => WwiseBankOperations.CreateSoundEventChain(b, "Play_Test", 987,
+                    StreamType.StreamTypeInner.Streaming, 0), new PendingPackageChange("Stream")
+                    {
+                        Streams = [new(987, "Test", [1, 2, 3])]
+                    });
+                uint id = WwiseHelper.GetId("Play_Test");
+                window.SelectHircById(id);
+                Assert.IsTrue(window.ValidationIssues.Any(i => i.Message.Contains("no matching WwiseEvent")));
+                window.CreateOrSyncUeEvent(id, "Play_Test");
+                Assert.IsEmpty(WwisePackageSync.FindWwiseEventExports(pkg, id));
+                Assert.IsTrue(window.GraphNodes.Any(n => n.ExportReference?.IsEvent == true));
+                Assert.IsTrue(((IWwiseInspectorHost)window).NameResolver.TryResolve(id, out string label));
+                Assert.AreEqual("Play_Test", label);
+                Assert.IsTrue(state.Undo());
+                Assert.IsFalse(window.GraphNodes.Any(n => n.ExportReference?.IsEvent == true));
+                Assert.AreEqual(987u, window.PackageStreams.Single().Id);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task DialogueEvents_LinkToSharedStreamQueuedAfterEvents()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Dialogue.pcc", MEGame.LE3);
+        var state = new WwiseBankEditorState();
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "DialogueBank");
+        state.Load(bank);
+        const string male = "VO_123_m_Play";
+        const string female = "VO_123_f_Play";
+        state.PerformEdit("Dialogue", b => WwiseBankOperations.AddDialogueLinePair(b, 123, 456),
+            new PendingPackageChange("Dialogue events")
+            {
+                Events = [new(WwiseHelper.GetId(male), male, Localised: true),
+                          new(WwiseHelper.GetId(female), female, Localised: true)]
+            });
+        string wav = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
+        try
+        {
+            using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+            var wem = await WwiseConversion.EncodeAsync(MEGame.LE3, wav, 24000);
+            state.PerformEdit("Audio", _ => { }, new PendingPackageChange("Shared audio")
+            {
+                Streams = [new(456, "Shared", wem, Dialogue: true)]
+            });
+            var preview = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges);
+            var (nodes, edges) = WwiseGraphAndTreeBuilder.BuildGraph(state.Draft, pkg, new WwiseNameResolver(),
+                WwiseBusRouting.FromBank(state.Draft), false, true, null, [], preview);
+            Assert.AreEqual(2, nodes.Count(n => n.ExportReference?.IsEvent == true));
+            Assert.AreEqual(2, edges.Count(c => c.From.Kind == WwisePinKind.EventExportOut));
+            Assert.IsEmpty(pkg.Exports.Where(e => e.ClassName is "WwiseStream" or "WwiseEvent"));
+            state.ApplyToPackage();
+            state.ApplyToPackage();
+            int streamIndex = pkg.Exports.Single(e => e.ClassName == "WwiseStream").UIndex;
+            var events = pkg.Exports.Where(e => e.ClassName == "WwiseEvent").ToList();
+            Assert.AreEqual(2, events.Count);
+            foreach (var ev in events)
+            {
+                Assert.IsTrue(ev.GetProperty<BoolProperty>("IsLocalised").Value);
+                Assert.AreEqual(streamIndex, ev.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams.Single());
+            }
+        }
+        finally
+        {
+            File.Delete(wav);
+        }
+    }
+
+    [TestMethod]
+    public void DraftExports_ReIdAndUndoPreservePairingsAndDoNotDuplicateExistingEvents()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Rename.pcc", MEGame.LE3);
+        var state = new WwiseBankEditorState();
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "OldBank");
+        state.Load(bank);
+        uint oldId = WwiseHelper.GetId("Play_Old");
+        var existing = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bank, "Play_Old", oldId);
+        var package = WwiseExportIndex.Build(pkg);
+        WwiseExportIndex Preview() => package.WithChanges(bank, state.PendingChanges);
+
+        state.PerformEdit("Add audio", b => WwiseBankOperations.CreateSoundEventChain(b, "Play_Old", 987,
+            StreamType.StreamTypeInner.Streaming, 0), new PendingPackageChange("Update pairing")
+            {
+                Events = [new(oldId, "Play_Old")],
+                Streams = [new(987, "OldStream", [1, 2, 3])]
+            });
+        Assert.AreSame(existing, Preview().Events[oldId].Single().Export);
+
+        var change = new PendingPackageChange("Rename");
+        state.PerformEdit("Re-ID", b =>
+        {
+            var result = WwiseBankOperations.ReIdBank(b, new WwiseBankReIdOptions { NewBankName = "NewBank" });
+            change.ReId = new PendingBankReId("NewBank", result,
+                new System.Collections.Generic.Dictionary<uint, string> { [oldId] = "Play_New" },
+                new System.Collections.Generic.Dictionary<uint, string> { [987] = "NewStream" });
+        }, change);
+
+        var preview = Preview();
+        var ev = preview.Events[change.ReId.Result.HircIdMap[oldId]].Single();
+        Assert.AreSame(existing, ev.Export);
+        Assert.AreEqual("Play_New", ev.Name);
+        Assert.AreEqual("NewStream", preview.Streams[change.ReId.Result.StreamSourceIdMap[987]].Name);
+        Assert.IsFalse(preview.EventIds.Contains(oldId));
+        Assert.AreEqual("Play_Old", existing.ObjectName.Instanced);
+        Assert.AreEqual("OldBank", bank.ObjectName.Instanced);
+        Assert.IsTrue(state.Undo());
+        Assert.AreEqual("Play_Old", Preview().Events[oldId].Single().Name);
+        Assert.AreEqual("OldStream", Preview().Streams[987].Name);
+        state.Revert();
+        Assert.AreSame(package, Preview());
+    }
+
+    private static async Task<byte[]> TestWemAsync(MEGame game)
+    {
+        string wav = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
+        try
+        {
+            using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+            return await WwiseConversion.EncodeAsync(game, wav, 24000);
+        }
+        finally
+        {
+            File.Delete(wav);
+        }
+    }
+
+    private static void QueueReId(WwiseBankEditorState state, string bankName, bool hirc)
+    {
+        var change = new PendingPackageChange("Re-ID");
+        state.PerformEdit("Re-ID", b =>
+        {
+            var result = WwiseBankOperations.ReIdBank(b, new WwiseBankReIdOptions { NewBankName = bankName, ReIdHircObjects = hirc });
+            change.ReId = new PendingBankReId(bankName, result,
+                new System.Collections.Generic.Dictionary<uint, string>(), new System.Collections.Generic.Dictionary<uint, string>());
+        }, change);
+    }
+
+    [TestMethod]
+    [DataRow(new[] { false })]
+    [DataRow(new[] { true })]
+    [DataRow(new[] { true, false })]
+    [DataRow(new[] { false, true })]
+    [DataRow(new[] { true, true })]
+    public async Task ImportThenReIds_AppliedTogether_KeepEventsLinkedToTheirStreams(bool[] reIdHirc)
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("ImportReId.pcc", MEGame.LE3);
+        var state = new WwiseBankEditorState();
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "Bank");
+        state.Load(bank);
+        byte[] wem = await TestWemAsync(MEGame.LE3);
+
+        // One event and stream are already in the package; the others are still pending when the bank is re-ID'd.
+        void Import(string name, uint sourceId) => state.PerformEdit(name, b => WwiseBankOperations.CreateSoundEventChain(
+            b, name, sourceId, StreamType.StreamTypeInner.Streaming, 0), new PendingPackageChange(name)
+            {
+                Streams = [new(sourceId, $"{name}_Audio", wem)],
+                Events = [new(WwiseHelper.GetId(name), name)]
+            });
+        Import("Play_Applied", 1001);
+        state.ApplyToPackage();
+        Import("Play_Pending", 1002);
+        for (int i = 0; i < reIdHirc.Length; i++)
+            QueueReId(state, $"Bank{i}", reIdHirc[i]);
+        Import("Play_Late", 1003);
+        state.ApplyToPackage();
+
+        var streams = WwiseExportIndex.StreamExports(pkg);
+        Assert.AreEqual(3, streams.Count);
+        foreach (string name in new[] { "Play_Applied", "Play_Pending", "Play_Late" })
+        {
+            var ev = pkg.Exports.Single(e => e.ClassName == "WwiseEvent" && e.ObjectName.Name == name);
+            var stream = pkg.Exports.Single(e => e.ClassName == "WwiseStream" && e.ObjectName.Name == $"{name}_Audio");
+            CollectionAssert.AreEqual(new[] { stream.UIndex }, ev.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams, name);
+            Assert.IsGreaterThan(0f, ev.GetProperty<FloatProperty>("DurationSeconds").Value);
+            uint eventId = unchecked((uint)ev.GetProperty<IntProperty>("Id").Value);
+            CollectionAssert.AreEqual(new[] { unchecked((uint)stream.GetProperty<IntProperty>("Id").Value) },
+                WwisePackageSync.CollectReachableStreamIds(state.Draft, eventId).ToArray(), name);
+        }
+    }
+
+    [TestMethod]
+    public async Task StreamImportedAfterRename_LE2_NamesTheRenamedBank()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("RenameLE2.pcc", MEGame.LE2);
+        var state = new WwiseBankEditorState();
+        state.Load(WwisePackageSync.CreateNewBankExport(pkg, "OldBank"));
+        QueueReId(state, "NewBank", hirc: true);
+        byte[] wem = await TestWemAsync(MEGame.LE2);
+        state.PerformEdit("Import", b => WwiseBankOperations.CreateSoundEventChain(b, "Play_Test", 987,
+            StreamType.StreamTypeInner.Streaming, 0), new PendingPackageChange("Import") { Streams = [new(987, "Test", wem)] });
+        state.ApplyToPackage();
+
+        var stream = pkg.Exports.Single(e => e.ClassName == "WwiseStream");
+        Assert.AreEqual("NewBank", stream.GetProperty<NameProperty>("BankName").Value.Instanced);
+    }
+
+    [TestMethod]
+    public async Task PendingStream_PreviewsTheNameItsExportGets()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("StreamName.pcc", MEGame.LE3);
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "TestBank");
+        var pending = new PendingWwiseStream(987, "My Song v1.2", await TestWemAsync(MEGame.LE3));
+        Assert.AreEqual("My_Song_v1_2", pending.Name);
+        Assert.AreEqual(pending.Name, pending.CreateExport(bank).ObjectName.Name);
+    }
+
+    [TestMethod]
+    public void PendingEventsRenamedToTheSameName_StayDistinctInTheGraph()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("SameName.pcc", MEGame.LE3);
+        var state = new WwiseBankEditorState();
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "TestBank");
+        state.Load(bank);
+        uint first = WwiseHelper.GetId("Play_AB"), second = WwiseHelper.GetId("Play_ABB"), shared = WwiseHelper.GetId("Play_A");
+        foreach (string name in new[] { "Play_AB", "Play_ABB" })
+            state.PerformEdit(name, b => WwiseBankOperations.CreateSoundEventChain(b, name, 987, StreamType.StreamTypeInner.Streaming, 0),
+                new PendingPackageChange(name) { Events = [new(WwiseHelper.GetId(name), name)] });
+        var change = new PendingPackageChange("Rename");
+        state.PerformEdit("Rename", b => change.ReId = new PendingBankReId("TestBank",
+            WwiseBankOperations.ReIdBank(b, new WwiseBankReIdOptions
+            {
+                EventIdOverrides = new System.Collections.Generic.Dictionary<uint, uint> { [first] = shared, [second] = shared }
+            }),
+            new System.Collections.Generic.Dictionary<uint, string> { [first] = "Play_A", [second] = "Play_A" },
+            new System.Collections.Generic.Dictionary<uint, string>()), change);
+
+        var exports = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges);
+        Assert.AreEqual(2, exports.Events[shared].Select(e => e.NodeKey).Distinct().Count());
+        var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(state.Draft, pkg, new WwiseNameResolver(),
+            WwiseBusRouting.FromBank(state.Draft), false, true, null, [], exports);
+        Assert.AreEqual(2, nodes.Count(n => n.ExportReference?.IsEvent == true));
+    }
+
+    [TestMethod]
+    public void WwiseEditorWindow_PicksUpExportsChangedInAnotherTool()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("OtherTool.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                var bank = WwisePackageSync.CreateNewBankExport(pkg, "TestBank");
+                state.Load(bank);
+                state.PerformEdit("Add audio", b => WwiseBankOperations.CreateSoundEventChain(b, "Play_Test", 987,
+                    StreamType.StreamTypeInner.Streaming, 0));
+                uint id = WwiseHelper.GetId("Play_Test");
+                window.SelectHircById(id);
+
+                var ev = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bank, "Play_Test", id);
+                window.HandleUpdate([new PackageUpdate(PackageChange.ExportAdd, ev.UIndex)]);
+                Assert.IsTrue(window.GraphNodes.Any(n => n.Export == ev));
+                Assert.IsTrue(FindDescendants<System.Windows.Controls.TextBlock>(window.InspectorHost)
+                    .Any(t => t.Text.Contains($"#{ev.UIndex}")));
+                Assert.IsTrue(state.IsDirty, "Edits in progress are kept.");
+
+                EntryPruner.TrashEntries(pkg, [ev]);
+                window.HandleUpdate([new PackageUpdate(PackageChange.ExportHeader, ev.UIndex)]);
+                Assert.IsFalse(window.GraphNodes.Any(n => n.IsExportNode));
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public void WwiseEditorWindow_CopySelection_PastesIntoAnotherWindowAfterSourceCloses()
     {
         RunOnSharedStaThread(() =>
@@ -2135,8 +2555,7 @@ public class WwiseBankEditorTests
         public WwisePackageCrossBankIndex CrossBankIndex { get; } = WwisePackageCrossBankIndex.Empty;
         public bool IsReadOnly => false;
         public WwiseBankGraphIndex GraphIndex { get; }
-        public System.Collections.Generic.IReadOnlyDictionary<uint, ExportEntry> PackageStreamExports { get; } = new System.Collections.Generic.Dictionary<uint, ExportEntry>();
-        public System.Collections.Generic.IReadOnlyDictionary<uint, System.Collections.Generic.List<ExportEntry>> PackageEventExports { get; } = new System.Collections.Generic.Dictionary<uint, System.Collections.Generic.List<ExportEntry>>();
+        public WwiseExportIndex Exports => WwiseExportIndex.Empty;
 
         public FakeVisualContentsHost(ME3Tweaks.Wwiser.WwiseBank bank, bool executeAndRoundTripEdits = false)
         {
@@ -2166,6 +2585,7 @@ public class WwiseBankEditorTests
         public void CloneHirc(uint hircId, bool deepSubtree) { }
         public void DeleteHirc(uint hircId) { }
         public void SetUserLabel(uint id, string label) { }
+        public void SelectExport(WwiseExportReference export) { }
         public void OpenExportInPackageEditor(ExportEntry export) { }
         public void FocusInFlowGraph(uint hircId) { }
         public void AddChildHirc(uint parentId, HircType childType) { }

@@ -853,6 +853,30 @@ public class WwiseBankAuthoringTests
     }
 
     [TestMethod]
+    public void ApplyBankReIdToPackage_BankReIdedAgainSince_KeepsEventLinkedToStream()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestReIdTwice.pcc", MEGame.LE3);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "First");
+        var bank = WwiseBankFactory.CreateEmptyBank("First");
+        const uint streamId = 0x23000001;
+        var (ev, _, _) = WwiseBankOperations.CreateSoundEventChain(bank, "Play_Test", streamId, StreamType.StreamTypeInner.Streaming, 0);
+        var streamExp = WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, "Test", streamId, EncodeTestWem());
+        var evExp = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bankExport, "Play_Test", ev.Item.Id, [streamExp]);
+
+        var first = WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions { NewBankName = "Second" });
+        var second = WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions { NewBankName = "Third", ReIdHircObjects = false });
+
+        WwisePackageSync.ApplyBankReIdToPackage(pkg, bankExport, bank, first, "Second", laterReIds: [second]);
+        CollectionAssert.AreEqual(new[] { streamExp.UIndex }, evExp.GetBinaryData<WwiseEvent>().Links[0].WwiseStreams);
+        WwisePackageSync.ApplyBankReIdToPackage(pkg, bankExport, bank, second, "Third");
+
+        CollectionAssert.AreEqual(new[] { streamExp.UIndex }, evExp.GetBinaryData<WwiseEvent>().Links[0].WwiseStreams);
+        uint finalStreamId = WwiseBankReIdResult.MapStreamSourceId(streamId, [first, second]);
+        Assert.AreEqual(unchecked((int)finalStreamId), streamExp.GetProperty<IntProperty>("Id")?.Value);
+        Assert.AreEqual(finalStreamId, WwisePackageSync.CollectReachableStreamIds(bank, first.HircIdMap[WwiseHelper.GetId("Play_Test")]).Single());
+    }
+
+    [TestMethod]
     public void ReplaceWwiseStreamAudio_PreservesId_ForBothPccAndAfcStreams()
     {
         byte[] wemA = EncodeTestWem();

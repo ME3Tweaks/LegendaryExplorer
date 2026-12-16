@@ -238,6 +238,10 @@ public static class WwisePackageSync
         return parent;
     }
 
+    /// <summary>The export name a stream gets: dots and spaces aren't usable in an object path.</summary>
+    public static string GetStreamExportName(string streamName, uint sourceId) =>
+        string.IsNullOrWhiteSpace(streamName) ? $"WwiseStream_{sourceId}" : streamName.Replace('.', '_').Replace(' ', '_');
+
     /// <summary>
     /// Creates a new WwiseStream export in the package from WEM audio bytes, stored either in an AFC beside the package or embedded in the PCC.
     /// </summary>
@@ -254,7 +258,7 @@ public static class WwisePackageSync
             throw new NotSupportedException($"WwiseStream creation is only supported for LE2/LE3 (got {package.Game}).");
 
         byte[] media = PrepareMedia(package.Game, encodedWem);
-        string safeName = string.IsNullOrWhiteSpace(streamName) ? $"WwiseStream_{sourceId}" : streamName.Replace('.', '_').Replace(' ', '_');
+        string safeName = GetStreamExportName(streamName, sourceId);
 
         var props = new PropertyCollection
         {
@@ -360,6 +364,8 @@ public static class WwisePackageSync
     /// <summary>
     /// Applies a <see cref="WwiseBankReIdResult"/> to the package's WwiseBank, paired WwiseEvent exports,
     /// and paired WwiseStream exports so all Unreal Engine exports stay 100% synchronized with the re-ID'd bank.
+    /// When <paramref name="reIdedBank"/> has been re-ID'd again since, <paramref name="laterReIds"/> holds those
+    /// re-IDs in order, so events and streams can still be found in it.
     /// </summary>
     public static (int EventsUpdated, int StreamsUpdated) ApplyBankReIdToPackage(
         IMEPackage package,
@@ -368,11 +374,13 @@ public static class WwisePackageSync
         WwiseBankReIdResult reIdResult,
         string newBankName = null,
         IReadOnlyDictionary<uint, string> renamedEventNamesByOldId = null,
-        IReadOnlyDictionary<uint, string> renamedStreamNamesByOldId = null)
+        IReadOnlyDictionary<uint, string> renamedStreamNamesByOldId = null,
+        IReadOnlyList<WwiseBankReIdResult> laterReIds = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(bankExport);
         ArgumentNullException.ThrowIfNull(reIdResult);
+        laterReIds ??= [];
 
         // 1. Rename bank export & update its Id property if requested
         if (!string.IsNullOrWhiteSpace(newBankName))
@@ -388,7 +396,7 @@ public static class WwisePackageSync
 
         // 2. Update paired WwiseStream exports (Id property + binary Id + LE2 BankName + optional rename)
         int streamsUpdated = 0;
-        var streamByNewId = new Dictionary<uint, ExportEntry>();
+        var streamByBankId = new Dictionary<uint, ExportEntry>();
         foreach (var exp in package.Exports)
         {
             if (exp.ClassName != "WwiseStream" || exp.IsDefaultObject) continue;
@@ -414,12 +422,12 @@ public static class WwisePackageSync
                     exp.ObjectName = new NameReference(newStreamName.Trim());
                 }
 
-                streamByNewId.TryAdd(newId, exp);
+                streamByBankId.TryAdd(WwiseBankReIdResult.MapStreamSourceId(newId, laterReIds), exp);
                 streamsUpdated++;
             }
             else
             {
-                streamByNewId.TryAdd(oldId, exp);
+                streamByBankId.TryAdd(WwiseBankReIdResult.MapStreamSourceId(oldId, laterReIds), exp);
             }
         }
 
@@ -470,9 +478,10 @@ public static class WwisePackageSync
                 exp.ObjectName = new NameReference(newEvName.Trim());
             }
 
-            var streamIds = reIdedBank != null ? CollectReachableStreamIds(reIdedBank, newEventId) : [];
-            var linkedStreams = streamIds.Where(streamByNewId.ContainsKey).Select(id => streamByNewId[id]).ToList();
-            float? dur = reIdedBank != null ? EstimateEventDurationSeconds(reIdedBank, newEventId, streamByNewId) : null;
+            uint bankEventId = WwiseBankReIdResult.MapHircId(newEventId, laterReIds);
+            var streamIds = reIdedBank != null ? CollectReachableStreamIds(reIdedBank, bankEventId) : [];
+            var linkedStreams = streamIds.Where(streamByBankId.ContainsKey).Select(id => streamByBankId[id]).ToList();
+            float? dur = reIdedBank != null ? EstimateEventDurationSeconds(reIdedBank, bankEventId, streamByBankId) : null;
             WriteWwiseEventExport(exp, bankExport, newEventId, linkedStreams, dur);
             eventsUpdated++;
         }
@@ -480,7 +489,7 @@ public static class WwisePackageSync
         return (eventsUpdated, streamsUpdated);
     }
 
-    private static ExportEntry GetLinkedBankExport(ExportEntry eventExport)
+    public static ExportEntry GetLinkedBankExport(ExportEntry eventExport)
     {
         var pkg = eventExport.FileRef;
         if (pkg.Game.IsGame3())

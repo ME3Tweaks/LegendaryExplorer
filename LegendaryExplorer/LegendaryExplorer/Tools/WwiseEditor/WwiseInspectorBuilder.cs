@@ -34,6 +34,7 @@ public interface IWwiseInspectorHost
 {
     WwiserBank DraftBank { get; }
     IMEPackage Package { get; }
+    WwiseExportIndex Exports { get; }
     ExportEntry BankExport { get; }
     WwiseNameResolver NameResolver { get; }
     WwiseBusRouting BusRouting { get; }
@@ -55,6 +56,7 @@ public interface IWwiseInspectorHost
     void DeleteHirc(uint hircId);
     void DeleteHirc(WwiseHircKey key) => DeleteHirc(key.Id);
     void SetUserLabel(uint id, string label);
+    void SelectExport(WwiseExportReference export);
     void OpenExportInPackageEditor(ExportEntry export);
 }
 
@@ -151,35 +153,44 @@ public static partial class WwiseInspectorBuilder
         return root;
     }
 
-    public static UIElement BuildExportInspector(IWwiseInspectorHost host, ExportEntry export)
+    public static UIElement BuildExportInspector(IWwiseInspectorHost host, WwiseExportReference reference)
     {
         var root = new StackPanel { Margin = new Thickness(8) };
-        bool isEvent = export.ClassName == "WwiseEvent";
-        var card = MakeSectionCard($"{export.ClassName} Export #{export.UIndex}", isEvent ? WwisePalette.UeEventBrush : WwisePalette.UeStreamBrush);
+        var export = reference.Export;
+        bool isEvent = reference.IsEvent;
+        var card = MakeSectionCard(reference.Label, isEvent ? WwisePalette.UeEventBrush : WwisePalette.UeStreamBrush);
         var body = (StackPanel)card.Child;
 
-        body.Children.Add(KeyValueRow("Object Name", export.ObjectName.Instanced));
-        body.Children.Add(KeyValueRow("Full Path", export.InstancedFullPath));
-        uint id = unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0));
+        body.Children.Add(KeyValueRow("Object Name", reference.Name));
+        if (export != null && !reference.IsPending) body.Children.Add(KeyValueRow("Full Path", export.InstancedFullPath));
+        uint id = reference.Id;
         body.Children.Add(KeyValueRow("Wwise ID", $"{id} (0x{id:X8})"));
 
         if (!isEvent)
         {
-            try
+            if (reference.PendingStream is { } pending)
             {
-                var ws = export.GetBinaryData<WwiseStream>();
-                body.Children.Add(KeyValueRow("Storage", ws.IsPCCStored ? "Embedded in PCC" : $"{ws.Filename}.afc @ 0x{ws.DataOffset:X8}"));
-                body.Children.Add(KeyValueRow("Size", $"{ws.DataSize:N0} bytes"));
+                body.Children.Add(KeyValueRow("Storage", pending.Storage));
+                body.Children.Add(KeyValueRow("Size", $"{pending.Wem.Length:N0} bytes"));
             }
-            catch { }
+            else
+            {
+                try
+                {
+                    var ws = export.GetBinaryData<WwiseStream>();
+                    body.Children.Add(KeyValueRow("Storage", ws.IsPCCStored ? "Embedded in PCC" : $"{ws.Filename}.afc @ 0x{ws.DataOffset:X8}"));
+                    body.Children.Add(KeyValueRow("Size", $"{ws.DataSize:N0} bytes"));
+                }
+                catch { }
+            }
 
-            var playBtn = MakeActionButton("Play Stream Audio", EFontAwesomeIcon.Solid_Play, true, () => host.PlayMediaSource(id, export.ObjectName.Instanced));
+            var playBtn = MakeActionButton("Play Stream Audio", EFontAwesomeIcon.Solid_Play, true, () => host.PlayMediaSource(id, reference.Name));
             playBtn.Margin = new Thickness(0, 8, 0, 0);
             body.Children.Add(playBtn);
         }
         else
         {
-            var dur = export.GetProperty<FloatProperty>("DurationSeconds")?.Value;
+            var dur = reference.PendingEvent?.DurationSeconds ?? export?.GetProperty<FloatProperty>("DurationSeconds")?.Value;
             if (dur.HasValue) body.Children.Add(KeyValueRow("Duration", $"{dur.Value:0.000} s"));
             if (WwiseBankOperations.FindItem(host.DraftBank, id, WwiseHircNamespace.Event) != null)
             {
@@ -189,9 +200,12 @@ public static partial class WwiseInspectorBuilder
             }
         }
 
-        var openBtn = MakeActionButton("Open in Package Editor", EFontAwesomeIcon.Solid_ExternalLinkAlt, true, () => host.OpenExportInPackageEditor(export));
-        openBtn.Margin = new Thickness(0, 6, 0, 0);
-        body.Children.Add(openBtn);
+        if (export != null)
+        {
+            var openBtn = MakeActionButton("Open in Package Editor", EFontAwesomeIcon.Solid_ExternalLinkAlt, true, () => host.OpenExportInPackageEditor(export));
+            openBtn.Margin = new Thickness(0, 6, 0, 0);
+            body.Children.Add(openBtn);
+        }
 
         root.Children.Add(card);
         return root;
@@ -329,18 +343,21 @@ public static partial class WwiseInspectorBuilder
         var ueCard = MakeSectionCard("Unreal Engine WwiseEvent Sync", WwisePalette.UeEventBrush, EFontAwesomeIcon.Solid_Cube);
         var uePanel = (StackPanel)ueCard.Child;
 
-        var pairedExports = host.Package != null ? WwisePackageSync.FindWwiseEventExports(host.Package, eventId) : [];
+        var pairedExports = host.Exports.Events.GetValueOrDefault(eventId) ?? [];
         if (pairedExports.Count > 0)
         {
             foreach (var exp in pairedExports)
             {
                 var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-                var openBtn = SmallButton("Package Ed", () => host.OpenExportInPackageEditor(exp));
+                var openBtn = exp.IsPending
+                    ? SmallButton("Inspect", () => host.SelectExport(exp))
+                    : SmallButton("Package Ed", () => host.OpenExportInPackageEditor(exp.Export));
                 DockPanel.SetDock(openBtn, Dock.Right);
                 row.Children.Add(openBtn);
                 row.Children.Add(new TextBlock
                 {
-                    Text = $"#{exp.UIndex} {exp.ObjectName.Instanced}",
+                    Text = $"{exp.Name} · {exp.Label}",
+                    ToolTip = exp.Label,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
@@ -352,13 +369,13 @@ public static partial class WwiseInspectorBuilder
             uePanel.Children.Add(MutedText("No paired UE WwiseEvent export found in this package."));
         }
 
-        if (!ro && host.Package != null && WwisePackageSync.IsSupportedGame(host.Package.Game))
+        if (!ro && !pairedExports.Any(e => e.IsPending) && host.Package != null && WwisePackageSync.IsSupportedGame(host.Package.Game))
         {
             host.NameResolver.TryResolve(eventId, out string resolved);
             var syncBtn = MakeActionButton(
                 pairedExports.Count > 0 ? "Sync UE WwiseEvent Streams & Duration" : "Create Paired UE WwiseEvent Export",
                 EFontAwesomeIcon.Solid_Sync, true,
-                () => host.CreateOrSyncUeEvent(eventId, resolved ?? pairedExports.FirstOrDefault()?.ObjectName.Instanced),
+                () => host.CreateOrSyncUeEvent(eventId, resolved ?? pairedExports.FirstOrDefault()?.Name),
                 accent: pairedExports.Count == 0);
             syncBtn.Margin = new Thickness(0, 6, 0, 0);
             uePanel.Children.Add(syncBtn);
@@ -772,7 +789,7 @@ public static partial class WwiseInspectorBuilder
             ? host.CrossBankIndex?.FindOtherBanks(sid, host.BankExport)
             : null;
         var embFile = !isSourcePlugin ? host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == sid) : null;
-        var streamExp = !isSourcePlugin && host.Package != null ? WwisePackageSync.FindWwiseStreamExport(host.Package, sid) : null;
+        var stream = isSourcePlugin ? null : host.Exports.Streams.GetValueOrDefault(sid);
 
         // Media info banner + Play & Import buttons
         string infoText = "No matching media found in bank or package";
@@ -791,9 +808,11 @@ public static partial class WwiseInspectorBuilder
             string fmt = info != null ? $"{info.CodecName} · {info.SampleRate}Hz · {info.Channels}ch · {info.GetLength().TotalSeconds:0.00}s" : "Raw WEM";
             infoText = $"Embedded WEM: {embFile.Data.Length:N0} bytes ({fmt})";
         }
-        else if (streamExp != null)
+        else if (stream != null)
         {
-            infoText = $"Package WwiseStream: #{streamExp.UIndex} {streamExp.ObjectName.Instanced}";
+            infoText = stream.IsPending
+                ? $"WwiseStream: {stream.Name} · {stream.Storage} (pending)"
+                : $"Package WwiseStream: #{stream.Export.UIndex} {stream.Name}";
         }
         panel.Children.Add(InfoBanner(infoText));
 
@@ -810,7 +829,7 @@ public static partial class WwiseInspectorBuilder
             btns.Children.Add(MakeActionButton($"Open FX in {extBank.ObjectName.Instanced}", EFontAwesomeIcon.Solid_ExternalLinkAlt, true,
                 () => host.OpenExternalHirc(extBank, sid)));
         }
-        if (embFile != null || streamExp != null)
+        if (embFile != null || stream != null)
         {
             btns.Children.Add(MakeActionButton("Play Audio", EFontAwesomeIcon.Solid_Play, true,
                 () => host.PlayMediaSource(sid, $"Source 0x{sid:X8}"), accent: true));
@@ -842,8 +861,8 @@ public static partial class WwiseInspectorBuilder
                 ? infoText
                 : embFile != null
                     ? $"Embedded WEM · {embFile.Data.Length:N0} B (0x{sid:X8})"
-                    : streamExp != null
-                        ? $"WwiseStream #{streamExp.UIndex} · {streamExp.ObjectName.Instanced}"
+                    : stream != null
+                        ? $"{stream.Label} · {stream.Name}"
                         : $"External / Custom Source ID (0x{sid:X8})";
 
         panel.Children.Add(MakeIdPickerRow(
@@ -2776,19 +2795,10 @@ public static partial class WwiseInspectorBuilder
                 $"{f.Data.Length:N0} bytes (in this bank)", EFontAwesomeIcon.Solid_FileAudio, WwisePalette.SoundBrush));
         }
 
-        if (host.Package != null)
+        foreach (var stream in host.Exports.Streams.Values)
         {
-            var seenStreams = new HashSet<uint>();
-            foreach (var exp in host.Package.Exports)
-            {
-                if (exp.IsDefaultObject || exp.ClassName != "WwiseStream") continue;
-                uint expId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-                if (expId == 0 || !seenStreams.Add(expId)) continue;
-                string fn = exp.GetProperty<NameProperty>("Filename")?.Value.Instanced;
-                string storage = string.IsNullOrEmpty(fn) ? "PCC-stored" : $"{fn}.afc";
-                list.Add(WwisePickerItem.Create(expId, exp.ObjectName.Instanced, "Package Stream", "Stream",
-                    $"Export #{exp.UIndex} · {storage}", EFontAwesomeIcon.Solid_FileAudio, WwisePalette.StreamBrush));
-            }
+            list.Add(WwisePickerItem.Create(stream.Id, stream.Name, "Package Stream", "Stream",
+                $"{stream.Label} · {stream.Storage}", EFontAwesomeIcon.Solid_FileAudio, WwisePalette.StreamBrush));
         }
 
         foreach (var item in host.DraftBank.HIRC?.Items ?? [])

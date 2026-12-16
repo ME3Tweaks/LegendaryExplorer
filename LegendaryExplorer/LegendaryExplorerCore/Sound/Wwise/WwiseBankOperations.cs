@@ -83,6 +83,14 @@ public sealed class WwiseBankReIdResult
     public Dictionary<uint, uint> HircIdMap { get; init; } = [];
     public Dictionary<uint, uint> EmbeddedMediaIdMap { get; init; } = [];
     public Dictionary<uint, uint> StreamSourceIdMap { get; init; } = [];
+
+    /// <summary>The ID a HIRC object has after a series of re-IDs.</summary>
+    public static uint MapHircId(uint id, IEnumerable<WwiseBankReIdResult> reIds) =>
+        reIds.Aggregate(id, (current, reId) => reId.HircIdMap.GetValueOrDefault(current, current));
+
+    /// <summary>The ID a streaming source has after a series of re-IDs.</summary>
+    public static uint MapStreamSourceId(uint id, IEnumerable<WwiseBankReIdResult> reIds) =>
+        reIds.Aggregate(id, (current, reId) => reId.StreamSourceIdMap.GetValueOrDefault(current, current));
 }
 
 public sealed record WwiseDialogueLineResult(
