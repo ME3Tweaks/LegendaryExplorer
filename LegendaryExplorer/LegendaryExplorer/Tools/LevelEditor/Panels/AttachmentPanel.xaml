@@ -45,9 +45,14 @@
                 <TextBlock Text="Attached to this actor" Style="{StaticResource EditorSectionLabel}" Margin="0,12,0,5"/>
                 <TextBlock Text="{Binding CarryRefusal}" Visibility="{Binding CarryRefusal, Converter={StaticResource NullVisibilityConverter}}"
                            TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,0,0,4"/>
-                <ToggleButton Content="Pick in viewport" IsChecked="{Binding DataContext.IsPickingAttached, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                              IsEnabled="{Binding CanCarry, Converter={StaticResource BoolEnabledConverter}}" HorizontalAlignment="Left" Padding="8,2"
-                              ToolTip="Click actors in the viewport to attach them to this one, or to detach them. Attached actors are tinted. Press Esc to stop."/>
+                <DockPanel LastChildFill="False">
+                    <ToggleButton Content="Pick in viewport" IsChecked="{Binding DataContext.IsPickingAttached, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                  IsEnabled="{Binding CanCarry, Converter={StaticResource BoolEnabledConverter}}" Padding="8,2"
+                                  ToolTip="Click actors in the viewport to attach them to this one, or to detach them. Attached actors are tinted. Press Esc to stop."/>
+                    <Button DockPanel.Dock="Right" Content="Select attached actors" Click="SelectAllAttached_Click"
+                            IsEnabled="{Binding HasAttached, Converter={StaticResource BoolEnabledConverter}}" Padding="8,2"
+                            ToolTip="Select attached actors, recursively, including this one."/>
+                </DockPanel>
                 <ListBox ItemsSource="{Binding Attached}" Visibility="{Binding HasAttached, Converter={StaticResource BoolToVisibilityConverter}}" MaxHeight="210" Margin="0,6,0,0"
                          Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" HorizontalContentAlignment="Stretch"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">

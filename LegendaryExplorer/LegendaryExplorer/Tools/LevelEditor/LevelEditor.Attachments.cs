@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
@@ -70,6 +72,20 @@ public partial class LevelEditor
     internal void SelectAttachedActor(ActorProxy actor)
     {
         if (actor is { IsDisposed: false, IsInScene: true }) ShowSelectionInOutliner([actor], recordHistory: true);
+    }
+
+    /// <summary>
+    /// Selects the selected actor with what's attached to it, what's attached to that, and so on. It stays the active pivot, which is the last one selected
+    /// </summary>
+    internal void SelectAllAttached()
+    {
+        if (SelectedAttachment.Actor is not { } actor) return;
+        List<ActorProxy> attached = [.. SelectedAttachment.Attached];
+        //(a package can have a cycle in it already)
+        var found = new HashSet<ActorProxy>(attached) { actor };
+        for (int i = 0; i < attached.Count; i++) attached.AddRange(attached[i].Attached.Where(found.Add));
+        attached.Remove(actor);
+        ShowSelectionInOutliner([.. attached, actor], recordHistory: true);
     }
 
     internal void DetachActor(ActorProxy actor)

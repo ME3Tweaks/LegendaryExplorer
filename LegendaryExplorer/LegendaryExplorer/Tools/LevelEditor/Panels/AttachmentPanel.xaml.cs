@@ -12,6 +12,7 @@ public partial class AttachmentPanel : UserControl
 
     private void SelectBase_Click(object sender, RoutedEventArgs e) => Editor.SelectAttachedActor(Editor.SelectedAttachment.Base);
     private void DetachFromBase_Click(object sender, RoutedEventArgs e) => Editor.DetachActor(Editor.SelectedAttachment.Actor);
+    private void SelectAllAttached_Click(object sender, RoutedEventArgs e) => Editor.SelectAllAttached();
     private void SelectAttached_Click(object sender, RoutedEventArgs e) => Editor.SelectAttachedActor((ActorProxy)((Button)sender).DataContext);
     private void DetachAttached_Click(object sender, RoutedEventArgs e) => Editor.DetachActor((ActorProxy)((Button)sender).DataContext);
 }
