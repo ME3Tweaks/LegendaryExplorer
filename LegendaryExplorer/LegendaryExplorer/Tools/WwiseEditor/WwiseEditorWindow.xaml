@@ -321,6 +321,9 @@
                     <MenuItem Header="Save Package _As…" Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S"
                               IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}" />
                     <Separator />
+                    <MenuItem Header="Convert Audio Folder to WEM or Wwise Ogg…" Click="ConvertFolderToWwise_Clicked"
+                              ToolTip="Convert WAV, MP3, FLAC, M4A (AAC or ALAC), AAC, WMA, Ogg Vorbis and AIFF files into the Converted subfolder."/>
+                    <Separator />
                     <MenuItem Name="Recents_MenuItem" Header="Recent" IsEnabled="False" />
                 </MenuItem>
 
@@ -329,13 +332,13 @@
                     <MenuItem Header="Rename / Re-ID Bank for Safe Reuse…" Click="ReIdBank_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
-                    <MenuItem Header="Import WAV as New Sound Event…" Click="QuickImportSoundEvent_Click"
+                    <MenuItem Header="Import Audio as New Sound Event…" Click="QuickImportSoundEvent_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <MenuItem Header="Add Conversation Dialogue Line (M/F)…" Click="AddDialogueLine_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
-                    <MenuItem Header="Import WAV as Embedded WEM…" Click="ImportEmbeddedWem_Click"
+                    <MenuItem Header="Import Audio as Embedded WEM…" Click="ImportEmbeddedWem_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
-                    <MenuItem Header="Import WAV as Streaming WwiseStream…" Click="ImportStreamWav_Click"
+                    <MenuItem Header="Import Audio as Streaming WwiseStream…" Click="ImportStreamWav_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
                     <MenuItem Header="Sync Paired UE WwiseEvent Exports" Click="SyncAllPackageEvents_Click"
@@ -431,7 +434,7 @@
                 <StackPanel MaxWidth="680" HorizontalAlignment="Left" VerticalAlignment="Top">
                     <TextBlock Text="Wwise Bank Editor" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <TextBlock Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,0,16">
-                        Full-featured LE2 / LE3 WwiseBank authoring tool. Browse and edit Wwise HIRC hierarchies (Events, Actions, Sounds, Random/Sequence/Switch/Layer Containers, Interactive Music, Buses, Attenuations, States), wire relationships visually in the node graph, encode WAV audio natively to LE2/LE3 Vorbis, and synchronize paired Unreal Engine WwiseEvent and WwiseStream exports.
+                        Full-featured LE2 / LE3 WwiseBank authoring tool. Browse and edit Wwise HIRC hierarchies (Events, Actions, Sounds, Random/Sequence/Switch/Layer Containers, Interactive Music, Buses, Attenuations, States), wire relationships visually in the node graph, encode audio natively to LE2/LE3 Vorbis, and synchronize paired Unreal Engine WwiseEvent and WwiseStream exports.
                     </TextBlock>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
                         <Button Command="{Binding OpenCommand}" Background="{StaticResource EditorAccent}" Padding="14,7">
@@ -516,10 +519,10 @@
 
                                 <Button Click="QuickImportSoundEvent_Click" IsEnabled="{Binding CanEditCurrentBank}"
                                         Background="{StaticResource EditorRaised}" Padding="8,4" Margin="0,0,4,0"
-                                        ToolTip="Encode WAV to LE2/LE3 Vorbis and create Sound + Action + Event (+ UE WwiseEvent)">
+                                        ToolTip="Encode audio to LE2/LE3 Vorbis and create Sound + Action + Event (+ UE WwiseEvent)">
                                     <StackPanel Orientation="Horizontal">
                                         <fa:ImageAwesome Icon="Solid_FileImport" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}" />
-                                        <TextBlock Text="Import WAV → Event" FontSize="12" />
+                                        <TextBlock Text="Import Audio → Event" FontSize="12" />
                                     </StackPanel>
                                 </Button>
 
@@ -728,7 +731,7 @@
                                     <DockPanel Grid.Row="0">
                                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Content="+ WAV" Click="ImportEmbeddedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
+                                                <Button Content="+ Audio" Click="ImportEmbeddedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
                                                 <Button Content="Replace" Click="ReplaceSelectedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
                                                 <Button Content="Export" Click="ExportSelectedWem_Click" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
                                                 <Button Content="Del" Click="DeleteSelectedWem_Click" IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" />
@@ -766,7 +769,7 @@
                                                         IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11" Margin="0,0,3,0" />
                                                 <Button Content="Replace" Click="ReplaceSelectedStream_Click"
                                                         IsEnabled="{Binding CanEditCurrentBank}" Padding="6,2" FontSize="11"
-                                                        ToolTip="Replace the selected WwiseStream's audio from a WAV or WEM file" />
+                                                        ToolTip="Replace the selected WwiseStream's audio from an audio or WEM file" />
                                             </StackPanel>
                                             <TextBlock Text="Package WwiseStreams" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                                         </DockPanel>

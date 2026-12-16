@@ -21,6 +21,7 @@ using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorer.Tools.PackageEditor;
 using LegendaryExplorer.Tools.Soundplorer;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel;
 using LegendaryExplorer.UserControls.SharedToolControls;
 using LegendaryExplorerCore.Helpers;
@@ -2716,7 +2717,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             menu.Items.Add(mi);
         }
         menu.Items.Add(new Separator());
-        var importItem = new MenuItem { Header = "Import WAV as New Sound Event…" };
+        var importItem = new MenuItem { Header = "Import Audio as New Sound Event…" };
         importItem.Click += QuickImportSoundEvent_Click;
         menu.Items.Add(importItem);
 
@@ -3207,21 +3208,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         try
         {
             IsBusy = true;
-            BusyText = $"Encoding dialogue WAV for TLK {tlkId} ({sampleRate} Hz)…";
+            BusyText = $"Preparing dialogue audio for TLK {tlkId} ({sampleRate} Hz)…";
 
-            byte[] maleWem = Path.GetExtension(malePath).Equals(".wem", StringComparison.OrdinalIgnoreCase)
-                ? await File.ReadAllBytesAsync(malePath)
-                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), malePath, sampleRate);
-            maleWem = WwisePackageSync.PrepareMedia(Pcc.Game, maleWem);
+            byte[] maleWem = await AudioImport.LoadWemAsync(Pcc.Game, malePath, sampleRate);
 
             byte[] femaleWem = null;
             if (isShepard)
             {
-                BusyText = $"Encoding Female Shepard WAV for TLK {tlkId} ({sampleRate} Hz)…";
-                femaleWem = Path.GetExtension(femalePath).Equals(".wem", StringComparison.OrdinalIgnoreCase)
-                    ? await File.ReadAllBytesAsync(femalePath)
-                    : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), femalePath, sampleRate);
-                femaleWem = WwisePackageSync.PrepareMedia(Pcc.Game, femaleWem);
+                BusyText = $"Preparing Female Shepard audio for TLK {tlkId} ({sampleRate} Hz)…";
+                femaleWem = await AudioImport.LoadWemAsync(Pcc.Game, femalePath, sampleRate);
             }
 
             var usedIds = new HashSet<uint>(packageIndex.PackageStreamIds);
@@ -3443,14 +3438,17 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     #endregion
 
-    #region WAV / WEM Import, Export & Embedded Media Management
+    #region Audio Import, Export & Embedded Media Management
+
+    private async void ConvertFolderToWwise_Clicked(object sender, RoutedEventArgs e) =>
+        await SoundReplaceOptionsDialog.ConvertFolderAsync(this, WwisePackageSync.MediaGame(Pcc?.Game ?? MEGame.LE3));
 
     private async void QuickImportSoundEvent_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditCurrentBank) return;
         var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
             createEventMode: true, initialStorage: WwiseImportStorageMode.Embedded,
-            dialogTitle: "Import WAV as New Sound Event")
+            dialogTitle: "Import Audio as New Sound Event")
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
@@ -3462,7 +3460,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (!CanEditCurrentBank) return;
         var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
             createEventMode: false, initialStorage: WwiseImportStorageMode.Embedded,
-            dialogTitle: "Import WAV as Embedded WEM")
+            dialogTitle: "Import Audio as Embedded WEM")
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
@@ -3474,7 +3472,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (!CanEditCurrentBank) return;
         var dlg = new WwiseQuickImportDialog(editorState.BankExport.ObjectName.Instanced, GetBusOptions(),
             createEventMode: false, initialStorage: WwiseImportStorageMode.AfcStream,
-            dialogTitle: "Import WAV as Streaming WwiseStream")
+            dialogTitle: "Import Audio as Streaming WwiseStream")
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
@@ -3499,14 +3497,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         try
         {
             IsBusy = true;
-            BusyText = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+            BusyText = AudioImport.IsWem(path)
                 ? "Loading WEM audio…"
                 : $"Encoding {Path.GetFileName(path)} to LE Vorbis ({sampleRate} Hz)…";
 
-            byte[] wemBytes = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
-                ? await File.ReadAllBytesAsync(path)
-                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), path, sampleRate);
-            wemBytes = WwisePackageSync.PrepareMedia(Pcc.Game, wemBytes); // Rejects incomplete or foreign recordings
+            byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, path, sampleRate);
 
             uint mediaId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
             bool embedded = storage == WwiseImportStorageMode.Embedded;
@@ -3593,7 +3588,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 if (createStopEvent && !string.IsNullOrWhiteSpace(stopEventName))
                     nameResolver.SetUserLabel(WwiseHelper.GetId(stopEventName), stopEventName);
 
-                bool committed = CommitEdit($"Import WAV & Create Event '{eventName}'", b =>
+                bool committed = CommitEdit($"Import Audio & Create Event '{eventName}'", b =>
                 {
                     if (embedded)
                         WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
@@ -3659,14 +3654,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         try
         {
             IsBusy = true;
-            BusyText = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
+            BusyText = AudioImport.IsWem(path)
                 ? $"Loading replacement WEM for {entry.Name}…"
                 : $"Encoding {Path.GetFileName(path)} ({sampleRate} Hz) for {entry.Name}…";
 
-            byte[] wemBytes = Path.GetExtension(path).Equals(".wem", StringComparison.OrdinalIgnoreCase)
-                ? await File.ReadAllBytesAsync(path)
-                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), path, sampleRate);
-            wemBytes = WwisePackageSync.PrepareMedia(Pcc.Game, wemBytes);
+            byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, path, sampleRate);
 
             WwisePackageSync.ReplaceWwiseStreamAudio(entry.Export, wemBytes, afcName);
             RefreshAfterPackageExportsChanged();
@@ -3688,7 +3680,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var dlg = new OpenFileDialog
         {
             Title = $"Replace Embedded WEM {entry.IdHex}",
-            Filter = "Audio files (*.wav;*.wem)|*.wav;*.wem|WAV files (*.wav)|*.wav|WEM files (*.wem)|*.wem"
+            Filter = AudioImport.WwiseFilter
         };
         if (dlg.ShowDialog(this) != true) return;
 
@@ -3697,10 +3689,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             IsBusy = true;
             BusyText = $"Encoding replacement for {entry.IdHex}…";
             int sr = WwiseMedia.GetAudioInfo(entry.Data)?.SampleRate is uint existingSr and > 0 ? (int)existingSr : 48000;
-            byte[] wemBytes = Path.GetExtension(dlg.FileName).Equals(".wem", StringComparison.OrdinalIgnoreCase)
-                ? await File.ReadAllBytesAsync(dlg.FileName)
-                : await WwiseConversion.EncodeAsync(WwisePackageSync.MediaGame(Pcc.Game), dlg.FileName, sr);
-            wemBytes = WwisePackageSync.PrepareMedia(Pcc.Game, wemBytes); // Rejects incomplete or foreign recordings
+            byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, dlg.FileName, sr);
 
             CommitEdit($"Replace Embedded WEM {entry.IdHex}", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, entry.Id, wemBytes));
             StatusText = $"Replaced Embedded WEM {entry.IdHex} ({wemBytes.Length:N0} bytes).";

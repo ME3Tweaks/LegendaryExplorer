@@ -817,7 +817,7 @@ public static partial class WwiseInspectorBuilder
         }
         if (!ro)
         {
-            btns.Children.Add(MakeActionButton("Import WAV & Assign…", EFontAwesomeIcon.Solid_FileImport, true,
+            btns.Children.Add(MakeActionButton("Import Audio & Assign…", EFontAwesomeIcon.Solid_FileImport, true,
                 () => host.ImportWavForHirc(ownerHircId, musicTrackSourceIndex)));
         }
         panel.Children.Add(btns);

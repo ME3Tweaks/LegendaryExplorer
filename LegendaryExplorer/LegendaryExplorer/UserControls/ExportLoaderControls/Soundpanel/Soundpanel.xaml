@@ -82,7 +82,7 @@
                                  Setters/Template/Triggers rather than losing them outright, same approach
                                  used for ColorPicker/WatermarkComboBox/BusyIndicator elsewhere. -->
                             <Style TargetType="Button">
-                                <Setter Property="ToolTip" Value="Change audio by importing a Wave file"/>
+                                <Setter Property="ToolTip" Value="Import an audio file to replace this recording"/>
                                 <Setter Property="Background" Value="{DynamicResource Theme.Background.Control}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Primary}"/>
                                 <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}"/>
@@ -117,10 +117,10 @@
                                 </Setter>
                                 <Style.Triggers>
                                     <Trigger Property="IsEnabled" Value="False">
-                                        <Setter Property="ToolTip" Value="Change audio by importing a Wave file&#x0a;Select a replaceable audio entry first"/>
+                                        <Setter Property="ToolTip" Value="Import an audio file to replace this recording&#x0a;Select a replaceable audio entry first"/>
                                     </Trigger>
                                     <DataTrigger Binding="{Binding CurrentLoadedExport.FileRef.Game}" Value="ME2">
-                                        <Setter Property="ToolTip" Value="Change audio by importing a Wave file&#x0a;It is not possible to replace audio in ME2"/>
+                                        <Setter Property="ToolTip" Value="Import an audio file to replace this recording&#x0a;It is not possible to replace audio in ME2"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>

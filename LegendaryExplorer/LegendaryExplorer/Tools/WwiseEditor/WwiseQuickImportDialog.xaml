@@ -14,11 +14,11 @@
         </ResourceDictionary>
     </Window.Resources>
     <StackPanel Margin="16">
-        <TextBlock x:Name="SubtitleText" Text="Encode a WAV file natively for LE2/LE3 Vorbis and wire it into the current SoundBank."
+        <TextBlock x:Name="SubtitleText" Text="Encode audio to LE2/LE3 Vorbis or import a WEM into the current SoundBank."
                    Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,0,0,14" />
 
         <!-- Audio Source File -->
-        <TextBlock Text="Source WAV or WEM file" FontWeight="SemiBold" Margin="0,0,0,4" />
+        <TextBlock Text="Source audio or WEM file" FontWeight="SemiBold" Margin="0,0,0,4" />
         <Grid Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

@@ -1173,7 +1173,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
 
             if (CurrentLoadedExport.ClassName == "SoundNodeWave")
             {
-                ReplaceEmbeddedSoundNodeWave();
+                await ReplaceEmbeddedSoundNodeWave();
             }
         }
 
@@ -1202,7 +1202,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
             var audioDialog = new OpenFileDialog
             {
                 Title = $"Replace {sampleName}",
-                Filter = "Wave PCM (*.wav)|*.wav",
+                Filter = AudioImport.SourceFilter,
                 CustomPlaces = AppDirectories.GameCustomPlaces
             };
             if (audioDialog.ShowDialog(Window.GetWindow(this)) != true)
@@ -1221,13 +1221,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
                     return;
             }
 
-            string inputWave = audioDialog.FileName;
             try
             {
-                // Release the loaded ISB before replacing it on disk.
-                FreeAudioResources();
                 HostingControl.IsBusy = true;
                 HostingControl.BusyText = "Compiling and replacing ISACT sample";
+                using var import = new AudioImport();
+                string inputWave = await import.PrepareFileAsync(audioDialog.FileName);
+                // Release the loaded ISB before replacing it on disk.
+                FreeAudioResources();
                 var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(bankPath, sampleIndex, inputWave,
                     bankPath, expectedSampleName: sampleName, packagePaths: packages);
                 SoundplorerWPF.ReloadPublishedBanks(bankPath);
@@ -1246,16 +1247,17 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
             }
         }
 
-        private void ReplaceEmbeddedSoundNodeWave()
+        private async Task ReplaceEmbeddedSoundNodeWave()
         {
+            var export = CurrentLoadedExport;
             var replacementTarget = ExportInfoListBox.SelectedItem as ISACTListBankChunk;
             if (replacementTarget == null)
                 return;
 
             OpenFileDialog d = new OpenFileDialog
             {
-                Title = "Select new .wav file",
-                Filter = "Wave PCM|*.wav",
+                Title = "Select replacement audio",
+                Filter = AudioImport.SourceFilter,
                 CustomPlaces = AppDirectories.GameCustomPlaces
             };
             bool? res = d.ShowDialog();
@@ -1267,8 +1269,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
             {
                 if (replacementTarget.GetChunk("indx") is not IntBankChunk index)
                     throw new InvalidDataException("The selected recording has no resource index.");
-                ISACTAudio.ReplaceEmbeddedSample(CurrentLoadedExport, index.Value, d.FileName,
-                    expectedSampleName: replacementTarget.TitleInfo.Value);
+                using var import = new AudioImport();
+                string wave = await import.PrepareFileAsync(d.FileName);
+                ISACTAudio.ReplaceEmbeddedSample(export, index.Value, wave, expectedSampleName: replacementTarget.TitleInfo.Value);
             }
             catch (Exception exception)
             {
@@ -1283,15 +1286,17 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
             if (export.ClassName == "WwiseBank" && !CanEditBank) return;
             var wem = export.ClassName == "WwiseBank" ? ExportInfoListBox.SelectedItem as EmbeddedWEMFile : null;
             if (wem == null && export.ClassName != "WwiseStream") return;
-            string filter = "Wave PCM|*.wav";
-            if (wem != null) filter += export.Game == MEGame.ME3 ? "|Wwise Encoded Ogg|*.ogg" : "|Wwise WEM|*.wem";
+            string filter = wem == null ? AudioImport.SourceFilter : export.Game == MEGame.ME3
+                ? AudioImport.SourceFilter + "|Wwise encoded Ogg|*.ogg" : AudioImport.WwiseFilter;
             var dialog = new OpenFileDialog { Filter = filter, CustomPlaces = AppDirectories.GameCustomPlaces };
             if (dialog.ShowDialog() != true) return;
             try
             {
                 WwiseConversionSettingsPackage settings = null;
                 string cliPath = null;
-                if (wem == null || Path.GetExtension(dialog.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+                bool preEncoded = wem != null && (export.Game == MEGame.ME3
+                    ? AudioImport.IsWwiseOgg(dialog.FileName) : AudioImport.IsWem(dialog.FileName));
+                if (!preEncoded)
                 {
                     if (!WwiseCliHandler.TryGetEncoderPath(export.Game, out cliPath)) return;
                     var options = new SoundReplaceOptionsDialog(Window.GetWindow(this), wem == null && export.Game.IsGame3(),
@@ -1305,9 +1310,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
                     HostingControl.BusyText = "Converting and replacing audio";
                     HostingControl.IsBusy = true;
                 }
-                var encoded = settings == null ? File.ReadAllBytes(dialog.FileName)
-                    : await WwiseConversion.EncodeAsync(export.Game, cliPath,
-                        dialog.FileName, settings.TargetSamplerate);
+                var encoded = preEncoded ? await File.ReadAllBytesAsync(dialog.FileName)
+                    : await AudioImport.EncodeWwiseAsync(export.Game, dialog.FileName, settings.TargetSamplerate, cliPath);
                 if (wem == null)
                 {
                     WwiseAudio.ReplaceStream(export, encoded, settings.DestinationAFCFile, settings.UpdateReferencedEvents);

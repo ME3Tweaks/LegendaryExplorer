@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace LegendaryExplorerCore.Sound;
 
 /// <summary>Shared process and file handling for the bundled audio tools.</summary>
-internal static class AudioTools
+public static class AudioTools
 {
     internal static string PathTo(string folder, string file)
     {
@@ -44,6 +44,10 @@ internal static class AudioTools
         if (process.ExitCode != 0)
             throw new InvalidDataException($"{Path.GetFileName(start.FileName)} exited with {process.ExitCode}. {errors.Result} {log?.Result}");
     }
+
+    /// <summary>Decodes a standard Ogg stream to a new PCM WAV in speaker order using bundled vgmstream.</summary>
+    public static void DecodeOggToWave(Stream source, string destination) =>
+        Decode(".ogg", file => source.CopyTo(file), path => File.Copy(path, destination));
 
     internal static MemoryStream Decode(string extension, byte[] input)
     {

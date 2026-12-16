@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Sound.Wwise;
 using Microsoft.Win32;
 
@@ -57,7 +58,7 @@ public partial class WwiseQuickImportDialog : Window
 
         if (!createEventMode)
         {
-            SubtitleText.Text = "Import a WAV (encoded natively for LE2/LE3 Vorbis) or pre-encoded WEM audio file.";
+            SubtitleText.Text = "Audio is encoded to LE2/LE3 Vorbis. WEM files are imported as-is.";
             EventSection.Visibility = Visibility.Collapsed;
         }
 
@@ -87,14 +88,13 @@ public partial class WwiseQuickImportDialog : Window
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Select WAV or WEM audio file",
-            Filter = "Audio files (*.wav;*.wem)|*.wav;*.wem|WAV files (*.wav)|*.wav|Wwise WEM files (*.wem)|*.wem|All files (*.*)|*.*"
+            Title = "Select audio or WEM file",
+            Filter = AudioImport.WwiseFilter
         };
         if (dlg.ShowDialog(this) != true) return;
 
         FilePathBox.Text = dlg.FileName;
-        bool isWem = Path.GetExtension(dlg.FileName).Equals(".wem", StringComparison.OrdinalIgnoreCase);
-        SampleRateBox.IsEnabled = !isWem;
+        SampleRateBox.IsEnabled = !AudioImport.IsWem(dlg.FileName);
 
         if (createEventMode && string.IsNullOrWhiteSpace(EventNameBox.Text))
         {
@@ -185,7 +185,7 @@ public partial class WwiseQuickImportDialog : Window
     {
         if (string.IsNullOrWhiteSpace(SelectedFilePath) || !File.Exists(SelectedFilePath))
         {
-            MessageBox.Show(this, "Select an existing WAV or WEM file first.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Select an existing audio or WEM file first.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (StorageMode == WwiseImportStorageMode.AfcStream && string.IsNullOrWhiteSpace(AfcName))

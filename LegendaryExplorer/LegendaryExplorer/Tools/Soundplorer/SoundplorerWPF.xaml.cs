@@ -631,39 +631,8 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
-        /// <summary>
-        /// Convert WAV files to WEM for LE2/LE3 or Wwise Ogg for ME3.
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void ConvertFolderToWwise_Clicked(object sender, RoutedEventArgs e)
-        {
-            var dlg = new CommonOpenFileDialog("Select folder containing .wav files") { IsFolderPicker = true };
-            if (dlg.ShowDialog(this) != CommonFileDialogResult.Ok) { return; }
-
-            string[] filesToConvert = Directory.GetFiles(dlg.FileName, "*.wav");
-            if (!filesToConvert.Any())
-            {
-                MessageBox.Show("The selected folder does not contain any .wav files for converting.");
-                return;
-            }
-
-            SoundReplaceOptionsDialog srod = new (showUpdateEvents: false);
-            if (!srod.ShowDialog().Value) return;
-
-            var settings = srod.ChosenSettings;
-            try
-            {
-                if (!WwiseCliHandler.TryGetEncoderPath(settings.TargetGame, out var cliPath)) return;
-                string convertedFolder = await WwiseConversion.ConvertAsync(settings.TargetGame, cliPath,
-                    dlg.FileName, settings.TargetSamplerate);
-                MessageBox.Show("Done. Converted files have been placed into:\n" + convertedFolder);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Wwise conversion failed");
-            }
-        }
+        private async void ConvertFolderToWwise_Clicked(object sender, RoutedEventArgs e) =>
+            await SoundReplaceOptionsDialog.ConvertFolderAsync(this);
 
         private void SetWwisePaths_Clicked(object sender, RoutedEventArgs e)
         {

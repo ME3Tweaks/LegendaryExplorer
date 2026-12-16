@@ -15,7 +15,7 @@
     </Window.Resources>
     <StackPanel Margin="16">
         <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,12">
-            Encodes WAV dialogue natively for LE2/LE3 and creates a complete conversation line pair (VO_&lt;TLK&gt;_m_Play and VO_&lt;TLK&gt;_f_Play) directly inside this SoundBank, inheriting an existing line's Actor-Mixer, Audio Bus, and filters (such as helmet or holocomm FX).
+            Encodes dialogue audio natively for LE2/LE3 and creates a complete conversation line pair (VO_&lt;TLK&gt;_m_Play and VO_&lt;TLK&gt;_f_Play) directly inside this SoundBank, inheriting an existing line's Actor-Mixer, Audio Bus, and filters (such as helmet or holocomm FX).
         </TextBlock>
 
         <!-- TLK StringRef & Speaker Tag -->
@@ -43,13 +43,13 @@
             <StackPanel>
                 <TextBlock Text="Audio Files" FontWeight="SemiBold" Margin="0,0,0,6" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                    <RadioButton x:Name="NpcRadio" Content="NPC / Squadmate (1 WAV, shared by M &amp; F events)"
+                    <RadioButton x:Name="NpcRadio" Content="NPC / Squadmate (1 file, shared by M &amp; F events)"
                                  IsChecked="True" Checked="SpeakerMode_Changed" Margin="0,0,16,0" />
-                    <RadioButton x:Name="ShepardRadio" Content="Shepard (2 WAVs: Male &amp; Female)"
+                    <RadioButton x:Name="ShepardRadio" Content="Shepard (2 files, male &amp; female)"
                                  Checked="SpeakerMode_Changed" />
                 </StackPanel>
 
-                <TextBlock x:Name="MaleFileLabel" Text="Dialogue WAV or WEM file" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,3" />
+                <TextBlock x:Name="MaleFileLabel" Text="Dialogue audio or WEM file" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,3" />
                 <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -60,7 +60,7 @@
                 </Grid>
 
                 <StackPanel x:Name="FemaleFilePanel" Visibility="Collapsed">
-                    <TextBlock Text="Female Shepard WAV or WEM file" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,3" />
+                    <TextBlock Text="Female Shepard audio or WEM file" Foreground="{StaticResource EditorMuted}" FontSize="12" Margin="0,0,0,3" />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

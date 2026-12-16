@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Sound.Wwise;
 using Microsoft.Win32;
 
@@ -53,7 +54,7 @@ public partial class WwiseAddDialogueLineDialog : Window
         if (FemaleFilePanel == null || MaleFileLabel == null) return;
         bool shep = IsShepardLine;
         FemaleFilePanel.Visibility = shep ? Visibility.Visible : Visibility.Collapsed;
-        MaleFileLabel.Text = shep ? "Male Shepard WAV or WEM file" : "Dialogue WAV or WEM file";
+        MaleFileLabel.Text = shep ? "Male Shepard audio or WEM file" : "Dialogue audio or WEM file";
         if (shep && SpeakerTagBox.Text.Equals("npc", StringComparison.OrdinalIgnoreCase))
             SpeakerTagBox.Text = "player";
         else if (!shep && SpeakerTagBox.Text.Equals("player", StringComparison.OrdinalIgnoreCase))
@@ -62,13 +63,13 @@ public partial class WwiseAddDialogueLineDialog : Window
 
     private void BrowseMale_Click(object sender, RoutedEventArgs e)
     {
-        var path = PickAudioFile("Select Male / Dialogue WAV or WEM");
+        var path = PickAudioFile("Select Male / Dialogue audio or WEM");
         if (path != null) MaleFileBox.Text = path;
     }
 
     private void BrowseFemale_Click(object sender, RoutedEventArgs e)
     {
-        var path = PickAudioFile("Select Female Shepard WAV or WEM");
+        var path = PickAudioFile("Select Female Shepard audio or WEM");
         if (path != null) FemaleFileBox.Text = path;
     }
 
@@ -77,7 +78,7 @@ public partial class WwiseAddDialogueLineDialog : Window
         var dlg = new OpenFileDialog
         {
             Title = title,
-            Filter = "Audio files (*.wav;*.wem)|*.wav;*.wem|WAV files (*.wav)|*.wav|WEM files (*.wem)|*.wem|All files (*.*)|*.*"
+            Filter = AudioImport.WwiseFilter
         };
         return dlg.ShowDialog(this) == true ? dlg.FileName : null;
     }
@@ -118,12 +119,12 @@ public partial class WwiseAddDialogueLineDialog : Window
         }
         if (string.IsNullOrWhiteSpace(MaleFilePath) || !File.Exists(MaleFilePath))
         {
-            MessageBox.Show(this, "Select an existing WAV or WEM file for the dialogue line.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Select an existing audio or WEM file for the dialogue line.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (IsShepardLine && (string.IsNullOrWhiteSpace(FemaleFilePath) || !File.Exists(FemaleFilePath)))
         {
-            MessageBox.Show(this, "Select an existing WAV or WEM file for the Female Shepard line.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Select an existing audio or WEM file for the Female Shepard line.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (UseExternalAfc && string.IsNullOrWhiteSpace(AfcName))
