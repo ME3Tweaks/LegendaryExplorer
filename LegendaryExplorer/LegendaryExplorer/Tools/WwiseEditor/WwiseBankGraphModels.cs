@@ -564,7 +564,6 @@ public enum WwisePinKind
     AttenuationIn,
     StateOut,
     StateIn,
-    BusOut,
     BusRouteIn,
     AuxBusOut,
     DuckOut,
@@ -591,7 +590,6 @@ public enum WwiseConnectionKind
     EffectFx,
     AttenuationLink,
     StateLink,
-    BusRoute,
     AuxBusRoute,
     AudioDeviceLink,
     DuckTarget
@@ -1075,8 +1073,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     "Variable · Insert Effect FX slots"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
                     "Variable · Distance Attenuation ShareSet"));
-                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
-                    "Variable · Output Bus override"));
                 break;
 
             case RandSeqContainer or SwitchContainer or LayerContainer:
@@ -1090,8 +1086,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     "Variable · Insert Effect FX slots"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
                     "Variable · Distance Attenuation ShareSet"));
-                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
-                    "Variable · Output Bus override"));
                 break;
 
             case ActorMixer:
@@ -1105,8 +1099,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     "Variable · Insert Effect FX slots"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
                     "Variable · Distance Attenuation ShareSet"));
-                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
-                    "Variable · Output Bus override"));
                 break;
 
             case MusicTrack:
@@ -1116,8 +1108,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     "Variable · Streaming WwiseStream or Source Plugin FX"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
                     "Variable · Insert Effect FX slots"));
-                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
-                    "Variable · Output Bus override"));
                 break;
 
             case MusicSegment or MusicRandomSequence or MusicSwitch:
@@ -1127,8 +1117,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                     "Flow · Child Music Segments, Playlists, or Tracks"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
                     "Variable · Insert Effect FX slots"));
-                AddPin(new WwiseGraphPin(this, WwisePinKind.BusOut, false, "Bus", WwisePalette.BusBrush,
-                    "Variable · Output Bus override"));
                 break;
 
             case Bus:
@@ -1137,7 +1125,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 AddPin(new WwiseGraphPin(this, WwisePinKind.HierarchyIn, true, "Child Bus", WwisePalette.BusBrush,
                     "Hierarchy · Child Buses in Master-Mixer hierarchy"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.BusRouteIn, true, "Routed In", WwisePalette.BusBrush,
-                    "Variable · Audio nodes, Aux sends, or Auto-Duck sources targeting this Bus"));
+                    "Variable · Aux sends or Auto-Duck sources targeting this Bus"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.ParentBusOut, false, "Parent Bus", WwisePalette.BusBrush,
                     "Hierarchy · Parent Bus in Master-Mixer hierarchy"));
                 AddPin(new WwiseGraphPin(this, WwisePinKind.EffectFxOut, false, "FX", WwisePalette.FxBrush,
@@ -1237,8 +1225,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 }
                 EnsureOutput(WwisePinKind.StateOut, HasStates(nbp.StateChunk), "States", WwisePalette.StateBrush,
                     "Variable · State property overrides");
-                EnsureOutput(WwisePinKind.AuxBusOut, HasAux(nbp.AuxParams), "Aux", WwisePalette.BusBrush,
-                    "Variable · Auxiliary Bus sends");
                 break;
             }
 
@@ -1874,13 +1860,12 @@ public static class WwiseGraphAndTreeBuilder
         WwiseExportReference focusExport,
         int maxDownstreamDepth = 4,
         int maxNodes = 65,
-        bool includeBusTargets = false,
         bool includeHierarchyLinks = true,
         bool includeVariableLinks = true)
     {
         WwiseHircKey? focusKey = focusHircId.HasValue ? index?.ResolveKey(focusHircId.Value) : null;
         return CollectScopedHircKeys(index, names, focusKey, focusExport, maxDownstreamDepth, maxNodes,
-            includeBusTargets, includeHierarchyLinks, includeVariableLinks);
+            includeHierarchyLinks, includeVariableLinks);
     }
 
     public static WwiseScopedGraphSelection CollectScopedHircKeys(
@@ -1890,7 +1875,6 @@ public static class WwiseGraphAndTreeBuilder
         WwiseExportReference focusExport,
         int maxDownstreamDepth = 4,
         int maxNodes = 65,
-        bool includeBusTargets = false,
         bool includeHierarchyLinks = true,
         bool includeVariableLinks = true)
     {
@@ -2049,9 +2033,6 @@ public static class WwiseGraphAndTreeBuilder
 
             if (resultKeys.Contains(curKey))
             {
-                if (includeBusTargets && container.Item is IHasNode hn && hn.NodeBaseParameters.OverrideBusId != 0)
-                    TryAdd(new WwiseHircKey(hn.NodeBaseParameters.OverrideBusId, WwiseHircNamespace.Bus));
-
                 variableExpansionCandidates.Add(curKey);
             }
 
@@ -2121,7 +2102,7 @@ public static class WwiseGraphAndTreeBuilder
             {
                 var (ownerKey, hop) = varQueue.Dequeue();
                 if (!index.ItemsByKey.TryGetValue(ownerKey, out var ownerContainer)) continue;
-                foreach (var targetKey in EnumerateVariableTargetKeys(index, ownerContainer.Item, includeBusTargets))
+                foreach (var targetKey in EnumerateVariableTargetKeys(index, ownerContainer.Item))
                 {
                     if (TryAdd(targetKey) && hop < 1 && expandedVars.Add(targetKey))
                         varQueue.Enqueue((targetKey, hop + 1));
@@ -2135,12 +2116,11 @@ public static class WwiseGraphAndTreeBuilder
 
     /// <summary>
     /// Enumerates direct Variable targets referenced by a HIRC item (Source Plugin FX, Effect FX, Attenuation, State, AudioDevice,
-    /// and optionally Aux Buses / Auto-Duck targets).
+    /// and a Bus's Aux Bus / Auto-Duck targets).
     /// </summary>
     private static IEnumerable<WwiseHircKey> EnumerateVariableTargetKeys(
         WwiseBankGraphIndex index,
-        HircItem item,
-        bool includeBusTargets)
+        HircItem item)
     {
         foreach (var src in WwiseBankOperations.GetMediaSources(item))
         {
@@ -2187,14 +2167,6 @@ public static class WwiseGraphAndTreeBuilder
                         foreach (var st in gc.StateGroup?.States ?? [])
                             if (st.StateInstanceId != 0)
                                 yield return new WwiseHircKey(st.StateInstanceId, WwiseHircNamespace.State);
-                }
-                if (includeBusTargets && nbp.AuxParams != null)
-                {
-                    if (nbp.AuxParams.HasAux && nbp.AuxParams.AuxId != null)
-                        foreach (uint auxId in nbp.AuxParams.AuxId)
-                            if (auxId != 0) yield return new WwiseHircKey(auxId, WwiseHircNamespace.Bus);
-                    if (nbp.AuxParams.ReflectionsAuxBus != 0)
-                        yield return new WwiseHircKey(nbp.AuxParams.ReflectionsAuxBus, WwiseHircNamespace.Bus);
                 }
                 break;
             }
@@ -2268,7 +2240,6 @@ public static class WwiseGraphAndTreeBuilder
         IMEPackage package,
         WwiseNameResolver names,
         WwiseBusRouting routing,
-        bool showBusEdges,
         bool showPackageExports,
         IReadOnlyDictionary<string, Point> savedLocations,
         IReadOnlyList<WwiseValidationIssue> issues,
@@ -2335,7 +2306,7 @@ public static class WwiseGraphAndTreeBuilder
             hircNodes, hircNodesById,
             exports,
             GetOrAddExportNode,
-            showBusEdges, showPackageExports, showHierarchyLinks, showVariableLinks,
+            showPackageExports, showHierarchyLinks, showVariableLinks,
             desiredEdges, desiredEdgeByKey);
 
         foreach (var de in desiredEdges)
@@ -2398,7 +2369,6 @@ public static class WwiseGraphAndTreeBuilder
         Dictionary<uint, WwiseGraphNode> hircNodesById,
         WwiseExportIndex exports,
         Func<WwiseExportReference, WwiseGraphNode> getOrAddExportNode,
-        bool showBusEdges,
         bool showPackageExports,
         bool showHierarchyLinks,
         bool showVariableLinks,
@@ -2692,16 +2662,6 @@ public static class WwiseGraphAndTreeBuilder
                         AddAttenuationEdge(node, nbp.PositioningChunk.AttenuationId, node.TypeLabel);
 
                     AddStateEdges(node, nbp.StateChunk, node.TypeLabel);
-                    if (showBusEdges)
-                        AddAuxEdges(node, nbp.AuxParams, node.TypeLabel);
-                }
-
-                if (showBusEdges && nbp.OverrideBusId != 0 &&
-                    hircNodes.TryGetValue(new WwiseHircKey(nbp.OverrideBusId, WwiseHircNamespace.Bus), out var targetBus))
-                {
-                    AddEdge(node, WwisePinKind.BusOut, targetBus, WwisePinKind.BusRouteIn,
-                        WwiseConnectionKind.BusRoute, WwisePalette.BusBrush,
-                        "Variable · Output Bus Override", WwisePalette.VariableDashArray);
                 }
             }
         }
@@ -2719,7 +2679,6 @@ public static class WwiseGraphAndTreeBuilder
         IMEPackage package,
         WwiseNameResolver names,
         WwiseBusRouting routing,
-        bool showBusEdges,
         bool showPackageExports,
         IReadOnlyDictionary<string, Point> savedLocations,
         IReadOnlyList<WwiseValidationIssue> issues,
@@ -2825,7 +2784,7 @@ public static class WwiseGraphAndTreeBuilder
             hircNodes, hircNodesById,
             exports,
             GetOrAddExportNode,
-            showBusEdges, showPackageExports, showHierarchyLinks, showVariableLinks,
+            showPackageExports, showHierarchyLinks, showVariableLinks,
             desiredEdges, desiredEdgeByKey);
 
         // 3. Remove obsolete connections first (before removing obsolete nodes)
@@ -2971,7 +2930,7 @@ public static class WwiseGraphAndTreeBuilder
                 if (placed.Contains(n)) continue;
                 var size = WwiseGraphLayout.EstimateNodeSize(n);
 
-                // Vertical Variable targets (Variable pills AND newly revealed Buses connected via BusRoute/AuxBusRoute)
+                // Vertical Variable targets (Variable pills AND newly revealed Buses connected via AuxBusRoute)
                 // drop cleanly below their owning node.
                 var varEdge = edges.FirstOrDefault(e =>
                     ReferenceEquals(e.ToNode, n) &&

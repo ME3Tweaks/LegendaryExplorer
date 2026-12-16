@@ -105,13 +105,6 @@ public static class WwiseGraphLayout
         foreach (var n in nodes) adjUndirected[n] = [];
         foreach (var c in validConns)
         {
-            // Keep Bus routing edges (AudioNode -> Bus / AuxBus) as vertical inter-component links so the
-            // Master-Mixer Bus hierarchy naturally stacks cleanly below the Audio Flow hierarchy.
-            if (c.Kind is WwiseConnectionKind.BusRoute or WwiseConnectionKind.AuxBusRoute
-                && c.From.Owner.HircType is not (HircType.Bus or HircType.AuxiliaryBus)
-                && c.To.Owner.HircType is HircType.Bus or HircType.AuxiliaryBus)
-                continue;
-
             adjUndirected[c.From.Owner].Add(c.To.Owner);
             adjUndirected[c.To.Owner].Add(c.From.Owner);
         }
@@ -234,7 +227,6 @@ public static class WwiseGraphLayout
         WwiseConnectionKind.AttenuationLink => targetVarInDegree > 2 ? 0.55 : 1.25,
         WwiseConnectionKind.StateLink => targetVarInDegree > 2 ? 0.50 : 1.15,
         WwiseConnectionKind.AudioDeviceLink => 1.2,
-        WwiseConnectionKind.BusRoute => 0.45,
         WwiseConnectionKind.AuxBusRoute => 0.50,
         WwiseConnectionKind.DuckTarget => 0.50,
         _ => 1.0
@@ -242,7 +234,7 @@ public static class WwiseGraphLayout
 
     private static bool IsLowPriorityEdge(WwiseGraphConnection c, int targetVarInDegree) => c.Kind switch
     {
-        WwiseConnectionKind.BusRoute or WwiseConnectionKind.AuxBusRoute or WwiseConnectionKind.DuckTarget => true,
+        WwiseConnectionKind.AuxBusRoute or WwiseConnectionKind.DuckTarget => true,
         WwiseConnectionKind.EffectFx or WwiseConnectionKind.AttenuationLink or WwiseConnectionKind.StateLink => targetVarInDegree > 2,
         _ => false
     };

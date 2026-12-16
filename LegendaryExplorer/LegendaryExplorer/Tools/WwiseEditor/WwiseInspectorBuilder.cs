@@ -1064,7 +1064,8 @@ public static partial class WwiseInspectorBuilder
 
         // 5. Aux Sends, FX, States & RTPCs (all fully addable & editable!)
         int nodeStateCount = nbp.StateChunk?.GroupChunks?.Sum(g => g.StateGroup?.States?.Count ?? 0) ?? 0;
-        var auxExp = MakeExpander($"Aux Sends ({(nbp.AuxParams.HasAux ? 4 : 0)}), FX ({nbp.FxParams.FxChunks.Count}), States ({nodeStateCount}), RTPCs ({nbp.Rtpc.Rtpcs.Count})",
+        int auxSendCount = nbp.AuxParams.HasAux ? nbp.AuxParams.AuxId.Count(auxId => auxId != 0) : 0;
+        var auxExp = MakeExpander($"Aux Sends ({auxSendCount}), FX ({nbp.FxParams.FxChunks.Count}), States ({nodeStateCount}), RTPCs ({nbp.Rtpc.Rtpcs.Count})",
             isExpanded: nbp.AuxParams.HasAux || nbp.FxParams.FxChunks.Count > 0 || nodeStateCount > 0 || nbp.Rtpc.Rtpcs.Count > 0);
         var auxPanel = new StackPanel();
         auxPanel.Children.Add(SectionSubHeader("Aux Sends"));

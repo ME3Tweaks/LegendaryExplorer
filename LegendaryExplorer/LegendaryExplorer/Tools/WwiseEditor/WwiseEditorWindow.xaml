@@ -190,7 +190,7 @@
                             </ItemsControl>
                         </Grid>
 
-                        <!-- Bottom Variable Output Tray (vertical downward Variable pins: Media, FX, Atten, Bus, States, Aux...) -->
+                        <!-- Bottom Variable Output Tray (vertical downward Variable pins: Media, FX, Atten, States, Aux...) -->
                         <Border Visibility="{Binding HasBottomOutputs, Converter={StaticResource BoolToVisibilityConverter}}"
                                 Background="#1B1D22" BorderBrush="#343842" BorderThickness="0,1,0,0"
                                 CornerRadius="0,0,3,3" Padding="6,2,6,3">
@@ -410,8 +410,6 @@
                               IsChecked="{Binding ShowHierarchyLinks, Mode=TwoWay}" />
                     <MenuItem x:Name="ShowVariableLinksMenuItem" Header="Show Variable Links (Media / Effect FX / Attenuation / States)" IsCheckable="True"
                               IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" />
-                    <MenuItem x:Name="ShowBusEdgesMenuItem" Header="Show Bus Routing Edges" IsCheckable="True"
-                              IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" />
                     <MenuItem x:Name="ShowPackageExportsMenuItem" Header="Show Linked UE Exports (WwiseEvent / WwiseStream)" IsCheckable="True"
                               IsChecked="{Binding ShowPackageExportsInGraph, Mode=TwoWay}" />
                     <Separator />
@@ -580,10 +578,6 @@
                                 <ToggleButton IsChecked="{Binding ShowVariableLinks, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
                                               ToolTip="Show Variable links (Media, Effect FX, Attenuation, States, Aux Sends)">
                                     <TextBlock Text="Variables" FontSize="12" />
-                                </ToggleButton>
-                                <ToggleButton IsChecked="{Binding ShowBusRoutingEdges, Mode=TwoWay}" Padding="7,4" Margin="0,0,3,0"
-                                              ToolTip="Show Bus Routing edges in graph">
-                                    <TextBlock Text="Buses" FontSize="12" />
                                 </ToggleButton>
                                 <ToggleButton IsChecked="{Binding ShowPackageExportsInGraph, Mode=TwoWay}" Padding="7,4"
                                               ToolTip="Show paired UE WwiseEvent and WwiseStream nodes in graph">

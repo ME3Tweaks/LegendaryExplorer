@@ -236,17 +236,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
-    private bool _showBusRoutingEdges;
-    public bool ShowBusRoutingEdges
-    {
-        get => _showBusRoutingEdges;
-        set
-        {
-            if (SetProperty(ref _showBusRoutingEdges, value) && editorState.IsLoaded)
-                RebuildGraph();
-        }
-    }
-
     private bool _showPackageExportsInGraph = true;
     public bool ShowPackageExportsInGraph
     {
@@ -902,7 +891,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             SetBusy($"Opening {fileName}…");
             StatusText = $"Loading {fileName}…";
 
-            bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
             bool showHierarchy = ShowHierarchyLinks;
             bool showVariables = ShowVariableLinks;
@@ -948,7 +936,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                             resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
                         snapshot = BuildBankViewSnapshot(prepared.Draft, toSelect.Export, pkg, resolver, index,
-                            showBus, showExports, showHierarchy, showVariables, null, search, cat,
+                            showExports, showHierarchy, showVariables, null, search, cat,
                             WwiseGraphScopeMode.SelectedFlow, null, null, maxDepth, maxNodes);
                     }
                 }
@@ -1085,7 +1073,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             // The background build adds the bank's STID names, so it works on a copy the UI isn't reading.
             var resolver = nameResolver.Clone();
             var index = packageIndex;
-            bool showBus = ShowBusRoutingEdges;
             bool showExports = ShowPackageExportsInGraph;
             bool showHierarchy = ShowHierarchyLinks;
             bool showVariables = ShowVariableLinks;
@@ -1104,7 +1091,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                         resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
                     snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index,
-                        showBus, showExports, showHierarchy, showVariables, null, search, cat,
+                        showExports, showHierarchy, showVariables, null, search, cat,
                         WwiseGraphScopeMode.SelectedFlow, initialSelectHircId, null, maxDepth, maxNodes);
                 }
                 return (prep, snap);
@@ -1297,7 +1284,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         IMEPackage package,
         WwiseNameResolver resolver,
         PackageWwiseIndex pkgIndex,
-        bool showBusEdges,
         bool showPackageExports,
         bool showHierarchyLinks,
         bool showVariableLinks,
@@ -1378,7 +1364,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (scopeMode == WwiseGraphScopeMode.SelectedFlow)
         {
             scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(
-                gIndex, resolver, initialFocus, focusExport, maxDepth, maxNodes, showBusEdges,
+                gIndex, resolver, initialFocus, focusExport, maxDepth, maxNodes,
                 showHierarchyLinks, showVariableLinks);
             allowedKeys = scopeSelection.HircKeys;
             initialFocus = scopeSelection.FocusHircKey;
@@ -1390,7 +1376,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         var (graphNodes, graphConns) = WwiseGraphAndTreeBuilder.BuildGraph(
             bank, package, resolver, routing,
-            showBusEdges, showPackageExports,
+            showPackageExports,
             savedLocations, issues,
             pkgIndex.Exports,
             allowedHircIds: null, pkgIndex.CrossBankIndex, bankExport,
@@ -1493,7 +1479,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
         scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(
             graphIndex, nameResolver, graphScopeFocusKey ?? selectedHircKey, graphScopeFocusExport ?? selectedExportNode,
-            scopedMaxDepth, scopedMaxNodes, ShowBusRoutingEdges, ShowHierarchyLinks, ShowVariableLinks);
+            scopedMaxDepth, scopedMaxNodes, ShowHierarchyLinks, ShowVariableLinks);
         if (!graphScopeFocusKey.HasValue && scopeSelection.FocusHircKey.HasValue)
             graphScopeFocusKey = scopeSelection.FocusHircKey;
         scopeSelection.HircKeys.UnionWith(pastedInScope.Where(graphIndex.ItemsByKey.ContainsKey));
@@ -1718,7 +1704,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var pinsChangedNodes = new List<WwiseGraphNode>();
         bool graphTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
             GraphNodes, GraphConnections, bank, Pcc, nameResolver, busRouting,
-            ShowBusRoutingEdges, ShowPackageExportsInGraph,
+            ShowPackageExportsInGraph,
             preserveGraphPositions ? savedNodePositions : null,
             issues, draftExports,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
@@ -1939,7 +1925,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var pinsChangedNodes = new List<WwiseGraphNode>();
         WwiseGraphAndTreeBuilder.ReconcileGraph(
             GraphNodes, GraphConnections, editorState.Draft, Pcc, nameResolver, busRouting,
-            ShowBusRoutingEdges, ShowPackageExportsInGraph,
+            ShowPackageExportsInGraph,
             preservePositions ? savedNodePositions : null,
             issues ?? ValidationIssues.ToList(),
             draftExports,
@@ -2316,23 +2302,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             CommitEdit($"Set Attenuation {dstId} on {srcId}", bank =>
                 ApplyAttenuationConnection(bank, srcKey, dstId));
         }
-        else if (outPin.Kind == WwisePinKind.BusOut && inPin.Kind == WwisePinKind.BusRouteIn)
-        {
-            CommitEdit($"Route {srcId} → Bus {dstId}", bank =>
-            {
-                if (WwiseBankOperations.FindItem(bank, srcKey)?.Item is IHasNode hasNode)
-                    hasNode.NodeBaseParameters.OverrideBusId = dstId;
-            });
-        }
         else if (outPin.Kind == WwisePinKind.AuxBusOut && inPin.Kind == WwisePinKind.BusRouteIn)
         {
-            var draftSrc = WwiseBankOperations.FindItem(editorState.Draft, srcKey)?.Item;
-            AuxParams draftAux = draftSrc switch
-            {
-                IHasNode hn => hn.NodeBaseParameters.AuxParams,
-                Bus bus => bus.AuxParams,
-                _ => null
-            };
+            AuxParams draftAux = (WwiseBankOperations.FindItem(editorState.Draft, srcKey)?.Item as Bus)?.AuxParams;
             if (draftAux == null) return;
             uint[] existingIds = draftAux.AuxId ?? [];
             if (draftAux.HasAux && existingIds.Contains(dstId))
@@ -2453,13 +2425,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     internal static void ApplyAuxBusConnection(WwiserBank bank, WwiseHircKey srcKey, uint dstId)
     {
-        var srcItem = WwiseBankOperations.FindItem(bank, srcKey)?.Item;
-        AuxParams aux = srcItem switch
-        {
-            IHasNode hn => hn.NodeBaseParameters.AuxParams,
-            Bus bus => bus.AuxParams,
-            _ => null
-        };
+        AuxParams aux = (WwiseBankOperations.FindItem(bank, srcKey)?.Item as Bus)?.AuxParams;
         if (aux == null) return;
         uint[] slots = aux.AuxId is { Length: >= 4 } existing
             ? existing
@@ -2527,11 +2493,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                     busH.OverrideBusId = 0;
                 break;
 
-            case WwiseConnectionKind.BusRoute:
-                if (WwiseBankOperations.FindItem(b, fromKey)?.Item is IHasNode hnB && hnB.NodeBaseParameters.OverrideBusId == toId)
-                    hnB.NodeBaseParameters.OverrideBusId = 0;
-                break;
-
             case WwiseConnectionKind.EffectFx:
             {
                 bool isShareSet = conn.To.Owner.HircType == HircType.FxShareSet;
@@ -2591,13 +2552,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             case WwiseConnectionKind.AuxBusRoute:
             {
-                var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
-                AuxParams aux = item switch
-                {
-                    IHasNode hnAux => hnAux.NodeBaseParameters.AuxParams,
-                    Bus busAux => busAux.AuxParams,
-                    _ => null
-                };
+                AuxParams aux = (WwiseBankOperations.FindItem(b, fromKey)?.Item as Bus)?.AuxParams;
                 if (aux == null) break;
                 if (aux.AuxId != null)
                 {
@@ -2633,7 +2588,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             WwiseConnectionKind.ActionToTarget => $"Clear Action {fromId} Target",
             WwiseConnectionKind.PlaybackChild or WwiseConnectionKind.HierarchyParent => $"Detach {toId} from {fromId}",
             WwiseConnectionKind.BusHierarchy => $"Clear Parent Bus on {fromId}",
-            WwiseConnectionKind.BusRoute => $"Clear Bus Override on {fromId}",
             WwiseConnectionKind.EffectFx => $"Detach Effect FX {toId} from {fromId}",
             WwiseConnectionKind.AttenuationLink => $"Clear Attenuation {toId} on {fromId}",
             WwiseConnectionKind.StateLink => $"Remove State {toId} from {fromId}",

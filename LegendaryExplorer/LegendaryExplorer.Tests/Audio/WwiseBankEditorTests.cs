@@ -200,7 +200,7 @@ public class WwiseBankEditorTests
         var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(state.Draft, resolver);
         Assert.IsTrue(tree.Count >= 2); // Events + Actor-Mixer Hierarchy
 
-        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(state.Draft, pkg, resolver, routing, true, true, null, issues);
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(state.Draft, pkg, resolver, routing, true, null, issues);
         Assert.AreEqual(4, nodes.Count); // UE WwiseEvent + HIRC Event + Action + Sound
         Assert.AreEqual(3, conns.Count); // UE->Event, Event->Action, Action->Sound
         Assert.IsTrue(nodes.Select(n => n.Location.X).Distinct().Count() >= 3); // Distinct left-to-right columns
@@ -243,7 +243,7 @@ public class WwiseBankEditorTests
 
         var resolver = new WwiseNameResolver();
         var routing = WwiseBusRouting.FromBank(bank);
-        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing, false, false, null, []);
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing, false, null, []);
 
         var byId = nodes.ToDictionary(n => n.Id);
 
@@ -314,7 +314,7 @@ public class WwiseBankEditorTests
         WwiseBankOperations.SetDirectParent(bank, 620, 202);
         WwiseBankOperations.SetDirectParent(bank, 630, 203);
 
-        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, null, []);
         var byId = nodes.ToDictionary(n => n.Id);
 
         // Every Event -> Action -> RandSeq chain should be horizontally level (within 15px)!
@@ -349,7 +349,7 @@ public class WwiseBankEditorTests
 
         var resolver = new WwiseNameResolver();
         var routing = WwiseBusRouting.FromBank(bank);
-        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing, false, false, null, []);
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing, false, null, []);
 
         var byId = nodes.ToDictionary(n => n.Id);
 
@@ -394,7 +394,7 @@ public class WwiseBankEditorTests
             var resolver = new WwiseNameResolver();
             var routing = WwiseBusRouting.FromBank(prepared.Draft);
             var issues = WwiseBankOperations.Validate(prepared.Draft, runSerializationCheck: false);
-            var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(prepared.Draft, pkg, resolver, routing, false, true, null, issues);
+            var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(prepared.Draft, pkg, resolver, routing, true, null, issues);
             return (listItem.VersionTag, listItem.IsReadOnly, nodes.Count, conns.Count);
         });
 
@@ -421,7 +421,7 @@ public class WwiseBankEditorTests
         // Initial populate
         bool initialChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
             liveNodes, liveConns, bank, null, resolver, WwiseBusRouting.FromBank(bank),
-            false, false, null, []);
+            false, null, []);
         Assert.IsTrue(initialChanged);
         Assert.AreEqual(3, liveNodes.Count);
         Assert.AreEqual(2, liveConns.Count);
@@ -443,7 +443,7 @@ public class WwiseBankEditorTests
 
         bool propEditTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
             liveNodes, liveConns, bank, null, resolver, WwiseBusRouting.FromBank(bank),
-            false, false, null, []);
+            false, null, []);
         Assert.IsFalse(propEditTopologyChanged, "Property-only edit must not churn graph topology.");
         Assert.AreSame(origPlayNode, liveNodes.Single(n => n.Id == playEv.Item.Id));
         Assert.AreSame(origActNode, liveNodes.Single(n => n.Id == playAct.Item.Id));
@@ -459,7 +459,7 @@ public class WwiseBankEditorTests
 
         bool addTopologyChanged = WwiseGraphAndTreeBuilder.ReconcileGraph(
             liveNodes, liveConns, bank, null, resolver, WwiseBusRouting.FromBank(bank),
-            false, false, null, []);
+            false, null, []);
         Assert.IsTrue(addTopologyChanged);
         Assert.AreEqual(5, liveNodes.Count);
         Assert.AreEqual(4, liveConns.Count);
@@ -544,7 +544,7 @@ public class WwiseBankEditorTests
         Assert.IsTrue(evScope.HircIds.Contains(9999u));
 
         var (scopedNodes, scopedConns) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bank, null, resolver, WwiseBusRouting.FromBank(bank), false, false, null, [], allowedHircIds: evScope.HircIds);
+            bank, null, resolver, WwiseBusRouting.FromBank(bank), false, null, [], allowedHircIds: evScope.HircIds);
         Assert.AreEqual(24, scopedNodes.Count);
         Assert.AreEqual(23, scopedConns.Count);
         Assert.IsTrue(scopedConns.Any(c => c.Kind == WwiseConnectionKind.EffectFx && c.From.Owner.Id == sampleSoundId && c.To.Owner.Id == 9999));
@@ -552,7 +552,7 @@ public class WwiseBankEditorTests
         // Disabling Variable links excludes the FX leaf and leaves only the 23 Flow nodes / 22 Flow edges
         var evFlowOnly = WwiseGraphAndTreeBuilder.CollectScopedHircIds(
             index, resolver, firstEventId, null, maxDownstreamDepth: 4, maxNodes: 65,
-            includeBusTargets: false, includeHierarchyLinks: true, includeVariableLinks: false);
+            includeHierarchyLinks: true, includeVariableLinks: false);
         Assert.AreEqual(23, evFlowOnly.HircIds.Count);
         Assert.IsFalse(evFlowOnly.HircIds.Contains(9999u));
 
@@ -685,7 +685,7 @@ public class WwiseBankEditorTests
         var scope = WwiseGraphAndTreeBuilder.CollectScopedHircIds(index, names, silenceSnd.Id, null);
         Assert.IsTrue(scope.HircIds.Contains(silenceFxId), "Scoped flow from Sound should include its Source Plugin FX.");
         var (_, conns) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bank, null, names, routing, showBusEdges: false, showPackageExports: false,
+            bank, null, names, routing, showPackageExports: false,
             savedLocations: null, issues: null, allowedHircIds: scope.HircIds);
         Assert.IsTrue(conns.Any(c =>
             c.Kind == WwiseConnectionKind.SourcePlugin &&
@@ -714,7 +714,7 @@ public class WwiseBankEditorTests
 
         (System.Collections.Generic.List<WwiseGraphNode> Nodes, System.Collections.Generic.List<WwiseGraphConnection> Conns) Build(bool showVariableLinks) =>
             WwiseGraphAndTreeBuilder.BuildGraph(bank, pkg, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank),
-                showBusEdges: false, showPackageExports: true, savedLocations: null, issues: [], showVariableLinks: showVariableLinks);
+                showPackageExports: true, savedLocations: null, issues: [], showVariableLinks: showVariableLinks);
 
         var (nodes, conns) = Build(true);
         Assert.AreEqual(3, conns.Count);
@@ -789,7 +789,7 @@ public class WwiseBankEditorTests
         // Graph node subtitle should show sibling bank arrow
         var routing = WwiseBusRouting.FromBank(bankA);
         var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bankA, pkg, names, routing, showBusEdges: false, showPackageExports: false,
+            bankA, pkg, names, routing, showPackageExports: false,
             savedLocations: null, issues: issues, crossBankIndex: crossIdx, currentBankExport: bankAExp);
         var graphActNode = nodes.Single(n => !n.IsExportNode && n.Id == stopKnownAct.Item.Id);
         Assert.IsTrue(graphActNode.Subtitle.Contains("Wwise_Bank_B"), graphActNode.Subtitle);
@@ -912,7 +912,7 @@ public class WwiseBankEditorTests
         Assert.IsTrue(fxScope.HircKeys.Contains(auxKey));
         Assert.IsTrue(fxScope.HircKeys.Contains(fxKey));
         var (fxNodes, fxConns) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bank, null, names, routing, showBusEdges: false, showPackageExports: false,
+            bank, null, names, routing, showPackageExports: false,
             savedLocations: null, issues: null, allowedHircKeys: fxScope.HircKeys);
         Assert.AreEqual(2, fxNodes.Count(n => n.Id == sharedId), "AuxiliaryBus and FxShareSet must appear as two distinct graph nodes.");
         Assert.IsTrue(fxConns.Any(c =>
@@ -923,7 +923,7 @@ public class WwiseBankEditorTests
         var stateScope = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names, stateBusKey, null);
         Assert.IsTrue(stateScope.HircKeys.Contains(stateKey));
         var (_, stateConns) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bank, null, names, routing, showBusEdges: false, showPackageExports: false,
+            bank, null, names, routing, showPackageExports: false,
             savedLocations: null, issues: null, allowedHircKeys: stateScope.HircKeys);
         Assert.IsTrue(stateConns.Any(c =>
             c.Kind == WwiseConnectionKind.StateLink &&
@@ -1367,13 +1367,13 @@ public class WwiseBankEditorTests
             }
         });
 
-        // Variable bus override on soundUnderMixer
+        // Output Bus override on soundUnderMixer: buses live in the Init bank, so this must not produce a wire even when the bus is local
         ((Sound)soundUnderMixer.Item).NodeBaseParameters.OverrideBusId = 401;
 
         var resolver = new WwiseNameResolver();
         var routing = WwiseBusRouting.FromBank(bank);
         var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing,
-            showBusEdges: true, showPackageExports: false, savedLocations: null, issues: []);
+            showPackageExports: false, savedLocations: null, issues: []);
 
         // 1. On soundUnderMixer (302), Flow trigger (Action -> Sound) and Hierarchy parent (Actor-Mixer -> Sound)
         // MUST arrive on completely separate input pins and categories!
@@ -1411,12 +1411,11 @@ public class WwiseBankEditorTests
         Assert.AreEqual(WwiseLinkCategory.Hierarchy, busToMaster.Category);
         Assert.AreEqual(WwiseConnectionKind.BusHierarchy, busToMaster.Kind);
 
-        // 4. Variable links: Actor-Mixer -> Effect FX, Attenuation, State; Sound -> Bus
+        // 4. Variable links: Actor-Mixer -> Effect FX, Attenuation, State
         var mixerToFx = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 600);
         var mixerToAtt = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 601);
         var mixerToState = conns.Single(c => c.From.Owner.Id == 101 && c.To.Owner.Id == 602);
-        var sndToBus = conns.Single(c => c.From.Owner.Id == 302 && c.To.Owner.Id == 401);
-        foreach (var vc in new[] { mixerToFx, mixerToAtt, mixerToState, sndToBus })
+        foreach (var vc in new[] { mixerToFx, mixerToAtt, mixerToState })
         {
             Assert.AreEqual(WwiseLinkCategory.Variable, vc.Category);
             Assert.AreSame(WwisePalette.VariableDashArray, vc.DashArray);
@@ -1426,7 +1425,7 @@ public class WwiseBankEditorTests
         Assert.AreEqual(WwiseConnectionKind.EffectFx, mixerToFx.Kind);
         Assert.AreEqual(WwiseConnectionKind.AttenuationLink, mixerToAtt.Kind);
         Assert.AreEqual(WwiseConnectionKind.StateLink, mixerToState.Kind);
-        Assert.AreEqual(WwiseConnectionKind.BusRoute, sndToBus.Kind);
+        Assert.IsFalse(conns.Any(c => c.From.Owner.Id == 302 && c.To.Owner.Id == 401), "Output Bus overrides must not be drawn as wires.");
 
         // 4b. Dedicated Variable nodes use the Variable pill shape and sit vertically BELOW their owner!
         var byId = nodes.ToDictionary(n => n.Id);
@@ -1444,18 +1443,18 @@ public class WwiseBankEditorTests
         Assert.IsTrue(byId[600].Location.X < byId[601].Location.X && byId[601].Location.X < byId[602].Location.X,
             "Docked Variable pills should order left-to-right matching the parent's bottom pins (FX, Atten, States).");
         double soundBottom = byId[302].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[302]).Height;
-        Assert.IsTrue(byId[401].Location.Y > soundBottom, "Bus hierarchy should sit below Audio Flow so Sound -> Bus drops vertically.");
+        Assert.IsTrue(byId[401].Location.Y > soundBottom, "Bus hierarchy should sit below Audio Flow.");
 
         // 5. Filter toggles cleanly suppress Hierarchy or Variable edges independently
         var (_, noHierConns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing,
-            showBusEdges: true, showPackageExports: false, savedLocations: null, issues: [],
+            showPackageExports: false, savedLocations: null, issues: [],
             showHierarchyLinks: false, showVariableLinks: true);
         Assert.IsFalse(noHierConns.Any(c => c.Category == WwiseLinkCategory.Hierarchy));
         Assert.IsTrue(noHierConns.Any(c => c.Category == WwiseLinkCategory.Flow));
         Assert.IsTrue(noHierConns.Any(c => c.Category == WwiseLinkCategory.Variable));
 
         var (_, noVarConns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, resolver, routing,
-            showBusEdges: false, showPackageExports: false, savedLocations: null, issues: [],
+            showPackageExports: false, savedLocations: null, issues: [],
             showHierarchyLinks: true, showVariableLinks: false);
         Assert.IsFalse(noVarConns.Any(c => c.Category == WwiseLinkCategory.Variable));
         Assert.IsTrue(noVarConns.Any(c => c.Category == WwiseLinkCategory.Flow));
@@ -1526,7 +1525,7 @@ public class WwiseBankEditorTests
         var resolver = new WwiseNameResolver();
         var routing = WwiseBusRouting.FromBank(bank);
 
-        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, false, null, []);
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, null, []);
         var sndNode = liveNodes.Single(n => n.Id == 300);
         Assert.IsNull(sndNode.FindPin(WwisePinKind.StateOut), "Sound without states should not clutter outputs with StateOut.");
         Assert.AreEqual(0, liveConns.Count);
@@ -1541,7 +1540,7 @@ public class WwiseBankEditorTests
             }
         });
         var changedPins = new System.Collections.Generic.List<WwiseGraphNode>();
-        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, false, null, [],
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, null, [],
             nodesWithChangedPins: changedPins);
         Assert.AreSame(sndNode, liveNodes.Single(n => n.Id == 300), "Node instance must be updated in-place.");
         Assert.IsNotNull(sndNode.FindPin(WwisePinKind.StateOut), "Dynamic StateOut pin must appear once Sound references a State.");
@@ -1551,7 +1550,7 @@ public class WwiseBankEditorTests
         // Remove State reference and reconcile again
         ((Sound)snd.Item).NodeBaseParameters.StateChunk.GroupChunks.Clear();
         changedPins.Clear();
-        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, false, null, [],
+        WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, resolver, routing, false, null, [],
             nodesWithChangedPins: changedPins);
         Assert.AreSame(sndNode, liveNodes.Single(n => n.Id == 300));
         Assert.IsNull(sndNode.FindPin(WwisePinKind.StateOut), "Dynamic StateOut pin should be removed once unused.");
@@ -1971,7 +1970,7 @@ public class WwiseBankEditorTests
             });
             var preview = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges);
             var (nodes, edges) = WwiseGraphAndTreeBuilder.BuildGraph(state.Draft, pkg, new WwiseNameResolver(),
-                WwiseBusRouting.FromBank(state.Draft), false, true, null, [], preview);
+                WwiseBusRouting.FromBank(state.Draft), true, null, [], preview);
             Assert.AreEqual(2, nodes.Count(n => n.ExportReference?.IsEvent == true));
             Assert.AreEqual(2, edges.Count(c => c.From.Kind == WwisePinKind.EventExportOut));
             Assert.IsEmpty(pkg.Exports.Where(e => e.ClassName is "WwiseStream" or "WwiseEvent"));
@@ -2153,7 +2152,7 @@ public class WwiseBankEditorTests
         var exports = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges);
         Assert.AreEqual(2, exports.Events[shared].Select(e => e.NodeKey).Distinct().Count());
         var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(state.Draft, pkg, new WwiseNameResolver(),
-            WwiseBusRouting.FromBank(state.Draft), false, true, null, [], exports);
+            WwiseBusRouting.FromBank(state.Draft), true, null, [], exports);
         Assert.AreEqual(2, nodes.Count(n => n.ExportReference?.IsEvent == true));
     }
 
@@ -2296,7 +2295,7 @@ public class WwiseBankEditorTests
             ((ActorMixer)mixer.Item).NodeBaseParameters.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
             var (ev, _) = WwiseBankOperations.CreateEventForTarget(bank, 100, ActionTypeValue.Stop, "Stop_Mixer");
             bank.HIRC.Items.AddRange([mixer, fx]);
-            var (_, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+            var (_, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, null, []);
 
             Nodify.Connection InstantiateConnection(WwiseGraphConnection model)
             {
@@ -2368,7 +2367,7 @@ public class WwiseBankEditorTests
             StateGroup = new ME3Tweaks.Wwiser.Model.State.StateGroup { States = extraStates }
         });
 
-        var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+        var (nodes, _) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, null, []);
         var byId = nodes.ToDictionary(n => n.Id);
 
         double sharedFxBottom = byId[600].Location.Y + WwiseGraphLayout.EstimateNodeSize(byId[600]).Height;
@@ -2390,7 +2389,7 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
-    public void GraphReviewRegressions_TwoHopScope_AuxBusParity_DynamicPinsAndBusPlacement()
+    public void GraphReviewRegressions_TwoHopScope_AudioNodeAuxSendsStayOffGraph_DynamicPinsAndBusPlacement()
     {
         var bank = WwiseBankFactory.CreateEmptyBank("ScopeParityTest");
         var snd = WwiseBankFactory.CreateSound(300, 500, StreamType.StreamTypeInner.Streaming, 0);
@@ -2404,11 +2403,14 @@ public class WwiseBankEditorTests
             ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(0));
         bank.HIRC.Items.AddRange([snd, fx, fxState, auxBus, busWithZeroAtt]);
 
-        // Sound -> FX -> State (2-hop variable chain) + Sound -> AuxBus (AuxParams)
+        // Sound -> FX -> State (2-hop variable chain). Sound and Bus 801 both send to AuxBus 800; only the Bus send belongs in the graph
         var nbp = ((Sound)snd.Item).NodeBaseParameters;
         nbp.FxParams.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { FxIndex = 0, Id = 600, IsShareSet = true });
         nbp.AuxParams.HasAux = true;
         nbp.AuxParams.AuxId = [800, 0, 0, 0];
+        var busAux = ((Bus)busWithZeroAtt.Item).AuxParams;
+        busAux.HasAux = true;
+        busAux.AuxId = [800, 0, 0, 0];
         ((FxShareSet)fx.Item).StateChunk.GroupChunks.Add(new ME3Tweaks.Wwiser.Model.State.StateGroupChunk
         {
             Id = 5,
@@ -2422,38 +2424,36 @@ public class WwiseBankEditorTests
         var names = new WwiseNameResolver();
         var routing = WwiseBusRouting.FromBank(bank);
 
-        // 1. 2-hop Variable scoping must include fxState (601) when focusing Sound (300)
-        var scopeNoBus = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names,
-            new WwiseHircKey(300, WwiseHircNamespace.AudioNode), null, includeBusTargets: false);
-        Assert.IsTrue(scopeNoBus.HircIds.Contains(600u), "1st-hop Effect FX must be in scope.");
-        Assert.IsTrue(scopeNoBus.HircIds.Contains(601u), "2nd-hop FX State must be in scope.");
-        Assert.IsFalse(scopeNoBus.HircIds.Contains(800u), "AuxBus must stay out of scope when includeBusTargets == false.");
+        // 1. 2-hop Variable scoping must include fxState (601) when focusing Sound (300), but never its Aux Bus send
+        var sndScope = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names,
+            new WwiseHircKey(300, WwiseHircNamespace.AudioNode), null);
+        Assert.IsTrue(sndScope.HircIds.Contains(600u), "1st-hop Effect FX must be in scope.");
+        Assert.IsTrue(sndScope.HircIds.Contains(601u), "2nd-hop FX State must be in scope.");
+        Assert.IsFalse(sndScope.HircIds.Contains(800u), "An audio node's Aux Bus send must stay out of scope.");
 
-        // 2. Full Bank BuildGraph with showBusEdges == false must match Selected Flow (no AuxBusRoute wire from Sound)
-        var (fullNodesNoBus, fullConnsNoBus) = WwiseGraphAndTreeBuilder.BuildGraph(
-            bank, null, names, routing, showBusEdges: false, showPackageExports: false, savedLocations: null, issues: []);
-        Assert.IsFalse(fullConnsNoBus.Any(c => c.Kind == WwiseConnectionKind.AuxBusRoute && c.From.Owner.Id == 300));
+        // 2. Audio nodes get no Aux pin or wire; Buses get both
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(
+            bank, null, names, routing, showPackageExports: false, savedLocations: null, issues: []);
+        Assert.IsNull(nodes.Single(n => n.Id == 300).FindPin(WwisePinKind.AuxBusOut));
+        Assert.IsNotNull(nodes.Single(n => n.Id == 801).FindPin(WwisePinKind.AuxBusOut));
+        Assert.AreEqual(801u, conns.Single(c => c.Kind == WwiseConnectionKind.AuxBusRoute).From.Owner.Id);
         // Zero-valued AttenuationID on busWithZeroAtt (801) must NOT create an empty Atten pin
-        Assert.IsNull(fullNodesNoBus.Single(n => n.Id == 801).FindPin(WwisePinKind.AttenuationOut));
+        Assert.IsNull(nodes.Single(n => n.Id == 801).FindPin(WwisePinKind.AttenuationOut));
 
-        // 3. With showBusEdges == true, AuxBus IS included in both scope and graph, and ReconcileGraph places newly revealed Bus vertically BELOW Sound
+        // 3. Focusing the Bus brings its AuxBus into scope, and ReconcileGraph places the newly revealed AuxBus vertically BELOW it
+        var busKey = new WwiseHircKey(801, WwiseHircNamespace.Bus);
+        var busScope = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names, busKey, null);
+        Assert.IsTrue(busScope.HircIds.Contains(800u));
         var liveNodes = new System.Collections.Generic.List<WwiseGraphNode>();
         var liveConns = new System.Collections.Generic.List<WwiseGraphConnection>();
         WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, names, routing,
-            showBusEdges: false, showPackageExports: false, savedLocations: null, issues: [],
-            allowedHircKeys: scopeNoBus.HircKeys);
-        var sndLive = liveNodes.Single(n => n.Id == 300);
-        double sndBottom = sndLive.Location.Y + WwiseGraphLayout.EstimateNodeSize(sndLive).Height;
-
-        var scopeWithBus = WwiseGraphAndTreeBuilder.CollectScopedHircKeys(index, names,
-            new WwiseHircKey(300, WwiseHircNamespace.AudioNode), null, includeBusTargets: true);
-        Assert.IsTrue(scopeWithBus.HircIds.Contains(800u));
+            showPackageExports: false, savedLocations: null, issues: [], allowedHircKeys: [busKey]);
+        var busLive = liveNodes.Single(n => n.Id == 801);
+        double busBottom = busLive.Location.Y + WwiseGraphLayout.EstimateNodeSize(busLive).Height;
         WwiseGraphAndTreeBuilder.ReconcileGraph(liveNodes, liveConns, bank, null, names, routing,
-            showBusEdges: true, showPackageExports: false, savedLocations: null, issues: [],
-            allowedHircKeys: scopeWithBus.HircKeys);
-        var auxLive = liveNodes.Single(n => n.Id == 800);
-        Assert.IsTrue(auxLive.Location.Y > sndBottom, "Newly revealed AuxBus must be placed vertically below Sound.");
-        Assert.IsTrue(liveConns.Any(c => c.Kind == WwiseConnectionKind.AuxBusRoute && c.From.Owner.Id == 300 && c.To.Owner.Id == 800));
+            showPackageExports: false, savedLocations: null, issues: [], allowedHircKeys: busScope.HircKeys);
+        Assert.IsTrue(liveNodes.Single(n => n.Id == 800).Location.Y > busBottom, "Newly revealed AuxBus must be placed vertically below its Bus.");
+        Assert.IsTrue(liveConns.Any(c => c.Kind == WwiseConnectionKind.AuxBusRoute && c.From.Owner.Id == 801 && c.To.Owner.Id == 800));
     }
 
     [TestMethod]
@@ -2484,7 +2484,7 @@ public class WwiseBankEditorTests
         WwiseEditorWindow.ApplyEffectFxConnection(bank, sndKey, 604, isShareSet: true); // 5th slot must be ignored
         Assert.AreEqual(4, ((Sound)snd.Item).NodeBaseParameters.FxParams.FxChunks.Count);
 
-        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, false, null, []);
+        var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(), WwiseBusRouting.FromBank(bank), false, null, []);
         var shareConn = conns.Single(c => c.Kind == WwiseConnectionKind.EffectFx && c.To.Owner.HircType == HircType.FxShareSet);
         WwiseEditorWindow.RemoveConnectionFromBank(bank, shareConn);
         var remaining = ((Sound)snd.Item).NodeBaseParameters.FxParams.FxChunks;
@@ -2498,16 +2498,16 @@ public class WwiseBankEditorTests
         Assert.IsTrue(((Bus)masterBus.Item).PropBundle.ParameterValues.Any(v => v.RawUInt == 601));
 
         // 4. AuxBus attach clears stale unserialized slots on fresh enable and enforces 4-slot cap
-        var aux = ((Sound)snd.Item).NodeBaseParameters.AuxParams;
+        var aux = ((Bus)masterBus.Item).AuxParams;
         aux.HasAux = false;
         aux.AuxId = [999, 998, 997, 996];
-        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 401);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, busKey, 401);
         Assert.IsTrue(aux.HasAux);
         CollectionAssert.AreEqual(new uint[] { 401, 0, 0, 0 }, aux.AuxId);
-        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 402);
-        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 403);
-        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 404);
-        WwiseEditorWindow.ApplyAuxBusConnection(bank, sndKey, 405); // 5th slot ignored
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, busKey, 402);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, busKey, 403);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, busKey, 404);
+        WwiseEditorWindow.ApplyAuxBusConnection(bank, busKey, 405); // 5th slot ignored
         CollectionAssert.AreEqual(new uint[] { 401, 402, 403, 404 }, aux.AuxId);
     }
 
@@ -2551,7 +2551,7 @@ public class WwiseBankEditorTests
             ME3Tweaks.Wwiser.Model.ParameterNode.InitialParamsV62.ParameterValue.FromRawUInt(602));
 
         var (nodes, conns) = WwiseGraphAndTreeBuilder.BuildGraph(bank, null, new WwiseNameResolver(),
-            WwiseBusRouting.FromBank(bank), false, false, null, []);
+            WwiseBusRouting.FromBank(bank), false, null, []);
         var byId = nodes.ToDictionary(n => n.Id);
 
         // 2-hop chain cascades straight down: mixerA -> fxA -> fxState
