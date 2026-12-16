@@ -52,6 +52,7 @@
                 Once you're satisfied with the edits you've made, click the "Commit Changes" button, and all edits you have made will be written to the in-memory files,
                 and will be visible to any other LEX tool that has those files open. Saving the file to disk is a <Italic>separate</Italic> action.
                 Once committed though, the undo history is cleared.
+                A dot on a file's tab means it has changes that aren't on disk: amber if any are uncommitted, white if they're all committed but not saved.
                 It is inadvisable to attempt to edit a level's actors in, say, Package Editor, while that level has uncommitted changes in Level Editor.
             </TextBlock>
 

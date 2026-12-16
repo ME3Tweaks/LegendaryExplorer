@@ -161,11 +161,35 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal" Margin="0,0,3,0" Background="{StaticResource EditorPanel}">
-                            <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding FilePath}" Padding="8,6">
+                            <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" Padding="8,6">
+                                <Button.ToolTip>
+                                    <ToolTip>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding FilePath}"/>
+                                            <TextBlock Text="Uncommitted changes" Foreground="{StaticResource EditorDirty}" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock Text="Committed changes not saved to disk" Visibility="{Binding Package.IsModified, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </StackPanel>
+                                    </ToolTip>
+                                </Button.ToolTip>
                                 <StackPanel Orientation="Horizontal">
                                     <fa:ImageAwesome Icon="Regular_File" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}"/>
                                     <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
-                                    <TextBlock Text=" •" Foreground="{StaticResource EditorDirty}" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    <!--shown until the file's edits are on disk: amber while any are uncommitted, light once they're all committed-->
+                                    <Ellipse Width="7" Height="7" Margin="7,1,0,0" VerticalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Setter Property="Fill" Value="{StaticResource EditorText}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Package.IsModified}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsDirty}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                        <Setter Property="Fill" Value="{StaticResource EditorDirty}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
                                 </StackPanel>
                             </Button>
                             <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource LevelFileControls}" VerticalAlignment="Center"/>
