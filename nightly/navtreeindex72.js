@@ -1,5 +1,6 @@
 var NAVTREEINDEX72 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a4f63d5369610ef55ab4552ac4f9298f5":[2,0,0,25,16,1],
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5854cd165da9a5bf8918595494faca49":[1,0,1,25,16,7],
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5854cd165da9a5bf8918595494faca49":[2,0,0,25,16,7],
 "class_legendary_explorer_core_1_1_unreal_1_1_common_structs.html#a5ee34f6c2898bf9f9d4e7d3fbd162c48":[1,0,1,25,16,3],
@@ -248,6 +249,5 @@ var NAVTREEINDEX72 =
 "class_legendary_explorer_core_1_1_unreal_1_1_immutable_byte_array_property.html#aaea4866cd9bdd93edf8e8ba3aafa5465":[2,0,0,25,23,4],
 "class_legendary_explorer_core_1_1_unreal_1_1_immutable_byte_array_property.html#adb99edae1e578d9f095f59a00f85d8d2":[1,0,1,25,23,6],
 "class_legendary_explorer_core_1_1_unreal_1_1_immutable_byte_array_property.html#adb99edae1e578d9f095f59a00f85d8d2":[2,0,0,25,23,6],
-"class_legendary_explorer_core_1_1_unreal_1_1_immutable_byte_array_property.html#af59dedbcdb258eb15c950b1aaed3381e":[1,0,1,25,23,7],
-"class_legendary_explorer_core_1_1_unreal_1_1_immutable_byte_array_property.html#af59dedbcdb258eb15c950b1aaed3381e":[2,0,0,25,23,7]
+"class_legendary_explorer_core_1_1_unreal_1_1_immutable_byte_array_property.html#af59dedbcdb258eb15c950b1aaed3381e":[1,0,1,25,23,7]
 };

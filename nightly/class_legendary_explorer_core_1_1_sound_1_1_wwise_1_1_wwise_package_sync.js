@@ -1,0 +1,28 @@
+var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync =
+[
+    [ "IsSupportedGame", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a35d1b55c4aa7648b40ebd24d3266b1a5", null ],
+    [ "MediaGame", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a1adc8848997829ec8e484794e6ced9f1", null ],
+    [ "PrepareMedia", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a923e305dc12691719de48e4c7a5fea17", null ],
+    [ "CreateNewBankExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#ac94d0eea1aa8086580949fd06a764e4d", null ],
+    [ "GetEventId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a311a3bba82eeba428cf552286ecc760d", null ],
+    [ "FindWwiseEventExports", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a07a939e561cdaf0601cee06fa4974d24", null ],
+    [ "FindWwiseStreamExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a7915a745b395e5c148763c6692e0e1bb", null ],
+    [ "CollectReachableStreamIds", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a49f01a28a3415476befd09c6e9d9f576", null ],
+    [ "CreateOrUpdateWwiseEventExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a04ebacfbc1cd1d7dcccb2c172ef5ad4e", null ],
+    [ "ResolveEventExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a2e903f91d988f15d2ef1eab1418b8a73", null ],
+    [ "CanPairEvent", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#acad5f39dccb4243feec1e457d6d6d082", null ],
+    [ "GetEventBankIndex", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a179430c86ee73bcc9986642f34805a1d", null ],
+    [ "WriteWwiseEventExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#aa50524a3e7b22a1034e64b4a70056b5b", null ],
+    [ "FindDialogueStreamParent", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#aa7d89453f3360d0e570e757211b71bd9", null ],
+    [ "GetStreamExportName", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a9f7b373a0d99388ce9effb1a71935739", null ],
+    [ "CheckPrefetchStream", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a6a65851c93a87a5cbbfd60691f1fc789", null ],
+    [ "GuardStandaloneStreamEdit", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a98766ee7df9a16ff823cf31569cc292b", null ],
+    [ "CreateWwiseStreamExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a0f283f833f040c3c329cac33ac6a89b3", null ],
+    [ "ReplaceWwiseStreamAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#ac0a058218883dd0a104f757f1cd42799", null ],
+    [ "ApplyBankReIdToPackage", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#ac63b5500b08e179e59f3600a14589499", null ],
+    [ "GetLinkedBankExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a1a6319e1082b840c4a3f87d29a16a9a1", null ],
+    [ "SyncChangedEventAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a2ef24d24dfe1438fbaee5908f16e7d44", null ],
+    [ "SyncExistingEventExportsForBank", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a89d135b64ff40413d12c2148ca28ece9", null ],
+    [ "EstimateEventDurationSeconds", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#ad402a215ad4f7563d7fab2ef66527cc3", null ],
+    [ "EventsUpdated", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a325e2c530a7f026d6a1743993d13aa5c", null ]
+];

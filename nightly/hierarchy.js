@@ -53,6 +53,7 @@ var hierarchy =
       [ "LegendaryExplorerCore.Unreal.BinaryConverters.UIndexRefAttribute", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_u_index_ref_attribute.html", null ],
       [ "LegendaryExplorerCore.Unreal.BinaryConverters.UIndexRefContainerAttribute", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_u_index_ref_container_attribute.html", null ]
     ] ],
+    [ "LegendaryExplorerCore.Sound.AudioTools", "class_legendary_explorer_core_1_1_sound_1_1_audio_tools.html", null ],
     [ "LegendaryExplorerCore.GameFilesystem.AutoloadArmor", "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_armor.html", null ],
     [ "LegendaryExplorerCore.GameFilesystem.AutoloadIni", "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html", null ],
     [ "BankChunk", "class_bank_chunk.html", [
@@ -200,7 +201,6 @@ var hierarchy =
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.ConvexVolume", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_convex_volume.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.CoverIndexPair", "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html", null ],
     [ "LegendaryExplorerCore.Coalesced.Crc32", "class_legendary_explorer_core_1_1_coalesced_1_1_crc32.html", null ],
-    [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStateManagement.CustomTransitionTime", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management_1_1_custom_transition_time.html", null ],
     [ "LegendaryExplorerCore.Gammtek.Enum&lt; TEnum &gt;.DataBinding", "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g_1_1_data_binding.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.DecalVertex", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_decal_vertex.html", null ],
     [ "LegendaryExplorerCore.Coalesced.Huffman.Decoder", "class_legendary_explorer_core_1_1_coalesced_1_1_huffman_1_1_decoder.html", null ],
@@ -370,12 +370,6 @@ var hierarchy =
     [ "LegendaryExplorerCore.Gammtek.Collections.Generic.Heap&lt; T &gt;", "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_heap-1-g.html", null ],
     [ "LegendaryExplorerCore.Gammtek.Collections.Generic.HeapHelper", "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_heap_helper.html", null ],
     [ "LegendaryExplorerCore.Gammtek.Collections.Generic.HeapSort&lt; T &gt;", "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_heap_sort-1-g.html", null ],
-    [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBankParsed.HIRCObject", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_h_i_r_c_object.html", [
-      [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBankParsed.Bus", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_bus.html", null ],
-      [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBankParsed.Event", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_event.html", null ],
-      [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBankParsed.EventAction", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_event_action.html", null ],
-      [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBankParsed.SoundSFXVoice", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_sound_s_f_x_voice.html", null ]
-    ] ],
     [ "LegendaryExplorerCore.Shaders.HLSLDecompiler", "class_legendary_explorer_core_1_1_shaders_1_1_h_l_s_l_decompiler.html", null ],
     [ "LegendaryExplorerCore.TLK.ME1.HuffmanCompression", "class_legendary_explorer_core_1_1_t_l_k_1_1_m_e1_1_1_huffman_compression.html", null ],
     [ "LegendaryExplorerCore.TLK.ME2ME3.HuffmanCompression", "class_legendary_explorer_core_1_1_t_l_k_1_1_m_e2_m_e3_1_1_huffman_compression.html", null ],
@@ -546,6 +540,7 @@ var hierarchy =
       [ "LegendaryExplorerCore.Shaders.MaterialGraphArchive", "class_legendary_explorer_core_1_1_shaders_1_1_material_graph_archive.html", null ],
       [ "LegendaryExplorerCore.Shaders.TextureMetadataReader", "class_legendary_explorer_core_1_1_shaders_1_1_texture_metadata_reader.html", null ],
       [ "LegendaryExplorerCore.Sound.ISACT.ISACTBankOutput", "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_bank_output.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankWriteBatch", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html", null ],
       [ "LegendaryExplorerCore.Unreal.Classes.TextureDataReadCache", "class_legendary_explorer_core_1_1_unreal_1_1_classes_1_1_texture_data_read_cache.html", null ],
       [ "LegendaryExplorerCore.UnrealScript.Compiling.BytecodeWriter.SkipPlaceholder", "class_legendary_explorer_core_1_1_unreal_script_1_1_compiling_1_1_bytecode_writer_1_1_skip_placeholder.html", null ],
       [ "LegendaryExplorerCore.UnrealScript.FileLib", "class_legendary_explorer_core_1_1_unreal_script_1_1_file_lib.html", null ]
@@ -1092,9 +1087,7 @@ var hierarchy =
         [ "LegendaryExplorerCore.Unreal.BinaryConverters.UTextureRenderTarget2D", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_u_texture_render_target2_d.html", null ]
       ] ],
       [ "LegendaryExplorerCore.Unreal.BinaryConverters.World", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html", null ],
-      [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html", [
-        [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBankParsed", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html", null ]
-      ] ],
+      [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html", null ],
       [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseEvent", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event.html", null ],
       [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStream", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html", null ]
     ] ],
@@ -1396,7 +1389,6 @@ var hierarchy =
     [ "start", null, [
       [ "LegendaryExplorerCore.UnrealScript.Language.Tree.Statement", "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_statement.html", null ]
     ] ],
-    [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStateManagement.StateGroup", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management_1_1_state_group.html", null ],
     [ "LegendaryExplorerCore.ME1.Unreal.UnhoodBytecode.Statement", "class_legendary_explorer_core_1_1_m_e1_1_1_unreal_1_1_unhood_bytecode_1_1_statement.html", null ],
     [ "LegendaryExplorerCore.ME1.Unreal.UnhoodBytecode.StatementList", "class_legendary_explorer_core_1_1_m_e1_1_1_unreal_1_1_unhood_bytecode_1_1_statement_list.html", null ],
     [ "LegendaryExplorerCore.UDK.StaticLightingImporter", "class_legendary_explorer_core_1_1_u_d_k_1_1_static_lighting_importer.html", null ],
@@ -1428,8 +1420,6 @@ var hierarchy =
     [ "LegendaryExplorerCore.Coalesced.StringHelpers", "class_legendary_explorer_core_1_1_coalesced_1_1_string_helpers.html", null ],
     [ "LegendaryExplorerCore.Gammtek.Helpers.StringToObjectHelper", "class_legendary_explorer_core_1_1_gammtek_1_1_helpers_1_1_string_to_object_helper.html", null ],
     [ "LegendaryExplorerCore.Shaders.StructMember", "class_legendary_explorer_core_1_1_shaders_1_1_struct_member.html", null ],
-    [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStateManagement.SwitchGroup", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management_1_1_switch_group.html", null ],
-    [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStateManagement.SwitchPoint", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management_1_1_switch_point.html", null ],
     [ "LegendaryExplorerCore.Helpers.TaskExtensions", "class_legendary_explorer_core_1_1_helpers_1_1_task_extensions.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.TerrainBVNode", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_terrain_b_v_node.html", null ],
     [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.TerrainMaterialMapping", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_terrain_material_mapping.html", null ],
@@ -1516,12 +1506,18 @@ var hierarchy =
     [ "LegendaryExplorerCore.Shaders.WriteMask", "struct_legendary_explorer_core_1_1_shaders_1_1_write_mask.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseAfc", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankFactory", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html", null ],
     [ "LegendaryExplorerCore.Audio.WwiseBankImport", "class_legendary_explorer_core_1_1_audio_1_1_wwise_bank_import.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankReIdOptions", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankReIdResult", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseConversion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseHelper", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseHircKey", "struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseHircSelection", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseLocalization", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseMedia", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html", null ],
-    [ "LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStateManagement", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwisePackageSync", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html", null ],
     [ "LegendaryExplorerCore.Audio.WwiseVersions", "class_legendary_explorer_core_1_1_audio_1_1_wwise_versions.html", null ],
     [ "LegendaryExplorerCore.Textures.Xbox360Tiling", "class_legendary_explorer_core_1_1_textures_1_1_xbox360_tiling.html", null ],
     [ "LegendaryExplorerCore.Gammtek.IO.Converters.ZigZagConverter", "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_zig_zag_converter.html", null ],

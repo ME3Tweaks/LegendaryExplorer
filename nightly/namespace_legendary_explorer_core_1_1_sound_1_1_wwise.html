@@ -121,23 +121,149 @@ Classes</h2></td></tr>
 <tr class="memitem:WwiseAfc" id="r_WwiseAfc"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc.html">WwiseAfc</a></td></tr>
 <tr class="memitem:WwiseAudio" id="r_WwiseAudio"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html">WwiseAudio</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Extracts and edits <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> media. Package edits are in memory, AFC appends are immediate.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WwiseBankFactory" id="r_WwiseBankFactory"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html">WwiseBankFactory</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Factory and cloning helpers for creating valid LE2/LE3 (<a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> v134) WwiseBank and HIRC objects.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WwiseBankOperations" id="r_WwiseBankOperations"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html">WwiseBankOperations</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Structural editing, cloning, media sync, and validation operations on a <a class="el" href="_wwise_bank_8cs.html#a3ae08dd8e07daf4dd3e2ea06ddc6bca5">Wwiser</a> WwiseBank.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WwiseBankReIdOptions" id="r_WwiseBankReIdOptions"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html">WwiseBankReIdOptions</a></td></tr>
+<tr class="memitem:WwiseBankReIdResult" id="r_WwiseBankReIdResult"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html">WwiseBankReIdResult</a></td></tr>
+<tr class="memitem:WwiseBankWriteBatch" id="r_WwiseBankWriteBatch"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html">WwiseBankWriteBatch</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Publish the package edits and AFC appends from one Apply together.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseConversion" id="r_WwiseConversion"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html">WwiseConversion</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Encodes WAV files using the bundled LE encoder or WwiseCLI for original ME3.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseHelper" id="r_WwiseHelper"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper.html">WwiseHelper</a></td></tr>
+<tr class="memitem:WwiseHircKey" id="r_WwiseHircKey"><td class="memItemLeft">struct &#160;</td><td class="memItemRight"><a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Uniquely identifies a HIRC object within a SoundBank. In <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a>'s SoundEngine (CAkAudioLibIndex), object IDs are scoped per object registry (namespace) — for example, Init.bnk commonly has an AuxiliaryBus and an FxShareSet sharing the exact same FNV-1 name hash ID.  <a href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WwiseHircSelection" id="r_WwiseHircSelection"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html">WwiseHircSelection</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">A detached, reusable copy of selected HIRC objects in bank order. Only the source keys are needed for the rest of the bank, so its package does not have to stay open. Prefetched sources keep their part of the recording, because a bank is invalid without it.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseLocalization" id="r_WwiseLocalization"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization.html">WwiseLocalization</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Indexes external dialogue by line name across packages for one language.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseMedia" id="r_WwiseMedia"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html">WwiseMedia</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="_texture_metadata_reader_8cs.html#a69a028c0670a559359b601c019602446">Metadata</a> and playback preparation for RIFF/RIFX <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> media, including bank prefetches.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WwisePackageSync" id="r_WwisePackageSync"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html">WwisePackageSync</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Synchronizes <a class="el" href="namespace_legendary_explorer_core_1_1_unreal.html">Unreal</a> Engine <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a>, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event.html">WwiseEvent</a>, and <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html">WwiseStream</a> exports in LE2/LE3 packages.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseVorbisEncoder" id="r_WwiseVorbisEncoder"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><b>WwiseVorbisEncoder</b></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes the Windows <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> 2019 RIFF Vorbis format used in LE2 and LE3. <br /></td></tr>
 <tr class="memitem:WwiseVorbisSetup" id="r_WwiseVorbisSetup"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><b>WwiseVorbisSetup</b></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compacts the bundled libvorbis quality 4 setup for the LE2/LE3 <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> decoder. <br /></td></tr>
 </table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-enum-members" class="groupheader"><a id="enum-members" name="enum-members"></a>
+Enumerations</h2></td></tr>
+<tr class="memitem:a206c826b27c2f547b107b02121ceda2b" id="r_a206c826b27c2f547b107b02121ceda2b"><td class="memItemLeft">enum &#160;</td><td class="memItemRight"><a class="el" href="#a206c826b27c2f547b107b02121ceda2b">WwiseActionScope</a> { <br />
+&#160;&#160;<a class="el" href="#a206c826b27c2f547b107b02121ceda2ba3d164a4fbbdd103bddb596268f741bae">GameObject</a>
+, <a class="el" href="#a206c826b27c2f547b107b02121ceda2ba4cc6684df7b4a92b1dec6fce3264fac8">Global</a>
+, <a class="el" href="#a206c826b27c2f547b107b02121ceda2bab1c94ca2fbc3e78fc30069c8d0f01680">All</a>
+, <a class="el" href="#a206c826b27c2f547b107b02121ceda2ba6df5c3f93b3f7dd618c03a48d9ee8925">AllOnGameObject</a>
+, <br />
+&#160;&#160;<a class="el" href="#a206c826b27c2f547b107b02121ceda2ba24071cb12d2b75e17d0c4ed2db14be8f">AllExcept</a>
+, <a class="el" href="#a206c826b27c2f547b107b02121ceda2bafaf5f4201744815e95d5c476cd44ffca">AllExceptOnGameObject</a>
+<br />
+ }</td></tr>
+<tr class="memdesc:a206c826b27c2f547b107b02121ceda2b"><td class="mdescLeft">&#160;</td><td class="mdescRight">The scope in the low byte of a v134 action type: the target only or every object (All), optionally excluding listed objects (AllExcept), either for the triggering game object or globally.  <a href="#a206c826b27c2f547b107b02121ceda2b">More...</a><br /></td></tr>
+<tr class="memitem:a11119ba98bb538bfea4363cc1e30d6ee" id="r_a11119ba98bb538bfea4363cc1e30d6ee"><td class="memItemLeft">enum &#160;</td><td class="memItemRight"><a class="el" href="#a11119ba98bb538bfea4363cc1e30d6ee">WwiseValidationSeverity</a> { <a class="el" href="#a11119ba98bb538bfea4363cc1e30d6eea4059b0251f66a18cb56f544728796875">Info</a>
+, <a class="el" href="#a11119ba98bb538bfea4363cc1e30d6eea0eaadb4fcb48a0a0ed7bc9868be9fbaa">Warning</a>
+, <a class="el" href="#a11119ba98bb538bfea4363cc1e30d6eea902b0d55fddef6f8d651fe1035b7d4bd">Error</a>
+ }</td></tr>
+<tr class="memitem:a63f6ec33712ef42e73aeeba88f216716" id="r_a63f6ec33712ef42e73aeeba88f216716"><td class="memItemLeft">enum &#160;</td><td class="memItemRight"><a class="el" href="#a63f6ec33712ef42e73aeeba88f216716">WwiseHircNamespace</a> { <br />
+&#160;&#160;<a class="el" href="#a63f6ec33712ef42e73aeeba88f216716adc55c050dacf515ed66a629aa7564b98">AudioNode</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a6e4b38bfd57741ac1597c440a1c98074">Bus</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716aa4ecfc70574394990cf17bd83df499f7">Event</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a004bf6c9a40003140292e97330236c53">Action</a>
+, <br />
+&#160;&#160;<a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a0b86e83d8094171d019ae40197d2b159">FxShareSet</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716ab5fc400dcf6e9a2c73f70460f442a677">FxCustom</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716af437fa6fac3e1583045a4ed47b0f8201">Attenuation</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a46a2a41cc6e552044816a2d04634545d">State</a>
+, <br />
+&#160;&#160;<a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a5cf4261f6bcddcb30f02a3efe897487d">AudioDevice</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a3139698d4311a11e4b46a7a6d46f73d1">Modulator</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716ae5a9dadad9928501c2ab3e3ecafff803">DialogueEvent</a>
+, <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716abea4c2c8eb82d05891ddd71584881b56">Feedback</a>
+, <br />
+&#160;&#160;<a class="el" href="#a63f6ec33712ef42e73aeeba88f216716a6311ae17c1ee52b36e68aaf4ad066387">Other</a>
+<br />
+ }</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
 <tr class="memitem:a34dc29657a66e402a6ad63f1ebdd0e1c" id="r_a34dc29657a66e402a6ad63f1ebdd0e1c"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a34dc29657a66e402a6ad63f1ebdd0e1c">WwiseAfcEntry</a> (string Path, int Offset, int Size, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> CodebookGame, <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_audio_info.html">AudioInfo</a> Info)</td></tr>
 <tr class="memdesc:a34dc29657a66e402a6ad63f1ebdd0e1c"><td class="mdescLeft">&#160;</td><td class="mdescRight">One AFC recording. LE2 and LE3 share codebooks. Unknown means the caller must choose for Ogg export.  <br /></td></tr>
+<tr class="memitem:a24e80e0f85fb6d5f92bd840e9dc3868a" id="r_a24e80e0f85fb6d5f92bd840e9dc3868a"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a24e80e0f85fb6d5f92bd840e9dc3868a">WwiseValidationIssue</a> (<a class="el" href="#a11119ba98bb538bfea4363cc1e30d6ee">WwiseValidationSeverity</a> Severity, string Message, uint? ObjectId=null, string FixAction=null, <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a>? ObjectKey=null)</td></tr>
+<tr class="memitem:a9d7a172f28afd41d78fe74cd004ed478" id="r_a9d7a172f28afd41d78fe74cd004ed478"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a9d7a172f28afd41d78fe74cd004ed478">WwiseDialogueLineResult</a> (HircItemContainer MaleEvent, HircItemContainer FemaleEvent, HircItemContainer MaleAction, HircItemContainer FemaleAction, HircItemContainer MaleSound, HircItemContainer FemaleSound)</td></tr>
 </table>
+<a name="doc-enum-members" id="doc-enum-members"></a><h2 id="header-doc-enum-members" class="groupheader">Enumeration Type Documentation</h2>
+<a id="a206c826b27c2f547b107b02121ceda2b" name="a206c826b27c2f547b107b02121ceda2b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a206c826b27c2f547b107b02121ceda2b">&#9670;&#160;</a></span>WwiseActionScope</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="#a206c826b27c2f547b107b02121ceda2b">LegendaryExplorerCore.Sound.Wwise.WwiseActionScope</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>The scope in the low byte of a v134 action type: the target only or every object (All), optionally excluding listed objects (AllExcept), either for the triggering game object or globally. </p>
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a206c826b27c2f547b107b02121ceda2ba3d164a4fbbdd103bddb596268f741bae" name="a206c826b27c2f547b107b02121ceda2ba3d164a4fbbdd103bddb596268f741bae"></a>GameObject&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a206c826b27c2f547b107b02121ceda2ba4cc6684df7b4a92b1dec6fce3264fac8" name="a206c826b27c2f547b107b02121ceda2ba4cc6684df7b4a92b1dec6fce3264fac8"></a>Global&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a206c826b27c2f547b107b02121ceda2bab1c94ca2fbc3e78fc30069c8d0f01680" name="a206c826b27c2f547b107b02121ceda2bab1c94ca2fbc3e78fc30069c8d0f01680"></a>All&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a206c826b27c2f547b107b02121ceda2ba6df5c3f93b3f7dd618c03a48d9ee8925" name="a206c826b27c2f547b107b02121ceda2ba6df5c3f93b3f7dd618c03a48d9ee8925"></a>AllOnGameObject&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a206c826b27c2f547b107b02121ceda2ba24071cb12d2b75e17d0c4ed2db14be8f" name="a206c826b27c2f547b107b02121ceda2ba24071cb12d2b75e17d0c4ed2db14be8f"></a>AllExcept&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a206c826b27c2f547b107b02121ceda2bafaf5f4201744815e95d5c476cd44ffca" name="a206c826b27c2f547b107b02121ceda2bafaf5f4201744815e95d5c476cd44ffca"></a>AllExceptOnGameObject&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+</div>
+</div>
+<a id="a11119ba98bb538bfea4363cc1e30d6ee" name="a11119ba98bb538bfea4363cc1e30d6ee"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a11119ba98bb538bfea4363cc1e30d6ee">&#9670;&#160;</a></span>WwiseValidationSeverity</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="#a11119ba98bb538bfea4363cc1e30d6ee">LegendaryExplorerCore.Sound.Wwise.WwiseValidationSeverity</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a11119ba98bb538bfea4363cc1e30d6eea4059b0251f66a18cb56f544728796875" name="a11119ba98bb538bfea4363cc1e30d6eea4059b0251f66a18cb56f544728796875"></a>Info&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a11119ba98bb538bfea4363cc1e30d6eea0eaadb4fcb48a0a0ed7bc9868be9fbaa" name="a11119ba98bb538bfea4363cc1e30d6eea0eaadb4fcb48a0a0ed7bc9868be9fbaa"></a>Warning&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a11119ba98bb538bfea4363cc1e30d6eea902b0d55fddef6f8d651fe1035b7d4bd" name="a11119ba98bb538bfea4363cc1e30d6eea902b0d55fddef6f8d651fe1035b7d4bd"></a>Error&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+</div>
+</div>
+<a id="a63f6ec33712ef42e73aeeba88f216716" name="a63f6ec33712ef42e73aeeba88f216716"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a63f6ec33712ef42e73aeeba88f216716">&#9670;&#160;</a></span>WwiseHircNamespace</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="#a63f6ec33712ef42e73aeeba88f216716">LegendaryExplorerCore.Sound.Wwise.WwiseHircNamespace</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716adc55c050dacf515ed66a629aa7564b98" name="a63f6ec33712ef42e73aeeba88f216716adc55c050dacf515ed66a629aa7564b98"></a>AudioNode&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a6e4b38bfd57741ac1597c440a1c98074" name="a63f6ec33712ef42e73aeeba88f216716a6e4b38bfd57741ac1597c440a1c98074"></a>Bus&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716aa4ecfc70574394990cf17bd83df499f7" name="a63f6ec33712ef42e73aeeba88f216716aa4ecfc70574394990cf17bd83df499f7"></a>Event&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a004bf6c9a40003140292e97330236c53" name="a63f6ec33712ef42e73aeeba88f216716a004bf6c9a40003140292e97330236c53"></a>Action&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a0b86e83d8094171d019ae40197d2b159" name="a63f6ec33712ef42e73aeeba88f216716a0b86e83d8094171d019ae40197d2b159"></a>FxShareSet&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716ab5fc400dcf6e9a2c73f70460f442a677" name="a63f6ec33712ef42e73aeeba88f216716ab5fc400dcf6e9a2c73f70460f442a677"></a>FxCustom&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716af437fa6fac3e1583045a4ed47b0f8201" name="a63f6ec33712ef42e73aeeba88f216716af437fa6fac3e1583045a4ed47b0f8201"></a>Attenuation&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a46a2a41cc6e552044816a2d04634545d" name="a63f6ec33712ef42e73aeeba88f216716a46a2a41cc6e552044816a2d04634545d"></a>State&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a5cf4261f6bcddcb30f02a3efe897487d" name="a63f6ec33712ef42e73aeeba88f216716a5cf4261f6bcddcb30f02a3efe897487d"></a>AudioDevice&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a3139698d4311a11e4b46a7a6d46f73d1" name="a63f6ec33712ef42e73aeeba88f216716a3139698d4311a11e4b46a7a6d46f73d1"></a>Modulator&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716ae5a9dadad9928501c2ab3e3ecafff803" name="a63f6ec33712ef42e73aeeba88f216716ae5a9dadad9928501c2ab3e3ecafff803"></a>DialogueEvent&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716abea4c2c8eb82d05891ddd71584881b56" name="a63f6ec33712ef42e73aeeba88f216716abea4c2c8eb82d05891ddd71584881b56"></a>Feedback&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a63f6ec33712ef42e73aeeba88f216716a6311ae17c1ee52b36e68aaf4ad066387" name="a63f6ec33712ef42e73aeeba88f216716a6311ae17c1ee52b36e68aaf4ad066387"></a>Other&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+</div>
+</div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
 <a id="a34dc29657a66e402a6ad63f1ebdd0e1c" name="a34dc29657a66e402a6ad63f1ebdd0e1c"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a34dc29657a66e402a6ad63f1ebdd0e1c">&#9670;&#160;</a></span>WwiseAfcEntry()</h2>
@@ -182,6 +308,99 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>One AFC recording. LE2 and LE3 share codebooks. Unknown means the caller must choose for Ogg export. </p>
+
+</div>
+</div>
+<a id="a24e80e0f85fb6d5f92bd840e9dc3868a" name="a24e80e0f85fb6d5f92bd840e9dc3868a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a24e80e0f85fb6d5f92bd840e9dc3868a">&#9670;&#160;</a></span>WwiseValidationIssue()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Sound.Wwise.WwiseValidationIssue </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a11119ba98bb538bfea4363cc1e30d6ee">WwiseValidationSeverity</a></td>          <td class="paramname"><span class="paramname"><em>Severity</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>Message</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint?</td>          <td class="paramname"><span class="paramname"><em>ObjectId</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>FixAction</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a>?</td>          <td class="paramname"><span class="paramname"><em>ObjectKey</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a9d7a172f28afd41d78fe74cd004ed478" name="a9d7a172f28afd41d78fe74cd004ed478"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9d7a172f28afd41d78fe74cd004ed478">&#9670;&#160;</a></span>WwiseDialogueLineResult()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Sound.Wwise.WwiseDialogueLineResult </td>
+          <td>(</td>
+          <td class="paramtype">HircItemContainer</td>          <td class="paramname"><span class="paramname"><em>MaleEvent</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">HircItemContainer</td>          <td class="paramname"><span class="paramname"><em>FemaleEvent</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">HircItemContainer</td>          <td class="paramname"><span class="paramname"><em>MaleAction</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">HircItemContainer</td>          <td class="paramname"><span class="paramname"><em>FemaleAction</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">HircItemContainer</td>          <td class="paramname"><span class="paramname"><em>MaleSound</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">HircItemContainer</td>          <td class="paramname"><span class="paramname"><em>FemaleSound</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
 
 </div>
 </div>

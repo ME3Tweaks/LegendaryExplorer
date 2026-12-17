@@ -126,8 +126,8 @@ Classes</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
-<tr class="memitem:ae4c9273a4a58ed9c4e6913b47d26af4e" id="r_ae4c9273a4a58ed9c4e6913b47d26af4e"><td class="memItemLeft">static List&lt; <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a> &gt; List&lt; <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a> &gt; availableAFCReferences&#160;</td><td class="memItemRight"><a class="el" href="#ae4c9273a4a58ed9c4e6913b47d26af4e">GetReferencedAudio</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string inputPath, Action&lt; long, long &gt; notifyProgress=null, Action&lt; string &gt; currentScanningFileCallback=null, Action&lt; string &gt; debugOut=null)</td></tr>
-<tr class="memitem:a49f4d2425811e36c2116834127dd4a86" id="r_a49f4d2425811e36c2116834127dd4a86"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a49f4d2425811e36c2116834127dd4a86">CompactAFC</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string inputPath, string newAFCBaseName, List&lt; <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a> &gt; referencesToCompact, Func&lt; List&lt;(<a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a>, string)&gt;, bool &gt; notifyBrokenAudio, Action&lt; long, long &gt; notifyProgress, Action&lt; string &gt; notifyStatusUpdate=null, Action&lt; string &gt; notifyFinalAfcPath=null, Action&lt; string &gt; debugOut=null, bool searchGameForAFCs=true)</td></tr>
+<tr class="memitem:ae4c9273a4a58ed9c4e6913b47d26af4e" id="r_ae4c9273a4a58ed9c4e6913b47d26af4e"><td class="memItemLeft">static List&lt; <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a> &gt; List&lt; <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a> &gt; availableAFCReferences&#160;</td><td class="memItemRight"><a class="el" href="#ae4c9273a4a58ed9c4e6913b47d26af4e">GetReferencedAudio</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string inputPath, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; long, long &gt; notifyProgress=null, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt; currentScanningFileCallback=null, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt; debugOut=null)</td></tr>
+<tr class="memitem:a49f4d2425811e36c2116834127dd4a86" id="r_a49f4d2425811e36c2116834127dd4a86"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a49f4d2425811e36c2116834127dd4a86">CompactAFC</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string inputPath, string newAFCBaseName, List&lt; <a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a> &gt; referencesToCompact, Func&lt; List&lt;(<a class="el" href="class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html">ReferencedAudio</a>, string)&gt;, bool &gt; notifyBrokenAudio, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; long, long &gt; notifyProgress, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt; notifyStatusUpdate=null, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt; notifyFinalAfcPath=null, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt; debugOut=null, bool searchGameForAFCs=true)</td></tr>
 <tr class="memdesc:a49f4d2425811e36c2116834127dd4a86"><td class="mdescLeft">&#160;</td><td class="mdescRight">Builds a new AFC out of the given audio references, and updates every <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html">WwiseStream</a> in the packages under <em>inputPath</em>  that references them to point to the new AFC. <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html">Packages</a> with nothing to update are not saved.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-attribs" class="groupheader"><a id="pub-static-attribs" name="pub-static-attribs"></a>
@@ -160,17 +160,17 @@ Static Public Attributes</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; long, long &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyProgress</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; long, long &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyProgress</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>currentScanningFileCallback</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>currentScanningFileCallback</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>debugOut</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>debugOut</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -219,22 +219,22 @@ Static Public Attributes</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; long, long &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyProgress</em></span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; long, long &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyProgress</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyStatusUpdate</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyStatusUpdate</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyFinalAfcPath</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>notifyFinalAfcPath</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>debugOut</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>debugOut</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>

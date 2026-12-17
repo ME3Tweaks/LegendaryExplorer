@@ -125,7 +125,7 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:ae7dd3dd83c33d8cdb0a9d857e2bc5157"><td class="mdescLeft">&#160;</td><td class="mdescRight">Delegate that can be invoked in order to not clear a lightmap, preserving the original.  <br /></td></tr>
 <tr class="memitem:a79c6f362e78cd25537137a4e92fa916f" id="r_a79c6f362e78cd25537137a4e92fa916f"><td class="memItemLeft">Func&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>, bool &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a79c6f362e78cd25537137a4e92fa916f">TryUsePrecomputedLightmapMips</a></td></tr>
 <tr class="memdesc:a79c6f362e78cd25537137a4e92fa916f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Called for each ported lightmap texture that still has a single mip, right before its mips would be generated. The texture's export holds the <a class="el" href="namespace_legendary_explorer_core_1_1_u_d_k.html">UDK</a> pixels at this point. Return true if the callback installed a complete mip chain itself (for example from a cache, with Texture2D.ReplaceWithEncodedMips); the mips are then not generated.  <br /></td></tr>
-<tr class="memitem:a884bb22bbbe3ed3068a7981d8e12daf8" id="r_a884bb22bbbe3ed3068a7981d8e12daf8"><td class="memItemLeft">Action&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a884bb22bbbe3ed3068a7981d8e12daf8">LightmapMipsGenerated</a></td></tr>
+<tr class="memitem:a884bb22bbbe3ed3068a7981d8e12daf8" id="r_a884bb22bbbe3ed3068a7981d8e12daf8"><td class="memItemLeft"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a884bb22bbbe3ed3068a7981d8e12daf8">LightmapMipsGenerated</a></td></tr>
 <tr class="memdesc:a884bb22bbbe3ed3068a7981d8e12daf8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Called for each ported lightmap texture right after its mips were generated (not when TryUsePrecomputedLightmapMips handled it), so a caller can store the result.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-properties" class="groupheader"><a id="properties" name="properties"></a>
@@ -185,7 +185,7 @@ Properties</h2></td></tr>
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">Action&lt;<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&gt; LegendaryExplorerCore.UDK.LightingImportSetup.LightmapMipsGenerated</td>
+          <td class="memname"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt;<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&gt; LegendaryExplorerCore.UDK.LightingImportSetup.LightmapMipsGenerated</td>
         </tr>
       </table>
 </div><div class="memdoc">

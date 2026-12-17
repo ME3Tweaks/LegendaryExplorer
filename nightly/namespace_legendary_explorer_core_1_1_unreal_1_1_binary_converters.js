@@ -228,9 +228,7 @@ var namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters =
     [ "WaveformSample", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_waveform_sample.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_waveform_sample" ],
     [ "World", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world" ],
     [ "WwiseBank", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank" ],
-    [ "WwiseBankParsed", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed" ],
     [ "WwiseEvent", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event" ],
-    [ "WwiseStateManagement", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management" ],
     [ "WwiseStream", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream" ],
     [ "ZoneProperties", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_zone_properties.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_zone_properties" ],
     [ "FxInterpolationType", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#afc38022a291567041d049302cbf006ca", [
@@ -309,26 +307,5 @@ var namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters =
       [ "LMF_None", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#aebc6b5cea41e712950ea8515ee2f17aca0a4c7c4074018b978ac3ade50fca44cd", null ],
       [ "LMF_Streamed", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#aebc6b5cea41e712950ea8515ee2f17acaf3cf6937545a17ea7c88a89f18bed7c3", null ],
       [ "LMF_SimpleLightmap", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#aebc6b5cea41e712950ea8515ee2f17acaa1de41e353ab0915e635cd620845732c", null ]
-    ] ],
-    [ "HIRCType", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926b", [
-      [ "Settings", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baf4f70727dc34561dfde1a3c529b6205c", null ],
-      [ "SoundSXFSoundVoice", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baf2c8bb4269d04bf3b5acf73cf594d900", null ],
-      [ "EventAction", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926bad28a0070f6ef6c36099dfc863f72f969", null ],
-      [ "Event", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baa4ecfc70574394990cf17bd83df499f7", null ],
-      [ "RandomOrSequenceContainer", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926ba5002b81704888c658cb01faa60e130dc", null ],
-      [ "SwitchContainer", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926bad2129c0b2921009666ffa7197801574f", null ],
-      [ "ActorMixer", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926ba00034a12366f72c9d034b68d1ded3399", null ],
-      [ "AudioBus", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926ba27e349abad8a94ab2bbd5156630ee158", null ],
-      [ "BlendContainer", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baef304c92fd150674769b4443d6b36390", null ],
-      [ "MusicSegment", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926babb08f8297552aa04e11801c19de4a426", null ],
-      [ "MusicTrack", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baaea61e485dede7c94e32a4e2ee113f7c", null ],
-      [ "MusicSwitchContainer", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baeccb4854459a1a06a6615c4e1753c7f6", null ],
-      [ "MusicPlaylistContainer", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926ba80a193d073a3864f18fbf59ff38c95cf", null ],
-      [ "Attenuation", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baf437fa6fac3e1583045a4ed47b0f8201", null ],
-      [ "DialogueEvent", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926bae5a9dadad9928501c2ab3e3ecafff803", null ],
-      [ "MotionBus", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926ba850dd28697afb716bc74944815b3c6d0", null ],
-      [ "MotionFX", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926ba02d65e12ba64334cc1563970e1040355", null ],
-      [ "Effect", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baa62d22910732d5343689f5117999abfa", null ],
-      [ "AuxiliaryBus", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html#a75ac72b3e7a21859ebd29065a6cd926baadd82bbc046e19cdd29e2815d548d4cb", null ]
     ] ]
 ];

@@ -132,12 +132,12 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a830d560df84038865f642f2dab2e469b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exports <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Vorbis as Ogg. 5.1 requires re-encoding to change speaker order.  <br /></td></tr>
 <tr class="memitem:a0a83cc7531ccf6b51fe5504625d29f83" id="r_a0a83cc7531ccf6b51fe5504625d29f83"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a0a83cc7531ccf6b51fe5504625d29f83">ReplaceStream</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, byte[] encoded, string destinationAfc=null, bool updateReferencedEvents=false)</td></tr>
 <tr class="memdesc:a0a83cc7531ccf6b51fe5504625d29f83"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces encoded audio, preserving embedded vs external storage. For external streams, omit destinationAfc to append to the resolved source, pass a new name for a local AFC, or supply an explicit .afc path.  <br /></td></tr>
-<tr class="memitem:ad4e59a7ee7ef8aded631ed3d186322de" id="r_ad4e59a7ee7ef8aded631ed3d186322de"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ad4e59a7ee7ef8aded631ed3d186322de">ReplaceStreamsFromFolder</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, string folder)</td></tr>
-<tr class="memdesc:ad4e59a7ee7ef8aded631ed3d186322de"><td class="mdescLeft">&#160;</td><td class="mdescRight">Matches instanced stream names to WEMs and keeps external writes beside the package.  <br /></td></tr>
-<tr class="memitem:aaf505a5cfd8c259f31ab9e81ade98ce2" id="r_aaf505a5cfd8c259f31ab9e81ade98ce2"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html">WwiseBankParsed</a>&#160;</td><td class="memItemRight"><a class="el" href="#aaf505a5cfd8c259f31ab9e81ade98ce2">ReplaceEmbedded</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, uint mediaId, byte[] encoded)</td></tr>
-<tr class="memdesc:aaf505a5cfd8c259f31ab9e81ade98ce2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces one embedded WEM by ID while retaining the order and original bytes of other entries.  <br /></td></tr>
-<tr class="memitem:a073eee89ac27a8b0cd0e680210905607" id="r_a073eee89ac27a8b0cd0e680210905607"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html">WwiseBankParsed</a>&#160;</td><td class="memItemRight"><a class="el" href="#a073eee89ac27a8b0cd0e680210905607">ReplaceHierarchy</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, IEnumerable&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_h_i_r_c_object.html">WwiseBankParsed.HIRCObject</a> &gt; objects)</td></tr>
-<tr class="memdesc:a073eee89ac27a8b0cd0e680210905607"><td class="mdescLeft">&#160;</td><td class="mdescRight">Commits an ordered set of HIRC objects without replacing the current embedded media.  <br /></td></tr>
+<tr class="memitem:af9f9805d8245d81b2356f7a75111e7f0" id="r_af9f9805d8245d81b2356f7a75111e7f0"><td class="memItemLeft">static List&lt; string &gt;&#160;</td><td class="memItemRight"><a class="el" href="#af9f9805d8245d81b2356f7a75111e7f0">ReplaceStreamsFromFolder</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, string folder)</td></tr>
+<tr class="memdesc:af9f9805d8245d81b2356f7a75111e7f0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Matches instanced stream names to WEMs and keeps external writes beside the package. Returns the names of matching streams that were skipped because a bank holds a prefetch of them.  <br /></td></tr>
+<tr class="memitem:ab2f28b1a089d071cd6b698d0903bb880" id="r_ab2f28b1a089d071cd6b698d0903bb880"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a>&#160;</td><td class="memItemRight"><a class="el" href="#ab2f28b1a089d071cd6b698d0903bb880">ReplaceEmbedded</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, uint mediaId, byte[] encoded)</td></tr>
+<tr class="memdesc:ab2f28b1a089d071cd6b698d0903bb880"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces one embedded WEM by ID while retaining the order and original bytes of other entries.  <br /></td></tr>
+<tr class="memitem:af6eeffb01131bc7ecb4c60c4468d1b66" id="r_af6eeffb01131bc7ecb4c60c4468d1b66"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a>&#160;</td><td class="memItemRight"><a class="el" href="#af6eeffb01131bc7ecb4c60c4468d1b66">ReplaceHierarchy</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, IEnumerable&lt; HircItemContainer &gt; objects)</td></tr>
+<tr class="memdesc:af6eeffb01131bc7ecb4c60c4468d1b66"><td class="mdescLeft">&#160;</td><td class="mdescRight">Commits an ordered set of HIRC objects without replacing the current embedded media.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Extracts and edits <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> media. Package edits are in memory, AFC appends are immediate. </p>
@@ -360,8 +360,8 @@ Static Public Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="ad4e59a7ee7ef8aded631ed3d186322de" name="ad4e59a7ee7ef8aded631ed3d186322de"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad4e59a7ee7ef8aded631ed3d186322de">&#9670;&#160;</a></span>ReplaceStreamsFromFolder()</h2>
+<a id="af9f9805d8245d81b2356f7a75111e7f0" name="af9f9805d8245d81b2356f7a75111e7f0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af9f9805d8245d81b2356f7a75111e7f0">&#9670;&#160;</a></span>ReplaceStreamsFromFolder()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -370,7 +370,7 @@ Static Public Member Functions</h2></td></tr>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">void LegendaryExplorerCore.Sound.Wwise.WwiseAudio.ReplaceStreamsFromFolder </td>
+          <td class="memname">List&lt; string &gt; LegendaryExplorerCore.Sound.Wwise.WwiseAudio.ReplaceStreamsFromFolder </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a></td>          <td class="paramname"><span class="paramname"><em>package</em></span>, </td>
         </tr>
@@ -387,12 +387,12 @@ Static Public Member Functions</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Matches instanced stream names to WEMs and keeps external writes beside the package. </p>
+<p>Matches instanced stream names to WEMs and keeps external writes beside the package. Returns the names of matching streams that were skipped because a bank holds a prefetch of them. </p>
 
 </div>
 </div>
-<a id="aaf505a5cfd8c259f31ab9e81ade98ce2" name="aaf505a5cfd8c259f31ab9e81ade98ce2"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aaf505a5cfd8c259f31ab9e81ade98ce2">&#9670;&#160;</a></span>ReplaceEmbedded()</h2>
+<a id="ab2f28b1a089d071cd6b698d0903bb880" name="ab2f28b1a089d071cd6b698d0903bb880"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab2f28b1a089d071cd6b698d0903bb880">&#9670;&#160;</a></span>ReplaceEmbedded()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -401,7 +401,7 @@ Static Public Member Functions</h2></td></tr>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html">WwiseBankParsed</a> LegendaryExplorerCore.Sound.Wwise.WwiseAudio.ReplaceEmbedded </td>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a> LegendaryExplorerCore.Sound.Wwise.WwiseAudio.ReplaceEmbedded </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>export</em></span>, </td>
         </tr>
@@ -427,8 +427,8 @@ Static Public Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="a073eee89ac27a8b0cd0e680210905607" name="a073eee89ac27a8b0cd0e680210905607"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a073eee89ac27a8b0cd0e680210905607">&#9670;&#160;</a></span>ReplaceHierarchy()</h2>
+<a id="af6eeffb01131bc7ecb4c60c4468d1b66" name="af6eeffb01131bc7ecb4c60c4468d1b66"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af6eeffb01131bc7ecb4c60c4468d1b66">&#9670;&#160;</a></span>ReplaceHierarchy()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -437,14 +437,14 @@ Static Public Member Functions</h2></td></tr>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html">WwiseBankParsed</a> LegendaryExplorerCore.Sound.Wwise.WwiseAudio.ReplaceHierarchy </td>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a> LegendaryExplorerCore.Sound.Wwise.WwiseAudio.ReplaceHierarchy </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>export</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">IEnumerable&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed_1_1_h_i_r_c_object.html">WwiseBankParsed.HIRCObject</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>objects</em></span>&#160;)</td>
+          <td class="paramtype">IEnumerable&lt; HircItemContainer &gt;</td>          <td class="paramname"><span class="paramname"><em>objects</em></span>&#160;)</td>
         </tr>
       </table>
   </td>

@@ -1,6 +1,7 @@
 var class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream =
 [
     [ "GetPathToAFC", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html#af94937cc0809e10e8ef6e6cdd16c1d4a", null ],
+    [ "FindAfc", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html#a648f7b67d73c526c835642b933a1caf0", null ],
     [ "GetAudioInfo", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html#a6fb93980412bd004ed602d8eeca82dab", null ],
     [ "GetAudioInfo", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html#a405bfbc8cdd3bceacb7f2bcb54de8959", null ],
     [ "Serialize", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html#aefb47459957218a146034b6350019c32", null ],

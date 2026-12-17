@@ -1,5 +1,14 @@
 var NAVTREEINDEX12 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#add7dd6dffe8973be6b3670ebde68dfb1":[2,0,0,7,0,1,0,26],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#ae316bb981b0c67ce03eeb0f118fd5988":[1,0,1,7,0,1,0,3],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#ae316bb981b0c67ce03eeb0f118fd5988":[2,0,0,7,0,1,0,3],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#ae77b98412e92252cd006d9b14b4a6e5d":[1,0,1,7,0,1,0,7],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#ae77b98412e92252cd006d9b14b4a6e5d":[2,0,0,7,0,1,0,7],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#af0ff2e873a1fafc49b7b0e724a1b86be":[1,0,1,7,0,1,0,19],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#af0ff2e873a1fafc49b7b0e724a1b86be":[2,0,0,7,0,1,0,19],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#af453d22ed48d39416ed8442507ebc3dc":[1,0,1,7,0,1,0,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#af453d22ed48d39416ed8442507ebc3dc":[2,0,0,7,0,1,0,4],
 "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#afd3b37614f618398e77cf18edf385406":[1,0,1,7,0,1,0,2],
 "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#afd3b37614f618398e77cf18edf385406":[2,0,0,7,0,1,0,2],
 "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_specialized_1_1_weak_collection-1-g.html":[1,0,1,7,0,2,0],
@@ -240,14 +249,5 @@ var NAVTREEINDEX12 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#acc52a1dae905977f247539b820fe30ee":[2,0,0,7,11,18],
 "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae28ce0f705b87b1bb27dbed4a49eb500":[1,0,1,7,11,22],
 "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae28ce0f705b87b1bb27dbed4a49eb500":[2,0,0,7,11,22],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae458e65d2be6834a3b15b7c14bd7fac0":[1,0,1,7,11,24],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae458e65d2be6834a3b15b7c14bd7fac0":[2,0,0,7,11,24],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae937c222df07c54ac2fa53ebcec4a41a":[1,0,1,7,11,10],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae937c222df07c54ac2fa53ebcec4a41a":[2,0,0,7,11,10],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#aee496d767f3a419d22172c3dc553d738":[1,0,1,7,11,17],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#aee496d767f3a419d22172c3dc553d738":[2,0,0,7,11,17],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#af6e26e83524c3e9a7d307c0a2281dcff":[1,0,1,7,11,14],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#af6e26e83524c3e9a7d307c0a2281dcff":[2,0,0,7,11,14],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#af8a57ca30e0825919cd23b32b8c495eb":[1,0,1,7,11,9],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#af8a57ca30e0825919cd23b32b8c495eb":[2,0,0,7,11,9]
+"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#ae458e65d2be6834a3b15b7c14bd7fac0":[1,0,1,7,11,24]
 };

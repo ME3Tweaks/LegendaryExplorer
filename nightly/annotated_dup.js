@@ -500,11 +500,20 @@ var annotated_dup =
         [ "Wwise", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html", [
           [ "WwiseAfc", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc" ],
           [ "WwiseAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio" ],
+          [ "WwiseBankFactory", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory" ],
+          [ "WwiseBankOperations", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations" ],
+          [ "WwiseBankReIdOptions", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options" ],
+          [ "WwiseBankReIdResult", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result" ],
+          [ "WwiseBankWriteBatch", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch" ],
           [ "WwiseConversion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion" ],
           [ "WwiseHelper", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper" ],
+          [ "WwiseHircKey", "struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html", "struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key" ],
+          [ "WwiseHircSelection", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection" ],
           [ "WwiseLocalization", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization" ],
-          [ "WwiseMedia", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media" ]
-        ] ]
+          [ "WwiseMedia", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media" ],
+          [ "WwisePackageSync", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync" ]
+        ] ],
+        [ "AudioTools", "class_legendary_explorer_core_1_1_sound_1_1_audio_tools.html", "class_legendary_explorer_core_1_1_sound_1_1_audio_tools" ]
       ] ],
       [ "Textures", "namespace_legendary_explorer_core_1_1_textures.html", [
         [ "Codecs", "namespace_legendary_explorer_core_1_1_textures_1_1_codecs.html", [
@@ -963,9 +972,7 @@ var annotated_dup =
           [ "WaveformSample", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_waveform_sample.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_waveform_sample" ],
           [ "World", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_world" ],
           [ "WwiseBank", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank" ],
-          [ "WwiseBankParsed", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank_parsed" ],
           [ "WwiseEvent", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event" ],
-          [ "WwiseStateManagement", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_state_management" ],
           [ "WwiseStream", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream" ],
           [ "ZoneProperties", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_zone_properties.html", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_zone_properties" ]
         ] ],

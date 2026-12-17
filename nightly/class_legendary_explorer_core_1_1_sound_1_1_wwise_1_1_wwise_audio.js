@@ -7,7 +7,7 @@ var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio =
     [ "ExportWave", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#a29cae99dc165792029832da168be221d", null ],
     [ "DecodeOgg", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#a830d560df84038865f642f2dab2e469b", null ],
     [ "ReplaceStream", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#a0a83cc7531ccf6b51fe5504625d29f83", null ],
-    [ "ReplaceStreamsFromFolder", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#ad4e59a7ee7ef8aded631ed3d186322de", null ],
-    [ "ReplaceEmbedded", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#aaf505a5cfd8c259f31ab9e81ade98ce2", null ],
-    [ "ReplaceHierarchy", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#a073eee89ac27a8b0cd0e680210905607", null ]
+    [ "ReplaceStreamsFromFolder", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#af9f9805d8245d81b2356f7a75111e7f0", null ],
+    [ "ReplaceEmbedded", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#ab2f28b1a089d071cd6b698d0903bb880", null ],
+    [ "ReplaceHierarchy", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html#af6eeffb01131bc7ecb4c60c4468d1b66", null ]
 ];

@@ -1,5 +1,14 @@
 var NAVTREEINDEX8 =
 {
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_armor.html#ad2a37731b50d02cd6c69d1d2c738bd35":[2,0,0,6,0,0],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_armor.html#ad8de5e8137b79175437cc811464af4a5":[1,0,1,6,0,3],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_armor.html#ad8de5e8137b79175437cc811464af4a5":[2,0,0,6,0,3],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html":[1,0,1,6,1],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html":[2,0,0,6,1],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a0285940e3fb22a7ca465da49fcbca3bf":[1,0,1,6,1,11],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a0285940e3fb22a7ca465da49fcbca3bf":[2,0,0,6,1,11],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a09642da79ed8144f0077fe29f459dab1":[1,0,1,6,1,6],
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a09642da79ed8144f0077fe29f459dab1":[2,0,0,6,1,6],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a3059d9c2b039de4ae466d14da7305ea4":[1,0,1,6,1,7],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a3059d9c2b039de4ae466d14da7305ea4":[2,0,0,6,1,7],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html#a32837c45f99965e640c4753807d53fee":[1,0,1,6,1,0],
@@ -240,14 +249,5 @@ var NAVTREEINDEX8 =
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a4a950107cfc4fb4c7f2271f05b360474":[2,0,0,6,6,6],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5b7c7d865ca5c8271edb20d332dfd8af":[1,0,1,6,6,3],
 "class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5b7c7d865ca5c8271edb20d332dfd8af":[2,0,0,6,6,3],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5d48d6776787384329b79c3930f573c6":[1,0,1,6,6,1],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5d48d6776787384329b79c3930f573c6":[2,0,0,6,6,1],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5f3e713edebf38ed87b7da575bb485c5":[1,0,1,6,6,24],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5f3e713edebf38ed87b7da575bb485c5":[2,0,0,6,6,24],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a62fda79e069fa342c79cf5b73b397b82":[1,0,1,6,6,16],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a62fda79e069fa342c79cf5b73b397b82":[2,0,0,6,6,16],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a6f32a3dfe8dbacf78f6a7cb0e7cf6c57":[1,0,1,6,6,0],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a6f32a3dfe8dbacf78f6a7cb0e7cf6c57":[2,0,0,6,6,0],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a747058a5ef707873676314cc8f1a3b48":[1,0,1,6,6,14],
-"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a747058a5ef707873676314cc8f1a3b48":[2,0,0,6,6,14]
+"class_legendary_explorer_core_1_1_game_filesystem_1_1_l_m_p_directory.html#a5d48d6776787384329b79c3930f573c6":[1,0,1,6,6,1]
 };

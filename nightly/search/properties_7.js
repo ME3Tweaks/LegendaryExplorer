@@ -34,5 +34,6 @@ var searchData=
   ['highlightcolor_31',['HighlightColor',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html#ad3ffe82fb6e559390860ab6530b222f9',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler::ResolvedTerrainLayer']]],
   ['highlighted_32',['Highlighted',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_resolved_terrain_layer.html#aaf7be0fbcf4a019239ae4f8855c3e960',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler::ResolvedTerrainLayer']]],
   ['highquality_33',['HighQuality',['../class_legendary_explorer_core_1_1_textures_1_1_mip_generation_options.html#a414370f10badccfb2fe95245e7998023',1,'LegendaryExplorerCore::Textures::MipGenerationOptions']]],
-  ['humanname_34',['HumanName',['../class_int_bank_chunk.html#af5cc7b7b5ee86813e30e32e6ade63e3a',1,'IntBankChunk.HumanName'],['../class_float_bank_chunk.html#af70b5ba46f613418d6016f9e9a93b12c',1,'FloatBankChunk.HumanName']]]
+  ['hircidmap_34',['HircIdMap',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html#a1886993981fb2f0b9d4ecb86c42e3e53',1,'LegendaryExplorerCore::Sound::Wwise::WwiseBankReIdResult']]],
+  ['humanname_35',['HumanName',['../class_int_bank_chunk.html#af5cc7b7b5ee86813e30e32e6ade63e3a',1,'IntBankChunk.HumanName'],['../class_float_bank_chunk.html#af70b5ba46f613418d6016f9e9a93b12c',1,'FloatBankChunk.HumanName']]]
 ];

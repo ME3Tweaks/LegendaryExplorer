@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['encoder_0',['Encoder',['../_coalesced_file_xml_8cs.html#a621388801fd50589bb4eefc5b5b3abd5',1,'CoalescedFileXml.cs']]],
-  ['entrytreenode_1',['EntryTreeNode',['../_entry_tree_8cs.html#a4220b36f87308cbd0e8346923720d423',1,'EntryTree.cs']]]
+  ['decoder_0',['Decoder',['../_coalesced_file_xml_8cs.html#ae26ac8afd9b6953c308a6d964010fd92',1,'CoalescedFileXml.cs']]],
+  ['dimension_1',['Dimension',['../_texture_metadata_reader_8cs.html#a4c1314ee9601854805951becc53b606a',1,'TextureMetadataReader.cs']]]
 ];

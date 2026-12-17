@@ -18,6 +18,7 @@ var searchData=
   ['astnode_15',['ASTNode',['../class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_a_s_t_node.html',1,'LegendaryExplorerCore::UnrealScript::Language::Tree']]],
   ['astnodedict_16',['ASTNodeDict',['../class_legendary_explorer_core_1_1_unreal_script_1_1_analysis_1_1_symbols_1_1_a_s_t_node_dict.html',1,'LegendaryExplorerCore::UnrealScript::Analysis::Symbols']]],
   ['audioinfo_17',['AudioInfo',['../class_legendary_explorer_core_1_1_audio_1_1_audio_info.html',1,'LegendaryExplorerCore::Audio']]],
-  ['autoloadarmor_18',['AutoloadArmor',['../class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_armor.html',1,'LegendaryExplorerCore::GameFilesystem']]],
-  ['autoloadini_19',['AutoloadIni',['../class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html',1,'LegendaryExplorerCore::GameFilesystem']]]
+  ['audiotools_18',['AudioTools',['../class_legendary_explorer_core_1_1_sound_1_1_audio_tools.html',1,'LegendaryExplorerCore::Sound']]],
+  ['autoloadarmor_19',['AutoloadArmor',['../class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_armor.html',1,'LegendaryExplorerCore::GameFilesystem']]],
+  ['autoloadini_20',['AutoloadIni',['../class_legendary_explorer_core_1_1_game_filesystem_1_1_autoload_ini.html',1,'LegendaryExplorerCore::GameFilesystem']]]
 ];

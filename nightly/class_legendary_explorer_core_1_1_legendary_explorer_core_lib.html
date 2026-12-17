@@ -125,7 +125,7 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a0e1fd13eb12808fdff9ba69503c1db6f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maps a game to its custom resources filename in the GameResources.zip embedded file.  <br /></td></tr>
 <tr class="memitem:a22a6f67fb49988bbc8dd91be3e6fc98a" id="r_a22a6f67fb49988bbc8dd91be3e6fc98a"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a22a6f67fb49988bbc8dd91be3e6fc98a">SetSynchronizationContext</a> (TaskScheduler scheduler)</td></tr>
 <tr class="memdesc:a22a6f67fb49988bbc8dd91be3e6fc98a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allows you to specify the synchronization context, for example, if you want to use <code>Task.ContinueWithOnUIThread()</code> before the library has been initialized.  <br /></td></tr>
-<tr class="memitem:a63690f0fc98dbd174b4ff20a3d690703" id="r_a63690f0fc98dbd174b4ff20a3d690703"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a63690f0fc98dbd174b4ff20a3d690703">InitLib</a> (TaskScheduler uiSyncContext, Action&lt; string &gt; packageSavingFailed=null, ILogger logger=null, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a>[] objectDBsToLoad=null, bool usePropertyDBLazyLoad=false)</td></tr>
+<tr class="memitem:a63690f0fc98dbd174b4ff20a3d690703" id="r_a63690f0fc98dbd174b4ff20a3d690703"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a63690f0fc98dbd174b4ff20a3d690703">InitLib</a> (TaskScheduler uiSyncContext, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt; packageSavingFailed=null, ILogger logger=null, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a>[] objectDBsToLoad=null, bool usePropertyDBLazyLoad=false)</td></tr>
 <tr class="memdesc:a63690f0fc98dbd174b4ff20a3d690703"><td class="mdescLeft">&#160;</td><td class="mdescRight">Initializes the <a class="el" href="namespace_legendary_explorer_core.html">LegendaryExplorerCore</a> library for use. Call this before using anything in this library. It registers things such as package loaders, initializes the object databases, and other startup tasks.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-properties" class="groupheader"><a id="properties" name="properties"></a>
@@ -227,7 +227,7 @@ Properties</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">Action&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>packageSavingFailed</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>packageSavingFailed</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>

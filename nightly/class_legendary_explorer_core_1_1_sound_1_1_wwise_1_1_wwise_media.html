@@ -128,6 +128,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a649815c86701a51f81ce2163f0ca3c4e" id="r_a649815c86701a51f81ce2163f0ca3c4e"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a649815c86701a51f81ce2163f0ca3c4e">IsPreload</a> (ReadOnlySpan&lt; byte &gt; media)</td></tr>
 <tr class="memitem:ae522105fe171d3ede30e954ec1635e2b" id="r_ae522105fe171d3ede30e954ec1635e2b"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#ae522105fe171d3ede30e954ec1635e2b">ForPlayback</a> (byte[] media)</td></tr>
 <tr class="memdesc:ae522105fe171d3ede30e954ec1635e2b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the original media for complete files and a size-corrected copy for a bank's partial clip.  <br /></td></tr>
+<tr class="memitem:a093c75569ab94af7b7aa869f36643b50" id="r_a093c75569ab94af7b7aa869f36643b50"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#a093c75569ab94af7b7aa869f36643b50">CreatePrefetch</a> (byte[] wem, int targetBytes)</td></tr>
+<tr class="memdesc:a093c75569ab94af7b7aa869f36643b50"><td class="mdescLeft">&#160;</td><td class="mdescRight">LE v134 banks store a literal prefix, including the original full RIFF and data lengths. Round the byte target up to a packet boundary. Include the seek table, setup, overlap primer and first playable packet even for a tiny target. Short clips can fit in full.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p><a class="el" href="_texture_metadata_reader_8cs.html#a69a028c0670a559359b601c019602446">Metadata</a> and playback preparation for RIFF/RIFX <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> media, including bank prefetches. </p>
@@ -258,6 +260,37 @@ Static Public Member Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Returns the original media for complete files and a size-corrected copy for a bank's partial clip. </p>
+
+</div>
+</div>
+<a id="a093c75569ab94af7b7aa869f36643b50" name="a093c75569ab94af7b7aa869f36643b50"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a093c75569ab94af7b7aa869f36643b50">&#9670;&#160;</a></span>CreatePrefetch()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">byte[] LegendaryExplorerCore.Sound.Wwise.WwiseMedia.CreatePrefetch </td>
+          <td>(</td>
+          <td class="paramtype">byte[]</td>          <td class="paramname"><span class="paramname"><em>wem</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>targetBytes</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>LE v134 banks store a literal prefix, including the original full RIFF and data lengths. Round the byte target up to a packet boundary. Include the seek table, setup, overlap primer and first playable packet even for a tiny target. Short clips can fit in full. </p>
 
 </div>
 </div>

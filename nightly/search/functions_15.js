@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['validate_0',['Validate',['../struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#ac60d25beea77b6beeef650997b85c039',1,'LegendaryExplorerCore::Unreal::VertexTextureNOriginalIndex']]],
+  ['validate_0',['Validate',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a7deee70cae259631990bb830725a80da',1,'LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.Validate()'],['../struct_legendary_explorer_core_1_1_unreal_1_1_vertex_texture_n_original_index.html#ac60d25beea77b6beeef650997b85c039',1,'LegendaryExplorerCore.Unreal.VertexTextureNOriginalIndex.Validate()']]],
   ['validatestreamingdatasamplebank_1',['ValidateStreamingDataSampleBank',['../class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_helper.html#a451698edcf2c82764973331c63d4ed40',1,'LegendaryExplorerCore::Sound::ISACT::ISACTHelper']]],
   ['values_2',['Values',['../class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_enum_extensions.html#af74f72185be31c1d2d00bf0b92c85a68',1,'LegendaryExplorerCore.Gammtek.Extensions.EnumExtensions.Values()'],['../class_legendary_explorer_core_1_1_misc_1_1_ordered_multi_value_dictionary-2-g.html#a0d1e907017e4a143a675a4b40464c838',1,'LegendaryExplorerCore.Misc.OrderedMultiValueDictionary-2-g.Values()']]],
   ['vanilladlls_3',['VanillaDlls',['../class_legendary_explorer_core_1_1_game_filesystem_1_1_m_e_directories.html#a5ead5dcf83a1489572fd7fbf887b2322',1,'LegendaryExplorerCore::GameFilesystem::MEDirectories']]],

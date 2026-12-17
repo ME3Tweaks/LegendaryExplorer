@@ -1,5 +1,17 @@
 var NAVTREEINDEX121 =
 {
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#a78b68da5750969b61a05519ef379747c":[1,0,1,25,1,25,3],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#a78b68da5750969b61a05519ef379747c":[2,0,0,25,1,25,3],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#a815dc3ce9e9b74ec870df2f4b96cc501":[1,0,1,25,1,25,1],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#a815dc3ce9e9b74ec870df2f4b96cc501":[2,0,0,25,1,25,1],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#ac3ac11833a9f0ad3da945a3ffa385f58":[1,0,1,25,1,25,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#ac3ac11833a9f0ad3da945a3ffa385f58":[2,0,0,25,1,25,0],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#ae28c735003c06bf5b88881183c02aef0":[1,0,1,25,1,25,5],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_box_sphere_bounds.html#ae28c735003c06bf5b88881183c02aef0":[2,0,0,25,1,25,5],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html":[1,0,1,25,1,34],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html":[2,0,0,25,1,34],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html#a7c2f5c13f3b9d59dc7963743f820df8c":[1,0,1,25,1,34,1],
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html#a7c2f5c13f3b9d59dc7963743f820df8c":[2,0,0,25,1,34,1],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html#af91797848f23f576596cb8c79d599e61":[1,0,1,25,1,34,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_cover_index_pair.html#af91797848f23f576596cb8c79d599e61":[2,0,0,25,1,34,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_face_f_x_control_point.html":[1,0,1,25,1,46],
@@ -237,17 +249,5 @@ var NAVTREEINDEX121 =
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_licd14c431fb5dd8172ce3e224beedd136.html#a47ef4892cb9448677465ae6b8b45ddb1":[1,0,1,25,1,0,17,1,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_licd14c431fb5dd8172ce3e224beedd136.html#a47ef4892cb9448677465ae6b8b45ddb1":[2,0,0,25,1,0,17,1,0],
 "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_licd14c431fb5dd8172ce3e224beedd136.html#a7a9c0855d82a15f8d1384f7483ca6612":[1,0,1,25,1,0,17,1,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_licd14c431fb5dd8172ce3e224beedd136.html#a7a9c0855d82a15f8d1384f7483ca6612":[2,0,0,25,1,0,17,1,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html":[1,0,1,25,1,0,40],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html":[2,0,0,25,1,0,40],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#a1949d0cdf6cf587119b6a4c775c5d8a5":[1,0,1,25,1,0,40,2],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#a1949d0cdf6cf587119b6a4c775c5d8a5":[2,0,0,25,1,0,40,2],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#a9abbbc9a31953525f2d9a6a98ba41533":[1,0,1,25,1,0,40,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#a9abbbc9a31953525f2d9a6a98ba41533":[2,0,0,25,1,0,40,1],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#ad1a48e7f457e2e02daca05caa654454c":[1,0,1,25,1,0,40,3],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#ad1a48e7f457e2e02daca05caa654454c":[2,0,0,25,1,0,40,3],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#ade9a6fbc3879201b3e7fce6bc2bc2958":[1,0,1,25,1,0,40,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_gamma_shader_parameters.html#ade9a6fbc3879201b3e7fce6bc2bc2958":[2,0,0,25,1,0,40,0],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_h_b_a_o_shader_parameters.html":[1,0,1,25,1,0,51],
-"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_h_b_a_o_shader_parameters.html":[2,0,0,25,1,0,51]
+"struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_directional_licd14c431fb5dd8172ce3e224beedd136.html#a7a9c0855d82a15f8d1384f7483ca6612":[2,0,0,25,1,0,17,1,1]
 };
