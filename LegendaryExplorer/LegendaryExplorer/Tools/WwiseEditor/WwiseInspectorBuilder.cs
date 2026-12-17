@@ -781,10 +781,9 @@ public static partial class WwiseInspectorBuilder
 
         uint sid = src.MediaInformation.SourceId;
         bool isSourcePlugin = WwiseBankOperations.IsSourcePlugin(src);
-        var sourcePluginHirc = isSourcePlugin && sid != 0
-            ? (WwiseBankOperations.FindItem(host.DraftBank, sid, WwiseHircNamespace.FxCustom)
-               ?? WwiseBankOperations.FindItem(host.DraftBank, sid, WwiseHircNamespace.FxShareSet))
-            : null;
+        var sourceKey = WwiseBankOperations.ResolveSourcePluginKey(src,
+            key => (WwiseBankOperations.FindItem(host.DraftBank, key)?.Item as FxBase)?.Plugin.PluginId);
+        var sourcePluginHirc = sourceKey.HasValue ? WwiseBankOperations.FindItem(host.DraftBank, sourceKey.Value) : null;
         var extSourcePluginRefs = isSourcePlugin && sourcePluginHirc == null && sid != 0
             ? host.CrossBankIndex?.FindOtherBanks(sid, host.BankExport)
             : null;

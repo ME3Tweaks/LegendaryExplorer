@@ -7,7 +7,6 @@ using FontAwesome5;
 using LegendaryExplorerCore.Sound.Wwise;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
-using ME3Tweaks.Wwiser.Model.Plugins;
 using ME3Tweaks.Wwiser.Model.RTPC;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
@@ -108,15 +107,8 @@ public static partial class WwiseInspectorBuilder
         }
         if (!ro)
         {
-            var addSrcBtn = MakeActionButton("+ Add Track Source", EFontAwesomeIcon.Solid_Plus, true, () => CommitMt("Add Track Source", t =>
-            {
-                t.Sources.Add(new BankSourceData
-                {
-                    Plugin = new Plugin { PluginId = WwiseBankFactory.VorbisPluginId },
-                    StreamType = new StreamType { Value = StreamType.StreamTypeInner.Streaming },
-                    MediaInformation = new MediaInformation()
-                });
-            }));
+            var addSrcBtn = MakeActionButton("+ Add Track Source", EFontAwesomeIcon.Solid_Plus, true, () =>
+                CommitMt("Add Track Source", t => t.Sources.Add(WwiseBankFactory.CreateMediaSource(0))));
             addSrcBtn.HorizontalAlignment = HorizontalAlignment.Left;
             addSrcBtn.Margin = new Thickness(0, 4, 0, 2);
             srcPanel.Children.Add(addSrcBtn);

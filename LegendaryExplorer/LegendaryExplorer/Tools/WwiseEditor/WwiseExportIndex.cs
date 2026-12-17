@@ -4,7 +4,6 @@ using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal;
-using LegendaryExplorerCore.Unreal.BinaryConverters;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
 
@@ -14,6 +13,8 @@ public sealed record WwiseExportReference
     public ExportEntry Export { get; }
     public PendingWwiseStream PendingStream { get; }
     public PendingWwiseEvent PendingEvent { get; init; }
+    internal ExportEntry EventExport => PendingEvent?.WrittenExport ?? Export;
+    internal object EventIdentity => (object)EventExport ?? PendingEvent;
     public string Name { get; init; }
     public uint Id { get; init; }
     public bool IsEvent => PendingEvent != null || Export?.ClassName == "WwiseEvent";
@@ -29,7 +30,7 @@ public sealed record WwiseExportReference
     }
     public string Storage { get; }
     public string NodeKey => !IsEvent ? $"STREAM:{Id}"
-        : EventOrdinal == 0 ? $"EVENT:{Id}"
+        : EventOrdinal == 0 && Id != 0 ? $"EVENT:{Id}"
         : Export != null ? $"EXP:{Export.UIndex}" : $"EVENT:{Id}:{EventOrdinal}";
 
     /// <summary>How many events with the same ID come before this one.</summary>
@@ -39,21 +40,8 @@ public sealed record WwiseExportReference
     {
         Export = entry;
         Name = entry.ObjectName.Instanced;
-        Id = unchecked((uint)(entry.GetProperty<IntProperty>("Id")?.Value ?? 0));
-        if (IsEvent)
-        {
-            if (entry.Game.IsGame2())
-            {
-                try
-                {
-                    uint binaryId = entry.GetBinaryData<WwiseEvent>().WwiseEventID;
-                    if (binaryId != 0) Id = binaryId;
-                }
-                catch { /* Fall back to the property or name on malformed LE2 exports. */ }
-            }
-            if (Id == 0) Id = WwiseHelper.GetId(Name);
-        }
-        else
+        Id = IsEvent ? WwisePackageSync.GetEventId(entry) : unchecked((uint)(entry.GetProperty<IntProperty>("Id")?.Value ?? 0));
+        if (!IsEvent)
         {
             string fn = entry.GetProperty<NameProperty>("Filename")?.Value.Instanced;
             Storage = string.IsNullOrEmpty(fn) ? "PCC" : $"{fn}.afc";
@@ -90,6 +78,7 @@ public sealed class WwiseExportIndex
     public HashSet<uint> EventIds { get; } = [];
     public List<WwiseExportReference> StreamRows { get; } = [];
     private readonly List<WwiseExportReference> eventRows = [];
+    public IReadOnlyList<WwiseExportReference> EventRows => eventRows;
     public string BankName { get; private set; }
 
     public static WwiseExportIndex Build(IMEPackage package)
@@ -131,27 +120,22 @@ public sealed class WwiseExportIndex
     {
         // Distinct exports can pair with the same HIRC event. Keep a stable key for the first
         // one as it transitions from pending to applied, and retain the others by package index.
-        ev = ev with { EventOrdinal = Events.TryGetValue(ev.Id, out var others) ? others.Count(e => e.Id == ev.Id) : 0 };
+        ev = ev with { EventOrdinal = ev.Id == 0 ? eventRows.Count : Events.GetValueOrDefault(ev.Id)?.Count ?? 0 };
         eventRows.Add(ev);
-        AddAlias(ev.Id);
-        uint nameId = WwiseHelper.GetId(ev.Name);
-        if (nameId != ev.Id) AddAlias(nameId);
-
-        void AddAlias(uint id)
-        {
-            if (id == 0) return;
-            if (EventIds.Add(id)) Events.Add(id, []);
-            Events[id].Add(ev);
-        }
+        if (ev.Id == 0) return;
+        if (EventIds.Add(ev.Id)) Events.Add(ev.Id, []);
+        Events[ev.Id].Add(ev);
     }
+
+    private static bool SameEvent(WwiseExportReference a, WwiseExportReference b) =>
+        ReferenceEquals(a.EventIdentity, b.EventIdentity);
 
     public WwiseExportReference Resolve(WwiseExportReference previous)
     {
         if (previous == null) return null;
         if (!previous.IsEvent) return Streams.GetValueOrDefault(previous.Id);
-        if (!Events.TryGetValue(previous.Id, out var matches)) return null;
-        return matches.FirstOrDefault(e => e.Export == previous.Export && e.Name == previous.Name)
-            ?? matches.FirstOrDefault(e => e.NodeKey == previous.NodeKey);
+        return eventRows.FirstOrDefault(e => SameEvent(previous, e))
+            ?? eventRows.FirstOrDefault(e => e.Name == previous.Name && e.NodeKey == previous.NodeKey);
     }
 
     private WwiseExportIndex source;
@@ -181,9 +165,15 @@ public sealed class WwiseExportIndex
                 // CreateOrUpdateWwiseEventExport prefers a same-name sibling, then an ID match.
                 int i = events.FindIndex(e => (e.Export == null || e.Export.Parent == bank.Parent)
                     && e.Name.Equals(ev.Name, StringComparison.OrdinalIgnoreCase));
-                if (i < 0) i = events.FindIndex(e => e.Id == ev.Id || WwiseHelper.GetId(e.Name) == ev.Id);
+                if (i < 0) i = events.FindIndex(e => e.Id == ev.Id);
                 if (i < 0) events.Add(new WwiseExportReference(ev));
                 else events[i] = events[i] with { Id = ev.Id, PendingEvent = ev, IsPending = true };
+            }
+
+            foreach (var link in change.EventLinks)
+            {
+                int i = events.FindIndex(e => SameEvent(link.Source, e));
+                if (i >= 0) events[i] = events[i] with { Id = link.TargetId, IsPending = true };
             }
 
             if (change.ReId is not { } rename) continue;
@@ -198,7 +188,7 @@ public sealed class WwiseExportIndex
             {
                 var ev = events[i];
                 var map = rename.Result.HircIdMap;
-                uint oldId = map.ContainsKey(ev.Id) ? ev.Id : WwiseHelper.GetId(ev.Name);
+                uint oldId = ev.Id;
                 if (!map.TryGetValue(oldId, out uint id)) continue;
                 if (ev.PendingEvent == null && WwisePackageSync.GetLinkedBankExport(ev.Export) is { } owner && owner != bank) continue;
                 events[i] = ev with { Id = id, Name = rename.EventNames.GetValueOrDefault(oldId, ev.Name), IsPending = true };

@@ -201,6 +201,17 @@ public static class WwiseBankOperations
     public static bool IsSourcePlugin(BankSourceData src) =>
         src?.Plugin != null && src.Plugin.PluginType == 2;
 
+    /// <summary>Sources store a plugin ID and object ID, without an IsShareSet bit.
+    /// Prefer Custom only when both registries contain the same source plugin.</summary>
+    public static WwiseHircKey? ResolveSourcePluginKey(BankSourceData source, Func<WwiseHircKey, uint?> pluginId)
+    {
+        if (!IsSourcePlugin(source) || source.MediaInformation.SourceId == 0) return null;
+        var custom = new WwiseHircKey(source.MediaInformation.SourceId, WwiseHircNamespace.FxCustom);
+        if (pluginId(custom) == source.Plugin.PluginId) return custom;
+        var shared = custom with { Namespace = WwiseHircNamespace.FxShareSet };
+        return pluginId(shared) == source.Plugin.PluginId ? shared : null;
+    }
+
     /// <summary>
     /// Returns a human-readable name for common Audiokinetic built-in and certified third-party Wwise plugins, or null if unknown.
     /// </summary>
@@ -442,7 +453,7 @@ public static class WwiseBankOperations
 
         var toClone = new List<HircItemContainer>();
         var visited = new HashSet<WwiseHircKey>();
-        var namespaces = IndexHircNamespaces(bank.HIRC.Items);
+        var namespaces = new HircRegistry(bank.HIRC.Items);
 
         void Collect(HircItemContainer container)
         {
@@ -509,20 +520,40 @@ public static class WwiseBankOperations
     }
 
     // Snapshot the original registries in bank order before copying, removing or renumbering objects.
-    internal static ILookup<uint, WwiseHircNamespace> IndexHircNamespaces(IEnumerable<HircItemContainer> items) =>
-        items.ToLookup(i => i.Item.Id, i => GetHircNamespace(i.Type.Value));
+    internal sealed class HircRegistry
+    {
+        private readonly ILookup<uint, WwiseHircNamespace> namespaces;
+        private readonly Dictionary<WwiseHircKey, uint> plugins = [];
 
-    private static WwiseHircNamespace TargetNamespace(Action act, ILookup<uint, WwiseHircNamespace> namespaces)
+        public HircRegistry(List<HircItemContainer> items)
+        {
+            namespaces = items.ToLookup(i => i.Item.Id, i => GetHircNamespace(i.Type.Value));
+            foreach (var entry in items)
+                if (entry.Item is FxBase fx)
+                    plugins.TryAdd(GetHircKey(entry), fx.Plugin.PluginId);
+        }
+
+        public IEnumerable<uint> Ids => namespaces.Select(g => g.Key);
+        public IEnumerable<WwiseHircNamespace> this[uint id] => namespaces[id];
+        public uint? PluginId(WwiseHircKey key) => plugins.TryGetValue(key, out uint id) ? id : null;
+    }
+
+    internal static WwiseHircNamespace ActionTargetNamespace(Action act)
     {
         if (act.Type.Value is ActionTypeValue.PlayEvent or ActionTypeValue.PlayEventUnknown
             or ActionTypeValue.Event1 or ActionTypeValue.Event2 or ActionTypeValue.Event3)
             return WwiseHircNamespace.Event;
         if (act.ActionParams is SetFX { IsAudioDeviceElement: true })
             return WwiseHircNamespace.AudioDevice;
+        return act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode;
+    }
 
+    private static WwiseHircNamespace TargetNamespace(Action act, HircRegistry namespaces)
+    {
         // The inspector can change TargetId independently of IsBus. Like the graph, prefer
         // the indicated registry, then the first matching object in the original bank.
-        var preferred = act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode;
+        var preferred = ActionTargetNamespace(act);
+        if (preferred is not (WwiseHircNamespace.Bus or WwiseHircNamespace.AudioNode)) return preferred;
         var matches = namespaces[act.TargetId];
         return matches.Contains(preferred) ? preferred : matches.FirstOrDefault(preferred);
     }
@@ -531,7 +562,7 @@ public static class WwiseBankOperations
     /// Rewrites local HIRC references in one object. A null result disconnects a link, removing its list entry
     /// where appropriate. Numeric IDs for media, game parameters, switches, etc. are independent of HIRC.
     /// </summary>
-    internal static void RewriteReferences(HircItem item, ILookup<uint, WwiseHircNamespace> namespaces,
+    internal static void RewriteReferences(HircItem item, HircRegistry namespaces,
         Func<WwiseHircKey, uint?> resolve)
     {
         uint? Map(uint id, WwiseHircNamespace ns) =>
@@ -640,7 +671,9 @@ public static class WwiseBankOperations
         {
             if (!IsSourcePlugin(src)) continue;
             uint oldId = src.MediaInformation.SourceId;
-            uint newId = Fx(oldId, preferShared: false) ?? 0;
+            // Retain the ID-only fallback for old banks with an unspecified plugin.
+            var key = ResolveSourcePluginKey(src, namespaces.PluginId);
+            uint newId = (key.HasValue ? resolve(key.Value) : Fx(oldId, preferShared: false)) ?? 0;
             if (item is MusicTrack track && newId != oldId)
                 foreach (var clip in track.Playlist.Where(c => c.SourceId == oldId)) clip.SourceId = newId;
             src.MediaInformation.SourceId = newId;
@@ -768,7 +801,7 @@ public static class WwiseBankOperations
     {
         if (bank?.HIRC == null) return 0;
         var toDelete = new HashSet<WwiseHircKey>(keys);
-        var namespaces = cleanReferences ? IndexHircNamespaces(bank.HIRC.Items) : null;
+        var namespaces = cleanReferences ? new HircRegistry(bank.HIRC.Items) : null;
         int removed = bank.HIRC.Items.RemoveAll(i => toDelete.Contains(GetHircKey(i)));
         if (removed == 0 || !cleanReferences) return removed;
 
@@ -1132,7 +1165,7 @@ public static class WwiseBankOperations
         // Apply HIRC item IDs, internal references, and media source IDs
         if (bank.HIRC?.Items != null)
         {
-            var namespaces = IndexHircNamespaces(bank.HIRC.Items);
+            var namespaces = new HircRegistry(bank.HIRC.Items);
             foreach (var container in bank.HIRC.Items)
             {
                 if (hircIdMap.TryGetValue(container.Item.Id, out uint newHircId))

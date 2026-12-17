@@ -67,23 +67,29 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
-    public void EditorState_RedoOntoADiscardedBranch_StaysDirty()
+    public void EditorState_SuccessfulApplyClearsBothHistoryStacks()
     {
         using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestWwiseDirty.pcc", MEGame.LE3);
         var state = new WwiseBankEditorState();
         state.Load(WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Dirty_Bank"));
 
         Assert.IsTrue(state.PerformEdit("A", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(100))));
-        state.ApplyToPackage();
-        Assert.IsFalse(state.IsDirty);
-
-        // Undo below the applied state, branch off, then come back to the applied depth on the new branch.
-        Assert.IsTrue(state.Undo());
         Assert.IsTrue(state.PerformEdit("B", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(200))));
         Assert.IsTrue(state.Undo());
+        Assert.IsTrue(state.CanUndo);
+        Assert.IsTrue(state.CanRedo);
+        state.ApplyToPackage();
+        Assert.IsFalse(state.IsDirty);
+        Assert.IsFalse(state.CanUndo);
+        Assert.IsFalse(state.CanRedo);
+        Assert.IsEmpty(state.UndoDescriptions);
+        Assert.IsEmpty(state.RedoDescriptions);
+        Assert.IsTrue(state.PerformEdit("C", b => b.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(300))));
+        Assert.IsTrue(state.Undo());
+        Assert.IsFalse(state.IsDirty);
+        Assert.AreEqual(100u, state.Draft.HIRC.Items.Single().Item.Id);
         Assert.IsTrue(state.Redo());
-
-        Assert.IsTrue(state.IsDirty, "The draft holds B while the package holds A.");
+        Assert.IsTrue(state.IsDirty);
     }
 
     [TestMethod]
@@ -98,7 +104,7 @@ public class WwiseBankEditorTests
         // Attaching a mixer under itself is refused, so the bank is unchanged.
         Assert.IsFalse(state.PerformEdit("Attach", b => WwiseBankOperations.SetDirectParent(b, 100, 100)));
         Assert.IsFalse(state.PerformEdit("Nothing", b => { }));
-        Assert.AreEqual(1, state.UndoDescriptions.Count());
+        Assert.IsEmpty(state.UndoDescriptions);
         Assert.IsFalse(state.IsDirty);
     }
 
@@ -125,6 +131,55 @@ public class WwiseBankEditorTests
         Assert.AreEqual(1, kept, "A package change runs once.");
         Assert.AreEqual(0, undone, "An undone edit's package change never runs.");
         Assert.IsFalse(state.HasPendingPackageChanges);
+    }
+
+    [TestMethod]
+    public void EditorState_RetryResolvesAnEventCreatedBeforeALaterChangeFailed()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("RetryPair.pcc", MEGame.LE3);
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "RetryBank");
+        var state = new WwiseBankEditorState();
+        state.Load(bank);
+        var pending = new PendingWwiseEvent(100, "Play_First");
+        state.PerformEdit("Create first", b => b.HIRC.Items.AddRange([
+            WwiseBankFactory.CreateEvent(100), WwiseBankFactory.CreateEvent(101)
+        ]), new PendingPackageChange("Create first") { Events = [pending] });
+        bool fail = true;
+        state.PerformEdit("Later change", _ => { }, new PendingPackageChange("Later change", _ =>
+        {
+            if (fail) throw new IOException("Simulated failure");
+        }));
+        var source = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges).Events[100].Single();
+        state.PerformEdit("Relink", _ => { }, new PendingPackageChange("Relink") { EventLinks = [new(source, 101)] });
+
+        Assert.ThrowsExactly<IOException>(() => state.ApplyToPackage());
+        Assert.IsTrue(state.IsDirty);
+        Assert.HasCount(3, state.UndoDescriptions);
+        var created = WwisePackageSync.FindWwiseEventExports(pkg, 100).Single();
+        Assert.AreSame(created, WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges).Events[101].Single().Export);
+        fail = false;
+        state.ApplyToPackage();
+        Assert.AreSame(created, WwisePackageSync.FindWwiseEventExports(pkg, 101).Single());
+        Assert.IsEmpty(WwisePackageSync.FindWwiseEventExports(pkg, 100));
+        Assert.IsFalse(state.IsDirty);
+        Assert.IsFalse(state.CanUndo);
+    }
+
+    [TestMethod]
+    public void EditorState_PairingDoesNotOverwriteAnEventMovedToAnotherBank()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("ChangedOwner.pcc", MEGame.LE3);
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "FirstBank");
+        var other = WwisePackageSync.CreateNewBankExport(pkg, "OtherBank");
+        var ev = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bank, "Play_First", 100);
+        var state = new WwiseBankEditorState();
+        state.Load(bank);
+        state.PerformEdit("Unlink", _ => { }, new PendingPackageChange("Unlink") { EventLinks = [new(ev, 0)] });
+        WwisePackageSync.WriteWwiseEventExport(ev, other, 200, [], null);
+        Assert.ThrowsExactly<InvalidOperationException>(() => state.ApplyToPackage());
+        Assert.AreSame(other, WwisePackageSync.GetLinkedBankExport(ev));
+        Assert.AreEqual(200u, WwisePackageSync.GetEventId(ev));
+        Assert.IsTrue(state.Undo());
     }
 
     [TestMethod]
@@ -1921,6 +1976,339 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    public void GraphVariablePins_CreateFirstMusicAndBusLinksAndStayAfterCut()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("BusLinks.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "BusBank"));
+                state.PerformEdit("Add nodes", b => b.HIRC.Items.AddRange([
+                    WwiseBankFactory.CreateBus(100, 0), WwiseBankFactory.CreateBus(101, 100, isAux: true),
+                    WwiseBankFactory.CreateAttenuation(102),
+                    new HircItemContainer { Type = new HircSmartType { Value = HircType.AudioDevice }, Item = new EmptyHircItem { Id = 103 } },
+                    WwiseBankFactory.CreateMusicTrack(200), WwiseBankFactory.CreateMusicSegment(201),
+                    WwiseBankFactory.CreateMusicRandomSequence(202), WwiseBankFactory.CreateMusicSwitch(203)
+                ]));
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                WwiseGraphPin Pin(uint id, WwisePinKind kind) => window.GraphNodes.Single(n => n.Id == id).FindPin(kind);
+                void Connect(uint from, WwisePinKind output, uint to, WwisePinKind input)
+                {
+                    var pin = Pin(from, output);
+                    Assert.IsFalse(pin.IsConnected);
+                    window.GraphConnectCommand.Execute((pin, Pin(to, input)));
+                    Assert.IsTrue(pin.IsConnected, output.ToString());
+                }
+                Assert.IsNull(Pin(101, WwisePinKind.DeviceOut));
+                foreach (uint id in new uint[] { 100, 200, 201, 202, 203 })
+                    Connect(id, WwisePinKind.AttenuationOut, 102, WwisePinKind.AttenuationIn);
+                Connect(100, WwisePinKind.AuxBusOut, 101, WwisePinKind.BusRouteIn);
+                Connect(100, WwisePinKind.DuckOut, 101, WwisePinKind.BusRouteIn);
+                Connect(100, WwisePinKind.DeviceOut, 103, WwisePinKind.DeviceIn);
+                window.GraphCuttingStartedCommand.Execute(null);
+                foreach (var edge in window.GraphConnections.Where(c => c.Category == WwiseLinkCategory.Variable))
+                    window.GraphRemoveConnectionCommand.Execute(edge);
+                window.GraphCuttingCompletedCommand.Execute(null);
+                Assert.IsFalse(Pin(100, WwisePinKind.DeviceOut).IsConnected);
+                Assert.IsFalse(Pin(200, WwisePinKind.AttenuationOut).IsConnected);
+                Assert.IsTrue(state.Undo());
+                Assert.AreEqual(8, window.GraphConnections.Count(c => c.Category == WwiseLinkCategory.Variable));
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void GraphMedia_SourceShareSetWinsOverSameIdCustomEffect()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("SourceCollision.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "SourceCollision"));
+                state.PerformEdit("Add nodes", b =>
+                {
+                    var custom = WwiseBankFactory.CreateItem(HircType.FxCustom, 600);
+                    var shared = WwiseBankFactory.CreateItem(HircType.FxShareSet, 600);
+                    ((FxCustom)custom.Item).Plugin.PluginId = 0x006A0003;
+                    ((FxShareSet)shared.Item).Plugin.PluginId = 0x00650002;
+                    b.HIRC.Items.AddRange([custom, shared, WwiseBankFactory.CreateItem(HircType.Sound, 100)]);
+                });
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var sound = window.GraphNodes.Single(n => n.Id == 100);
+                var shared = window.GraphNodes.Single(n => n.HircType == HircType.FxShareSet);
+                window.GraphConnectCommand.Execute((sound.FindPin(WwisePinKind.MediaOut), shared.FindPin(WwisePinKind.MediaIn)));
+                var link = window.GraphConnections.Single(c => c.Kind == WwiseConnectionKind.SourcePlugin);
+                Assert.AreSame(shared, link.To.Owner);
+                Assert.AreEqual(WwisePinKind.MediaIn, link.To.Kind);
+                var index = WwiseBankGraphIndex.Build(state.Draft);
+                Assert.AreEqual(sound.HircKey, index.ShareSetUsersByKey[shared.HircKey].Single());
+                Assert.IsFalse(index.ShareSetUsersByKey.ContainsKey(new WwiseHircKey(600, WwiseHircNamespace.FxCustom)));
+                window.FocusScopeNodeCommand.Execute(sound);
+                Assert.AreEqual(HircType.FxShareSet, window.GraphNodes.Single(n => n.Id == 600).HircType);
+                Assert.AreEqual(shared.HircKey, window.GraphConnections.Single().To.Owner.HircKey);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void GraphMedia_SoundAndTrackCanConnectAndDisconnectStreamsAndPlugins()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("MediaDrag.pcc", MEGame.LE3);
+            var bank = WwisePackageSync.CreateNewBankExport(pkg, "MediaBank");
+            var stream = ExportCreator.CreateExport(pkg, "Stream_501", "WwiseStream");
+            stream.WriteProperty(new IntProperty(501, "Id"));
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(bank);
+                state.PerformEdit("Add sources", b =>
+                {
+                    var fx = WwiseBankFactory.CreateItem(HircType.FxCustom, 600);
+                    var silence = (FxCustom)fx.Item;
+                    silence.Plugin.PluginId = 0x00650002;
+                    silence.PluginParameters.PluginParams = new SilencePluginParams { Duration = 2.5f };
+                    b.HIRC.Items.AddRange([WwiseBankFactory.CreateSound(100, 200, StreamType.StreamTypeInner.PrefetchStreaming, 40),
+                        WwiseBankFactory.CreateMusicTrack(101, 501), fx]);
+                });
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                WwiseGraphNode Node(uint id) => window.GraphNodes.Single(n => n.Id == id);
+                Sound SoundItem() => (Sound)Node(100).HircContainer.Item;
+                MusicTrack Track() => (MusicTrack)Node(101).HircContainer.Item;
+                void Link(uint from, uint to) => window.GraphConnectCommand.Execute((
+                    Node(from).FindPin(WwisePinKind.MediaOut), Node(to).FindPin(WwisePinKind.MediaIn)));
+
+                Link(100, 501);
+                Assert.AreEqual(501u, SoundItem().BankSourceData.MediaInformation.SourceId);
+                Assert.AreEqual(0u, SoundItem().BankSourceData.MediaInformation.InMemoryMediaSize);
+                Assert.AreEqual(StreamType.StreamTypeInner.Streaming, SoundItem().BankSourceData.StreamType.Value);
+                Assert.AreEqual(2, window.GraphConnections.Count(c => c.Kind == WwiseConnectionKind.MediaStream));
+                window.GraphDisconnectConnectorCommand.Execute(Node(501).FindPin(WwisePinKind.MediaIn));
+                Assert.IsEmpty(window.GraphConnections);
+                Assert.AreSame(stream, Node(501).Export);
+                Assert.AreEqual(0u, SoundItem().BankSourceData.MediaInformation.SourceId);
+                Assert.IsEmpty(Track().Sources);
+                Assert.AreEqual(0u, Track().Playlist.Single().SourceId);
+                Assert.IsTrue(state.Undo());
+                Assert.AreEqual(501u, Track().Playlist.Single().SourceId);
+
+                Link(100, 600);
+                Link(101, 600);
+                Link(101, 600);
+                Assert.HasCount(2, Track().Sources);
+                Assert.AreEqual(2, window.GraphConnections.Count(c => c.Kind == WwiseConnectionKind.SourcePlugin));
+                Assert.AreEqual(2.5f, ((SilencePluginParams)SoundItem().BankSourceData.PluginParameters.PluginParams).Duration);
+                Assert.AreNotSame(SoundItem().BankSourceData.PluginParameters.PluginParams, Track().Sources[1].PluginParameters.PluginParams);
+                window.GraphDisconnectConnectorCommand.Execute(Node(600).FindPin(WwisePinKind.MediaIn));
+                Assert.IsFalse(WwiseBankOperations.IsSourcePlugin(SoundItem().BankSourceData));
+                Assert.AreEqual(501u, Track().Sources.Single().MediaInformation.SourceId);
+                Assert.IsTrue(state.Undo());
+                Assert.IsTrue(WwiseBankOperations.IsSourcePlugin(Track().Sources[1]));
+                Link(100, 501);
+                Assert.AreEqual(WwiseBankFactory.VorbisPluginId, SoundItem().BankSourceData.Plugin.PluginId);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public void GraphEvent_RetargetAndUnpairOnlyTheDraggedExport(MEGame game)
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("GraphEvent.pcc", game);
+            var bank = WwisePackageSync.CreateNewBankExport(pkg, "EventBank");
+            uint old = WwiseHelper.GetId("Play_Old");
+            var ev = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bank, "Play_Old", old);
+            var other = ExportCreator.CreateExport(pkg, "Other", "WwiseEvent");
+            WwisePackageSync.WriteWwiseEventExport(other, bank, old, [], null);
+            var stream = ExportCreator.CreateExport(pkg, "Stream_501", "WwiseStream");
+            stream.WriteProperty(new IntProperty(501, "Id"));
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(bank);
+                state.PerformEdit("Add events", b =>
+                {
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_Old", 501, StreamType.StreamTypeInner.Streaming, 0);
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_New", 501, StreamType.StreamTypeInner.Streaming, 0);
+                });
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                uint next = WwiseHelper.GetId("Play_New");
+                WwiseGraphConnection Link(ExportEntry exp) => window.GraphConnections.Single(c => c.From.Owner.Export == exp);
+                void Connect(uint id) => window.GraphConnectCommand.Execute((
+                    window.GraphNodes.Single(n => n.Export == ev).FindPin(WwisePinKind.EventExportOut),
+                    window.GraphNodes.Single(n => n.HircType == HircType.Event && n.Id == id).FindPin(WwisePinKind.EventIn)));
+                var original = Link(ev).From.Owner;
+                Connect(next);
+                Assert.AreSame(original, Link(ev).From.Owner);
+                Assert.AreEqual(next, Link(ev).To.Owner.Id);
+                Assert.AreEqual(old, Link(other).To.Owner.Id);
+                Assert.AreEqual(old, WwisePackageSync.GetEventId(ev));
+                Assert.IsTrue(state.Undo());
+                Assert.AreEqual(old, Link(ev).To.Owner.Id);
+                Assert.IsTrue(state.Redo());
+                Assert.IsTrue(window.TryApplyBank());
+                Assert.AreEqual(next, WwisePackageSync.GetEventId(ev));
+                Assert.AreSame(other, WwisePackageSync.FindWwiseEventExports(pkg, old).Single());
+                Assert.AreSame(bank, WwisePackageSync.GetLinkedBankExport(ev));
+                if (game == MEGame.LE3)
+                    Assert.AreEqual(stream.UIndex, ev.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams.Single());
+
+                window.GraphRemoveConnectionCommand.Execute(Link(ev));
+                Assert.IsFalse(window.GraphConnections.Any(c => c.From.Owner.Export == ev));
+                Assert.AreEqual(next, WwisePackageSync.GetEventId(ev));
+                Assert.IsTrue(window.TryApplyBank());
+                Assert.AreEqual(0u, WwisePackageSync.GetEventId(ev));
+                Assert.IsNull(WwisePackageSync.GetLinkedBankExport(ev));
+                Assert.AreSame(other, WwisePackageSync.FindWwiseEventExports(pkg, old).Single());
+                Assert.IsEmpty(WwisePackageSync.FindWwiseEventExports(pkg, next));
+                Assert.AreEqual("Play_Old", ev.ObjectName.Instanced);
+                ev.WriteProperty(new BoolProperty(true, "IsLocalised"));
+                Assert.IsFalse(state.Undo());
+                Assert.IsFalse(state.Redo());
+                Assert.IsTrue(window.TryApplyBank());
+                Assert.IsTrue(ev.GetProperty<BoolProperty>("IsLocalised").Value);
+                Assert.AreEqual(0u, WwisePackageSync.GetEventId(ev));
+                window.ScopeSelectedBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                window.SelectHircById(old);
+                window.ShowExportInGraph(ev, new System.Windows.Point(300, 200));
+                Connect(old);
+                Assert.AreEqual(old, Link(ev).To.Owner.Id);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void GraphEvent_PendingExportRemainsAvailableForReconnection(bool applyWhileDisconnected)
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("PendingPair.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "PendingBank"));
+                uint first = WwiseHelper.GetId("Play_First");
+                uint second = WwiseHelper.GetId("Play_Second");
+                state.PerformEdit("Add events", b =>
+                {
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_First", 501, StreamType.StreamTypeInner.Streaming, 0);
+                    WwiseBankOperations.CreateSoundEventChain(b, "Play_Second", 502, StreamType.StreamTypeInner.Streaming, 0);
+                }, new PendingPackageChange("Create event") { Events = [new(first, "Play_First")] });
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var node = window.GraphNodes.Single(n => n.IsExportNode);
+                var output = node.FindPin(WwisePinKind.EventExportOut);
+                window.GraphDisconnectConnectorCommand.Execute(output);
+                Assert.IsFalse(output.IsConnected);
+                if (applyWhileDisconnected)
+                {
+                    Assert.IsTrue(window.TryApplyBank());
+                    Assert.AreSame(node, window.GraphNodes.Single(n => n.IsExportNode));
+                    Assert.IsNotNull(node.Export);
+                    Assert.AreEqual(0u, WwisePackageSync.GetEventId(node.Export));
+                    Assert.IsFalse(output.IsConnected);
+                }
+                window.GraphConnectCommand.Execute((window.GraphNodes.Single(n => n.Id == second).FindPin(WwisePinKind.EventIn), output));
+                Assert.IsTrue(output.IsConnected);
+                Assert.AreEqual(applyWhileDisconnected, node.Export != null);
+                Assert.IsTrue(window.TryApplyBank());
+                Assert.AreSame(node.Export, WwisePackageSync.FindWwiseEventExports(pkg, second).Single());
+                Assert.IsEmpty(WwisePackageSync.FindWwiseEventExports(pkg, first));
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void MusicTrack_MediaDragAddsOneUndoableStreamSource()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TrackLink.pcc", MEGame.LE3);
+            var bank = WwisePackageSync.CreateNewBankExport(pkg, "TrackBank");
+            ExportCreator.CreateExport(pkg, "Stream_502", "WwiseStream").WriteProperty(new IntProperty(502, "Id"));
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(bank);
+                state.PerformEdit("Add tracks", b =>
+                {
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateMusicSegment(100));
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateMusicTrack(101, 501));
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateMusicTrack(102, 502));
+                    WwiseBankOperations.SetDirectParent(b, 101, 100);
+                    WwiseBankOperations.SetDirectParent(b, 102, 100);
+                });
+                window.SelectHircById(100);
+                var media = window.GraphNodes.Single(n => n.Id == 101).FindPin(WwisePinKind.MediaOut);
+                var stream = window.GraphNodes.Single(n => n.IsExportNode).FindPin(WwisePinKind.MediaIn);
+                MusicTrack Track() => (MusicTrack)WwiseBankOperations.FindItem(state.Draft, media.Owner.HircKey).Item;
+
+                window.GraphConnectCommand.Execute((media, stream));
+                Assert.AreEqual(2, Track().Sources.Count);
+                Assert.AreEqual(501u, Track().Sources[0].MediaInformation.SourceId);
+                var added = Track().Sources[1];
+                Assert.AreEqual(502u, added.MediaInformation.SourceId);
+                Assert.AreEqual(StreamType.StreamTypeInner.Streaming, added.StreamType.Value);
+                Assert.AreEqual(WwiseBankFactory.VorbisPluginId, added.Plugin.PluginId);
+                Assert.AreEqual(501u, Track().Playlist.Single().SourceId);
+                Assert.IsTrue(window.GraphConnections.Any(c => c.From == media && c.To == stream));
+
+                window.GraphConnectCommand.Execute((stream, media));
+                Assert.AreEqual(2, Track().Sources.Count);
+                Assert.IsTrue(state.Undo());
+                Assert.AreEqual(501u, Track().Sources.Single().MediaInformation.SourceId);
+                Assert.IsTrue(state.Redo());
+                Assert.AreEqual(502u, Track().Sources[1].MediaInformation.SourceId);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     [DataRow(WwiseImportStorageMode.PccStream)]
     [DataRow(WwiseImportStorageMode.AfcStream)]
     public async Task MusicTrack_ImportedStreamIsVisibleAndPlayableBeforeApply(WwiseImportStorageMode storage)
@@ -2820,8 +3208,8 @@ public class WwiseBankEditorTests
         Assert.IsNull(nodes.Single(n => n.Id == 300).FindPin(WwisePinKind.AuxBusOut));
         Assert.IsNotNull(nodes.Single(n => n.Id == 801).FindPin(WwisePinKind.AuxBusOut));
         Assert.AreEqual(801u, conns.Single(c => c.Kind == WwiseConnectionKind.AuxBusRoute).From.Owner.Id);
-        // Zero-valued AttenuationID on busWithZeroAtt (801) must NOT create an empty Atten pin
-        Assert.IsNull(nodes.Single(n => n.Id == 801).FindPin(WwisePinKind.AttenuationOut));
+        // A zero ID leaves the pin available to create the first link.
+        Assert.IsFalse(nodes.Single(n => n.Id == 801).FindPin(WwisePinKind.AttenuationOut).IsConnected);
 
         // 3. Focusing the Bus brings its AuxBus into scope, and ReconcileGraph places the newly revealed AuxBus vertically BELOW it
         var busKey = new WwiseHircKey(801, WwiseHircNamespace.Bus);

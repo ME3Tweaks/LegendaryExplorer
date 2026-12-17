@@ -18,7 +18,7 @@ public sealed class WwiseHircSelection
     private readonly byte[] hierarchy;
     private readonly BankSerializationContext context;
     private readonly uint bankId;
-    private readonly ILookup<uint, WwiseHircNamespace> sourceNamespaces;
+    private readonly WwiseBankOperations.HircRegistry sourceNamespaces;
 
     public int Count { get; }
 
@@ -31,7 +31,7 @@ public sealed class WwiseHircSelection
         if (Count == 0 || Count != selected.Count)
             throw new ArgumentException("Select existing HIRC objects to copy.", nameof(keys));
 
-        sourceNamespaces = WwiseBankOperations.IndexHircNamespaces(items);
+        sourceNamespaces = new WwiseBankOperations.HircRegistry(items);
         context = BankSerializationContext.FromBank(source);
         bankId = source.BKHD.SoundBankId;
         using var stream = new MemoryStream();
@@ -47,7 +47,7 @@ public sealed class WwiseHircSelection
 
         using var stream = new MemoryStream(hierarchy, writable: false);
         var items = new BinarySerializer().Deserialize<HierarchyChunk>(stream, context).Items;
-        var used = sourceNamespaces.Select(group => group.Key).ToHashSet();
+        var used = sourceNamespaces.Ids.ToHashSet();
         used.UnionWith(destination.HIRC?.Items.Select(i => i.Item.Id) ?? []);
         used.UnionWith(destination.EmbeddedFiles.Select(f => f.Id));
         if (reservedIds != null) used.UnionWith(reservedIds);

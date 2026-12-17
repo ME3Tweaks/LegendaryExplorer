@@ -61,32 +61,29 @@ public static class WwisePackageSync
     }
 
     /// <summary>
-    /// Finds all WwiseEvent exports in the package that match a given HIRC event ID (by Id property, binary WwiseEventID, or FNV-1 of name).
+    /// Use the serialized pairing when present. An explicit zero unlinks the export, even if its
+    /// original name still hashes to an event in the bank. Older exports may only have a name.
     /// </summary>
+    public static uint GetEventId(ExportEntry entry)
+    {
+        if (entry.Game.IsGame2())
+        {
+            try
+            {
+                return entry.GetBinaryData<WwiseEvent>().WwiseEventID;
+            }
+            catch { /* Fall back to the property or name for incomplete exports. */ }
+        }
+        return entry.GetProperty<IntProperty>("Id") is { } prop
+            ? unchecked((uint)prop.Value)
+            : WwiseHelper.GetId(entry.ObjectName.Instanced);
+    }
+
     public static List<ExportEntry> FindWwiseEventExports(IMEPackage package, uint eventId)
     {
-        var matches = new List<ExportEntry>();
-        foreach (var exp in package.Exports)
-        {
-            if (exp.ClassName != "WwiseEvent" || exp.IsDefaultObject) continue;
-            uint propId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-            uint nameHash = WwiseHelper.GetId(exp.ObjectName.Instanced);
-            if (propId == eventId || nameHash == eventId)
-            {
-                matches.Add(exp);
-                continue;
-            }
-            if (package.Game.IsGame2())
-            {
-                try
-                {
-                    if (exp.GetBinaryData<WwiseEvent>().WwiseEventID == eventId)
-                        matches.Add(exp);
-                }
-                catch { /* ignore malformed */ }
-            }
-        }
-        return matches;
+        if (eventId == 0) return [];
+        return package.Exports.Where(exp => exp.ClassName == "WwiseEvent" && !exp.IsDefaultObject &&
+            GetEventId(exp) == eventId).ToList();
     }
 
     /// <summary>
@@ -109,40 +106,49 @@ public static class WwisePackageSync
     public static HashSet<uint> CollectReachableStreamIds(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId)
     {
         var streamIds = new HashSet<uint>();
-        if (bank?.HIRC == null) return streamIds;
-
-        var byId = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First().Item);
-        var visited = new HashSet<uint>();
-        var stack = new Stack<uint>();
-        stack.Push(eventId);
-
-        while (stack.Count > 0)
+        foreach (var item in ReachableAudioNodes(bank, eventId))
         {
-            uint cur = stack.Pop();
-            if (!visited.Add(cur) || !byId.TryGetValue(cur, out var item)) continue;
+            foreach (var src in WwiseBankOperations.GetMediaSources(item))
+            {
+                if (!WwiseBankOperations.IsSourcePlugin(src) &&
+                    src.StreamType.Value != StreamType.StreamTypeInner.DataBnk && src.MediaInformation.SourceId != 0)
+                    streamIds.Add(src.MediaInformation.SourceId);
+            }
+        }
+        return streamIds;
+    }
+
+    // Event, Action, Bus and audio objects can all have the same numeric ID.
+    private static IEnumerable<HircItem> ReachableAudioNodes(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId)
+    {
+        if (bank?.HIRC == null) yield break;
+        var items = new Dictionary<WwiseHircKey, HircItem>();
+        foreach (var container in bank.HIRC.Items)
+            items.TryAdd(WwiseBankOperations.GetHircKey(container), container.Item);
+
+        var visited = new HashSet<WwiseHircKey>();
+        var stack = new Stack<WwiseHircKey>();
+        stack.Push(new(eventId, WwiseHircNamespace.Event));
+        while (stack.TryPop(out var key))
+        {
+            if (!visited.Add(key) || !items.TryGetValue(key, out var item)) continue;
 
             switch (item)
             {
                 case Event ev:
-                    foreach (uint aid in ev.ActionIds) stack.Push(aid);
+                    foreach (uint aid in ev.ActionIds) stack.Push(new(aid, WwiseHircNamespace.Action));
                     break;
                 case Action act:
-                    if (act.TargetId != 0) stack.Push(act.TargetId);
+                    if (act.TargetId != 0) stack.Push(new(act.TargetId, WwiseBankOperations.ActionTargetNamespace(act)));
                     break;
                 default:
-                    foreach (var src in WwiseBankOperations.GetMediaSources(item))
-                    {
-                        if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk && src.MediaInformation.SourceId != 0)
-                            streamIds.Add(src.MediaInformation.SourceId);
-                    }
+                    yield return item;
                     var children = WwiseBankOperations.GetChildrenList(item);
                     if (children != null)
-                        foreach (uint cid in children) stack.Push(cid);
+                        foreach (uint cid in children) stack.Push(new(cid, WwiseHircNamespace.AudioNode));
                     break;
             }
         }
-
-        return streamIds;
     }
 
     /// <summary>
@@ -175,7 +181,8 @@ public static class WwisePackageSync
         return eventExport;
     }
 
-    private static void WriteWwiseEventExport(ExportEntry eventExport, ExportEntry bankExport, uint eventId,
+    /// <summary>Update a specific export, even when several exports share a name or event ID.</summary>
+    public static void WriteWwiseEventExport(ExportEntry eventExport, ExportEntry bankExport, uint eventId,
         IEnumerable<ExportEntry> linkedStreams, float? durationSeconds, bool? isLocalised = null)
     {
         var package = eventExport.FileRef;
@@ -190,13 +197,17 @@ public static class WwisePackageSync
         if (package.Game.IsGame3())
         {
             props.AddOrReplaceProp(new StructProperty("WwiseRelationships", false,
-                new ObjectProperty(bankExport, "Bank"))
+                new ObjectProperty(bankExport?.UIndex ?? 0, "Bank"))
             { Name = "Relationships" });
             props.AddOrReplaceProp(new IntProperty(unchecked((int)eventId), "Id"));
 
             if (durationSeconds is > 0)
             {
                 props.AddOrReplaceProp(new FloatProperty(durationSeconds.Value, "DurationSeconds"));
+            }
+            else if (eventId == 0 || durationSeconds == 0)
+            {
+                props.RemoveNamedProperty("DurationSeconds");
             }
         }
         else // LE2
@@ -206,7 +217,7 @@ public static class WwisePackageSync
             var relProps = new PropertyCollection
             {
                 new ArrayProperty<ObjectProperty>(streamList.Select(x => new ObjectProperty(x.UIndex)), "Streams"),
-                new ObjectProperty(bankExport, "Bank")
+                new ObjectProperty(bankExport?.UIndex ?? 0, "Bank")
             };
             platProps.Add(new StructProperty("WwiseRelationships", relProps, "Relationships"));
             platProps.Add(new IntProperty(1, "Platform"));
@@ -433,36 +444,11 @@ public static class WwisePackageSync
 
         // 3. Update paired WwiseEvent exports (Id property + binary WwiseEventID + Relationships/Links + optional rename)
         int eventsUpdated = 0;
-        var oldEventIdsInBank = new HashSet<uint>(reIdResult.HircIdMap.Keys);
         foreach (var exp in package.Exports)
         {
             if (exp.ClassName != "WwiseEvent" || exp.IsDefaultObject) continue;
 
-            uint matchedOldId = 0;
-            uint propId = unchecked((uint)(exp.GetProperty<IntProperty>("Id")?.Value ?? 0));
-            if (propId != 0 && oldEventIdsInBank.Contains(propId))
-            {
-                matchedOldId = propId;
-            }
-            else
-            {
-                uint nameHash = WwiseHelper.GetId(exp.ObjectName.Instanced);
-                if (nameHash != 0 && oldEventIdsInBank.Contains(nameHash))
-                {
-                    matchedOldId = nameHash;
-                }
-                else if (package.Game.IsGame2())
-                {
-                    try
-                    {
-                        uint binId = exp.GetBinaryData<WwiseEvent>().WwiseEventID;
-                        if (binId != 0 && oldEventIdsInBank.Contains(binId))
-                            matchedOldId = binId;
-                    }
-                    catch { /* ignore malformed */ }
-                }
-            }
-
+            uint matchedOldId = GetEventId(exp);
             if (matchedOldId == 0 || !reIdResult.HircIdMap.TryGetValue(matchedOldId, out uint newEventId))
                 continue;
 
@@ -595,53 +581,31 @@ public static class WwisePackageSync
     {
         if (bank?.HIRC == null) return null;
         var embeddedById = bank.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Data);
-        var byId = bank.HIRC.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.First().Item);
-        var visited = new HashSet<uint>();
-        var stack = new Stack<uint>();
-        stack.Push(eventId);
         double maxSec = 0;
 
-        while (stack.Count > 0)
+        foreach (var item in ReachableAudioNodes(bank, eventId))
         {
-            uint cur = stack.Pop();
-            if (!visited.Add(cur) || !byId.TryGetValue(cur, out var item)) continue;
+            if (item is MusicSegment seg && seg.Duration > 0)
+                maxSec = Math.Max(maxSec, seg.Duration / 1000.0);
 
-            if (item is Event ev)
+            foreach (var src in WwiseBankOperations.GetMediaSources(item))
             {
-                foreach (uint aid in ev.ActionIds) stack.Push(aid);
-            }
-            else if (item is Action act && act.TargetId != 0)
-            {
-                stack.Push(act.TargetId);
-            }
-            else
-            {
-                if (item is MusicSegment seg && seg.Duration > 0)
-                    maxSec = Math.Max(maxSec, seg.Duration / 1000.0);
-
-                foreach (var src in WwiseBankOperations.GetMediaSources(item))
+                uint sid = src.MediaInformation.SourceId;
+                if (sid == 0 || WwiseBankOperations.IsSourcePlugin(src)) continue;
+                if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk && embeddedById.TryGetValue(sid, out var wem))
                 {
-                    uint sid = src.MediaInformation.SourceId;
-                    if (sid == 0) continue;
-                    if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk && embeddedById.TryGetValue(sid, out var wem))
+                    var info = WwiseMedia.GetAudioInfo(wem);
+                    if (info != null) maxSec = Math.Max(maxSec, info.GetLength().TotalSeconds);
+                }
+                else if (streamById != null && streamById.TryGetValue(sid, out var streamExp))
+                {
+                    try
                     {
-                        var info = WwiseMedia.GetAudioInfo(wem);
+                        var info = streamExp.GetBinaryData<WwiseStream>().GetAudioInfo();
                         if (info != null) maxSec = Math.Max(maxSec, info.GetLength().TotalSeconds);
                     }
-                    else if (streamById != null && streamById.TryGetValue(sid, out var streamExp))
-                    {
-                        try
-                        {
-                            var info = streamExp.GetBinaryData<WwiseStream>().GetAudioInfo();
-                            if (info != null) maxSec = Math.Max(maxSec, info.GetLength().TotalSeconds);
-                        }
-                        catch { /* ignore missing AFC */ }
-                    }
+                    catch { /* ignore missing AFC */ }
                 }
-
-                var children = WwiseBankOperations.GetChildrenList(item);
-                if (children != null)
-                    foreach (uint cid in children) stack.Push(cid);
             }
         }
 

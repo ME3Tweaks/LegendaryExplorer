@@ -411,7 +411,7 @@ public static class WwiseContentsViewBuilder
                     {
                         string pluginName = WwiseBankOperations.GetKnownPluginName(snd.BankSourceData.Plugin)
                             ?? $"Plugin 0x{snd.BankSourceData.Plugin.PluginId:X8}";
-                        var fxKey = host.GraphIndex.ResolveFxKey(sid, isShareSet: false);
+                        var fxKey = host.GraphIndex.ResolveSourcePluginKey(snd.BankSourceData);
                         if (fxKey.HasValue && host.GraphIndex.ItemsByKey.TryGetValue(fxKey.Value, out var fxC))
                         {
                             rows.Add(MakeHircRow(host, fxC, "Source Plugin", WwisePalette.FxBrush, canDetach: false));
@@ -469,7 +469,7 @@ public static class WwiseContentsViewBuilder
                     uint sid = src.MediaInformation.SourceId;
                     if (WwiseBankOperations.IsSourcePlugin(src))
                     {
-                        var fxKey = host.GraphIndex.ResolveFxKey(sid, isShareSet: false);
+                        var fxKey = host.GraphIndex.ResolveSourcePluginKey(src);
                         if (fxKey.HasValue && host.GraphIndex.ItemsByKey.TryGetValue(fxKey.Value, out var fxC))
                             rows.Add(MakeHircRow(host, fxC, $"Src #{i + 1} Plugin", WwisePalette.FxBrush, canDetach: false));
                         else
@@ -708,7 +708,7 @@ public static class WwiseContentsViewBuilder
                         Attenuation => "Uses Attenuation",
                         State => "Uses State",
                         FxBase when WwiseBankOperations.GetMediaSources(uc.Item).Any(s =>
-                            WwiseBankOperations.IsSourcePlugin(s) && s.MediaInformation.SourceId == id) => "Source Plugin",
+                            host.GraphIndex.ResolveSourcePluginKey(s) == key) => "Source Plugin",
                         FxBase => "Uses FX",
                         _ when container.Type.Value == HircType.AudioDevice => "Uses Device",
                         _ => "Uses This"
@@ -749,12 +749,8 @@ public static class WwiseContentsViewBuilder
 
         if (isEvent)
         {
-            uint nh = WwiseHelper.GetId(export.Name);
-            foreach (uint candidate in new[] { expId, nh }.Distinct().Where(x => x != 0))
-            {
-                if (host.GraphIndex.ItemsByKey.TryGetValue(new WwiseHircKey(candidate, WwiseHircNamespace.Event), out var evC))
-                    rows.Add(MakeHircRow(host, evC, "HIRC Event", WwisePalette.EventBrush, canDetach: false));
-            }
+            if (expId != 0 && host.GraphIndex.ItemsByKey.TryGetValue(new WwiseHircKey(expId, WwiseHircNamespace.Event), out var evC))
+                rows.Add(MakeHircRow(host, evC, "HIRC Event", WwisePalette.EventBrush, canDetach: false));
         }
         else if (expId != 0 && host.GraphIndex.ItemsBySourceKey.TryGetValue(expId, out var users))
         {

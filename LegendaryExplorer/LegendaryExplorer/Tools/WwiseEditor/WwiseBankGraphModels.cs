@@ -216,6 +216,9 @@ public sealed class WwiseBankGraphIndex
         return ItemsById.TryGetValue(id, out var c) ? WwiseBankOperations.GetHircKey(c) : null;
     }
 
+    public WwiseHircKey? ResolveSourcePluginKey(BankSourceData source) =>
+        WwiseBankOperations.ResolveSourcePluginKey(source, key => (ItemsByKey.GetValueOrDefault(key)?.Item as FxBase)?.Plugin.PluginId);
+
     public WwiseHircKey? ResolveFxKey(uint fxId, bool isShareSet)
     {
         if (fxId == 0) return null;
@@ -448,27 +451,18 @@ public sealed class WwiseBankGraphIndex
             {
                 uint sid = src.MediaInformation.SourceId;
                 if (sid == 0) continue;
-                bool isPlugin = WwiseBankOperations.IsSourcePlugin(src);
-                if (!isPlugin)
+                if (WwiseBankOperations.IsSourcePlugin(src))
                 {
-                    // Prefetch media can have both a bank entry and a package stream.
-                    idx.MediaReferenceCounts[sid] = idx.MediaReferenceCounts.GetValueOrDefault(sid) + 1;
-                    if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk)
-                        idx.StreamReferenceCounts[sid] = idx.StreamReferenceCounts.GetValueOrDefault(sid) + 1;
+                    if (idx.ResolveSourcePluginKey(src) is { } targetFxKey)
+                        AddShareSetUser(targetFxKey, ownerKey);
+                    continue;
                 }
-                var fxCustomKey = new WwiseHircKey(sid, WwiseHircNamespace.FxCustom);
-                var fxShareKey = new WwiseHircKey(sid, WwiseHircNamespace.FxShareSet);
-                if (isPlugin ||
-                    idx.ItemsByKey.ContainsKey(fxCustomKey) || idx.ItemsByKey.ContainsKey(fxShareKey))
-                {
-                    var targetFxKey = idx.ItemsByKey.ContainsKey(fxCustomKey) ? fxCustomKey : fxShareKey;
-                    AddShareSetUser(targetFxKey, ownerKey);
-                }
-                else
-                {
-                    AddUnique(idx.ItemsBySourceId, sid, id);
-                    AddUnique(idx.ItemsBySourceKey, sid, ownerKey);
-                }
+                // Prefetch media can have both a bank entry and a package stream.
+                idx.MediaReferenceCounts[sid] = idx.MediaReferenceCounts.GetValueOrDefault(sid) + 1;
+                if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk)
+                    idx.StreamReferenceCounts[sid] = idx.StreamReferenceCounts.GetValueOrDefault(sid) + 1;
+                AddUnique(idx.ItemsBySourceId, sid, id);
+                AddUnique(idx.ItemsBySourceKey, sid, ownerKey);
             }
         }
 
@@ -913,7 +907,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
             case MusicTrack mt:
                 BadgeText = $"{mt.TrackType} ({mt.Sources.Count})";
                 BadgeBrush = WwisePalette.MusicBrush;
-                playableSid = mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0;
+                playableSid = mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId ?? 0;
                 canPlay = playableSid != 0 && playableIds.Contains(playableSid);
                 break;
             case MusicSegment seg:
@@ -1172,13 +1166,22 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
                 break;
         }
 
+        if (item is MusicTrack or MusicSegment or MusicRandomSequence or MusicSwitch or Bus)
+            AddPin(new WwiseGraphPin(this, WwisePinKind.AttenuationOut, false, "Atten", WwisePalette.AttenuationBrush,
+                "Variable · Distance Attenuation ShareSet"));
+        if (item is Bus)
+        {
+            AddPin(new WwiseGraphPin(this, WwisePinKind.AuxBusOut, false, "Aux", WwisePalette.BusBrush,
+                "Variable · Auxiliary Bus sends"));
+            AddPin(new WwiseGraphPin(this, WwisePinKind.DuckOut, false, "Duck", WwisePalette.BusBrush,
+                "Variable · Buses ducked when this Bus plays"));
+        }
         SyncDynamicPins(item);
         NotifyPinLayoutChanged();
     }
 
     /// <summary>
-    /// Synchronizes optional/dynamic variable pins (States, Aux Sends, Auto-Duck, Audio Device, Action SetFX,
-    /// Music Attenuation, and FxBase Source/Effect polarity) without recreating unchanged pins.
+    /// Synchronizes States, master bus Device, Action SetFX and FxBase Source/Effect pins.
     /// Returns true if any pin was added, removed, or replaced (requiring Nodify anchor re-measurement).
     /// </summary>
     private bool SyncDynamicPins(HircItem item)
@@ -1203,18 +1206,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         static bool HasStates(ME3Tweaks.Wwiser.Model.State.StateChunk sc) =>
             sc?.GroupChunks != null && sc.GroupChunks.Any(g => g.StateGroup?.States != null && g.StateGroup.States.Any(s => s.StateInstanceId != 0));
 
-        static bool HasAux(ME3Tweaks.Wwiser.Model.ParameterNode.AuxParams aux) =>
-            aux != null && ((aux.HasAux && aux.AuxId != null && aux.AuxId.Any(id => id != 0)) || aux.ReflectionsAuxBus != 0);
-
-        static bool HasNonZeroProp(List<SmartPropId> ids, List<InitialParamsV62.ParameterValue> vals, PropId targetProp)
-        {
-            if (ids == null || vals == null) return false;
-            int n = Math.Min(ids.Count, vals.Count);
-            for (int i = 0; i < n; i++)
-                if (ids[i].PropValue == targetProp && vals[i].RawUInt != 0) return true;
-            return false;
-        }
-
         switch (item)
         {
             case Action act:
@@ -1225,13 +1216,6 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
             case IHasNode hn:
             {
                 var nbp = hn.NodeBaseParameters;
-                if (item is MusicTrack or MusicSegment or MusicRandomSequence or MusicSwitch)
-                {
-                    bool hasAtt = (nbp.PositioningChunk != null && nbp.PositioningChunk.AttenuationId != 0)
-                        || HasNonZeroProp(nbp.InitialParams62?.ParameterIds, nbp.InitialParams62?.ParameterValues, PropId.AttenuationID);
-                    EnsureOutput(WwisePinKind.AttenuationOut, hasAtt, "Atten", WwisePalette.AttenuationBrush,
-                        "Variable · Distance Attenuation ShareSet");
-                }
                 EnsureOutput(WwisePinKind.StateOut, HasStates(nbp.StateChunk), "States", WwisePalette.StateBrush,
                     "Variable · State property overrides");
                 break;
@@ -1239,16 +1223,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
 
             case Bus bus:
             {
-                bool hasAtt = (bus.PositioningChunk != null && bus.PositioningChunk.AttenuationId != 0)
-                    || HasNonZeroProp(bus.PropBundle?.ParameterIds, bus.PropBundle?.ParameterValues, PropId.AttenuationID);
-                EnsureOutput(WwisePinKind.AttenuationOut, hasAtt, "Atten", WwisePalette.AttenuationBrush,
-                    "Variable · Distance Attenuation ShareSet");
-                EnsureOutput(WwisePinKind.AuxBusOut, HasAux(bus.AuxParams), "Aux", WwisePalette.BusBrush,
-                    "Variable · Auxiliary Bus sends");
-                bool hasDucks = bus.Ducks != null && bus.Ducks.Any(d => d.BusId != 0);
-                EnsureOutput(WwisePinKind.DuckOut, hasDucks, "Duck", WwisePalette.BusBrush,
-                    "Variable · Buses ducked when this Bus plays");
-                EnsureOutput(WwisePinKind.DeviceOut, bus.OverrideBusId == 0 && bus.IdDeviceShareset != 0, "Device", WwisePalette.DeviceBrush,
+                EnsureOutput(WwisePinKind.DeviceOut, bus.OverrideBusId == 0, "Device", WwisePalette.DeviceBrush,
                     "Variable · Audio Device ShareSet");
                 break;
             }
@@ -1902,11 +1877,8 @@ public static class WwiseGraphAndTreeBuilder
             uint expId = focusExport.Id;
             if (focusExport.IsEvent)
             {
-                uint nameHash = WwiseHelper.GetId(focusExport.Name);
-                var k1 = new WwiseHircKey(expId, WwiseHircNamespace.Event);
-                var k2 = new WwiseHircKey(nameHash, WwiseHircNamespace.Event);
-                if (expId != 0 && index.ItemsByKey.ContainsKey(k1)) seeds.Add(k1);
-                if (nameHash != 0 && nameHash != expId && index.ItemsByKey.ContainsKey(k2)) seeds.Add(k2);
+                var eventKey = new WwiseHircKey(expId, WwiseHircNamespace.Event);
+                if (expId != 0 && index.ItemsByKey.ContainsKey(eventKey)) seeds.Add(eventKey);
             }
             else if (expId != 0 && index.ItemsBySourceKey.TryGetValue(expId, out var users))
             {
@@ -2026,8 +1998,7 @@ public static class WwiseGraphAndTreeBuilder
     {
         foreach (var src in WwiseBankOperations.GetMediaSources(item))
         {
-            if (WwiseBankOperations.IsSourcePlugin(src) && src.MediaInformation.SourceId != 0 &&
-                index.ResolveFxKey(src.MediaInformation.SourceId, isShareSet: false) is { } srcFx)
+            if (index.ResolveSourcePluginKey(src) is { } srcFx)
                 yield return srcFx;
         }
 
@@ -2364,10 +2335,10 @@ public static class WwiseGraphAndTreeBuilder
             uint sourceId = src.MediaInformation.SourceId;
             if (WwiseBankOperations.IsSourcePlugin(src))
             {
-                var fxNode = FindFxNode(sourceId, preferShareSet: false);
-                var fxPin = fxNode?.FindPin(WwisePinKind.MediaIn) ?? fxNode?.FindPin(WwisePinKind.EffectFxIn);
-                if (fxPin != null)
-                    AddEdge(owner, WwisePinKind.MediaOut, fxNode, fxPin.Kind,
+                var key = WwiseBankOperations.ResolveSourcePluginKey(src,
+                    k => (hircNodes.GetValueOrDefault(k)?.HircContainer.Item as FxBase)?.Plugin.PluginId);
+                if (key.HasValue)
+                    AddEdge(owner, WwisePinKind.MediaOut, hircNodes[key.Value], WwisePinKind.MediaIn,
                         WwiseConnectionKind.SourcePlugin, WwisePalette.FxBrush,
                         $"Variable · {owner.TypeLabel} → Source Plugin FX", WwisePalette.VariableDashArray);
             }
@@ -2591,7 +2562,8 @@ public static class WwiseGraphAndTreeBuilder
         HashSet<WwiseHircKey> allowedHircKeys = null,
         bool showHierarchyLinks = true,
         bool showVariableLinks = true,
-        ICollection<WwiseGraphNode> nodesWithChangedPins = null)
+        ICollection<WwiseGraphNode> nodesWithChangedPins = null,
+        IEnumerable<WwiseExportReference> additionalExports = null)
     {
         if (bank?.HIRC == null)
         {
@@ -2608,7 +2580,17 @@ public static class WwiseGraphAndTreeBuilder
         var (issueByKey, issueById) = IndexIssues(issues);
 
         var existingByKey = new Dictionary<string, WwiseGraphNode>(liveNodes.Count);
-        foreach (var n in liveNodes) existingByKey.TryAdd(n.NodeKey, n);
+        var existingEvents = new Dictionary<object, WwiseGraphNode>(ReferenceEqualityComparer.Instance);
+        foreach (var n in liveNodes)
+        {
+            if (n.ExportReference is { IsEvent: true } ev)
+            {
+                // Rebinding changes the event ID. Retain the dragged node and its position.
+                existingEvents.TryAdd(ev.EventIdentity, n);
+                continue;
+            }
+            existingByKey.TryAdd(n.NodeKey, n);
+        }
 
         bool hadExistingNodes = liveNodes.Count > 0;
         var keptKeys = new HashSet<string>();
@@ -2666,7 +2648,8 @@ public static class WwiseGraphAndTreeBuilder
         {
             if (exportNodes.TryGetValue(exp.NodeKey, out var cached)) return cached;
             string key = exp.NodeKey;
-            if (existingByKey.TryGetValue(key, out var existing) && existing.IsExportNode)
+            var existing = exp.IsEvent ? existingEvents.GetValueOrDefault(exp.EventIdentity) : existingByKey.GetValueOrDefault(key);
+            if (existing != null && existing.IsExportNode)
             {
                 existing.UpdateFromExport(exp);
                 exportNodes[exp.NodeKey] = existing;
@@ -2688,6 +2671,10 @@ public static class WwiseGraphAndTreeBuilder
             GetOrAddExportNode,
             showPackageExports, showHierarchyLinks, showVariableLinks,
             desiredEdges, desiredEdgeByKey);
+
+        if (showPackageExports && additionalExports != null)
+            foreach (var export in additionalExports)
+                GetOrAddExportNode(export);
 
         // 3. Remove obsolete connections first (before removing obsolete nodes)
         bool topologyChanged = false;

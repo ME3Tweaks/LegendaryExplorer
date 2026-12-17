@@ -209,24 +209,10 @@ public static class WwiseBankFactory
     public static HircItemContainer CreateSound(uint id, uint sourceId, StreamType.StreamTypeInner streamType,
         uint inMemoryMediaSize, uint parentId = 0, uint overrideBusId = 0)
     {
-        var flags = streamType == StreamType.StreamTypeInner.PrefetchStreaming
-            ? MediaInformation.MediaInformationFlags.Prefetch
-            : (MediaInformation.MediaInformationFlags)0;
-
         var sound = new WwiserSound
         {
             Id = id,
-            BankSourceData = new BankSourceData
-            {
-                Plugin = new Plugin { PluginId = VorbisPluginId },
-                StreamType = new StreamType { Value = streamType },
-                MediaInformation = new MediaInformation
-                {
-                    SourceId = sourceId,
-                    InMemoryMediaSize = inMemoryMediaSize,
-                    Flags = flags
-                }
-            },
+            BankSourceData = CreateMediaSource(sourceId, streamType, inMemoryMediaSize),
             NodeBaseParameters = CreateDefaultNodeBaseParameters(parentId, overrideBusId)
         };
         return Wrap(sound);
@@ -308,6 +294,21 @@ public static class WwiseBankFactory
         return Wrap(bus);
     }
 
+    public static BankSourceData CreateMediaSource(uint sourceId,
+        StreamType.StreamTypeInner streamType = StreamType.StreamTypeInner.Streaming,
+        uint inMemoryMediaSize = 0) => new()
+    {
+        Plugin = new Plugin { PluginId = VorbisPluginId },
+        StreamType = new StreamType { Value = streamType },
+        MediaInformation = new MediaInformation
+        {
+            SourceId = sourceId,
+            InMemoryMediaSize = inMemoryMediaSize,
+            Flags = streamType == StreamType.StreamTypeInner.PrefetchStreaming
+                ? MediaInformation.MediaInformationFlags.Prefetch : 0
+        }
+    };
+
     public static HircItemContainer CreateMusicTrack(uint id, uint sourceId = 0,
         StreamType.StreamTypeInner streamType = StreamType.StreamTypeInner.Streaming,
         uint inMemoryMediaSize = 0, double durationMs = 0, uint parentId = 0)
@@ -320,16 +321,7 @@ public static class WwiseBankFactory
         };
         if (sourceId != 0)
         {
-            track.Sources.Add(new BankSourceData
-            {
-                Plugin = new Plugin { PluginId = VorbisPluginId },
-                StreamType = new StreamType { Value = streamType },
-                MediaInformation = new MediaInformation
-                {
-                    SourceId = sourceId,
-                    InMemoryMediaSize = inMemoryMediaSize
-                }
-            });
+            track.Sources.Add(CreateMediaSource(sourceId, streamType, inMemoryMediaSize));
             track.Playlist.Add(new MusicTrackPlaylistItem
             {
                 TrackId = 0,

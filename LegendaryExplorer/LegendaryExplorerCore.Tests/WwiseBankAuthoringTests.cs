@@ -300,6 +300,47 @@ public class WwiseBankAuthoringTests
     }
 
     [TestMethod]
+    public void EventTraversal_DistinguishesSharedIdsAcrossRegistries()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("EventTraversal");
+        // The first entry for ID 10 is a bus. The event, its action and the segment use the same ID.
+        var action = WwiseBankFactory.CreateAction(10, ActionTypeValue.Play, 10);
+        bank.HIRC.Items.AddRange([
+            WwiseBankFactory.CreateBus(10, 0),
+            WwiseBankFactory.CreateEvent(10, 10),
+            action,
+            WwiseBankFactory.CreateMusicSegment(10, 2500),
+            WwiseBankFactory.CreateBus(11, 10),
+            WwiseBankFactory.CreateMusicTrack(11, 500)
+        ]);
+        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 11, 10));
+        Assert.AreEqual(500u, WwisePackageSync.CollectReachableStreamIds(bank, 10).Single());
+        Assert.AreEqual(2.5f, WwisePackageSync.EstimateEventDurationSeconds(bank, 10));
+
+        ((Action)action.Item).IsBus = true;
+        Assert.IsEmpty(WwisePackageSync.CollectReachableStreamIds(bank, 10));
+        Assert.IsNull(WwisePackageSync.EstimateEventDurationSeconds(bank, 10));
+    }
+
+    [TestMethod]
+    public void Paste_SourcePluginResolvesShareSetDespiteSameIdCustomEffect()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("SourceCollision");
+        var custom = WwiseBankFactory.CreateItem(HircType.FxCustom, 10);
+        var shared = WwiseBankFactory.CreateItem(HircType.FxShareSet, 10);
+        var sound = WwiseBankFactory.CreateSound(20, 10, StreamType.StreamTypeInner.DataBnk, 0);
+        ((FxCustom)custom.Item).Plugin.PluginId = 0x006A0003;
+        ((FxShareSet)shared.Item).Plugin.PluginId = 0x00650002;
+        ((WwiserSound)sound.Item).BankSourceData.Plugin.PluginId = 0x00650002;
+        bank.HIRC.Items.AddRange([custom, shared, sound]);
+        var selection = new WwiseHircSelection(bank, [WwiseBankOperations.GetHircKey(shared), WwiseBankOperations.GetHircKey(sound)]);
+        var destination = WwiseBankFactory.CreateEmptyBank("Destination");
+        var pasted = selection.Paste(destination);
+        var copy = (WwiserSound)destination.HIRC.Items.Single(i => i.Item is WwiserSound).Item;
+        Assert.AreEqual(pasted[WwiseBankOperations.GetHircKey(shared)].Id, copy.BankSourceData.MediaInformation.SourceId);
+    }
+
+    [TestMethod]
     public void Paste_RewritesSourcePluginAndExceptionsAndClearsOmittedAuxBus()
     {
         var source = WwiseBankFactory.CreateEmptyBank("PasteEffects");

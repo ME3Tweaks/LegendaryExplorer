@@ -49,6 +49,8 @@ public partial class WwiseObjectPickerDialog : Window
     private bool suppressingSelectionToCustomBox;
 
     public uint SelectedId { get; private set; }
+    internal WwisePickerItem SelectedItem => ObjectListBox.SelectedItem as WwisePickerItem
+        ?? (ObjectListBox.Items.Count == 1 ? ObjectListBox.Items[0] as WwisePickerItem : null);
 
     public WwiseObjectPickerDialog(
         string title,

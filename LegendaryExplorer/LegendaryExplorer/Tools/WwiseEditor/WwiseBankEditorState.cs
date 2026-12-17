@@ -26,6 +26,9 @@ public sealed record PendingWwiseStream(uint Id, string Name, byte[] Wem, string
 public sealed record PendingWwiseEvent(uint Id, string Name, float? DurationSeconds = null,
     bool Localised = false, bool LinkStreams = true, bool EstimateDuration = true)
 {
+    // Keep the exact export for graph reconciliation and retries after a later change fails.
+    internal ExportEntry WrittenExport { get; private set; }
+
     /// <summary>
     /// Writes the export under this event's own ID. <paramref name="draftId"/> is the event's ID in the draft, which
     /// differs when the bank was re-ID'd after this change; <paramref name="streams"/> is keyed by the draft's IDs.
@@ -36,10 +39,12 @@ public sealed record PendingWwiseEvent(uint Id, string Name, float? DurationSeco
         float? duration = EstimateDuration
             ? WwisePackageSync.EstimateEventDurationSeconds(draft, draftId, streams) ?? DurationSeconds
             : DurationSeconds;
-        WwisePackageSync.CreateOrUpdateWwiseEventExport(bank.FileRef, bank, Name, Id,
+        WrittenExport = WwisePackageSync.CreateOrUpdateWwiseEventExport(bank.FileRef, bank, Name, Id,
             ids.Where(streams.ContainsKey).Select(id => streams[id]), duration, Localised ? true : null);
     }
 }
+
+internal sealed record PendingEventLink(WwiseExportReference Source, uint TargetId);
 
 public sealed record PendingBankReId(string BankName, WwiseBankReIdResult Result,
     IReadOnlyDictionary<uint, string> EventNames, IReadOnlyDictionary<uint, string> StreamNames);
@@ -54,6 +59,7 @@ public sealed class PendingPackageChange(string description, Action<ExportEntry>
     internal Action<ExportEntry> Apply { get; } = apply;
     public IReadOnlyList<PendingWwiseStream> Streams { get; init; } = [];
     public IReadOnlyList<PendingWwiseEvent> Events { get; init; } = [];
+    internal IReadOnlyList<PendingEventLink> EventLinks { get; init; } = [];
     public PendingBankReId ReId { get; internal set; }
     public bool IsApplied { get; internal set; }
 }
@@ -98,6 +104,12 @@ public sealed class WwiseBankEditorState
     private readonly Stack<EditStep> undoStack = new();
     private readonly Stack<EditStep> redoStack = new();
 
+    private void ClearHistory()
+    {
+        undoStack.Clear();
+        redoStack.Clear();
+    }
+
     public ExportEntry BankExport { get; private set; }
     public WwiseBank UnrealBank { get; private set; }
     public WwiserBank Draft { get; private set; }
@@ -105,18 +117,13 @@ public sealed class WwiseBankEditorState
     public bool IsReadOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }
 
-    /// <summary>
-    /// Undo depth matching the package's bank, or -1 once the edits leading to that state were discarded.
-    /// </summary>
-    private int savedUndoDepth;
-
     /// <summary>Cached serialized structure bytes of the current Draft so consecutive edits only serialize once.</summary>
     private byte[] currentStructureBytes;
 
     /// <summary>The export's data as loaded or last applied, to spot changes made outside the editor.</summary>
     private byte[] knownExportData;
 
-    public bool IsDirty => IsLoaded && !IsReadOnly && undoStack.Count != savedUndoDepth;
+    public bool IsDirty => IsLoaded && CanUndo;
     public bool CanUndo => !IsReadOnly && undoStack.Count > 0;
     public bool CanRedo => !IsReadOnly && redoStack.Count > 0;
     public IEnumerable<string> UndoDescriptions => undoStack.Select(s => s.Description);
@@ -151,9 +158,7 @@ public sealed class WwiseBankEditorState
         ReadOnlyReason = null;
         currentStructureBytes = null;
         knownExportData = null;
-        undoStack.Clear();
-        redoStack.Clear();
-        savedUndoDepth = 0;
+        ClearHistory();
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Unloaded));
     }
 
@@ -214,9 +219,7 @@ public sealed class WwiseBankEditorState
         ReadOnlyReason = prepared?.ReadOnlyReason;
         currentStructureBytes = null;
         knownExportData = prepared?.ExportData;
-        undoStack.Clear();
-        redoStack.Clear();
-        savedUndoDepth = 0;
+        ClearHistory();
         if (raiseStateChanged)
             StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Loaded));
     }
@@ -266,8 +269,6 @@ public sealed class WwiseBankEditorState
             return false;
         }
 
-        // Starting a new branch below the applied state discards the edits that led to it.
-        if (savedUndoDepth > undoStack.Count) savedUndoDepth = -1;
         currentStructureBytes = afterStructure;
         undoStack.Push(new EditStep(
             description,
@@ -357,7 +358,7 @@ public sealed class WwiseBankEditorState
         }
 
         knownExportData = BankExport.Data;
-        savedUndoDepth = undoStack.Count;
+        ClearHistory();
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Applied));
         return issues;
     }
@@ -385,6 +386,21 @@ public sealed class WwiseBankEditorState
             change.Apply?.Invoke(BankExport);
             foreach (var ev in change.Events)
                 ev.Write(BankExport, Draft, WwiseBankReIdResult.MapHircId(ev.Id, reIds), streamsByDraftId);
+            foreach (var link in change.EventLinks)
+            {
+                // Resolve the exact export. Several exports can trigger the same event.
+                var export = link.Source.EventExport;
+                if (export == null || export.FileRef != package || !package.Exports.Contains(export) ||
+                    export.IsTrash() || export.ClassName != "WwiseEvent" || export.IsDefaultObject)
+                    throw new InvalidOperationException($"WwiseEvent '{link.Source.Name}' is no longer available in this package.");
+                if (WwisePackageSync.GetLinkedBankExport(export) is { } owner && owner != BankExport)
+                    throw new InvalidOperationException($"WwiseEvent '{link.Source.Name}' now belongs to another bank.");
+                uint id = WwiseBankReIdResult.MapHircId(link.TargetId, reIds);
+                var ids = id == 0 ? [] : WwisePackageSync.CollectReachableStreamIds(Draft, id);
+                float? duration = id == 0 ? null : WwisePackageSync.EstimateEventDurationSeconds(Draft, id, streamsByDraftId);
+                WwisePackageSync.WriteWwiseEventExport(export, id == 0 ? null : BankExport, link.TargetId,
+                    ids.Where(streamsByDraftId.ContainsKey).Select(s => streamsByDraftId[s]), duration ?? 0);
+            }
             if (change.ReId is { } rename)
             {
                 reIds.RemoveAt(0);

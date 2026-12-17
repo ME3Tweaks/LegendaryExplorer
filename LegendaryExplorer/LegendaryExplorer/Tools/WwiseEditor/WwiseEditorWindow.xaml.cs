@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -35,6 +35,7 @@ using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.ParameterNode;
+using ME3Tweaks.Wwiser.Model.Plugins;
 using ME3Tweaks.Wwiser.Model.State;
 using Microsoft.Win32;
 using NAudio.Wave;
@@ -601,6 +602,18 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private sealed record NodeClipboard(WwiseHircSelection Selection, Dictionary<WwiseHircKey, Vector> Offsets);
     private static NodeClipboard clipboard;
     private readonly HashSet<WwiseHircKey> addedInScope = [];
+    private readonly List<WwiseExportReference> exportsInScope = [];
+
+    private void KeepExportInScope(WwiseExportReference export)
+    {
+        if (!exportsInScope.Contains(export)) exportsInScope.Add(export);
+    }
+
+    private void ClearScopeAdditions()
+    {
+        addedInScope.Clear();
+        exportsInScope.Clear();
+    }
     private Point? lastPastePosition;
     private int pasteRepeatCount;
 
@@ -1089,7 +1102,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeFocusKey = null;
         graphScopeFocusExport = null;
         scopeBackStack.Clear();
-        addedInScope.Clear();
+        ClearScopeAdditions();
         HierarchyTree.Clear();
         FlatHircItems.Clear();
         EmbeddedMedia.Clear();
@@ -1348,7 +1361,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
         scopeBackStack.Clear();
-        addedInScope.Clear();
+        ClearScopeAdditions();
         lastPastePosition = null;
         graphScopeFocusKey = snap.InitialFocusKey;
         graphScopeFocusExport = null;
@@ -1431,7 +1444,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
-        addedInScope.Clear();
+        ClearScopeAdditions();
         graphScopeFocusKey = hircKey;
         graphScopeFocusExport = null;
         selectedHircKey = hircKey;
@@ -1454,7 +1467,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
         if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
         graphScopeFocusKey = null;
-        addedInScope.Clear();
+        ClearScopeAdditions();
         graphScopeFocusExport = export;
         selectedHircKey = null;
         selectedExportNode = export;
@@ -1488,7 +1501,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             }
         }
 
-        addedInScope.Clear();
+        ClearScopeAdditions();
         graphScopeMode = targetMode;
         savedNodePositions.Clear();
         RebuildGraph(preservePositions: false);
@@ -1546,6 +1559,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 bank.SetDraftName(bank.Export == editorState.BankExport ? exports.BankName : null);
         }
         draftExports = exports;
+        for (int i = exportsInScope.Count - 1; i >= 0; i--)
+        {
+            if (exports.Resolve(exportsInScope[i]) is { } current) exportsInScope[i] = current;
+            else exportsInScope.RemoveAt(i);
+        }
         selectedExportNode = exports.Resolve(selectedExportNode);
         graphScopeFocusExport = exports.Resolve(graphScopeFocusExport);
         // Keep the owner in focus when its stream is reassigned and the previous stream has no users left.
@@ -1601,7 +1619,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             issues, draftExports,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
             allowedHircKeys: allowedKeys,
-            nodesWithChangedPins: pinsChangedNodes);
+            nodesWithChangedPins: pinsChangedNodes, additionalExports: exportsInScope);
         suppressingSelectionSync = false;
         if (pinsChangedNodes.Count > 0)
             ScheduleConnectorAnchorRefresh(pinsChangedNodes);
@@ -1808,7 +1826,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             draftExports,
             allowedHircIds: null, packageIndex.CrossBankIndex, editorState.BankExport,
             allowedHircKeys: allowedKeys,
-            nodesWithChangedPins: pinsChangedNodes);
+            nodesWithChangedPins: pinsChangedNodes, additionalExports: exportsInScope);
         suppressingSelectionSync = false;
         if (pinsChangedNodes.Count > 0)
             ScheduleConnectorAnchorRefresh(pinsChangedNodes);
@@ -2078,13 +2096,28 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         var outPin = a.IsInput ? b : a;
         var inPin = a.IsInput ? a : b;
-        if (outPin.Owner.IsExportNode || inPin.Owner.IsExportNode) return;
-
         uint srcId = outPin.Owner.Id;
         uint dstId = inPin.Owner.Id;
+        if (outPin.Kind == WwisePinKind.EventExportOut && inPin.Kind == WwisePinKind.EventIn)
+        {
+            var ev = outPin.Owner.ExportReference;
+            if (ev == null || dstId == 0 || srcId == dstId || !CanEditEventLink(ev)) return;
+            string description = $"Pair {ev.Name} with Event {dstId}";
+            CommitEdit(description, _ => { }, new PendingPackageChange(description)
+            {
+                EventLinks = [new(ev, dstId)]
+            });
+            return;
+        }
+        if (outPin.Kind == WwisePinKind.MediaOut && inPin.Kind == WwisePinKind.MediaIn)
+        {
+            ConnectMedia(outPin.Owner, inPin.Owner);
+            return;
+        }
+        if (outPin.Owner.IsExportNode || inPin.Owner.IsExportNode) return;
+
         var srcKey = outPin.Owner.HircKey;
         var dstKey = inPin.Owner.HircKey;
-
         // 1. Flow connections
         if (outPin.Kind == WwisePinKind.EventActionsOut && inPin.Kind == WwisePinKind.ActionIn)
         {
@@ -2242,6 +2275,70 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
+    private bool CanEditEventLink(WwiseExportReference ev)
+    {
+        if (ev.Export == null || WwisePackageSync.GetLinkedBankExport(ev.Export) is not { } owner ||
+            owner == editorState.BankExport) return true;
+        StatusText = $"{ev.Name} belongs to another bank ({owner.ObjectName.Instanced}).";
+        return false;
+    }
+
+    private void ConnectMedia(WwiseGraphNode owner, WwiseGraphNode target)
+    {
+        uint id = target.Id;
+        var draft = editorState.Draft;
+        var item = WwiseBankOperations.FindItem(draft, owner.HircKey)?.Item;
+        if (id == 0 || item is not (Sound or MusicTrack)) return;
+        FxBase fx = null;
+        if (!target.IsExportNode)
+        {
+            fx = WwiseBankOperations.FindItem(draft, target.HircKey)?.Item as FxBase;
+            if (fx?.Plugin.PluginType != 2) return;
+            if (fx is FxShareSet &&
+                WwiseBankOperations.FindItem(draft, id, WwiseHircNamespace.FxCustom)?.Item is FxCustom custom &&
+                custom.Plugin.PluginId == fx.Plugin.PluginId)
+            {
+                StatusText = $"Source {id} has the same plugin in FX Custom and FX ShareSet. Give the ShareSet a unique ID first.";
+                return;
+            }
+        }
+
+        if (item is MusicTrack track && track.Sources.Any(s => s.MediaInformation.SourceId == id))
+        {
+            StatusText = $"Source {id} is already on Music Track {owner.Id}.";
+            return;
+        }
+        if (item is Sound sound && MatchesMedia(sound.BankSourceData, id, fx != null) &&
+            (fx == null || sound.BankSourceData.Plugin.PluginId == fx.Plugin.PluginId)) return;
+
+        CommitEdit($"Link {owner.TypeLabel} {owner.Id} to {target.Title}", bank =>
+        {
+            var source = WwiseBankFactory.CreateMediaSource(id);
+            if (fx != null)
+            {
+                source.StreamType.Value = StreamType.StreamTypeInner.DataBnk;
+                source.Plugin.PluginId = fx.Plugin.PluginId;
+                // Source parameters are serialized inline. Keep them independent of the FX object.
+                uint version = bank.BKHD.BankGeneratorVersion;
+                byte[] bytes = fx.PluginParameters.GetRawBytes(version);
+                source.PluginParameters.PluginParams = PluginParamRegistry.Deserialize(fx.Plugin.PluginId, bytes, version)
+                    ?? new EmptyPluginParams { Data = bytes };
+            }
+            if (item is Sound snd)
+            {
+                source.MediaInformation.Flags = snd.BankSourceData.MediaInformation.Flags &
+                    (MediaInformation.MediaInformationFlags.IsLanguageSpecific | MediaInformation.MediaInformationFlags.NonCachable);
+                snd.BankSourceData = source;
+            }
+            else if (item is MusicTrack mt)
+                mt.Sources.Add(source);
+        });
+    }
+
+    private static bool MatchesMedia(BankSourceData source, uint id, bool plugin) =>
+        source.MediaInformation.SourceId == id && WwiseBankOperations.IsSourcePlugin(source) == plugin &&
+        (plugin || source.StreamType.Value != StreamType.StreamTypeInner.DataBnk);
+
     internal static void ApplyEffectFxConnection(WwiserBank bank, WwiseHircKey srcKey, uint dstId, bool isShareSet)
     {
         var srcItem = WwiseBankOperations.FindItem(bank, srcKey)?.Item;
@@ -2320,7 +2417,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     internal static void RemoveConnectionFromBank(WwiserBank b, WwiseGraphConnection conn)
     {
-        if (b == null || conn == null || conn.From.Owner.IsExportNode || conn.To.Owner.IsExportNode) return;
+        if (b == null || conn == null || conn.From.Owner.IsExportNode) return;
 
         uint fromId = conn.From.Owner.Id;
         uint toId = conn.To.Owner.Id;
@@ -2349,6 +2446,24 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         switch (conn.Kind)
         {
+            case WwiseConnectionKind.MediaStream:
+            case WwiseConnectionKind.SourcePlugin:
+            {
+                bool Matches(BankSourceData source) => MatchesMedia(source, toId, conn.Kind == WwiseConnectionKind.SourcePlugin);
+                var item = WwiseBankOperations.FindItem(b, fromKey)?.Item;
+                if (item is Sound snd && Matches(snd.BankSourceData))
+                {
+                    snd.BankSourceData = WwiseBankFactory.CreateMediaSource(0, StreamType.StreamTypeInner.DataBnk);
+                }
+                else if (item is MusicTrack mt && mt.Sources.RemoveAll(Matches) > 0 &&
+                         !mt.Sources.Any(s => s.MediaInformation.SourceId == toId))
+                {
+                    // Keep timing and automation indexes intact for reassignment in the Inspector.
+                    foreach (var clip in mt.Playlist.Where(c => c.SourceId == toId)) clip.SourceId = 0;
+                }
+                break;
+            }
+
             case WwiseConnectionKind.EventToAction:
                 WwiseBankOperations.UnlinkEventFromAction(b, fromId, toId);
                 break;
@@ -2468,22 +2583,34 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         else if (!cuttingBatch.Contains(conn)) cuttingBatch.Add(conn);
     }
 
-    private void RemoveGraphConnections(List<WwiseGraphConnection> connections, string description) =>
-        CommitEdit(connections.Count == 1 ? DescribeRemoval(connections[0]) : description, b =>
+    private void RemoveGraphConnections(List<WwiseGraphConnection> connections, string description)
+    {
+        description = connections.Count == 1 ? DescribeRemoval(connections[0]) : description;
+        var links = connections.Where(c => c.Kind == WwiseConnectionKind.ExportLink)
+            .Select(c => new PendingEventLink(c.From.Owner.ExportReference, 0)).ToList();
+        if (links.Any(link => !CanEditEventLink(link.Source))) return;
+        foreach (var conn in connections)
+        {
+            if (conn.Kind == WwiseConnectionKind.ExportLink) KeepExportInScope(conn.From.Owner.ExportReference);
+            if (conn.Kind == WwiseConnectionKind.MediaStream) KeepExportInScope(conn.To.Owner.ExportReference);
+            if (conn.Kind == WwiseConnectionKind.SourcePlugin && IsScopedGraphMode) addedInScope.Add(conn.To.Owner.HircKey);
+        }
+        CommitEdit(description, b =>
         {
             foreach (var conn in connections)
                 RemoveConnectionFromBank(b, conn);
-        });
+        }, links.Count == 0 ? null : new PendingPackageChange(description) { EventLinks = links });
+    }
 
     /// <summary>Describes breaking a link, or returns null when the link can't be broken in the graph.</summary>
     private static string DescribeRemoval(WwiseGraphConnection conn)
     {
-        if (conn.From.Owner.IsExportNode || conn.To.Owner.IsExportNode) return null;
-
         uint fromId = conn.From.Owner.Id;
         uint toId = conn.To.Owner.Id;
         return conn.Kind switch
         {
+            WwiseConnectionKind.ExportLink => $"Unpair {conn.From.Owner.Title} from Event {toId}",
+            WwiseConnectionKind.MediaStream or WwiseConnectionKind.SourcePlugin => $"Disconnect source {toId} from {fromId}",
             WwiseConnectionKind.EventToAction => $"Unlink Event {fromId} → Action {toId}",
             WwiseConnectionKind.ActionToTarget => $"Clear Action {fromId} Target",
             WwiseConnectionKind.PlaybackChild or WwiseConnectionKind.HierarchyParent => $"Detach {toId} from {fromId}",
@@ -2533,10 +2660,39 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             menu.Items.Add(add);
         }
         menu.Items.Add(new Separator());
+        var showExport = new MenuItem { Header = "Show WwiseStream or WwiseEvent…" };
+        showExport.Click += (_, _) => ShowPackageExport(position);
+        menu.Items.Add(showExport);
         var importItem = new MenuItem { Header = "Import Audio as New Sound Event…" };
         importItem.Click += QuickImportSoundEvent_Click;
         menu.Items.Add(importItem);
         return menu;
+    }
+
+    private void ShowPackageExport(Point position)
+    {
+        var choices = draftExports.Streams.Values.Concat(draftExports.EventRows)
+            .ToDictionary(e => WwisePickerItem.Create(e.Id, e.Name, e.IsEvent ? "WwiseEvent" : "WwiseStream",
+                e.Label, e.Export?.InstancedFullPath ?? e.Storage,
+                e.IsEvent ? EFontAwesomeIcon.Solid_Cube : EFontAwesomeIcon.Solid_FileAudio,
+                e.IsEvent ? WwisePalette.UeEventBrush : WwisePalette.UeStreamBrush));
+        var dialog = new WwiseObjectPickerDialog("Show Package Export", 0, choices.Keys.ToList(),
+            allowClearToZero: false, allowCustomId: false) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedItem is not { } selected) return;
+        ShowExportInGraph(choices[selected], position);
+    }
+
+    internal void ShowExportInGraph(WwiseExportReference export, Point position)
+    {
+        KeepExportInScope(export);
+        var existing = GraphNodes.FirstOrDefault(n => n.NodeKey == export.NodeKey);
+        if (existing == null)
+        {
+            savedNodePositions[export.NodeKey] = position;
+            RebuildGraph();
+        }
+        else GraphCanvas.BringIntoView(existing.Location + new Vector(90, 40));
+        SelectExport(export);
     }
 
     private Dictionary<WwiseGraphNode, Size> MeasureGraphNodes()
@@ -2683,8 +2839,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var item = WwiseBankOperations.FindItem(editorState.Draft, selectedHircKey.Value)?.Item;
         uint sid = item switch
         {
-            Sound s => s.BankSourceData.MediaInformation.SourceId,
-            MusicTrack mt => mt.Sources.FirstOrDefault()?.MediaInformation.SourceId ?? 0,
+            Sound s when !WwiseBankOperations.IsSourcePlugin(s.BankSourceData) => s.BankSourceData.MediaInformation.SourceId,
+            MusicTrack mt => mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId ?? 0,
             _ => 0
         };
         if (sid != 0) PlayMediaSource(sid, nameResolver.FormatId(selectedHircKey.Value.Id));
