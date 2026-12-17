@@ -337,8 +337,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     GoToNumber(newMesh.UIndex);
                 }
             }, CanImportNewMesh);
-            ExportMaterialTexturesCommand = new GenericCommand(() => GltfHelper.ExportMaterialTexturesToFolder(this, SelectedItem?.Entry), CanExportMaterialTextures);
-            ExportMeshMaterialTexturesCommand = new GenericCommand(() => GltfHelper.ExportMeshMaterialTexturesToFolder(this, SelectedItem?.Entry), CanExportMeshMaterialTextures);
+            ExportMaterialTexturesCommand = new GenericCommand(() => TextureImportExportHelper.ExportMaterialTexturesToFolder(this, SelectedItem?.Entry), CanExportMaterialTextures);
+            ExportMeshMaterialTexturesCommand = new GenericCommand(() => TextureImportExportHelper.ExportMeshMaterialTexturesToFolder(SelectedItem?.Entry), CanExportMeshMaterialTextures);
             FindReferencesCommand = new GenericCommand(FindReferencesToObject, EntryIsSelected);
             ReindexCommand = new GenericCommand(ReindexObjectByName, ExportIsSelected);
             SetIndicesInTreeToZeroCommand = new GenericCommand(SetIndicesInTreeToZero, TreeEntryIsSelected);
@@ -3086,9 +3086,9 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private bool CanReplaceSelectedMesh() => TryGetSelectedExport(out var export) && GltfHelper.CanReplaceMesh(export);
 
-        private bool CanExportMaterialTextures() => TryGetSelectedExport(out var export) && GltfHelper.CanExportMaterialTextures(export);
+        private bool CanExportMaterialTextures() => TryGetSelectedExport(out var export) && TextureImportExportHelper.CanExportMaterialTextures(export);
 
-        private bool CanExportMeshMaterialTextures() => TryGetSelectedExport(out var export) && GltfHelper.CanExportMeshMaterialTextures(export);
+        private bool CanExportMeshMaterialTextures() => TryGetSelectedExport(out var export) && TextureImportExportHelper.CanExportMeshMaterialTextures(export);
 
         private bool CanImportNewMesh()
         {
@@ -3783,8 +3783,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
             ExportHelpersApplicable = TryGetSelectedExport(out var exportHelperTarget)
                 && (GltfHelper.CanExportToGltf(exportHelperTarget)
-                    || GltfHelper.CanExportMaterialTextures(exportHelperTarget)
-                    || GltfHelper.CanExportMeshMaterialTextures(exportHelperTarget));
+                    || TextureImportExportHelper.CanExportMaterialTextures(exportHelperTarget)
+                    || TextureImportExportHelper.CanExportMeshMaterialTextures(exportHelperTarget));
             ImportHelpersApplicable = CanReplaceSelectedMesh() || CanImportNewMesh();
 
             if (!TryGetSelectedEntry(out IEntry selectedEntry))

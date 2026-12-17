@@ -84,7 +84,7 @@ namespace LegendaryExplorer.Misc
                 if (entry != null)
                 {
                     var matExport = SharedMethods.ResolveEntryToExport(entry, new PackageCache());
-                    GltfHelper.ExportMaterialTextures(matExport, textureDirectory, imageFormat);
+                    TextureImportExportHelper.ExportMaterialTextures(matExport, textureDirectory, imageFormat);
                 }
             }
         }

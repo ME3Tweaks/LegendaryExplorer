@@ -499,12 +499,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public ICommand UModelExportCommand { get; set; }
         public ICommand ExportToFileCommand { get; set; }
         public ICommand ReplaceFromFileCommand { get; set; }
+        public ICommand ExportTexturesCommand { get; set; }
 
         private void LoadCommands()
         {
             UModelExportCommand = new GenericCommand(EnsureUModelAndExport, CanExportMesh);
             ExportToFileCommand = new GenericCommand(ExportToFile, CanExportMesh);
             ReplaceFromFileCommand = new GenericCommand(ReplaceFromFile, CanReplaceFromFile);
+            ExportTexturesCommand = new GenericCommand(ExportTextures, CanExportTextures);
         }
 
         /// <summary>
@@ -764,6 +766,17 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         }
 
         private bool CanReplaceFromFile() => !ViewerModeOnly && GltfHelper.CanReplaceMesh(CurrentLoadedExport);
+
+        /// <summary>
+        /// Exports every texture used by the loaded mesh through the shared texture export helper
+        /// (one subfolder per material), the same path as the package editor's texture context items.
+        /// </summary>
+        private void ExportTextures()
+        {
+            TextureImportExportHelper.ExportMeshMaterialTexturesToFolder(CurrentLoadedExport);
+        }
+
+        private bool CanExportTextures() => TextureImportExportHelper.CanExportMeshMaterialTextures(CurrentLoadedExport);
 
         /// <summary>
         /// Unified export, shared with the package editor's "Export Mesh" context menu item: first lets the
