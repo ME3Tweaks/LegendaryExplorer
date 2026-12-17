@@ -14,9 +14,6 @@ public partial class WwiseReIdBankDialog : Window
     private readonly IReadOnlyList<(uint Id, string Name)> sampleStreams;
 
     public string NewBankName => NewBankNameBox.Text?.Trim();
-    public bool ReIdHircObjects => ReIdHircCheckBox.IsChecked == true;
-    public bool ReIdEmbeddedMedia => ReIdEmbeddedCheckBox.IsChecked == true;
-    public bool ReIdStreamingSources => ReIdStreamsCheckBox.IsChecked == true;
     public bool RenameExports => RenameExportsCheckBox.IsChecked == true;
     public string FindText => FindTextBox.Text;
     public string ReplaceText => ReplaceTextBox.Text ?? "";
@@ -109,12 +106,6 @@ public partial class WwiseReIdBankDialog : Window
         if (string.IsNullOrWhiteSpace(NewBankName))
         {
             MessageBox.Show(this, "Enter a name for the SoundBank.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        if (!ReIdHircObjects && !ReIdEmbeddedMedia && !ReIdStreamingSources &&
-            NewBankName.Equals(originalBankName, StringComparison.Ordinal))
-        {
-            MessageBox.Show(this, "Change the bank name or select at least one Re-ID option.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         DialogResult = true;

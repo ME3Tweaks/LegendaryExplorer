@@ -1930,6 +1930,7 @@ public class WwiseBankEditorTests
             {
                 string wav = Path.Combine(folder.FullName, "test.wav");
                 using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                Assert.AreEqual(-12f, dialog.VolumeDb);
                 dialog.ShepardRadio.IsChecked = true;
                 var first = dialog.MalePreview;
                 var second = dialog.FemalePreview;
@@ -3627,6 +3628,51 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    public void FullBank_TreeSelectionRevealsOffscreenNodesWithoutMovingVisibleOnes()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TreeNavigation.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "NavigationBank"));
+                state.PerformEdit("Add mixers", b => b.HIRC.Items.AddRange([
+                    WwiseBankFactory.CreateActorMixer(100), WwiseBankFactory.CreateActorMixer(200)]));
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.RadioButton.ClickEvent));
+                var canvas = window.GraphCanvas;
+                canvas.Measure(new System.Windows.Size(800, 600));
+                canvas.Arrange(new System.Windows.Rect(0, 0, 800, 600));
+                canvas.ViewportZoom = 0.5;
+                canvas.ViewportLocation = new System.Windows.Point(300, 400);
+                var visible = window.GraphNodes.Single(n => n.Id == 100);
+                var distant = window.GraphNodes.Single(n => n.Id == 200);
+                visible.Location = new System.Windows.Point(1300, 500);
+                distant.Location = new System.Windows.Point(-4000, 3000);
+
+                void SelectRow(WwiseGraphNode node) => window.HierarchyTreeView.RaiseEvent(
+                    new System.Windows.RoutedPropertyChangedEventArgs<object>(null,
+                        new WwiseTreeItem { HircId = node.Id, HircType = node.HircType },
+                        System.Windows.Controls.TreeView.SelectedItemChangedEvent));
+
+                var before = canvas.ViewportLocation;
+                SelectRow(visible);
+                Assert.AreEqual(before, canvas.ViewportLocation);
+                SelectRow(distant);
+                Assert.AreSame(distant, window.SelectedGraphNodes.Single());
+                Assert.IsTrue(new System.Windows.Rect(canvas.ViewportLocation, canvas.ViewportSize).Contains(distant.Location));
+                Assert.AreEqual(0.5, canvas.ViewportZoom);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public void HircMenus_OfferAllSupportedTypesAndKeepNewEffectsInTheCurrentFlow()
     {
         RunOnSharedStaThread(() =>
@@ -3645,6 +3691,9 @@ public class WwiseBankEditorTests
                 var factory = new HircItemSubtypeFactory();
                 var supported = Enum.GetValues<HircType>().Where(type => factory.TryGetType(type, out _)).ToArray();
                 var edit = window.AddHircMenu.Items.OfType<MenuItem>().ToArray();
+                var toolbar = window.AddHircButton.ContextMenu.Items.OfType<MenuItem>().ToArray();
+                CollectionAssert.AreEqual(edit.Select(item => item.Tag).ToArray(), toolbar.Select(item => item.Tag).ToArray());
+                Assert.AreNotSame(edit[0], toolbar[0]);
                 var graph = contextMenu.Items.OfType<MenuItem>().Where(item => item.Tag is HircType).ToArray();
                 CollectionAssert.AreEquivalent(supported, edit.Select(item => (HircType)item.Tag).ToArray());
                 CollectionAssert.AreEquivalent(supported, graph.Select(item => (HircType)item.Tag).ToArray());
@@ -3652,7 +3701,7 @@ public class WwiseBankEditorTests
                 graph.Single(item => (HircType)item.Tag == HircType.FxCustom)
                     .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.AreEqual(position, window.GraphNodes.Single(n => n.HircType == HircType.FxCustom).Location);
-                edit.Single(item => (HircType)item.Tag == HircType.FxShareSet)
+                toolbar.Single(item => (HircType)item.Tag == HircType.FxShareSet)
                     .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.AreEqual(HircType.FxShareSet, window.SelectedGraphNodes.Single().HircType);
                 Assert.HasCount(3, window.GraphNodes);

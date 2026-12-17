@@ -1,4 +1,4 @@
-﻿<bases:WPFBase x:Class="LegendaryExplorer.Tools.WwiseEditor.WwiseEditorWindow"
+<bases:WPFBase x:Class="LegendaryExplorer.Tools.WwiseEditor.WwiseEditorWindow"
                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -31,6 +31,29 @@
             <converters:NullEnabledConverter x:Key="NullEnabledConverter" />
             <converters:NullVisibilityConverter x:Key="NullVisibilityConverter" />
             <converters:FriendlyTimeConverter x:Key="FriendlyTimeConverter" />
+
+            <CompositeCollection x:Key="AddHircItems" x:Shared="False">
+                <MenuItem Header="Event" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Event}" />
+                <MenuItem Header="Action (Play)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Action}" />
+                <MenuItem Header="Sound" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Sound}" />
+                <Separator />
+                <MenuItem Header="Random / Sequence Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.RandomSequenceContainer}" />
+                <MenuItem Header="Switch Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.SwitchContainer}" />
+                <MenuItem Header="Actor-Mixer" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.ActorMixer}" />
+                <MenuItem Header="Blend / Layer Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.LayerContainer}" />
+                <Separator />
+                <MenuItem Header="Music Track" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicTrack}" />
+                <MenuItem Header="Music Segment" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicSegment}" />
+                <MenuItem Header="Music Playlist Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicRandomSequence}" />
+                <MenuItem Header="Music Switch Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicSwitch}" />
+                <Separator />
+                <MenuItem Header="Audio Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Bus}" />
+                <MenuItem Header="Auxiliary Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.AuxiliaryBus}" />
+                <MenuItem Header="Effect FX (ShareSet)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.FxShareSet}" />
+                <MenuItem Header="Effect FX (Custom)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.FxCustom}" />
+                <MenuItem Header="Attenuation" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Attenuation}" />
+                <MenuItem Header="State" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.State}" />
+            </CompositeCollection>
 
             <!-- Distinct connector pin geometry per linkage category: Flow (chevron), Hierarchy (square), Variable (diamond) -->
             <ControlTemplate x:Key="WwiseFlowPinThumb" TargetType="Control">
@@ -336,16 +359,12 @@
 
                 <MenuItem Header="_Bank" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
                     <MenuItem Header="New WwiseBank in Package…" Click="NewBank_Click" />
-                    <MenuItem Header="Rename / Re-ID Bank for Safe Reuse…" Click="ReIdBank_Click"
+                    <MenuItem Header="Clone Bank…" Click="ReIdBank_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
                     <MenuItem Header="Import Audio as New Sound Event…" Click="QuickImportSoundEvent_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <MenuItem Header="Add Conversation Dialogue Line (M/F)…" Click="AddDialogueLine_Click"
-                              IsEnabled="{Binding CanEditCurrentBank}" />
-                    <MenuItem Header="Import Audio as Embedded WEM…" Click="ImportEmbeddedWem_Click"
-                              IsEnabled="{Binding CanEditCurrentBank}" />
-                    <MenuItem Header="Import Audio as Streaming WwiseStream…" Click="ImportStreamWav_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
                     <MenuItem Header="Sync Paired UE WwiseEvent Exports" Click="SyncAllPackageEvents_Click"
@@ -367,28 +386,7 @@
                     <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGestureText="Ctrl+Z" />
                     <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGestureText="Ctrl+Y" />
                     <Separator />
-                    <MenuItem x:Name="AddHircMenu" Header="Add HIRC Object">
-                        <MenuItem Header="Event" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Event}" />
-                        <MenuItem Header="Action (Play)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Action}" />
-                        <MenuItem Header="Sound" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Sound}" />
-                        <Separator />
-                        <MenuItem Header="Random / Sequence Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.RandomSequenceContainer}" />
-                        <MenuItem Header="Switch Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.SwitchContainer}" />
-                        <MenuItem Header="Actor-Mixer" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.ActorMixer}" />
-                        <MenuItem Header="Blend / Layer Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.LayerContainer}" />
-                        <Separator />
-                        <MenuItem Header="Music Track" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicTrack}" />
-                        <MenuItem Header="Music Segment" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicSegment}" />
-                        <MenuItem Header="Music Playlist Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicRandomSequence}" />
-                        <MenuItem Header="Music Switch Container" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.MusicSwitch}" />
-                        <Separator />
-                        <MenuItem Header="Audio Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Bus}" />
-                        <MenuItem Header="Auxiliary Bus" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.AuxiliaryBus}" />
-                        <MenuItem Header="Effect FX (ShareSet)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.FxShareSet}" />
-                        <MenuItem Header="Effect FX (Custom)" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.FxCustom}" />
-                        <MenuItem Header="Attenuation" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Attenuation}" />
-                        <MenuItem Header="State" Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.State}" />
-                    </MenuItem>
+                    <MenuItem x:Name="AddHircMenu" Header="Add HIRC Object" ItemsSource="{StaticResource AddHircItems}" />
                     <Separator />
                     <MenuItem Header="_Copy Selected Nodes" Command="{Binding CopyNodesCommand}" InputGestureText="Ctrl+C" />
                     <MenuItem Header="_Paste Nodes" Command="{Binding PasteNodesCommand}" InputGestureText="Ctrl+V" />
@@ -526,21 +524,15 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Event}" IsEnabled="{Binding CanEditCurrentBank}"
-                                        Padding="7,4" Margin="0,0,3,0" ToolTip="Add new HIRC Event">
-                                    <TextBlock Text="+ Event" FontSize="12" />
-                                </Button>
-                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Action}" IsEnabled="{Binding CanEditCurrentBank}"
-                                        Padding="7,4" Margin="0,0,3,0" ToolTip="Add new HIRC Action">
-                                    <TextBlock Text="+ Action" FontSize="12" />
-                                </Button>
-                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.Sound}" IsEnabled="{Binding CanEditCurrentBank}"
-                                        Padding="7,4" Margin="0,0,3,0" ToolTip="Add new HIRC Sound">
-                                    <TextBlock Text="+ Sound" FontSize="12" />
-                                </Button>
-                                <Button Click="AddHircMenu_Click" Tag="{x:Static hircEnums:HircType.RandomSequenceContainer}" IsEnabled="{Binding CanEditCurrentBank}"
-                                        Padding="7,4" Margin="0,0,4,0" ToolTip="Add new Random/Sequence Container">
-                                    <TextBlock Text="+ Rand/Seq" FontSize="12" />
+                                <Button x:Name="AddHircButton" Click="AddHircButton_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Padding="7,4" Margin="0,0,4,0">
+                                    <Button.ContextMenu>
+                                        <ContextMenu ItemsSource="{StaticResource AddHircItems}" Placement="Bottom" />
+                                    </Button.ContextMenu>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Add HIRC Object" FontSize="12" />
+                                        <fa:ImageAwesome Icon="Solid_CaretDown" Width="9" Margin="6,0,0,0" Foreground="{StaticResource EditorText}" />
+                                    </StackPanel>
                                 </Button>
 
                                 <Border Width="1" Background="{StaticResource EditorBorder}" Margin="4,2,6,2" />
@@ -646,7 +638,7 @@
                                         </TreeView.ItemContainerStyle>
                                         <TreeView.ItemTemplate>
                                             <HierarchicalDataTemplate DataType="{x:Type local:WwiseTreeItem}" ItemsSource="{Binding Children}">
-                                                <StackPanel Orientation="Horizontal" Margin="1,2">
+                                                <StackPanel Orientation="Horizontal" Margin="1,2" PreviewMouseLeftButtonDown="TreeHeader_PreviewMouseLeftButtonDown">
                                                     <fa:ImageAwesome Icon="{Binding Icon}" Width="12" Height="12"
                                                                      Foreground="{Binding AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
                                                     <TextBlock Text="{Binding Header}" FontSize="12" VerticalAlignment="Center" />

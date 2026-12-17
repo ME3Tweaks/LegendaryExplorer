@@ -2095,7 +2095,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         {
             bool hi = highlightedConns.Contains(c);
             c.IsHighlighted = hi;
-            c.Opacity = hi ? 1.0 : 0.22;
+            c.Opacity = hi ? 1.0 : 0.55;
         }
     }
 
@@ -2790,6 +2790,12 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             StatusText = $"Redid {count} edit{(count == 1 ? "" : "s")}.";
     }
 
+    private void AddHircButton_Click(object sender, RoutedEventArgs e)
+    {
+        AddHircButton.ContextMenu.PlacementTarget = AddHircButton;
+        AddHircButton.ContextMenu.IsOpen = true;
+    }
+
     private void AddHircMenu_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: HircType type })
@@ -3091,8 +3097,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 if (!string.IsNullOrWhiteSpace(renamed) && !renamed.Equals(oldName, StringComparison.Ordinal))
                 {
                     renamedEventNames[oldId] = renamed;
-                    if (dlg.ReIdHircObjects)
-                        eventIdOverrides[oldId] = WwiseHelper.GetId(renamed);
+                    eventIdOverrides[oldId] = WwiseHelper.GetId(renamed);
                 }
             }
             foreach (var (oldId, oldName) in matchedStreams)
@@ -3112,9 +3117,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var options = new WwiseBankReIdOptions
         {
             NewBankName = newBankName,
-            ReIdHircObjects = dlg.ReIdHircObjects,
-            ReIdEmbeddedMedia = dlg.ReIdEmbeddedMedia,
-            ReIdStreamingSources = dlg.ReIdStreamingSources,
             LocalStreamIds = draftExports.StreamIds,
             EventIdOverrides = eventIdOverrides,
             ExistingExternalIds = externalIds
@@ -3127,7 +3129,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         bool committed;
         try
         {
-            committed = CommitEdit($"Rename / Re-ID Bank → '{newBankName}'", b =>
+            committed = CommitEdit($"Clone Bank → '{newBankName}'", b =>
             {
                 reIdResult = WwiseBankOperations.ReIdBank(b, options);
                 packageChange.ReId = new PendingBankReId(newBankName, reIdResult, renamedEventNames, renamedStreamNames);
@@ -3148,7 +3150,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         savedNodePositions.Clear();
         RefreshAllViews(preserveGraphPositions: false);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(FrameGraph));
-        StatusText = $"Re-ID'd '{newBankName}' ({reIdResult.HircIdMap.Count} HIRC, {reIdResult.EmbeddedMediaIdMap.Count} WEM, {reIdResult.StreamSourceIdMap.Count} stream IDs). Click Apply to Package to update paired exports.";
+        StatusText = $"Cloned bank as '{newBankName}' ({reIdResult.HircIdMap.Count} HIRC, {reIdResult.EmbeddedMediaIdMap.Count} WEM, {reIdResult.StreamSourceIdMap.Count} stream IDs). Click Apply to Package to update paired exports.";
     }
 
     private async void AddDialogueLine_Click(object sender, RoutedEventArgs e)
@@ -3358,14 +3360,36 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void HierarchyTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
-        if (suppressingSelectionSync) return;
-        if (e.NewValue is WwiseTreeItem item)
-        {
-            if (item.HircKey.HasValue)
-                SelectHirc(item.HircKey.Value, syncTree: false);
-            else if (item.HircId.HasValue)
-                SelectHircById(item.HircId.Value);
-        }
+        if (!suppressingSelectionSync && e.NewValue is WwiseTreeItem item)
+            SelectTreeItem(item);
+    }
+
+    private void TreeHeader_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Clicking the same row after panning away doesn't raise SelectedItemChanged.
+        if (graphScopeMode == WwiseGraphScopeMode.FullBank &&
+            sender is FrameworkElement { DataContext: WwiseTreeItem { IsSelected: true } item })
+            SelectTreeItem(item);
+    }
+
+    private void SelectTreeItem(WwiseTreeItem item)
+    {
+        if (item.HircKey.HasValue)
+            SelectHirc(item.HircKey.Value, syncTree: false);
+        else if (item.HircId.HasValue)
+            SelectHircById(item.HircId.Value);
+        else
+            return;
+
+        if (graphScopeMode != WwiseGraphScopeMode.FullBank || SelectedGraphNodes.FirstOrDefault() is not { } node)
+            return;
+
+        var size = GraphCanvas.ItemContainerGenerator.ContainerFromItem(node) is ItemContainer { ActualWidth: > 0, ActualHeight: > 0 } container
+            ? container.RenderSize
+            : WwiseGraphLayout.EstimateNodeSize(node);
+        var viewport = new Rect(GraphCanvas.ViewportLocation, GraphCanvas.ViewportSize);
+        if (!viewport.Contains(new Rect(node.Location, size)))
+            GraphCanvas.BringIntoView(node.Location + new Vector(size.Width / 2, size.Height / 2), animated: false);
     }
 
     private void TreeItem_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
@@ -3452,18 +3476,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var dlg = new WwiseQuickImportDialog(DraftBankName, GetBusOptions(),
             createEventMode: false, initialStorage: WwiseImportStorageMode.Embedded,
             dialogTitle: "Import Audio as Embedded WEM", standalone: true)
-        { Owner = this };
-
-        if (dlg.ShowDialog() != true) return;
-        await ExecuteAudioImportAsync(dlg, assignToHircId: null, musicTrackSourceIndex: -1, createEventOverride: false);
-    }
-
-    private async void ImportStreamWav_Click(object sender, RoutedEventArgs e)
-    {
-        if (!CanEditCurrentBank) return;
-        var dlg = new WwiseQuickImportDialog(DraftBankName, GetBusOptions(),
-            createEventMode: false, initialStorage: WwiseImportStorageMode.AfcStream,
-            dialogTitle: "Import Audio as Streaming WwiseStream", standalone: true)
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
