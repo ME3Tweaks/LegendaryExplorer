@@ -24,7 +24,7 @@
         xmlns:materialGraph="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
         mc:Ignorable="d"
         xmlns:global="clr-namespace:LegendaryExplorer"
-        Icon="pack://application:,,,/Tools/Icons/16x16/PackageEditor_Icon_16.ico"
+        Icon="pack://application:,,,/Tools/Icons/16x16/PackageDumperEditor_Icon_16.ico"
         Title="Package Editor" Height="720" Width="1100"
         DragOver="Window_DragOver"
         Drop="Window_Drop"

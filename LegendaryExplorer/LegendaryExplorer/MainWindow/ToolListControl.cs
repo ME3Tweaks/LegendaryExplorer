@@ -3,21 +3,20 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Shapes;
 
 namespace LegendaryExplorer.MainWindow
 {
     public abstract class ToolListControl : UserControl
     {
-        protected List<Tool> tools;
+        protected List<Tool> tools = [];
 
-        public virtual void setToolList(IEnumerable<Tool> enumerable)
+        protected void SetToolList(IEnumerable<Tool> enumerable)
         {
             tools = enumerable.ToList();
             tools.Sort((x, y) => x.name.CompareTo(y.name));
         }
 
-        protected virtual void Button_Click(object sender, RoutedEventArgs e)
+        protected void Button_Click(object sender, RoutedEventArgs e)
         {
             if ((sender as Button)?.DataContext is Tool t)
             {
@@ -28,43 +27,6 @@ namespace LegendaryExplorer.MainWindow
                 else
                 {
                     t.open();
-                }
-            }
-        }
-
-        
-        protected void Button_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
-        {
-        }
-
-        protected virtual void Button_MouseEnter(object sender, MouseEventArgs e)
-        {
-            if (sender is Button b)
-            {
-                if (b.FindName("highlightUnderline") is Rectangle r)
-                {
-                    r.Visibility = Visibility.Visible;
-                }
-
-                if (b.FindName("toolIcon") is Image img)
-                {
-                    img.Opacity = 1;
-                }
-            }
-        }
-
-        protected virtual void Button_MouseLeave(object sender, MouseEventArgs e)
-        {
-            if (sender is Button b)
-            {
-                if (b.FindName("highlightUnderline") is Rectangle r)
-                {
-                    r.Visibility = Visibility.Hidden;
-                }
-
-                if (b.FindName("toolIcon") is Image img)
-                {
-                    img.Opacity = 0.85;
                 }
             }
         }

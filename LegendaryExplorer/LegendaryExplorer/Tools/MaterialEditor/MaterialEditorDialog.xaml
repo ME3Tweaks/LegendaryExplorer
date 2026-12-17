@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
         xmlns:local="clr-namespace:LegendaryExplorer.Tools.MaterialEditor"
-        Icon="pack://application:,,,/Tools/Icons/16x16/MaterialEditor_Icon_16.ico"
+        Icon="pack://application:,,,/Tools/Icons/16x16/MeshMaterial_Icon_16.ico"
         Width="1500" Height="860" MinWidth="1100" MinHeight="560"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"

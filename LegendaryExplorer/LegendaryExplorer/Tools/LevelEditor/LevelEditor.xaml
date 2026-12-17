@@ -14,7 +14,7 @@
         xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
         xmlns:sharedToolControls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
         xmlns:fa="http://schemas.fontawesome.com/icons/"
-        Icon="pack://application:,,,/LegendaryExplorer;component/Tools/Icons/16x16/LiveLevelEditor_Icon_16.ico"
+        Icon="pack://application:,,,/LegendaryExplorer;component/Tools/Icons/16x16/LevelEditor_Icon_16.ico"
         DragOver="Window_DragOver" Drop="Window_Drop" AllowDrop="True"
         Loaded="LevelEditor_Loaded" Closing="LevelEditor_Closing" mc:Ignorable="d"
         DataContext="{Binding RelativeSource={RelativeSource Self}}"

@@ -19,7 +19,7 @@
         Height="1000"
         MinWidth="580"
         MinHeight="500"
-        Icon="pack://application:,,,/Tools/Icons/16x16/LiveLevelEditor_Icon_16.ico"
+        Icon="pack://application:,,,/Tools/Icons/16x16/LevelEditor_Icon_16.ico"
         d:DataContext="{Binding RelativeSource={RelativeSource Self}}"
         Title="Live Level Editor" SizeToContent="Manual" Closing="LiveLevelEditor_OnClosing">
     <Window.Resources>

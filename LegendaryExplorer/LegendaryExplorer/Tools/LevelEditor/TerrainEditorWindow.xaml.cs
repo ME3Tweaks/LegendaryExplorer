@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using LegendaryExplorer.SharedUI.Bases;
+using LegendaryExplorer.SharedUI.Interfaces;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
@@ -11,7 +12,7 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 /// The Terrain editor: the selected terrain's Manage, Sculpt and Paint tabs. Its data is the Level Editor, which does the work: it owns the selection, the
 /// asset picker and the undo history (<see cref="LevelEditor.OpenTerrainEditorCommand"/>)
 /// </summary>
-public partial class TerrainEditorWindow : TrackingNotifyPropertyChangedWindowBase
+public partial class TerrainEditorWindow : TrackingNotifyPropertyChangedWindowBase, ICloseWithOwner
 {
     private readonly LevelEditor editor;
     //whether it closes, not hides: the editor is closing
