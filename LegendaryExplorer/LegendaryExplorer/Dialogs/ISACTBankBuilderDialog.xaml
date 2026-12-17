@@ -27,11 +27,11 @@
                 </TextBlock>
             </StackPanel>
 
-            <Label Grid.Row="1" Content="WAV source folder:" ToolTip="Folder containing the source WAVs."/>
+            <Label Grid.Row="1" Content="Audio source folder:" ToolTip="Folder containing the source audio files."/>
             <TextBox x:Name="WavFolderBox" Grid.Row="1" Grid.Column="1" Margin="3"
-                     ToolTip="WAV naming depends on the selected content type."/>
+                     ToolTip="Audio file naming depends on the selected content type."/>
             <Button Grid.Row="1" Grid.Column="2" Margin="3" Content="Browse" Click="BrowseWavFolder_Click"
-                    ToolTip="Select the folder containing the source WAVs."/>
+                    ToolTip="Select the folder containing the source audio files."/>
 
             <StackPanel Grid.Row="2" Grid.ColumnSpan="3">
                 <Grid x:Name="ExistingBankPanel">
@@ -42,7 +42,7 @@
                 </Grid>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="165"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
-                    <Label Content="Content type:" ToolTip="Controls how WAV filenames become Sound Events."/>
+                    <Label Content="Content type:" ToolTip="Controls how audio filenames become Sound Events."/>
                     <ComboBox x:Name="AuthoringModeComboBox" Grid.Column="1" Grid.ColumnSpan="2" Margin="3"
                               DisplayMemberPath="DisplayName" SelectionChanged="AuthoringModeComboBox_SelectionChanged"
                               ToolTip="Conversation pairs VO line IDs; codex uses exact names; soundsets translate vanilla cue codes; music uses named events."/>
@@ -56,7 +56,7 @@
                 </Grid>
                 <CheckBox x:Name="LoopingMusicQueueCheckBox" Margin="168,3,3,3" Visibility="Collapsed"
                           Content="Create a looping Sound Queue named after the bank"
-                          ToolTip="Optional. Without this, music WAVs create ordinary Sound Events only."/>
+                          ToolTip="Optional. Without this, music files create ordinary Sound Events only."/>
             </StackPanel>
 
             <Label Grid.Row="3" Content="Bank name:" ToolTip="Name used for the generated ICB and ISB."/>
@@ -83,7 +83,7 @@
 
             <CheckBox x:Name="NormalizeCheckBox" Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Margin="3,8" IsChecked="True"
                       Content="Convert incompatible WAVs to signed 16-bit PCM automatically"
-                      ToolTip="Converts unsupported WAV formats while preserving sample rate and channel count."/>
+                      ToolTip="Applies to WAV files. Other supported audio files are always decoded to PCM16."/>
 
             <Separator Grid.Row="8" Grid.ColumnSpan="3" Margin="0,8"/>
             <CheckBox x:Name="CopyIsbCheckBox" Grid.Row="9" Grid.ColumnSpan="3" Margin="3"

@@ -7,6 +7,7 @@ using System.Threading;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using ME3Tweaks.Wwiser.Model.Hierarchy;
 
 namespace LegendaryExplorerCore.Sound.Wwise;
 
@@ -112,6 +113,12 @@ public static class WwiseAudio
     {
         if (export.ClassName != "WwiseStream" || export.IsDefaultObject)
             throw new ArgumentException("Expected a WwiseStream export.", nameof(export));
+        WwisePackageSync.GuardStandaloneStreamEdit(export);
+        ReplaceUnpairedStream(export, encoded, destinationAfc, updateReferencedEvents);
+    }
+
+    private static void ReplaceUnpairedStream(ExportEntry export, byte[] encoded, string destinationAfc, bool updateReferencedEvents)
+    {
         byte[] media = WwiseMedia.PrepareReplacement(export.Game, encoded, out var info);
         var stream = export.GetBinaryData<WwiseStream>();
         float duration = (float)info.GetLength().TotalMilliseconds;
@@ -164,7 +171,7 @@ public static class WwiseAudio
         }
     }
 
-    private static void CopySharedAfc(string source, string destination, int appendSize)
+    internal static void CopySharedAfc(string source, string destination, int appendSize)
     {
         using var input = File.OpenRead(source);
         if (input.Length + appendSize > int.MaxValue)
@@ -184,17 +191,27 @@ public static class WwiseAudio
         }
     }
 
-    /// <summary>Matches instanced stream names to WEMs and keeps external writes beside the package.</summary>
-    public static void ReplaceStreamsFromFolder(IMEPackage package, string folder)
+    /// <summary>
+    /// Matches instanced stream names to WEMs and keeps external writes beside the package. Returns the names of
+    /// matching streams that were skipped because a bank holds a prefetch of them.
+    /// </summary>
+    public static List<string> ReplaceStreamsFromFolder(IMEPackage package, string folder)
     {
         if (!SupportsReplacement(package.Game))
             throw new NotSupportedException($"Wwise replacement is not supported for {package.Game}.");
         var files = Directory.EnumerateFiles(folder, "*.wem")
             .ToDictionary(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
+        var prefetched = WwisePackageSync.PrefetchedStreamIds(package);
+        var skipped = new List<string>();
         foreach (var export in package.Exports)
         {
             if (export.ClassName != "WwiseStream" || export.IsDefaultObject ||
                 !files.TryGetValue(export.ObjectName.Instanced, out string file)) continue;
+            if (prefetched.Contains(unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0))))
+            {
+                skipped.Add(export.ObjectName.Instanced);
+                continue;
+            }
 
             string name = export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
             string destination = null;
@@ -204,8 +221,9 @@ public static class WwiseAudio
                     throw new InvalidDataException($"Invalid AFC name for {export.InstancedFullPath}.");
                 destination = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package.FilePath)), name + ".afc");
             }
-            ReplaceStream(export, File.ReadAllBytes(file), destination);
+            ReplaceUnpairedStream(export, File.ReadAllBytes(file), destination, updateReferencedEvents: false);
         }
+        return skipped;
     }
 
     private static string ResolveDestination(WwiseStream stream, string destination)
@@ -241,39 +259,42 @@ public static class WwiseAudio
     }
 
     /// <summary>Replaces one embedded WEM by ID while retaining the order and original bytes of other entries.</summary>
-    public static WwiseBankParsed ReplaceEmbedded(ExportEntry export, uint mediaId, byte[] encoded)
+    public static WwiseBank ReplaceEmbedded(ExportEntry export, uint mediaId, byte[] encoded)
     {
         var bank = GetEditableBank(export);
         byte[] media = WwiseMedia.PrepareReplacement(export.Game, encoded, out _);
-        if (bank.EmbeddedFiles.Count(pair => pair.Key == mediaId) != 1)
+        var files = bank.Bank.EmbeddedFiles;
+        if (files.Count(file => file.Id == mediaId) != 1)
             throw new InvalidDataException($"Expected exactly one embedded WEM with ID 0x{mediaId:X8}.");
-        bank.EmbeddedFiles = new(bank.EmbeddedFiles.Select(pair => pair.Key == mediaId
-            ? new KeyValuePair<uint, byte[]>(mediaId, media) : pair));
-        return WriteBank(export, bank);
-    }
-
-    /// <summary>Commits an ordered set of HIRC objects without replacing the current embedded media.</summary>
-    public static WwiseBankParsed ReplaceHierarchy(ExportEntry export, IEnumerable<WwiseBankParsed.HIRCObject> objects)
-    {
-        var bank = GetEditableBank(export);
-        bank.HIRCObjects = new(objects.Select(obj => KeyValuePair.Create(obj.ID, obj)));
-        return WriteBank(export, bank);
-    }
-
-    private static WwiseBankParsed GetEditableBank(ExportEntry export)
-    {
-        if (export.ClassName != "WwiseBank" || export.IsDefaultObject)
-            throw new ArgumentException("Expected a WwiseBank export.", nameof(export));
-        var bank = export.GetBinaryData<WwiseBankParsed>();
-        if (bank.IsLegacyLE2(export.Game))
-            throw new NotSupportedException("Legacy LE2 soundbanks (version 38) are read-only.");
+        // Only LE2/LE3 can write the stream and its prefetch together, so ME3 keeps replacing the bank's bytes directly.
+        if (WwisePackageSync.IsSupportedGame(export.Game))
+            WwiseBankOperations.AddOrReplaceEmbeddedWem(bank.Bank, mediaId, media);
+        else
+            WwiseBankOperations.StoreMedia(bank.Bank, mediaId, media);
+        export.WriteBinary(bank);
         return bank;
     }
 
-    private static WwiseBankParsed WriteBank(ExportEntry export, WwiseBankParsed bank)
+    /// <summary>Commits an ordered set of HIRC objects without replacing the current embedded media.</summary>
+    public static WwiseBank ReplaceHierarchy(ExportEntry export, IEnumerable<HircItemContainer> objects)
     {
+        var bank = GetEditableBank(export);
+        if (bank.Bank.HIRC == null)
+            throw new InvalidDataException("The soundbank has no hierarchy.");
+        bank.Bank.HIRC.Items = objects.ToList();
         export.WriteBinary(bank);
-        bank.BnkFile = export.GetBinaryData<WwiseBank>().BnkFile;
+        return bank;
+    }
+
+    private static WwiseBank GetEditableBank(ExportEntry export)
+    {
+        if (export.ClassName != "WwiseBank" || export.IsDefaultObject)
+            throw new ArgumentException("Expected a WwiseBank export.", nameof(export));
+        var bank = export.GetBinaryData<WwiseBank>();
+        if (bank.Bank == null)
+            throw new InvalidDataException("The soundbank is empty.");
+        if (bank.IsLegacyLE2(export.Game))
+            throw new NotSupportedException("Legacy LE2 soundbanks (version 38) are read-only.");
         return bank;
     }
 }

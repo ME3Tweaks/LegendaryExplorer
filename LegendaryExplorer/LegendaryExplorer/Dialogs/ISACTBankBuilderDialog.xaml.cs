@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Misc;
 using LegendaryExplorer.Tools.Soundplorer;
+using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.ISACT;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
@@ -21,14 +22,14 @@ namespace LegendaryExplorer.Dialogs;
 /// </summary>
 public enum ISACTBankBuildMode
 {
-    /// <summary>Create a new ICB and ISB from source WAV files.</summary>
+    /// <summary>Create a new ICB and ISB from source audio files.</summary>
     Build,
     /// <summary>Append newly compiled content to an existing ICB and ISB.</summary>
     Rebuild
 }
 
 /// <summary>
-/// Coordinates WAV preparation, ISACT bank compilation, and optional LE1 package installation.
+/// Coordinates audio preparation, ISACT bank compilation, and optional LE1 package installation.
 /// </summary>
 public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
 {
@@ -54,7 +55,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         new(MELocalization.FRA, "FR"), new(MELocalization.ITA, "IT"),
         new(MELocalization.POL, "PLPC"), new(MELocalization.RUS, "RA")
     ];
-    // Each mode applies a different WAV filename-to-Sound Event naming rule.
+    // Each mode applies a different audio filename-to-Sound Event naming rule.
     private static readonly AuthoringModeChoice[] AuthoringModes =
     [
         new(ISACTBankBuilder.AuthoringMode.Conversation, "BioConversation",
@@ -97,17 +98,17 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         RunButton.Content = rebuild ? "Rebuild" : "Build";
         Title = rebuild ? "Rebuild ISACT Banks" : "Build ISACT Banks";
         DescriptionText.Text = rebuild
-            ? "Compile the new WAVs and append them to an existing final ICB/ISB pair. Existing compressed samples are not recompressed."
-            : "Build new LE1 ICB/ISB banks from WAV files.";
+            ? "Compile the new audio files and append them to an existing final ICB/ISB pair. Existing compressed samples are not recompressed."
+            : "Build new LE1 ICB/ISB banks from audio files.";
         SetStreamingDataChoices([]);
     }
 
     /// <summary>
-    /// Selects source WAVs and derives default output and bank names from their folder.
+    /// Selects source audio files and derives default output and bank names from their folder.
     /// </summary>
     private void BrowseWavFolder_Click(object sender, RoutedEventArgs e)
     {
-        string path = SelectFolder("Select the folder containing source WAV files");
+        string path = SelectFolder("Select the folder containing source audio files");
         if (path is null) return;
         WavFolderBox.Text = path;
         if (string.IsNullOrWhiteSpace(OutputFolderBox.Text)) OutputFolderBox.Text = Path.Combine(path, "output");
@@ -172,7 +173,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     }
 
     /// <summary>
-    /// Validates the form, prepares WAV input, builds or appends banks, and installs optional outputs.
+    /// Validates the form, prepares audio input, builds or appends banks, and installs optional outputs.
     /// </summary>
     private async void Run_Click(object sender, RoutedEventArgs e)
     {
@@ -181,7 +182,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
         {
             ValidateInputs();
             _operation = new CancellationTokenSource();
-            SetRunning(true, "Preparing WAVs and compiling ISACT banks...");
+            SetRunning(true, "Preparing audio and compiling ISACT banks...");
             var result = await RunOperationAsync(_operation.Token);
             SoundplorerWPF.ReloadPublishedBanks(result.Isb, result.DlcCopy);
             StatusText.Text = result.Status;
@@ -209,7 +210,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     private Task<(string Status, string Isb, string DlcCopy)> RunOperationAsync(CancellationToken token)
     {
         // Snapshot every WPF value before dispatching file I/O and compilation.
-        string wavFolder = WavFolderBox.Text;
+        string sourceFolder = WavFolderBox.Text;
         string queueName = MusicQueueBox.Text.Trim();
         string outputFolder = OutputFolderBox.Text;
         string bankName = BankNameBox.Text;
@@ -250,6 +251,8 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
                     ExtractEmbeddedIcb(package, exportIndex, existingIsb, existingIcb);
                 }
 
+                using var import = new AudioImport();
+                string wavFolder = import.PrepareFolder(sourceFolder, token);
                 string built = Path.Combine(staging, "built");
                 var result = rebuild
                     ? await ISACTBankBuilder.AppendFinalBanksFromWavFolder(existingIcb, existingIsb, wavFolder,
@@ -288,7 +291,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     /// </summary>
     private void ValidateInputs()
     {
-        if (!Directory.Exists(WavFolderBox.Text)) throw new DirectoryNotFoundException("Select a valid WAV source folder.");
+        if (!Directory.Exists(WavFolderBox.Text)) throw new DirectoryNotFoundException("Select a valid audio source folder.");
         if (string.IsNullOrWhiteSpace(OutputFolderBox.Text)) throw new InvalidDataException("Select an output folder.");
         if (string.IsNullOrWhiteSpace(BankNameBox.Text)) throw new InvalidDataException("Enter a bank name.");
         if (!int.TryParse(PacketSizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int packet) || packet < 0)
@@ -369,7 +372,7 @@ public partial class ISACTBankBuilderDialog : NotifyPropertyChangedWindowBase
     private string GetLocalizationSuffix() =>
         (LocalizationComboBox.SelectedItem as LocalizationChoice)?.Suffix ?? "";
 
-    /// <summary>Returns the filename interpretation selected for source WAVs.</summary>
+    /// <summary>Returns the filename interpretation selected for source audio files.</summary>
     private ISACTBankBuilder.AuthoringMode GetAuthoringMode() =>
         (AuthoringModeComboBox.SelectedItem as AuthoringModeChoice)?.Mode
         ?? ISACTBankBuilder.AuthoringMode.Conversation;

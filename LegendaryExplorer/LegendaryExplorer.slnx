@@ -63,11 +63,6 @@
     <BuildType Solution="WinAzureRelease|*" Project="Release" />
     <BuildType Solution="WinAzureTest|*" Project="Release" />
   </Project>
-  <Project Path="submodules/WwiseParser/WwiseParserLib/WwiseParserLib.csproj">
-    <BuildType Solution="WinAzureRelease|*" Project="Release" />
-    <BuildType Solution="WinAzureTest|*" Project="Debug" />
-    <Platform Project="x64" />
-  </Project>
   <Project Path="submodules/WwiseTools/WwiseTools_DotNet6/WwiseTools_DotNet6.csproj">
     <BuildType Solution="WinAzureRelease|*" Project="Release" />
     <BuildType Solution="WinAzureTest|*" Project="Debug" />

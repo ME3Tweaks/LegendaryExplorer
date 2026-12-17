@@ -2,17 +2,13 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
-using Newtonsoft.Json.Linq;
 using WwiseTools.Objects;
 using WwiseTools.Src.Models.SoundBank;
 using WwiseTools.Utils;
@@ -48,13 +44,13 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             var soundbank = await WwiseUtility.Instance.CreateObjectAtPathAsync(export.ObjectName, WwiseObject.ObjectType.SoundBank, "\\Soundbanks\\Default Work Unit");
 
             // Now we inspect the WwiseBank
-            var bank = ObjectBinary.From<WwiseBankParsed>(export);
-            foreach ((uint wemID, byte[] wemData) in bank.EmbeddedFiles)
+            var bank = ObjectBinary.From<WwiseBank>(export).Bank;
+            foreach (var file in bank?.EmbeddedFiles ?? [])
             {
-                if (WwiseMedia.IsRiff(wemData) && !WwiseMedia.IsPreload(wemData))
+                if (WwiseMedia.IsRiff(file.Data) && !WwiseMedia.IsPreload(file.Data))
                 {
-                    var wavFile = Path.Combine(Path.GetTempPath(), $"{export.ObjectName.Name}_{wemID:X8}.wav");
-                    WwiseAudio.ExportWave(wemData, wavFile);
+                    var wavFile = Path.Combine(Path.GetTempPath(), $"{export.ObjectName.Name}_{file.Id:X8}.wav");
+                    WwiseAudio.ExportWave(file.Data, wavFile);
 
                     // Import to the default location
                     var addeSound = await WwiseUtility.Instance.ImportSoundAsync(wavFile);

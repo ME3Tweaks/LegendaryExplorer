@@ -13,6 +13,7 @@
         xmlns:bases="clr-namespace:LegendaryExplorer.SharedUI.Bases"
         xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters"
         xmlns:misc="clr-namespace:LegendaryExplorer.Misc"
+        xmlns:soundpanel="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel"
         Closing="Soundplorer_Closing"
         Drop="Window_Drop"
         AllowDrop="True"
@@ -27,6 +28,7 @@
         <ContextMenu x:Key="EntryContextMenu">
             <MenuItem Header="Export ISACT entry as wave" ToolTip="Exports the ISACT entry data to playable wave file" Click="ExtractISACTAsWave_Clicked" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='ISACTFileEntry'}"/>
 
+            <MenuItem Header="Open in Wwise Bank Editor" ToolTip="Opens this WwiseBank in the full Wwise Bank Editor" Click="OpenInWwiseBankEditor_Clicked" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseBank'}"/>
             <MenuItem Header="Export bank to file" ToolTip="Exports the binary data of this export (embedded soundbank) to disk" Click="ExtractBank_Clicked" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseBank'}"/>
             <MenuItem Header="Extract all bank audio to wave" Click="ExtractWEMAsWaveFromBank_Clicked" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseBank'}"/>
             <MenuItem Header="Export to..." Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
@@ -41,12 +43,12 @@
             </MenuItem>
             <MenuItem Header="Replace audio..." IsEnabled="{Binding CanReplaceStream, FallbackValue=False}" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
                 <MenuItem Name="ReplaceAudio_MenuItem" Click="ReplaceAudio_Clicked" Header="From Wwise encoded Ogg" ToolTip="Appends new audio data to an AFC and points this WwiseStream to that data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
-                <MenuItem Name="ReplaceAudioFromWav_MenuItem" Click="ReplaceAudioFromWav_Clicked" Header="From PCM Wav" ToolTip="Appends new audio data to an AFC and points this WwiseStream to that data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
+                <MenuItem Name="ReplaceAudioFromWav_MenuItem" Click="ReplaceAudioFromWav_Clicked" Header="From audio file" ToolTip="Appends new audio data to an AFC and points this WwiseStream to that data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
 
             </MenuItem>
             <MenuItem Header="Clone and replace..." IsEnabled="{Binding CanReplaceStream, FallbackValue=False}" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}">
                 <MenuItem Name="CloneAndReplace_MenuItem" Click="CloneAndReplace_Clicked" Header="Clone and replace audio (from Wwise Ogg)" ToolTip="Create a new WwiseStream export and point it at new audio data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
-                <MenuItem Name="CloneAndReplaceFromWav_MenuItem" Click="CloneAndReplaceFromWav_Clicked" Header="Clone and replace audio (from Wave PCM)" ToolTip="Create a new WwiseStream export and point it at new audio data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
+                <MenuItem Name="CloneAndReplaceFromWav_MenuItem" Click="CloneAndReplaceFromWav_Clicked" Header="Clone and replace audio (from audio file)" ToolTip="Create a new WwiseStream export and point it at new audio data" Visibility="{Binding Converter={StaticResource WwiseMenuItemVisibilityConverter},ConverterParameter='WwiseStream'}"/>
             </MenuItem>
         </ContextMenu>
         <Style x:Key="SoundExports_ListboxItemStyle" TargetType="{x:Type ListBoxItem}">
@@ -88,7 +90,8 @@
                     <MenuItem Header="Set Wwise executable paths" Click="SetWwisePaths_Clicked"/>
                     <MenuItem Header="Extract all audio from this file" Click="ExtractAllAudio_Clicked" IsEnabled="{Binding AudioFileLoaded, Converter={StaticResource NullEnabledConverter}}"/>
                     <MenuItem Header="Compact a DLC mod AFC" Click="CompactAFC_Clicked"/>
-                    <MenuItem Header="Convert WAV files to WEM or Wwise Ogg" Click="ConvertFolderToWwise_Clicked"/>
+                    <MenuItem Header="Convert Audio Folder to WEM or Wwise Ogg…" Click="ConvertFolderToWwise_Clicked"
+                              ToolTip="Convert WAV, MP3, FLAC, M4A (AAC or ALAC), AAC, WMA, Ogg Vorbis and AIFF files into the Converted subfolder."/>
                 </MenuItem>
                 <MenuItem Header="_Options" Padding="4">
                     <MenuItem Name="ReverseEndianDisplayOfIDs_MenuItem" Header="Reverse endianness of displayed ID's" Click="ReverseEndiannessOfIDs_Clicked" IsChecked="{Binding Path=(settings:Settings.Soundplorer_ReverseIDDisplayEndianness), Mode=TwoWay}"/>
@@ -138,7 +141,7 @@
                             </Italic>
                             <LineBreak/>
                             <LineBreak/>
-                            For original ME3 WAV conversion, set the WwiseCLI.exe v3773 path in the Wwise menu.
+                            For original ME3 audio conversion, set the WwiseCLI.exe v3773 path in the Wwise menu.
                             <LineBreak/>
                             <LineBreak/>
 
@@ -209,7 +212,7 @@
                   BorderThickness="3,0"
                   BorderBrush="Transparent"
                   HorizontalAlignment="Stretch" />
-                <exportLoaderControls:Soundpanel x:Name="soundPanel" Grid.Column="2" HostingControl="{Binding RelativeSource={RelativeSource AncestorType=Window}}"/>
+                <soundpanel:Soundpanel x:Name="soundPanel" Grid.Column="2" HostingControl="{Binding RelativeSource={RelativeSource AncestorType=Window}}"/>
             </Grid>
         </DockPanel>
     </xctk:BusyIndicator>

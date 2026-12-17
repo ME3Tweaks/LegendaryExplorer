@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
@@ -10,23 +9,19 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Be.Windows.Forms;
 using FontAwesome5;
 using LegendaryExplorer.Audio;
+using LegendaryExplorer.Dialogs;
+using LegendaryExplorer.Misc;
+using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Interfaces;
-using LegendaryExplorer.Dialogs;
-using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.Tools.Soundplorer;
-using LegendaryExplorer.Misc;
 using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorer.UnrealExtensions.Classes;
-using LegendaryExplorerCore.Audio;
-using LegendaryExplorerCore.Gammtek.Extensions.Collections.Generic;
 using LegendaryExplorerCore.Gammtek.IO;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
@@ -35,29 +30,30 @@ using LegendaryExplorerCore.Sound.ISACT;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using ME3Tweaks.Wwiser.Model.Hierarchy;
+using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using Microsoft.Win32;
 using NAudio.Wave;
 using NAudio.WaveFormRenderer;
 using AudioStreamHelper = LegendaryExplorer.UnrealExtensions.AudioStreamHelper;
 using WwiseStream = LegendaryExplorerCore.Unreal.BinaryConverters.WwiseStream;
 using Color = System.Drawing.Color;
+using IValueConverter = System.Windows.Data.IValueConverter;
+using WwiseBank = LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank;
 
-namespace LegendaryExplorer.UserControls.ExportLoaderControls
+namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
 {
     /// <summary>
     /// Interaction logic for Soundpanel.xaml
     /// </summary>
-    public partial class Soundpanel : ExportLoaderControl
+    public partial class Soundpanel
     {
         public ObservableCollectionExtended<object> ExportInformationList { get; } = new();
-        public ObservableCollectionExtended<HIRCNotableItem> HIRCNotableItems { get; } = new();
         public string afcPath = "";
         readonly DispatcherTimer seekbarUpdateTimer = new();
         private bool SeekUpdatingDueToTimer;
         private bool SeekDragging;
         Stream audioStream;
-        private HexBox SoundpanelHIRC_Hexbox;
-        private ReadOptimizedByteProvider hircHexProvider;
 
         /// <summary>
         /// Notified when the seekbar position has changed.
@@ -66,7 +62,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public ISACTListBankChunk CurrentLoadedISACTEntry { get; private set; }
         public AFCFileEntry CurrentLoadedAFCFileEntry { get; private set; }
-        public WwiseBankParsed CurrentLoadedWwisebank { get; private set; }
+        public WwiseBank CurrentLoadedWwisebank { get; private set; }
         private bool canEditBank;
         public bool CanEditBank
         {
@@ -129,20 +125,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
         }
 
-        public int HexBoxMinWidth
-        {
-            get => (int)GetValue(HexBoxMinWidthProperty);
-            set => SetValue(HexBoxMinWidthProperty, value);
-        }
-        public static readonly DependencyProperty HexBoxMinWidthProperty = DependencyProperty.Register(nameof(HexBoxMinWidth), typeof( int ), typeof( Soundpanel ), new PropertyMetadata(default(int)));
-
-        public int HexBoxMaxWidth
-        {
-            get => (int)GetValue(HexBoxMaxWidthProperty);
-            set => SetValue(HexBoxMaxWidthProperty, value);
-        }
-        public static readonly DependencyProperty HexBoxMaxWidthProperty = DependencyProperty.Register(nameof(HexBoxMaxWidth), typeof( int ), typeof( Soundpanel ), new PropertyMetadata(default(int)));
-
         public int SeekbarUpdatePeriod
         {
             get => (int)GetValue(SeekbarUpdatePeriodProperty);
@@ -174,7 +156,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private static void GenerateWaveFormChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            if (d is Soundpanel sp)
+            if (d is Soundpanel)
             {
             }
         }
@@ -188,14 +170,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     // MiniPlayerMode enabled
                     sp.ExportInfoListBox.Visibility = Visibility.Collapsed;
                     foreach (var item in sp.SoundPanel_TabsControl.Items)
-                        (item as TabItem).Visibility = Visibility.Collapsed;
+                        ((TabItem)item).Visibility = Visibility.Collapsed;
                 }
                 else
                 {
                     // MiniPlayerMode disabled
                     sp.ExportInfoListBox.Visibility = Visibility.Visible;
                     foreach (var item in sp.SoundPanel_TabsControl.Items)
-                        (item as TabItem).Visibility = Visibility.Visible;
+                        ((TabItem)item).Visibility = Visibility.Visible;
                 }
             }
         }
@@ -232,25 +214,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public override void PoppedOut(ExportLoaderHostedWindow elhw)
         {
             //todo: improve ui layout on popout
-        }
-
-        private bool ControlLoaded;
-
-        private void Soundpanel_Loaded(object sender, RoutedEventArgs e)
-        {
-            if (!ControlLoaded)
-            {
-                SoundpanelHIRC_Hexbox = (HexBox)HIRC_Hexbox_Host.Child;
-                hircHexProvider = new ReadOptimizedByteProvider();
-
-                SoundpanelHIRC_Hexbox.ByteProvider = hircHexProvider;
-                SoundpanelHIRC_Hexbox.ByteProvider.Changed += SoundpanelHIRC_Hexbox_BytesChanged;
-
-                this.bind(HexBoxMinWidthProperty, SoundpanelHIRC_Hexbox, nameof(SoundpanelHIRC_Hexbox.MinWidth));
-                this.bind(HexBoxMaxWidthProperty, SoundpanelHIRC_Hexbox, nameof(SoundpanelHIRC_Hexbox.MaxWidth));
-
-                ControlLoaded = true;
-            }
         }
 
         #endregion
@@ -302,16 +265,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 //Debug.WriteLine("trackpos: " + value);
                 _currentTrackPosition = value;
                 SeekUpdatingDueToTimer = true;
-                OnPropertyChanged(nameof(CurrentTrackPosition));
+                OnPropertyChanged();
                 SeekUpdatingDueToTimer = false;
             }
-        }
-
-        private bool _hircHexChanged;
-        public bool HIRCHexChanged
-        {
-            get => _hircHexChanged;
-            private set => SetProperty(ref _hircHexChanged, value);
         }
 
         private string _searchStatusText;
@@ -319,6 +275,26 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             get => _searchStatusText;
             private set => SetProperty(ref _searchStatusText, value);
+        }
+
+        private HIRCDisplayObject _selectedHIRCObject;
+
+        public HIRCDisplayObject SelectedHIRCObject
+        {
+            get => _selectedHIRCObject;
+            set
+            {
+                if (SetProperty(ref _selectedHIRCObject, value) && value != null)
+                    HIRCObjectSelected?.Invoke(value.Item.Item.Id);
+            }
+        }
+
+        private WwiseBankScans _wwiseBankScans;
+
+        public WwiseBankScans WwiseBankScans
+        {
+            get => _wwiseBankScans;
+            set => SetProperty(ref _wwiseBankScans, value);
         }
 
         #endregion
@@ -335,7 +311,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         public ICommand VolumeControlValueChangedCommand { get; set; }
         public ICommand CommitCommand { get; set; }
         public ICommand SearchHIRCHexCommand { get; private set; }
-        public ICommand SaveHIRCHexCommand { get; private set; }
         public RelayCommand PlayHIRCCommand { get; set; }
 
         private void LoadCommands()
@@ -354,7 +329,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             //WwisebankEditor commands
             CommitCommand = new GenericCommand(CommitBankToFile, CanCommitBankToFile);
             SearchHIRCHexCommand = new GenericCommand(SearchHIRCHex, CanSearchHIRCHex);
-            SaveHIRCHexCommand = new GenericCommand(SaveHIRCHex, CanSaveHIRCHex);
 
             // HIRC commands
             PlayHIRCCommand = new RelayCommand(PlayHIRC, CanPlayHIRC);
@@ -364,7 +338,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void CommitBankToFile()
         {
-            CurrentLoadedWwisebank = WwiseAudio.ReplaceHierarchy(CurrentLoadedExport, HIRCObjects.Select(x => CreateHircObjectFromHex(x.Data)));
+            CurrentLoadedWwisebank = WwiseAudio.ReplaceHierarchy(CurrentLoadedExport, HIRCObjects.Select(x => x.Item));
             foreach (var hircObject in HIRCObjects)
                 hircObject.DataChanged = false;
         }
@@ -474,27 +448,29 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                 if (exportEntry.ClassName == "WwiseBank")
                 {
-                    var wb = CurrentLoadedWwisebank = exportEntry.GetBinaryData<WwiseBankParsed>();
-                    ExportInformationList.Add($"#{exportEntry.UIndex} {exportEntry.ClassName} : {exportEntry.ObjectName.Instanced} (Bank ID 0x{wb.ID:X8})");
+                    var wb = CurrentLoadedWwisebank = exportEntry.GetBinaryData<WwiseBank>();
+                    ExportInformationList.Add($"#{exportEntry.UIndex} {exportEntry.ClassName} : {exportEntry.ObjectName.Instanced} (Bank ID 0x{wb.Id:X8})");
 
-                    CanEditBank = !wb.IsLegacyLE2(exportEntry.Game);
+                    CanEditBank = wb.Bank != null && !wb.IsLegacyLE2(exportEntry.Game);
                     if (!CanEditBank)
                     {
-                        ExportInformationList.Add("Legacy LE2 soundbank (version 38) is read-only.");
+                        ExportInformationList.Add(wb.Bank == null ? "Empty soundbank." : "Legacy LE2 soundbank (version 38) is read-only.");
                         SoundPanel_TabsControl.SelectedItem = SoundPanel_PlayerTab;
                         HIRCObjects.Clear();
                     }
                     else if (!refreshingBank || !HasPendingHIRCChanges)
                     {
                         HIRCObjects.Clear();
-                        HIRCObjects.AddRange(wb.HIRCObjects.Values.Select((ho, i) => new HIRCDisplayObject(i, ho, exportEntry.Game)));
+                        HIRCObjects.AddRange(HIRCDisplayObject.CreateFromBank(wb.Bank));
                     }
 
-                    if (wb.EmbeddedFiles.Count > 0)
+                    if (wb.Bank?.EmbeddedFiles.Count > 0)
                     {
                         int i = 0;
-                        foreach ((uint id, byte[] bytes) in wb.EmbeddedFiles)
+                        foreach (var file in wb.Bank.EmbeddedFiles)
                         {
+                            uint id = file.Id;
+                            byte[] bytes = file.Data;
                             string wemId = id.ToString("X8");
                             if (ShouldReverseIDEndianness)
                             {
@@ -524,26 +500,13 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
                     CurrentLoadedExport = exportEntry;
 
-                    //This makes the hexbox widen by 1 and then shrink by 1
-                    //For some rason it won't calculate the scrollbar again unless you do this
-                    //which is very annoying.
-                    var currentWidth = HIRC_Hexbox_Host.Width;
-                    if (currentWidth > 500)
+                    WwiseBankScans = null;
+                    if (CanEditBank)
                     {
-                        SoundpanelHIRC_Hexbox.Width -= 1;
-                        HIRC_Hexbox_Host.UpdateLayout();
-                        SoundpanelHIRC_Hexbox.Width += 1;
+                        HIRCItemEditor.FixBuggyHexBox();
+                        WwiseBankScans = new WwiseBankScans();
+                        WwiseBankScans.Scan_WwiseBank(exportEntry.Data, exportEntry);
                     }
-                    else
-                    {
-                        SoundpanelHIRC_Hexbox.Width += 1;
-                        HIRC_Hexbox_Host.UpdateLayout();
-                        SoundpanelHIRC_Hexbox.Width -= 1;
-                    }
-
-                    HIRC_Hexbox_Host.UpdateLayout();
-                    SoundpanelHIRC_Hexbox.Select(0, 1);
-                    SoundpanelHIRC_Hexbox.ScrollByteIntoView();
                 }
 
                 if (exportEntry.ClassName == "SoundNodeWave")
@@ -715,7 +678,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private void PlayHIRC(object obj)
         {
-            if (obj is HIRCDisplayObject hirc && hirc.ObjType == 0x2)
+            if (obj is HIRCDisplayObject { Item: { Type.Value: HircType.Sound, Item: Sound snd}})
             {
                 var wems = ExportInformationList.OfType<EmbeddedWEMFile>().ToList();
                 foreach (var v in wems.OrderBy(x => x.Id))
@@ -723,7 +686,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     Debug.WriteLine(v.Id.ToString("X8"));
                 }
 
-                var playItem = ExportInformationList.OfType<EmbeddedWEMFile>().FirstOrDefault(x => x.Id == hirc.AudioID);
+                var playItem = ExportInformationList.OfType<EmbeddedWEMFile>().FirstOrDefault(x => x.Id == snd.BankSourceData.MediaInformation.SourceId);
                 if (playItem != null)
                 {
                     // Found the matching item
@@ -739,7 +702,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         private bool CanPlayHIRC(object obj)
         {
-            return obj is HIRCDisplayObject { ObjType: 0x2 } hirc && CurrentLoadedWwisebank != null && hirc.SourceID == CurrentLoadedWwisebank.ID;
+            return obj is HIRCDisplayObject
+            {
+                Item:
+                {
+                    Type.Value: HircType.Sound,
+                    Item: Sound { BankSourceData.StreamType.Value : StreamType.StreamTypeInner.DataBnk }
+                }
+            };
         }
 
         private void StartPlayback()
@@ -1203,7 +1173,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
             if (CurrentLoadedExport.ClassName == "SoundNodeWave")
             {
-                ReplaceEmbeddedSoundNodeWave();
+                await ReplaceEmbeddedSoundNodeWave();
             }
         }
 
@@ -1232,7 +1202,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             var audioDialog = new OpenFileDialog
             {
                 Title = $"Replace {sampleName}",
-                Filter = "Wave PCM (*.wav)|*.wav",
+                Filter = AudioImport.SourceFilter,
                 CustomPlaces = AppDirectories.GameCustomPlaces
             };
             if (audioDialog.ShowDialog(Window.GetWindow(this)) != true)
@@ -1251,13 +1221,14 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     return;
             }
 
-            string inputWave = audioDialog.FileName;
             try
             {
-                // Release the loaded ISB before replacing it on disk.
-                FreeAudioResources();
                 HostingControl.IsBusy = true;
                 HostingControl.BusyText = "Compiling and replacing ISACT sample";
+                using var import = new AudioImport();
+                string inputWave = await import.PrepareFileAsync(audioDialog.FileName);
+                // Release the loaded ISB before replacing it on disk.
+                FreeAudioResources();
                 var result = await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(bankPath, sampleIndex, inputWave,
                     bankPath, expectedSampleName: sampleName, packagePaths: packages);
                 SoundplorerWPF.ReloadPublishedBanks(bankPath);
@@ -1276,16 +1247,17 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             }
         }
 
-        private void ReplaceEmbeddedSoundNodeWave()
+        private async Task ReplaceEmbeddedSoundNodeWave()
         {
+            var export = CurrentLoadedExport;
             var replacementTarget = ExportInfoListBox.SelectedItem as ISACTListBankChunk;
             if (replacementTarget == null)
                 return;
 
             OpenFileDialog d = new OpenFileDialog
             {
-                Title = "Select new .wav file",
-                Filter = "Wave PCM|*.wav",
+                Title = "Select replacement audio",
+                Filter = AudioImport.SourceFilter,
                 CustomPlaces = AppDirectories.GameCustomPlaces
             };
             bool? res = d.ShowDialog();
@@ -1297,8 +1269,9 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             {
                 if (replacementTarget.GetChunk("indx") is not IntBankChunk index)
                     throw new InvalidDataException("The selected recording has no resource index.");
-                ISACTAudio.ReplaceEmbeddedSample(CurrentLoadedExport, index.Value, d.FileName,
-                    expectedSampleName: replacementTarget.TitleInfo.Value);
+                using var import = new AudioImport();
+                string wave = await import.PrepareFileAsync(d.FileName);
+                ISACTAudio.ReplaceEmbeddedSample(export, index.Value, wave, expectedSampleName: replacementTarget.TitleInfo.Value);
             }
             catch (Exception exception)
             {
@@ -1313,15 +1286,17 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             if (export.ClassName == "WwiseBank" && !CanEditBank) return;
             var wem = export.ClassName == "WwiseBank" ? ExportInfoListBox.SelectedItem as EmbeddedWEMFile : null;
             if (wem == null && export.ClassName != "WwiseStream") return;
-            string filter = "Wave PCM|*.wav";
-            if (wem != null) filter += export.Game == MEGame.ME3 ? "|Wwise Encoded Ogg|*.ogg" : "|Wwise WEM|*.wem";
+            string filter = wem == null ? AudioImport.SourceFilter : export.Game == MEGame.ME3
+                ? AudioImport.SourceFilter + "|Wwise encoded Ogg|*.ogg" : AudioImport.WwiseFilter;
             var dialog = new OpenFileDialog { Filter = filter, CustomPlaces = AppDirectories.GameCustomPlaces };
             if (dialog.ShowDialog() != true) return;
             try
             {
                 WwiseConversionSettingsPackage settings = null;
                 string cliPath = null;
-                if (wem == null || Path.GetExtension(dialog.FileName).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+                bool preEncoded = wem != null && (export.Game == MEGame.ME3
+                    ? AudioImport.IsWwiseOgg(dialog.FileName) : AudioImport.IsWem(dialog.FileName));
+                if (!preEncoded)
                 {
                     if (!WwiseCliHandler.TryGetEncoderPath(export.Game, out cliPath)) return;
                     var options = new SoundReplaceOptionsDialog(Window.GetWindow(this), wem == null && export.Game.IsGame3(),
@@ -1335,9 +1310,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                     HostingControl.BusyText = "Converting and replacing audio";
                     HostingControl.IsBusy = true;
                 }
-                var encoded = settings == null ? File.ReadAllBytes(dialog.FileName)
-                    : await WwiseConversion.EncodeAsync(export.Game, cliPath,
-                        dialog.FileName, settings.TargetSamplerate);
+                var encoded = preEncoded ? await File.ReadAllBytesAsync(dialog.FileName)
+                    : await AudioImport.EncodeWwiseAsync(export.Game, dialog.FileName, settings.TargetSamplerate, cliPath);
                 if (wem == null)
                 {
                     WwiseAudio.ReplaceStream(export, encoded, settings.DestinationAFCFile, settings.UpdateReferencedEvents);
@@ -1352,7 +1326,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                         if (index >= 0)
                         {
                             bool selected = ExportInfoListBox.SelectedItem == wem;
-                            ExportInformationList[index] = new EmbeddedWEMFile(bank.EmbeddedFiles[wem.Id], wem.Name, wem.Id);
+                            ExportInformationList[index] = new EmbeddedWEMFile(bank.Bank.EmbeddedFiles.Single(file => file.Id == wem.Id).Data, wem.Name, wem.Id);
                             if (selected) ExportInfoListBox.SelectedIndex = index;
                         }
                     }
@@ -1461,40 +1435,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
 
         public event Action<uint> HIRCObjectSelected;
 
-        private bool CanSaveHIRCHex() => CanEditBank && HIRCHexChanged;
-
-        private void SaveHIRCHex()
-        {
-            int idx = HIRC_ListBox.SelectedIndex;
-            if (idx != -1)
-            {
-                //var dataBefore = hircHexProvider.Bytes.ToArray();
-                HIRCObjects[idx] = new HIRCDisplayObject(idx, CreateHircObjectFromHex(hircHexProvider.Span.ToArray()), Pcc.Game)
-                {
-                    DataChanged = true
-                };
-                HIRCHexChanged = false;
-                OnPropertyChanged(nameof(HIRCHexChanged));
-                //var dataAfter = HIRCObjects[idx].Data;
-                //if (dataBefore.Length == dataAfter.Length)
-                //{
-                //    for (int i = 0; i < dataAfter.Length; i++)
-                //    {
-                //        if (dataAfter[i] != dataBefore[i])
-                //        {
-                //            MessageBox.Show($@"Committed data has changed! Change starts at 0x{i:X8}");
-                //            break;
-                //        }
-                //    }
-                //}
-            }
-        }
-
-        private WwiseBankParsed.HIRCObject CreateHircObjectFromHex(byte[] bytes)
-        {
-            return WwiseBankParsed.HIRCObject.Create(new SerializingContainer(new MemoryStream(bytes), Pcc, true));
-        }
-
         private bool CanSearchHIRCHex()
         {
             string hexString = SearchHIRCHex_TextBox.Text.Replace(" ", string.Empty);
@@ -1541,16 +1481,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
                 buff[i] = Convert.ToByte(hexString.Substring(i * 2, 2), 16);
             }
 
-            int count = HIRCObjects.Count;
-            int hexboxIndex = (int)SoundpanelHIRC_Hexbox.SelectionStart + 1;
-            for (int i = 0; i < count; i++)
+            var count = HIRCObjects.Count;
+            var hexboxIndex = (int)HIRCItemEditor.GetSelectedHex() + 1;
+            for (var i = 0; i < count; i++)
             {
                 byte[] hirc = HIRCObjects[(i + currentSelectedHIRCIndex) % count].Data; //search from selected index, and loop back around
                 int indexIn = hirc.IndexOfArray(buff, hexboxIndex);
                 if (indexIn > -1)
                 {
                     HIRC_ListBox.SelectedIndex = (i + currentSelectedHIRCIndex) % count;
-                    SoundpanelHIRC_Hexbox.Select(indexIn, buff.Length);
+                    HIRCItemEditor.SelectHex(indexIn, buff.Length);
                     //searchHexStatus.Text = "";
                     return;
                 }
@@ -1561,211 +1501,8 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
             SearchStatusText = "Hex not found";
         }
 
-        private void HIRC_ListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            HIRCNotableItems.ClearEx();
-            if (HIRC_ListBox.SelectedItem is HIRCDisplayObject h)
-            {
-                HIRC_ListBox.ScrollIntoView(h);
-
-                OriginalHIRCHex = h.Data;
-                hircHexProvider.ReplaceBytes(OriginalHIRCHex);
-                SoundpanelHIRC_Hexbox.Refresh();
-
-                int start = 0x0;
-                HIRCNotableItems.Add(new HIRCNotableItem
-                {
-                    Offset = start,
-                    Header = $"Type: 0x{h.ObjType:X2}",
-                    Length = (Pcc?.Game == MEGame.ME2 ? 4 : 1)
-                });
-
-                start += (Pcc?.Game == MEGame.ME2 ? 4 : 1);
-                HIRCNotableItems.Add(new HIRCNotableItem
-                {
-                    Offset = start,
-                    Header = $"Size: 0x{h.Data.Length - 5:X8}",
-                    Length = 4
-                });
-
-                start += 4;
-                HIRCNotableItems.Add(new HIRCNotableItem
-                {
-                    Offset = start,
-                    Header = $"Object ID: 0x{h.ID:X8}",
-                    Length = 4
-                });
-
-                start += 4;
-
-                switch ((HIRCType)h.ObjType)
-                {
-                    case HIRCType.SoundSXFSoundVoice:
-                        HIRCNotableItems.Add(new HIRCNotableItem
-                        {
-                            Offset = start,
-                            Header = $"Unknown 4 bytes: 0x{h.unk1:X8}",
-                            Length = 4
-                        });
-
-                        start += 4;
-                        HIRCNotableItems.Add(new HIRCNotableItem
-                        {
-                            Offset = start,
-                            Header = $"State: {h.State:X8}",
-                            Length = 4
-                        });
-
-                        start += 4;
-                        HIRCNotableItems.Add(new HIRCNotableItem
-                        {
-                            Offset = start,
-                            Header = $"Audio ID: {h.AudioID:X8}",
-                            Length = 4
-                        });
-
-                        start += 4;
-                        HIRCNotableItems.Add(new HIRCNotableItem
-                        {
-                            Offset = start,
-                            Header = $"Source ID: 0x{h.SourceID:X8}",
-                            Length = 4
-                        });
-
-                        start += 4;
-                        HIRCNotableItems.Add(new HIRCNotableItem
-                        {
-                            Offset = start,
-                            Header = $"Sound Type: {h.SoundType}",
-                            Length = 4
-                        });
-                        break;
-                    case HIRCType.Event:
-                        HIRCNotableItems.Add(new HIRCNotableItem
-                        {
-                            Offset = start,
-                            Header = $"# of event actions to fire: {h.EventIDs.Count}",
-                            Length = 4
-                        });
-                        start += 4;
-                        foreach (uint eventid in h.EventIDs)
-                        {
-                            HIRCNotableItems.Add(new HIRCNotableItem
-                            {
-                                Offset = start,
-                                Header = $"Event action to fire: 0x{eventid:X8}",
-                                Length = 4
-                            });
-                            start += 4;
-                        }
-
-                        break;
-                }
-                HIRCObjectSelected?.Invoke(h.ID);
-            }
-            else
-            {
-                HIRCNotableItems.Add(new HIRCNotableItem
-                {
-                    Header = "Select a HIRC object"
-                });
-
-                OriginalHIRCHex = null;
-                hircHexProvider.Clear();
-                SoundpanelHIRC_Hexbox.Refresh();
-            }
-        }
-
-        private void SoundpanelHIRC_Hexbox_BytesChanged(object sender, EventArgs e)
-        {
-            if (OriginalHIRCHex != null)
-            {
-                HIRCHexChanged = !hircHexProvider.Span.SequenceEqual(OriginalHIRCHex);
-            }
-        }
-
-        private void Soundpanel_HIRCHexbox_SelectionChanged(object sender, EventArgs e)
-        {
-            if (CurrentLoadedExport != null)
-            {
-                ReadOptimizedByteProvider hbp = (ReadOptimizedByteProvider)SoundpanelHIRC_Hexbox.ByteProvider;
-                var memory = hbp.Span;
-                int start = (int)SoundpanelHIRC_Hexbox.SelectionStart;
-                int len = (int)SoundpanelHIRC_Hexbox.SelectionLength;
-                int size = (int)SoundpanelHIRC_Hexbox.ByteProvider.Length;
-                try
-                {
-                    if (memory.Length > 0 && start != -1 && start < size)
-                    {
-                        string s = $"Byte: {memory[start]}"; //if selection is same as size this will crash.
-                        if (start <= memory.Length - 4)
-                        {
-                            int val = EndianReader.ToInt32(memory, start, Pcc.Endian);
-                            float fval = EndianReader.ToSingle(memory, start, Pcc.Endian);
-                            s += $", Int: {val} (0x{val:X8}) Float: {fval}";
-                            var referencedHIRCbyID = HIRCObjects.FirstOrDefault(x => x.ID == val);
-
-                            if (referencedHIRCbyID != null)
-                            {
-                                s += $", HIRC Object (by ID) Index: {referencedHIRCbyID.Index}";
-                            }
-
-                            EmbeddedWEMFile referencedWEMbyID = ExportInformationList.OfType<EmbeddedWEMFile>().FirstOrDefault(x => x.Id == val);
-
-                            if (referencedWEMbyID != null)
-                            {
-                                s += $", Embedded WEM Object (by ID): {referencedWEMbyID.DisplayString}";
-                            }
-
-                            //if (CurrentLoadedExport.FileRef.getEntry(val) is ExportEntry exp)
-                            //{
-                            //    s += $", Export: {exp.ObjectName}";
-                            //}
-                            //else if (CurrentLoadedExport.FileRef.getEntry(val) is ImportEntry imp)
-                            //{
-                            //    s += $", Import: {imp.ObjectName}";
-                            //}
-                        }
-
-                        s += $" | Start=0x{start:X8} ";
-                        if (len > 0)
-                        {
-                            s += $"Length=0x{len:X8} ";
-                            s += $"End=0x{(start + len - 1):X8}";
-                        }
-
-                        HIRCStatusBar_LeftMostText.Text = s;
-                    }
-                    else
-                    {
-                        HIRCStatusBar_LeftMostText.Text = "Nothing Selected";
-                    }
-                }
-                catch (Exception)
-                {
-                }
-
-                SoundpanelHIRC_Hexbox.Refresh();
-            }
-        }
-
         public bool HasPendingHIRCChanges => HIRCObjects.Any(x => x.DataChanged);
-
-        private byte[] OriginalHIRCHex;
         private static bool ShouldReverseIDEndianness => Settings.Soundplorer_ReverseIDDisplayEndianness;
-
-        private void HIRC_ToggleHexboxWidth_Click(object sender, RoutedEventArgs e)
-        {
-            GridLength len = HexboxColumnDefinition.Width;
-            if (len.Value < HexboxColumnDefinition.MaxWidth)
-            {
-                HexboxColumnDefinition.Width = new GridLength(HexboxColumnDefinition.MaxWidth);
-            }
-            else
-            {
-                HexboxColumnDefinition.Width = new GridLength(HexboxColumnDefinition.MinWidth);
-            }
-        }
 
         private void Searchbox_OnKeyUpHandler(object sender, KeyEventArgs e)
         {
@@ -1779,32 +1516,11 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             if (CanEditBank && HIRC_ListBox.SelectedItem is HIRCDisplayObject h)
             {
-                WwiseBankParsed.HIRCObject clone = CreateHircObjectFromHex(h.Data).Clone();
-                HIRCObjects.Add(new HIRCDisplayObject(HIRCObjects.Count, clone, Pcc.Game)
-                {
-                    DataChanged = true
-                });
+                var clone = h.Clone();
+                clone.Index = HIRCObjects.Count;
+                HIRCObjects.Add(clone);
                 HIRC_ListBox.ScrollIntoView(clone);
-                HIRC_ListBox.SelectedItem = clone;
-            }
-        }
-
-        public class HIRCNotableItem
-        {
-            public int Offset { get; set; }
-            public string Header { get; set; }
-            public int Length { get; internal set; }
-            public override string ToString() => $"0x{Offset:X6}: {Header}";
-        }
-
-        private void HIRCNotableItems_ListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            SoundpanelHIRC_Hexbox.UnhighlightAll();
-            if (HIRCNotableItems_ListBox.SelectedItem is HIRCNotableItem h)
-            {
-                SoundpanelHIRC_Hexbox.Highlight(h.Offset, h.Length);
-                SoundpanelHIRC_Hexbox.SelectionStart = h.Offset;
-                SoundpanelHIRC_Hexbox.SelectionLength = 1;
+                SelectedHIRCObject = clone;
             }
         }
 
@@ -1830,10 +1546,6 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls
         {
             FreeAudioResources();
             waveformImage.Source = null;
-            SoundpanelHIRC_Hexbox?.Dispose();
-            SoundpanelHIRC_Hexbox = null;
-            HIRC_Hexbox_Host?.Child?.Dispose();
-            HIRC_Hexbox_Host?.Dispose();
             CurrentLoadedWwisebank = null;
         }
 

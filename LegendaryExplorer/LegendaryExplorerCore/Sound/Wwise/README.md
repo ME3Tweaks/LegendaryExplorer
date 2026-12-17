@@ -13,11 +13,11 @@ File.WriteAllBytes("clip.wem", media);
 WwiseAudio.ExportWave(media, "clip.wav");
 using var ogg = WwiseAudio.DecodeOgg(media, streamExport.Game);
 
-var bank = bankExport.GetBinaryData<WwiseBankParsed>();
-foreach (var (id, data) in bank.EmbeddedFiles)
+var bank = bankExport.GetBinaryData<WwiseBank>().Bank;
+foreach (var file in bank?.EmbeddedFiles ?? [])
 {
-    if (WwiseMedia.IsRiff(data))
-        WwiseAudio.ExportWave(data, $"clip_{id:X8}.wav");
+    if (WwiseMedia.IsRiff(file.Data))
+        WwiseAudio.ExportWave(file.Data, $"clip_{file.Id:X8}.wav");
 }
 ```
 
