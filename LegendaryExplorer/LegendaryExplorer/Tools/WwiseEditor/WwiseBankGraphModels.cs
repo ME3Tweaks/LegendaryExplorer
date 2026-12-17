@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using FontAwesome5;
 using LegendaryExplorer.Misc;
+using LegendaryExplorer.Tools.TlkManagerNS;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal;
@@ -736,6 +737,14 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         private set => SetProperty(ref _subtitle, value);
     }
 
+    private string _dialogueLine;
+    public double DialogueWidth => IsVariableNode ? WwiseGraphLayout.MaxVarNodeWidth : WwiseGraphLayout.MaxNodeWidth;
+    public string DialogueLine
+    {
+        get => _dialogueLine;
+        private set => SetProperty(ref _dialogueLine, value);
+    }
+
     private string _badgeText;
     public string BadgeText
     {
@@ -963,7 +972,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         return pinsInitialized && SyncDynamicPins(container.Item);
     }
 
-    public WwiseGraphNode(WwiseExportReference export)
+    public WwiseGraphNode(WwiseExportReference export, IMEPackage package = null)
     {
         IsExportNode = true;
         bool isEvent = export.IsEvent;
@@ -973,7 +982,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         BadgeText = isEvent ? "Export" : "Stream";
         Icon = isEvent ? EFontAwesomeIcon.Solid_Cube : EFontAwesomeIcon.Solid_FileAudio;
         IconImage = WwisePalette.GetCachedWhiteIcon(Icon);
-        UpdateFromExport(export);
+        UpdateFromExport(export, package);
 
         if (isEvent)
         {
@@ -988,12 +997,17 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
         NotifyPinLayoutChanged();
     }
 
-    public void UpdateFromExport(WwiseExportReference export)
+    public void UpdateFromExport(WwiseExportReference export, IMEPackage package = null)
     {
         ExportReference = export;
         bool isEvent = export.IsEvent;
         Id = export.Id;
         Title = export.Name;
+        package ??= export.Export?.FileRef;
+        string line = package != null && export.GetDialogueStringRef() is int id
+            ? TLKManagerWPF.GlobalFindStrRefbyID(id, package)
+            : null;
+        DialogueLine = line is null or "No Data" || string.IsNullOrWhiteSpace(line.Trim('"')) ? null : line;
         Subtitle = export.IsPending ? $"Pending · ID {Id}" : $"Export #{export.Export.UIndex} · ID {Id}";
         CanPlayAudio = !isEvent;
         PlayableSourceId = isEvent ? 0 : Id;
@@ -2166,7 +2180,7 @@ public static class WwiseGraphAndTreeBuilder
         {
             if (!exportNodes.TryGetValue(exp.NodeKey, out var n))
             {
-                n = new WwiseGraphNode(exp);
+                n = new WwiseGraphNode(exp, package);
                 exportNodes[exp.NodeKey] = n;
                 nodes.Add(n);
             }
@@ -2651,12 +2665,12 @@ public static class WwiseGraphAndTreeBuilder
             var existing = exp.IsEvent ? existingEvents.GetValueOrDefault(exp.EventIdentity) : existingByKey.GetValueOrDefault(key);
             if (existing != null && existing.IsExportNode)
             {
-                existing.UpdateFromExport(exp);
+                existing.UpdateFromExport(exp, package);
                 exportNodes[exp.NodeKey] = existing;
                 keptKeys.Add(key);
                 return existing;
             }
-            var created = new WwiseGraphNode(exp);
+            var created = new WwiseGraphNode(exp, package);
             exportNodes[exp.NodeKey] = created;
             keptKeys.Add(key);
             newlyAdded.Add(created);

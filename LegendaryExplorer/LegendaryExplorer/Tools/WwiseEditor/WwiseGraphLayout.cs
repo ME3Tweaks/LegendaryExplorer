@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Media;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 
 namespace LegendaryExplorer.Tools.WwiseEditor;
@@ -19,9 +21,9 @@ namespace LegendaryExplorer.Tools.WwiseEditor;
 public static class WwiseGraphLayout
 {
     private const double MinNodeWidth = 200;
-    private const double MaxNodeWidth = 270;
+    internal const double MaxNodeWidth = 270;
     private const double MinVarNodeWidth = 156;
-    private const double MaxVarNodeWidth = 220;
+    internal const double MaxVarNodeWidth = 220;
     private const double ColumnGap = 110;
     private const double RowGap = 28;
     private const double VariableVerticalGap = 44;
@@ -174,6 +176,15 @@ public static class WwiseGraphLayout
         int badgeLen = node.BadgeText?.Length ?? 0;
         int subtitleLen = node.Subtitle?.Length ?? 0;
 
+        // The initial layout runs before Nodify has measured the wrapped dialogue label.
+        double dialogueHeight = 0;
+        if (node.DialogueLine != null)
+        {
+            var text = new FormattedText(node.DialogueLine, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), 12, Brushes.White, 1) { MaxTextWidth = node.DialogueWidth };
+            dialogueHeight = Math.Ceiling(text.Height) + 6;
+        }
+
         if (node.IsVariableNode)
         {
             double varTitleWidth = 34 + titleLen * 6.8 + badgeLen * 5.8 + (node.CanPlayAudio ? 24 : 0);
@@ -181,7 +192,7 @@ public static class WwiseGraphLayout
             double varBottomWidth = node.HasBottomOutputs ? node.BottomOutputs.Count * 54 + 20 : 0;
             double varW = Math.Clamp(Math.Max(Math.Max(varTitleWidth, varSubWidth), varBottomWidth), MinVarNodeWidth, MaxVarNodeWidth);
             double varH = 92 + (node.HasBottomOutputs ? 42 : 0);
-            return new Size(varW, varH);
+            return new Size(dialogueHeight > 0 ? node.DialogueWidth : varW, varH + dialogueHeight);
         }
 
         double titleWidth = 36 + titleLen * 7.0 + badgeLen * 6.2 + (node.CanPlayAudio ? 24 : 0);
@@ -193,12 +204,13 @@ public static class WwiseGraphLayout
         double topTrayH = node.HasTopInputs ? 42 : 0;
         double bottomTrayH = node.HasBottomOutputs ? 42 : 0;
         double height = topTrayH + 58 + sidePinRows * 22 + bottomTrayH;
-        return new Size(width, height);
+        return new Size(dialogueHeight > 0 ? node.DialogueWidth : width, height + dialogueHeight);
     }
 
     private static double EstimatePinOffsetY(WwiseGraphNode node, WwiseGraphPin pin, double nodeHeight)
     {
         if (node == null || pin == null) return nodeHeight * 0.5;
+        if (node.DialogueLine != null && !node.IsVariableNode) return nodeHeight - 15;
         if (pin.Category == WwiseLinkCategory.Variable)
             return pin.IsInput ? 6 : nodeHeight - 6;
 

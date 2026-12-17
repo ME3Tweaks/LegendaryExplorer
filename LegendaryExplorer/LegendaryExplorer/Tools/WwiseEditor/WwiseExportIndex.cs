@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal;
@@ -8,7 +9,7 @@ using LegendaryExplorerCore.Unreal;
 namespace LegendaryExplorer.Tools.WwiseEditor;
 
 /// <summary>The identity and display values of an export in the current draft.</summary>
-public sealed record WwiseExportReference
+public sealed partial record WwiseExportReference
 {
     public ExportEntry Export { get; }
     public PendingWwiseStream PendingStream { get; }
@@ -18,6 +19,19 @@ public sealed record WwiseExportReference
     public string Name { get; init; }
     public uint Id { get; init; }
     public bool IsEvent => PendingEvent != null || Export?.ClassName == "WwiseEvent";
+    // Match the voice line, ignoring digits in speaker/bank names and any Unreal instance suffix.
+    [GeneratedRegex(@"^VO_([0-9]+)_[mf](?:_Play)?(?:_[0-9]+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DialogueEventName();
+
+    [GeneratedRegex(@"(?:^|[_,])([0-9]+)_[mf](?:_wav)?(?:_[0-9]+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DialogueStreamName();
+
+    internal int? GetDialogueStringRef()
+    {
+        var match = (IsEvent ? DialogueEventName() : DialogueStreamName()).Match(Name);
+        return match.Success && int.TryParse(match.Groups[1].ValueSpan, out int id) && id > 0 ? id : null;
+    }
+
     internal int? BankIndex { get; }
     public bool IsPending { get; init; }
     public string Label

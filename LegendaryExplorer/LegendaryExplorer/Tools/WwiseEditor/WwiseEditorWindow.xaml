@@ -315,18 +315,25 @@
 
             <!-- Dynamic Node Template Selector (instantiates only one visual tree per node so Anchor bindings never collide) -->
             <DataTemplate DataType="{x:Type local:WwiseGraphNode}">
-                <ContentControl Content="{Binding}" Focusable="False">
-                    <ContentControl.Style>
-                        <Style TargetType="ContentControl">
-                            <Setter Property="ContentTemplate" Value="{StaticResource WwiseStandardNodeTemplate}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsVariableNode}" Value="True">
-                                    <Setter Property="ContentTemplate" Value="{StaticResource WwiseVariableNodeTemplate}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ContentControl.Style>
-                </ContentControl>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding DialogueLine}"
+                               Visibility="{Binding DialogueLine, Converter={StaticResource NullVisibilityConverter}}"
+                               Width="{Binding DialogueWidth}" TextWrapping="Wrap" TextAlignment="Center"
+                               Background="{StaticResource EditorChrome}" Foreground="{StaticResource EditorText}"
+                               FontSize="12" Margin="0,0,0,6" />
+                    <ContentControl Content="{Binding}" Focusable="False">
+                        <ContentControl.Style>
+                            <Style TargetType="ContentControl">
+                                <Setter Property="ContentTemplate" Value="{StaticResource WwiseStandardNodeTemplate}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsVariableNode}" Value="True">
+                                        <Setter Property="ContentTemplate" Value="{StaticResource WwiseVariableNodeTemplate}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ContentControl.Style>
+                    </ContentControl>
+                </DockPanel>
             </DataTemplate>
         </ResourceDictionary>
     </Window.Resources>

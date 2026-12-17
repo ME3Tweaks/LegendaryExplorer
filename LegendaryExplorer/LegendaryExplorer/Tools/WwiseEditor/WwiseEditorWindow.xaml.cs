@@ -863,7 +863,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             string search = HircSearchBox?.Text;
             string cat = (HircTypeFilterBox?.SelectedItem as ComboBoxItem)?.Content as string;
 
-            var result = await Task.Run(() =>
+            var result = await Task.Run(async () =>
             {
                 var pkg = MEPackageHandler.OpenMEPackage(path);
                 openedPkg = pkg;
