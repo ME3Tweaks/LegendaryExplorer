@@ -158,135 +158,6 @@ namespace LegendaryExplorer.Misc
             }
         }
 
-        /// <summary>
-        /// Exports every texture the selected material uses - its instance chain's parameter textures plus the
-        /// base material's uniform expression textures - into a folder the user picks, in an image format the
-        /// user picks (png, dds, or tga). Moved out of the experiments menu; the mesh variant below reuses it
-        /// per material, one subfolder each.
-        /// </summary>
-        public static void ExportMaterialTexturesToFolder(WPFBase window, IEntry selectedEntry)
-        {
-            if (window.Pcc == null)
-            {
-                return;
-            }
-            if (!FilterSelectedItem(selectedEntry, MaterialTextureExportTypes, out var materialExport))
-            {
-                ShowError("You must select a MaterialInstanceConstant, BioMaterialInstanceConstant, Material, or RvrEffectsMaterialUser");
-                return;
-            }
-            if (PickExportFolder(out var exportDirectory))
-            {
-                ExportMaterialTextures(materialExport, exportDirectory, PickTextureFormat());
-            }
-        }
-
-        /// <summary>
-        /// Exports the textures of every material on the selected skeletal or static mesh - deduplicated, in
-        /// declaration order - into a folder the user picks, each material's textures in a subfolder named
-        /// after that material, using the same per-material code as <see cref="ExportMaterialTexturesToFolder"/>.
-        /// </summary>
-        public static void ExportMeshMaterialTexturesToFolder(WPFBase window, IEntry selectedEntry)
-        {
-            if (window.Pcc == null)
-            {
-                return;
-            }
-            if (!FilterSelectedItem(selectedEntry, MeshMaterialTextureExportTypes, out var meshExport))
-            {
-                ShowError("You must select a SkeletalMesh or StaticMesh");
-                return;
-            }
-            IEnumerable<int> materialIndices = meshExport.IsA("SkeletalMesh")
-                ? meshExport.GetBinaryData<SkeletalMesh>().Materials
-                : meshExport.GetBinaryData<StaticMesh>().LODModels.SelectMany(x => x.Elements.Select(y => y.Material)).Distinct();
-            var materials = new List<ExportEntry>();
-            foreach (var matIdx in materialIndices.Distinct())
-            {
-                if (window.Pcc.GetEntry(matIdx) is { } entry
-                    && SharedMethods.ResolveEntryToExport(entry, new PackageCache()) is ExportEntry matExport
-                    && !materials.Contains(matExport))
-                {
-                    materials.Add(matExport);
-                }
-            }
-            if (materials.Count == 0)
-            {
-                ShowError("This mesh does not reference any resolvable materials.");
-                return;
-            }
-            if (PickExportFolder(out var exportDirectory))
-            {
-                var format = PickTextureFormat();
-                foreach (var matExport in materials)
-                {
-                    // Each material gets its own subfolder so its textures stay grouped
-                    var safeName = string.Join("_", matExport.ObjectNameString.Split(Path.GetInvalidFileNameChars()));
-                    ExportMaterialTextures(matExport, exportDirectory, format, safeName);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Writes every texture a material uses - its parameter textures via the instance chain, plus the base
-        /// material's uniform expression textures - into exportDirectory (or exportDirectory/subDirectory when
-        /// given), in the given image format, skipping files that already exist. DDS and TGA go through the
-        /// Windows-only native converter (as TextureViewerExportLoader does); PNG works everywhere.
-        /// </summary>
-        public static void ExportMaterialTextures(ExportEntry materialExport, string exportDirectory, string format = "png", string subDirectory = null)
-        {
-            var textureExports = materialExport.GetMaterialTextures(out var baseTextures);
-            var targetDirectory = subDirectory == null ? exportDirectory : Path.Combine(exportDirectory, subDirectory);
-            Directory.CreateDirectory(targetDirectory);
-
-            foreach (var tex in baseTextures.Concat(textureExports.Values))
-            {
-                if (!tex.IsA("Texture2D"))
-                {
-                    continue;
-                }
-                var texture = new ExportTexture2D(tex);
-                var exportPath = Path.Combine(targetDirectory, $"{tex.ObjectNameString}.{format}");
-                if (!File.Exists(exportPath))
-                {
-#if WINDOWS
-                    texture.ExportToFile(exportPath);
-#else
-                    texture.ExportToPNG(exportPath);
-#endif
-                }
-            }
-        }
-
-        /// <summary>
-        /// Asks which image format to export textures in. DDS and TGA need the Windows-only native converter,
-        /// so other platforms only get PNG, matching TextureViewerExportLoader's per-texture export.
-        /// </summary>
-        private static string PickTextureFormat()
-        {
-#if WINDOWS
-            return InputComboBoxWPF.GetValue(null, "Select the image format to export textures in.", "Texture format", new[] { "png", "dds", "tga" }, "png");
-#else
-            return "png";
-#endif
-        }
-
-        private static bool PickExportFolder(out string exportDirectory)
-        {
-            var dialog = new System.Windows.Forms.FolderBrowserDialog
-            {
-                Description = "Select destination folder",
-                UseDescriptionForTitle = true
-            };
-            if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-            {
-                exportDirectory = dialog.SelectedPath;
-                return true;
-            }
-            exportDirectory = null;
-            return false;
-        }
-
         #region glTF support registry
 
         // The export types that support glTF operations. Extend these lists to add support; matching uses
@@ -296,18 +167,12 @@ namespace LegendaryExplorer.Misc
         public static readonly string[] MeshExportTypes = ["SkeletalMesh", "StaticMesh", "SkeletalMeshComponent", "BioPawn", "SFXStuntActor", "SkeletalMeshActor", "MorphTargetSet", "BioMorphFace"];
         
         public static readonly string[] ReplaceMeshTypes = ["SkeletalMesh", "StaticMesh"];
-        public static readonly string[] MaterialTextureExportTypes = ["MaterialInstanceConstant", "BioMaterialInstanceConstant", "Material", "RvrEffectsMaterialUser"];
-        public static readonly string[] MeshMaterialTextureExportTypes = ["SkeletalMesh", "StaticMesh"];
 
         public static bool CanExportToGltf(IEntry entry) => entry != null && (SupportsAny(entry, MeshExportTypes) || SupportsAny(entry, AnimationImportExportHelper.AnimExportTypes));
 
         public static bool CanExportMeshToGltf(IEntry entry) => entry != null && SupportsAny(entry, MeshExportTypes);
 
         public static bool CanReplaceMesh(IEntry entry) => entry != null && SupportsAny(entry, ReplaceMeshTypes);
-
-        public static bool CanExportMaterialTextures(IEntry entry) => entry != null && SupportsAny(entry, MaterialTextureExportTypes);
-
-        public static bool CanExportMeshMaterialTextures(IEntry entry) => entry != null && SupportsAny(entry, MeshMaterialTextureExportTypes);
 
         /// <summary>
         /// Exports resolved anim sequences as a skeleton-only glTF/glb to filePath. The user picks the
@@ -474,25 +339,6 @@ namespace LegendaryExplorer.Misc
         private static bool SupportsAny(IEntry entry, string[] types) => types.Any(t => entry.ClassName == t || entry.IsA(t));
 
         #endregion
-
-        private static bool FilterSelectedItem(IEntry selectedItem, string[] expectedTypes, out ExportEntry entry)
-        {
-            entry = null;
-            if (selectedItem == null)
-            {
-                return false;
-            }
-
-            foreach (var expectedType in expectedTypes)
-            {
-                if (selectedItem.IsA(expectedType))
-                {
-                    entry = (ExportEntry)selectedItem;
-                    return entry != null;
-                }
-            }
-            return false;
-        }
 
         public static void SetBusy(WPFBase window, MeshRenderer busyFallback, string text)
         {
