@@ -107,8 +107,13 @@ public static class WwisePackageSync
     /// <remarks>Shipping Stop events link the streams they stop. <paramref name="playedOnly"/> leaves those out.</remarks>
     public static HashSet<uint> CollectReachableStreamIds(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, bool playedOnly = false)
     {
+        return StreamIds(ReachableAudioNodes(IndexItems(bank), eventId, playedOnly));
+    }
+
+    private static HashSet<uint> StreamIds(IEnumerable<HircItem> nodes)
+    {
         var streamIds = new HashSet<uint>();
-        foreach (var item in ReachableAudioNodes(bank, eventId, playedOnly))
+        foreach (var item in nodes)
         {
             foreach (var src in WwiseBankOperations.GetMediaSources(item))
             {
@@ -121,13 +126,17 @@ public static class WwisePackageSync
     }
 
     // Event, Action, Bus and audio objects can all have the same numeric ID.
-    private static IEnumerable<HircItem> ReachableAudioNodes(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, bool playedOnly)
+    private static Dictionary<WwiseHircKey, HircItem> IndexItems(ME3Tweaks.Wwiser.WwiseBank bank)
     {
-        if (bank?.HIRC == null) yield break;
+        if (bank?.HIRC == null) return [];
         var items = new Dictionary<WwiseHircKey, HircItem>();
         foreach (var container in bank.HIRC.Items)
             items.TryAdd(WwiseBankOperations.GetHircKey(container), container.Item);
+        return items;
+    }
 
+    private static IEnumerable<HircItem> ReachableAudioNodes(Dictionary<WwiseHircKey, HircItem> items, uint eventId, bool playedOnly)
+    {
         var visited = new HashSet<WwiseHircKey>();
         var stack = new Stack<WwiseHircKey>();
         stack.Push(new(eventId, WwiseHircNamespace.Event));
@@ -171,17 +180,59 @@ public static class WwisePackageSync
         if (string.IsNullOrWhiteSpace(eventName))
             throw new ArgumentException("Event name cannot be empty.", nameof(eventName));
 
-        var parent = bankExport?.Parent;
-        string targetPath = parent != null ? $"{parent.InstancedFullPath}.{eventName}" : eventName;
-        var atPath = package.FindExport(targetPath);
-        if (atPath != null && atPath.ClassName != "WwiseEvent")
-            throw new InvalidOperationException($"{targetPath} already exists as a {atPath.ClassName}, not a WwiseEvent.");
-        var eventExport = atPath
-                          ?? FindWwiseEventExports(package, eventId).FirstOrDefault()
-                          ?? ExportCreator.CreateExport(package, eventName, "WwiseEvent", parent, indexed: false);
+        var eventExport = ResolveEventExport(package, bankExport, eventName, eventId)
+                          ?? ExportCreator.CreateExport(package, eventName, "WwiseEvent", bankExport?.Parent, indexed: false);
 
         WriteWwiseEventExport(eventExport, bankExport, eventId, linkedStreams, durationSeconds, isLocalised);
         return eventExport;
+    }
+
+    /// <summary>Resolve a pairing without creating it. A matching ID in another bank is never a fallback.</summary>
+    public static ExportEntry ResolveEventExport(IMEPackage package, ExportEntry bank, string name, uint id)
+    {
+        string path = bank?.Parent is { } parent ? $"{parent.InstancedFullPath}.{name}" : name;
+        var target = package.FindExport(path);
+        if (target != null && (target.ClassName != "WwiseEvent" || target.IsDefaultObject))
+            throw new InvalidOperationException($"{path} already exists as a {target.ClassName}. Choose another event name.");
+        if (target == null)
+        {
+            var matches = FindWwiseEventExports(package, id);
+            target = matches.FirstOrDefault(e => CanPairEvent(e, bank, allowUnpaired: false))
+                     ?? matches.FirstOrDefault(e => CanPairEvent(e, bank)) ?? matches.FirstOrDefault();
+        }
+        if (target != null && !CanPairEvent(target, bank))
+            throw new InvalidOperationException($"WwiseEvent '{target.InstancedFullPath}' already belongs to another bank. Choose a different event name or ID.");
+        return target;
+    }
+
+    /// <summary>Imported banks (negative indices) and every LE2 platform relationship count as owners.</summary>
+    public static bool CanPairEvent(ExportEntry entry, ExportEntry bank, bool allowUnpaired = true)
+    {
+        if (bank != null && bank.FileRef != entry.FileRef) return false;
+        int? owner = GetEventBankIndex(entry);
+        return owner == 0 ? allowUnpaired : bank != null && owner == bank.UIndex;
+    }
+
+    /// <summary>Zero means unpaired. A null result means different platforms name different banks.</summary>
+    public static int? GetEventBankIndex(ExportEntry entry)
+    {
+        int owner = 0;
+        foreach (int index in LinkedBankIndices(entry))
+        {
+            if (index == 0) continue;
+            if (owner != 0 && index != owner) return null;
+            owner = index;
+        }
+        return owner;
+    }
+
+    private static IEnumerable<int> LinkedBankIndices(ExportEntry entry)
+    {
+        if (entry.Game.IsGame3())
+            yield return entry.GetProperty<StructProperty>("Relationships")?.GetProp<ObjectProperty>("Bank")?.Value ?? 0;
+        else if (entry.GetProperty<ArrayProperty<StructProperty>>("References") is { } references)
+            foreach (var reference in references)
+                yield return reference.GetProp<StructProperty>("Relationships")?.GetProp<ObjectProperty>("Bank")?.Value ?? 0;
     }
 
     /// <summary>Update a specific export, even when several exports share a name or event ID.</summary>
@@ -527,9 +578,7 @@ public static class WwisePackageSync
                 continue;
 
             // Only touch WwiseEvents linked to this bank (or with no bank link yet) so unrelated banks aren't affected
-            var existingBankRef = GetLinkedBankExport(exp);
-            if (existingBankRef != null && existingBankRef != bankExport)
-                continue;
+            if (!CanPairEvent(exp, bankExport)) continue;
 
             if (renamedEventNamesByOldId != null &&
                 renamedEventNamesByOldId.TryGetValue(matchedOldId, out string newEvName) &&
@@ -551,21 +600,7 @@ public static class WwisePackageSync
 
     public static ExportEntry GetLinkedBankExport(ExportEntry eventExport)
     {
-        var pkg = eventExport.FileRef;
-        if (pkg.Game.IsGame3())
-        {
-            var rel = eventExport.GetProperty<StructProperty>("Relationships");
-            var bankProp = rel?.GetProp<ObjectProperty>("Bank");
-            return bankProp != null && bankProp.Value > 0 ? pkg.GetUExport(bankProp.Value) : null;
-        }
-        else if (pkg.Game.IsGame2())
-        {
-            var refs = eventExport.GetProperty<ArrayProperty<StructProperty>>("References");
-            var firstRel = refs?.FirstOrDefault()?.GetProp<StructProperty>("Relationships");
-            var bankProp = firstRel?.GetProp<ObjectProperty>("Bank");
-            return bankProp != null && bankProp.Value > 0 ? pkg.GetUExport(bankProp.Value) : null;
-        }
-        return null;
+        return eventExport.FileRef.GetEntry(GetEventBankIndex(eventExport) ?? 0) as ExportEntry;
     }
 
     internal static List<IEntry> GetLinkedStreams(ExportEntry eventExport)
@@ -635,6 +670,66 @@ public static class WwisePackageSync
         }
     }
 
+    private sealed class EventAudio(Dictionary<WwiseHircKey, HircItem> items, uint id)
+    {
+        public readonly HashSet<uint> Streams = StreamIds(ReachableAudioNodes(items, id, playedOnly: false));
+        public readonly List<HircItem> Played = ReachableAudioNodes(items, id, playedOnly: true).ToList();
+        public HashSet<uint> PlayedStreams => StreamIds(Played);
+        public HashSet<uint> Embedded => Played.SelectMany(WwiseBankOperations.GetMediaSources)
+            .Where(s => !WwiseBankOperations.IsSourcePlugin(s) && s.StreamType.Value == StreamType.StreamTypeInner.DataBnk)
+            .Select(s => s.MediaInformation.SourceId).ToHashSet();
+        public bool Loops => Played.OfType<ME3Tweaks.Wwiser.Model.Hierarchy.Sound>().Any(WwiseBankOperations.IsLoopingIndefinitely);
+        public double SegmentDuration => Played.OfType<MusicSegment>().Select(s => s.Duration).DefaultIfEmpty().Max();
+    }
+
+    /// <summary>Reconcile changed audio without claiming unpaired events or dropping unrelated shipping links.</summary>
+    public static void SyncChangedEventAudio(ExportEntry bank, ME3Tweaks.Wwiser.WwiseBank before,
+        ME3Tweaks.Wwiser.WwiseBank after, ISet<uint> writtenStreams)
+    {
+        var oldItems = IndexItems(before);
+        var newItems = IndexItems(after);
+        var oldMedia = before.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Data);
+        var media = after.EmbeddedFiles.ToDictionary(f => f.Id, f => f.Data);
+        var changedMedia = media.Where(f => !oldMedia.TryGetValue(f.Key, out var data) ||
+            !f.Value.AsSpan().SequenceEqual(data)).Select(f => f.Key).ToHashSet();
+        changedMedia.UnionWith(oldMedia.Keys.Except(media.Keys));
+        var package = bank.FileRef;
+        var streams = package.Exports.Where(e => e.ClassName == "WwiseStream" && !e.IsDefaultObject)
+            .GroupBy(StreamId).ToDictionary(g => g.Key, g => g.First());
+        static uint StreamId(ExportEntry e) => unchecked((uint)(e.GetProperty<IntProperty>("Id")?.Value ?? 0));
+
+        foreach (var group in package.Exports.Where(e => e.ClassName == "WwiseEvent" && !e.IsDefaultObject &&
+                     CanPairEvent(e, bank, allowUnpaired: false)).GroupBy(GetEventId))
+        {
+            uint id = group.Key;
+            if (id == 0 || !newItems.ContainsKey(new(id, WwiseHircNamespace.Event))) continue;
+            var old = new EventAudio(oldItems, id);
+            var current = new EventAudio(newItems, id);
+            var played = current.PlayedStreams;
+            var embedded = current.Embedded;
+            if (old.Streams.SetEquals(current.Streams) && old.PlayedStreams.SetEquals(played) &&
+                old.Embedded.SetEquals(embedded) && old.Loops == current.Loops &&
+                old.SegmentDuration == current.SegmentDuration && !played.Overlaps(writtenStreams) &&
+                !embedded.Overlaps(changedMedia)) continue;
+
+            float? duration = package.Game.IsGame3() ? EstimateDuration(current.Played, media, streams) : null;
+            if (played.Count == 0 && embedded.Count == 0 && current.SegmentDuration == 0)
+                duration = 0;
+            foreach (var export in group)
+            {
+                var links = GetLinkedStreams(export);
+                var linkedIds = links.OfType<ExportEntry>().Select(StreamId).ToHashSet();
+                // Stop-only exports can intentionally have no stream links. Preserve that convention.
+                var required = linkedIds.Overlaps(old.Streams) ? current.Streams : played;
+                links.RemoveAll(e => e is ExportEntry stream && old.Streams.Contains(StreamId(stream)) &&
+                    !current.Streams.Contains(StreamId(stream)));
+                foreach (uint sid in required)
+                    if (!linkedIds.Contains(sid) && streams.TryGetValue(sid, out var stream)) links.Add(stream);
+                WriteWwiseEventExport(export, bank, id, links, duration);
+            }
+        }
+    }
+
     /// <summary>
     /// Updates stream references and durations on all existing WwiseEvent exports in the package linked to this bank.
     /// Returns the number of WwiseEvent exports updated.
@@ -658,7 +753,8 @@ public static class WwisePackageSync
         foreach (var hirc in bank.HIRC.Items)
         {
             if (hirc.Item is not Event ev) continue;
-            var eventExports = FindWwiseEventExports(package, ev.Id);
+            var eventExports = FindWwiseEventExports(package, ev.Id)
+                .Where(e => CanPairEvent(e, bankExport, allowUnpaired: affectedStreamIds == null)).ToList();
             if (eventExports.Count == 0) continue;
 
             var streamIds = CollectReachableStreamIds(bank, ev.Id, playedOnly: affectedStreamIds != null);
@@ -677,7 +773,6 @@ public static class WwisePackageSync
                 var links = streamExports;
                 if (affectedStreamIds != null)
                 {
-                    if (GetLinkedBankExport(evExp) != bankExport) continue;
                     links = GetLinkedStreams(evExp);
                     // LE2 events have no duration to update.
                     if (package.Game == MEGame.LE2 && streamExports.All(links.Contains)) continue;
@@ -698,9 +793,15 @@ public static class WwisePackageSync
     {
         if (bank?.HIRC == null) return null;
         var embeddedById = bank.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Data);
+        return EstimateDuration(ReachableAudioNodes(IndexItems(bank), eventId, playedOnly: true), embeddedById, streamById);
+    }
+
+    private static float? EstimateDuration(IEnumerable<HircItem> played, Dictionary<uint, byte[]> embeddedById,
+        IReadOnlyDictionary<uint, ExportEntry> streamById)
+    {
         double maxSec = 0;
 
-        foreach (var item in ReachableAudioNodes(bank, eventId, playedOnly: true))
+        foreach (var item in played)
         {
             if (item is ME3Tweaks.Wwiser.Model.Hierarchy.Sound sound && WwiseBankOperations.IsLoopingIndefinitely(sound)) return 0;
             if (item is MusicSegment seg && seg.Duration > 0)

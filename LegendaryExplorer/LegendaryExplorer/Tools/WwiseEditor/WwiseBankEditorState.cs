@@ -29,7 +29,7 @@ public sealed record PendingWwiseStream(uint Id, string Name, byte[] Wem, string
 public sealed record PendingWwiseEvent(uint Id, string Name, float? DurationSeconds = null,
     bool Localised = false, bool LinkStreams = true, bool EstimateDuration = true)
 {
-    // Keep the exact export for graph reconciliation and retries after a later change fails.
+    // Keep the exact export for subsequent links and graph reconciliation after Apply.
     internal ExportEntry WrittenExport { get; set; }
 
     /// <summary>
@@ -64,7 +64,7 @@ public sealed class PendingPackageChange(string description, Action<ExportEntry>
     public IReadOnlyList<PendingWwiseEvent> Events { get; init; } = [];
     internal IReadOnlyList<PendingEventLink> EventLinks { get; init; } = [];
     public PendingBankReId ReId { get; internal set; }
-    public bool IsApplied { get; internal set; }
+    internal bool SyncAllEvents { get; init; }
 }
 
 /// <summary>Describes what caused <see cref="WwiseBankEditorState.StateChanged"/> to fire.</summary>
@@ -145,11 +145,11 @@ public sealed class WwiseBankEditorState
     public IEnumerable<string> RedoDescriptions => redoStack.Select(s => s.Description);
 
     /// <summary>Whether applying will create or change package exports beside the bank.</summary>
-    public bool HasPendingPackageChanges => undoStack.Any(s => s.PackageChange is { IsApplied: false });
+    public bool HasPendingPackageChanges => undoStack.Any(s => s.PackageChange != null);
 
     // Replay the same edits in order for the preview and for Apply, including successive bank re-IDs.
     public IEnumerable<PendingPackageChange> PendingChanges => undoStack.Reverse()
-        .Select(step => step.PackageChange).Where(change => change is { IsApplied: false });
+        .Select(step => step.PackageChange).Where(change => change != null);
     public IEnumerable<PendingWwiseStream> PendingStreams => PendingChanges.SelectMany(change => change.Streams);
 
     /// <summary>Whether something other than this editor changed the bank export since it was loaded or applied.</summary>
@@ -349,6 +349,9 @@ public sealed class WwiseBankEditorState
     }
 
     public bool ReplacePrefetch(uint id, byte[] wem, int targetBytes, string afcName)
+        => ReplaceStream(id, wem, afcName, targetBytes);
+
+    public bool ReplaceStream(uint id, byte[] wem, string afcName, int? targetBytes = null)
     {
         var live = WwiseExportIndex.Build(BankExport.FileRef);
         var exports = live.WithChanges(BankExport, PendingChanges);
@@ -356,10 +359,14 @@ public sealed class WwiseBankEditorState
         if (!exports.Streams.TryGetValue(id, out var stream) || stream.Export == null ||
             exports.StreamRows.Count(s => s.Id == id) != 1 || live.Streams.GetValueOrDefault(id)?.Export != stream.Export)
             throw new InvalidOperationException("Replacement requires a unique local WwiseStream. Apply any pending re-ID first.");
-        WwisePackageSync.GuardStandaloneStreamEdit(stream.Export, BankExport);
-        var replacement = new PendingWwiseStream(id, stream.Name, wem, afcName) { Prefetch = true, Replacement = stream.Export };
-        return PerformEdit($"Replace prefetched stream 0x{id:X8}", b => WwiseBankOperations.SetPrefetch(b, id, wem, targetBytes),
-            new PendingPackageChange("Replace prefetched audio") { Streams = [replacement] });
+        if (!targetBytes.HasValue && WwiseBankOperations.IsPrefetch(Draft, id))
+            throw new InvalidOperationException("Replace the full stream and its prefetch together.");
+        WwisePackageSync.GuardStandaloneStreamEdit(stream.Export, targetBytes.HasValue ? BankExport : null);
+        var replacement = new PendingWwiseStream(id, stream.Name, wem, afcName) { Prefetch = targetBytes.HasValue, Replacement = stream.Export };
+        return PerformEdit($"Replace stream 0x{id:X8}", b =>
+        {
+            if (targetBytes is int bytes) WwiseBankOperations.SetPrefetch(b, id, wem, bytes);
+        }, new PendingPackageChange("Replace audio") { Streams = [replacement] });
     }
 
     /// <summary>
@@ -374,17 +381,18 @@ public sealed class WwiseBankEditorState
         var live = WwiseExportIndex.Build(BankExport.FileRef);
         var projected = live.WithChanges(BankExport, changes);
         var issues = WwiseBankOperations.Validate(Draft, projected.StreamIds, checkPrefetchStream: projected.CheckPrefetch);
-        var paired = PendingStreams.Where(s => s.Prefetch).GroupBy(s => s.Id).Select(g => g.Last()).ToList();
+        var pendingStreams = changes.SelectMany(c => c.Streams).GroupBy(s => s.Id).Select(g => g.Last()).ToList();
         var reIds = changes.Where(c => c.ReId != null).Select(c => c.ReId.Result).ToList();
         var affected = new HashSet<uint>();
-        foreach (var pending in paired)
+        foreach (var pending in pendingStreams)
         {
             uint id = WwiseBankReIdResult.MapStreamSourceId(pending.Id, reIds);
             // The source may have been deleted or given other audio since. The stream is still written, like any other import.
             if (live.Streams.GetValueOrDefault(pending.Id)?.Export != pending.Replacement ||
+                (pending.Replacement != null && live.StreamRows.Count(s => s.Id == pending.Id) != 1) ||
                 projected.Streams.GetValueOrDefault(id)?.PendingStream != pending)
-                issues.Add(new(WwiseValidationSeverity.Error, $"Prefetch 0x{id:X8} lost its paired stream. Undo the conflicting edit.", id));
-            affected.Add(id);
+                issues.Add(new(WwiseValidationSeverity.Error, $"WwiseStream 0x{id:X8} changed in the package. Undo the conflicting import or replacement.", id));
+            if (pending.Prefetch) affected.Add(id);
         }
         var prefetchIds = WwiseBankOperations.PrefetchIds(Draft);
         foreach (var (originalId, bytes) in loadedPrefetches)
@@ -399,34 +407,46 @@ public sealed class WwiseBankEditorState
         if (issues.Any(i => i.Severity == WwiseValidationSeverity.Error))
             return issues;
 
-        // A re-ID also renumbers both halves of each prefetch, so neither may be left changed on its own.
-        using var batch = paired.Count == 0 && reIds.Count == 0 ? null : new WwiseBankWriteBatch(BankExport,
-            live.StreamRows.Where(s => paired.Any(p => p.Replacement == s.Export) ||
-                reIds.Any(r => r.StreamSourceIdMap.ContainsKey(s.Id))).Select(s => s.Export));
+        // Reject predictable conflicts before touching an AFC. Recheck pairings during replay in case a
+        // preceding rename or link changed the target.
+        foreach (var ev in changes.SelectMany(c => c.Events))
+            WwisePackageSync.ResolveEventExport(BankExport.FileRef, BankExport, ev.Name, ev.Id);
+        foreach (var link in changes.SelectMany(c => c.EventLinks))
+            if (link.Source.PendingEvent == null) ResolveLinkSource(link);
+        affected.UnionWith(pendingStreams.Select(s => WwiseBankReIdResult.MapStreamSourceId(s.Id, reIds)));
+
+        // Draft initially aliases UnrealBank.Bank, so use the first undo snapshot as the unedited baseline.
+        var first = undoStack.LastOrDefault();
+        var before = first == null ? null : Restore(first.BeforeStructure, first.BeforeMedia);
+        currentStructureBytes ??= SerializeStructure(Draft);
+        var output = new WwiseBank
+        {
+            Unk1 = UnrealBank.Unk1,
+            Unk2 = UnrealBank.Unk2,
+            Bank = Restore(currentStructureBytes, Draft.EmbeddedFiles)
+        };
+        using var batch = new WwiseBankWriteBatch(BankExport);
         try
         {
-            if (changes.Count > 0) ApplyPackageChanges(changes, batch);
-            if (affected.Count > 0)
-                WwisePackageSync.SyncExistingEventExportsForBank(BankExport.FileRef, BankExport, Draft, affected);
+            if (changes.Count > 0) ApplyPackageChanges(changes, pendingStreams, reIds, batch);
+            if (changes.Any(c => c.SyncAllEvents))
+                WwisePackageSync.SyncExistingEventExportsForBank(BankExport.FileRef, BankExport, Draft);
+            else if (before != null)
+                WwisePackageSync.SyncChangedEventAudio(BankExport, before, Draft, affected);
 
-            currentStructureBytes ??= SerializeStructure(Draft);
-            UnrealBank.Bank = Restore(currentStructureBytes, Draft.EmbeddedFiles);
-            BankExport.WriteBinary(UnrealBank);
+            BankExport.WriteBinary(output);
             if (BankExport.GetProperty<LegendaryExplorerCore.Unreal.IntProperty>("Id") != null)
                 BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.IntProperty(unchecked((int)Draft.BKHD.SoundBankId), "Id"));
 
-            batch?.Commit();
+            batch.Commit();
         }
-        catch when (batch != null)
+        catch
         {
-            foreach (var change in changes)
-            {
-                change.IsApplied = false;
-                foreach (var ev in change.Events) ev.WrittenExport = null;
-            }
+            foreach (var ev in changes.SelectMany(c => c.Events)) ev.WrittenExport = null;
             throw;
         }
 
+        UnrealBank = output;
         knownExportData = BankExport.Data;
         RememberPrefetches();
         ClearHistory();
@@ -434,19 +454,32 @@ public sealed class WwiseBankEditorState
         return issues;
     }
 
-    private void ApplyPackageChanges(List<PendingPackageChange> changes, WwiseBankWriteBatch batch)
+    private ExportEntry ResolveLinkSource(PendingEventLink link)
+    {
+        // Several exports can trigger the same event. Only update the one the user selected.
+        var export = link.Source.EventExport;
+        var package = BankExport.FileRef;
+        if (export == null || export.FileRef != package || package.GetEntry(export.UIndex) != export ||
+            export.IsTrash() || export.ClassName != "WwiseEvent" || export.IsDefaultObject)
+            throw new InvalidOperationException($"WwiseEvent '{link.Source.Name}' is no longer available in this package.");
+        if (!WwisePackageSync.CanPairEvent(export, BankExport))
+            throw new InvalidOperationException($"WwiseEvent '{link.Source.Name}' now belongs to another bank.");
+        return export;
+    }
+
+    private void ApplyPackageChanges(List<PendingPackageChange> changes, List<PendingWwiseStream> pendingStreams,
+        List<WwiseBankReIdResult> reIds, WwiseBankWriteBatch batch)
     {
         // An event can precede its audio in the undo history. Resolve links against the final draft
         // and the live package, including streams created during this Apply.
         var package = BankExport.FileRef;
         var streams = WwiseExportIndex.StreamExports(package);
-        var reIds = changes.Where(change => change.ReId != null).Select(change => change.ReId.Result).ToList();
-        foreach (var stream in changes.SelectMany(change => change.Streams).GroupBy(s => s.Id).Select(g => g.Last()))
+        foreach (var stream in pendingStreams)
         {
             if (stream.Replacement != null)
-                batch.ReplacePrefetchedStream(stream.Replacement, Draft,
+                batch.ReplaceStream(stream.Replacement, Draft,
                     WwiseBankReIdResult.MapStreamSourceId(stream.Id, reIds), stream.Wem, stream.AfcName);
-            else if (!streams.ContainsKey(stream.Id))
+            else
                 streams.Add(stream.Id, stream.CreateExport(BankExport, batch));
         }
 
@@ -462,13 +495,7 @@ public sealed class WwiseBankEditorState
                 ev.Write(BankExport, Draft, WwiseBankReIdResult.MapHircId(ev.Id, reIds), streamsByDraftId);
             foreach (var link in change.EventLinks)
             {
-                // Resolve the exact export. Several exports can trigger the same event.
-                var export = link.Source.EventExport;
-                if (export == null || export.FileRef != package || !package.Exports.Contains(export) ||
-                    export.IsTrash() || export.ClassName != "WwiseEvent" || export.IsDefaultObject)
-                    throw new InvalidOperationException($"WwiseEvent '{link.Source.Name}' is no longer available in this package.");
-                if (WwisePackageSync.GetLinkedBankExport(export) is { } owner && owner != BankExport)
-                    throw new InvalidOperationException($"WwiseEvent '{link.Source.Name}' now belongs to another bank.");
+                var export = ResolveLinkSource(link);
                 uint id = WwiseBankReIdResult.MapHircId(link.TargetId, reIds);
                 var ids = id == 0 ? [] : WwisePackageSync.CollectReachableStreamIds(Draft, id);
                 float? duration = id == 0 ? null : WwisePackageSync.EstimateEventDurationSeconds(Draft, id, streamsByDraftId);
@@ -481,13 +508,12 @@ public sealed class WwiseBankEditorState
                 WwisePackageSync.ApplyBankReIdToPackage(package, BankExport, Draft, rename.Result,
                     rename.BankName, rename.EventNames, rename.StreamNames, reIds);
             }
-            change.IsApplied = true;
         }
 
         // LE2 streams name their bank, which a re-ID above may have renamed since they were created.
         if (package.Game == MEGame.LE2)
         {
-            foreach (var stream in changes.SelectMany(change => change.Streams))
+            foreach (var stream in pendingStreams.Where(s => s.Replacement == null))
                 streams[stream.Id].WriteProperty(new LegendaryExplorerCore.Unreal.NameProperty(BankExport.ObjectName.Instanced, "BankName"));
         }
     }

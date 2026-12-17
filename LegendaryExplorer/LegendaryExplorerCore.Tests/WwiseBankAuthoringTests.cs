@@ -573,6 +573,54 @@ public class WwiseBankAuthoringTests
     }
 
     [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public void EventPairing_RespectsBankOwnershipByPathAndId(MEGame game)
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Owners.pcc", game);
+        var a = WwisePackageSync.CreateNewBankExport(pkg, "BankA");
+        var b = WwisePackageSync.CreateNewBankExport(pkg, "BankB");
+        var draft = WwiseBankFactory.CreateEmptyBank("BankB");
+        var (ev, _, _) = WwiseBankOperations.CreateSoundEventChain(draft, "Play_Test", 123, StreamType.StreamTypeInner.Streaming, 0);
+        uint id = ev.Item.Id;
+        var foreign = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, a, "Play_Test", id);
+        byte[] before = foreign.Data;
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, b, "AnotherName", id));
+
+        var sibling = ExportCreator.CreateExport(pkg, "AtPath", "WwiseEvent", b.Parent, indexed: false);
+        WwisePackageSync.WriteWwiseEventExport(sibling, a, 456, [], null);
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, b, "AtPath", id));
+        Assert.AreSame(a, WwisePackageSync.GetLinkedBankExport(sibling));
+
+        var local = ExportCreator.CreateExport(pkg, "Local", "WwiseEvent", b.Parent, indexed: false);
+        WwisePackageSync.WriteWwiseEventExport(local, b, id, [], null);
+        Assert.AreSame(local, WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, b, "AnotherName", id));
+        Assert.AreEqual(1, WwisePackageSync.SyncExistingEventExportsForBank(pkg, b, draft));
+        CollectionAssert.AreEqual(before, foreign.Data);
+
+        // A reference to a bank in another package is an owner too.
+        var imported = a.GetProperty<ObjectProperty>("Parent").Value;
+        Assert.IsTrue(imported < 0);
+        if (game == MEGame.LE3)
+        {
+            var rel = local.GetProperty<StructProperty>("Relationships");
+            rel.GetProp<ObjectProperty>("Bank").Value = imported;
+            local.WriteProperty(rel);
+        }
+        else
+        {
+            var refs = local.GetProperty<ArrayProperty<StructProperty>>("References");
+            refs.Single().GetProp<StructProperty>("Relationships").GetProp<ObjectProperty>("Bank").Value = imported;
+            local.WriteProperty(refs);
+        }
+        Assert.AreEqual(0, WwisePackageSync.SyncExistingEventExportsForBank(pkg, b, draft));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, b, "Local", id));
+    }
+
+    [TestMethod]
     public void SyncExistingEventExports_UpdatesEveryMatchingExport()
     {
         using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("TestEventSync.pcc", MEGame.LE3);

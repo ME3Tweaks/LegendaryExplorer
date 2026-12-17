@@ -70,6 +70,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private sealed class BankViewSnapshot
     {
+        public WwiseExportIndex Exports { get; init; }
         public WwiseBusRouting Routing { get; init; }
         public WwiseBankGraphIndex GraphIndex { get; init; }
         public WwiseScopedGraphSelection ScopeSelection { get; init; }
@@ -103,6 +104,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private readonly WwiseBankEditorState editorState;
     private readonly Func<MessageBoxResult> promptForBankChanges;
+    internal Func<IMEPackage, MessageBoxResult> PromptForPackageSave { get; init; }
     private WwiseNameResolver nameResolver = new();
     private PackageWwiseIndex packageIndex = PackageWwiseIndex.Empty;
     private readonly Dictionary<string, Point> savedNodePositions = new();
@@ -143,6 +145,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     {
         editorState = state;
         this.promptForBankChanges = promptForBankChanges ?? PromptForBankChanges;
+        PromptForPackageSave = package => MessageBox.Show(this,
+            $"Save changes to {Path.GetFileName(package.FilePath)} before opening another package?\n\n" +
+            "Choose No to discard unsaved package changes, or Cancel to keep editing.",
+            "Unsaved Package Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
         WwisePalette.PrewarmIconCache();
         DataContext = this;
         StatusText = "Open an LE2/LE3 package file to edit WwiseBanks.";
@@ -150,11 +156,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         InitializeComponent();
 
         ConfigureGraphGestures();
-        RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName =>
-        {
-            if (ConfirmDiscardOrApplyDirtyBank())
-                LoadFile(fileName);
-        });
+        RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName => LoadFile(fileName));
 
         editorState.StateChanged += EditorState_StateChanged;
         SelectedGraphNodes.CollectionChanged += SelectedGraphNodes_CollectionChanged;
@@ -464,6 +466,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         CaptureCurrentGraphPositions();
         try
         {
+            if (packageChange != null)
+                foreach (var ev in packageChange.Events)
+                    WwisePackageSync.ResolveEventExport(editorState.BankExport.FileRef, editorState.BankExport, ev.Name, ev.Id);
             if (!editorState.PerformEdit(description, edit, packageChange)) return false;
             StatusText = description;
             return true;
@@ -661,7 +666,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         suppressingStateRefresh = true;
         try
         {
-            var reserved = packageIndex.CrossBankIndex.AllHircIds.Concat(draftExports.StreamIds).Concat(draftExports.EventIds);
+            var reserved = packageIndex.CrossBankIndex.AllHircIds.Concat(draftExports.StreamIds)
+                .Concat(packageIndex.Exports.EventIds).Concat(draftExports.EventIds);
             if (!CommitEdit(description, bank => pasted = copy.Selection.Paste(bank, reserved))) return;
         }
         finally
@@ -735,28 +741,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         try
         {
-            var streamIds = WwisePackageSync.CollectReachableStreamIds(editorState.Draft, eventId);
-            // A manual pairing also needs to wait when the audio it links to has no package index yet.
-            if (streamIds.Any(id => draftExports.Streams.GetValueOrDefault(id)?.IsPending == true))
+            var change = new PendingPackageChange($"Sync UE WwiseEvent '{name}'")
             {
-                var change = new PendingPackageChange($"Sync UE WwiseEvent '{name}'")
-                {
-                    Events = [new(eventId, name)]
-                };
-                nameResolver.SetUserLabel(eventId, name);
-                CommitEdit(change.Description, _ => { }, change);
-                return;
-            }
-
-            var streamById = WwiseExportIndex.StreamExports(package);
-            var linkedStreams = streamIds.Where(streamById.ContainsKey).Select(id => streamById[id]).ToList();
-            float? duration = WwisePackageSync.EstimateEventDurationSeconds(editorState.Draft, eventId, streamById);
-
-            var exp = WwisePackageSync.CreateOrUpdateWwiseEventExport(package, editorState.BankExport, name, eventId, linkedStreams, duration);
-            nameResolver.SetUserLabel(eventId, exp.ObjectName.Instanced);
-            RefreshPackageIndex();
-            StatusText = $"Synced UE WwiseEvent #{exp.UIndex} ({exp.ObjectName.Instanced}).";
-            RefreshAllViews(preserveGraphPositions: true);
+                Events = [new(eventId, name)]
+            };
+            nameResolver.SetUserLabel(eventId, name);
+            if (CommitEdit(change.Description, _ => { }, change))
+                StatusText = $"Apply to sync UE WwiseEvent '{name}'.";
         }
         catch (Exception ex)
         {
@@ -807,6 +798,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         base.OnClosing(e);
         if (e.Cancel) return;
 
+        ++loadGeneration;
         StopAudioPlayback();
         UnLoadMEPackage();
     }
@@ -830,7 +822,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void OpenFile()
     {
-        if (!ConfirmDiscardOrApplyDirtyBank()) return;
         var d = new OpenFileDialog
         {
             Filter = GameFileFilters.ME3ME2SaveFileFilter,
@@ -842,21 +833,30 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public void LoadFile(string path, int goToIndex = 0) => _ = LoadFileAsync(path, goToIndex);
 
+    internal async Task<bool> ConfirmPackageSwitchAsync(IMEPackage package)
+    {
+        if (!ConfirmDiscardOrApplyDirtyBank()) return false;
+        // Applying a draft can make a previously clean package dirty. The last tool owns the save decision.
+        if (package == null || !package.IsModified || package.Users.Count > 1) return true;
+        return PromptForPackageSave(package) switch
+        {
+            MessageBoxResult.Yes => await SaveAppliedPackageAsync(package),
+            MessageBoxResult.No => true,
+            _ => false
+        };
+    }
+
     private async Task LoadFileAsync(string path, int goToIndex = 0)
     {
+        if (IsBusy) return;
         int gen = ++loadGeneration;
+        if (!await ConfirmPackageSwitchAsync(Pcc) || gen != loadGeneration) return;
         string fileName = Path.GetFileName(path);
         IMEPackage openedPkg = null;
 
         try
         {
             StopAudioPlayback();
-            editorState.Unload();
-            savedNodePositions.Clear();
-            selectedHircKey = null;
-            selectedExportNode = null;
-            packageIndex = PackageWwiseIndex.Empty;
-
             SetBusy($"Opening {fileName}…");
             StatusText = $"Loading {fileName}…";
 
@@ -912,6 +912,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 return;
             }
 
+            // Keep the old document and its undo history available if opening the new one fails.
+            editorState.Unload();
+            savedNodePositions.Clear();
+            selectedHircKey = null;
+            selectedExportNode = null;
             RegisterPackage(result.pkg);
             result.pkg.Dispose(); // release temporary background ref; `this` now owns the package reference
             openedPkg = null;
@@ -967,8 +972,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             if (gen == loadGeneration)
             {
                 MessageBox.Show(this, $"Error loading {fileName}:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
-                UnLoadMEPackage();
-                Title = "Wwise Bank Editor";
                 StatusText = "Failed to load package.";
             }
         }
@@ -1136,11 +1139,31 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private async void SavePackage()
     {
-        if (Pcc == null) return;
+        if (Pcc == null || IsBusy) return;
         if (editorState.IsDirty && !TryApplyBank()) return;
-        await Pcc.SaveAsync();
-        StatusText = $"Saved package {Path.GetFileName(Pcc.FilePath)}.";
-        foreach (var b in allBanks) b.RefreshModified();
+        await SaveAppliedPackageAsync(Pcc);
+    }
+
+    private async Task<bool> SaveAppliedPackageAsync(IMEPackage package)
+    {
+        try
+        {
+            await package.SaveAsync();
+            // Release builds can report an I/O error via PackageSaveFailedCallback and return normally.
+            if (package.IsModified)
+            {
+                StatusText = "The package still has unsaved changes.";
+                return false;
+            }
+            StatusText = $"Saved package {Path.GetFileName(package.FilePath)}.";
+            foreach (var b in allBanks) b.RefreshModified();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to save {package.FilePath}:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
     }
 
     private async void SavePackageAs()
@@ -1244,10 +1267,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     {
         var routing = WwiseBusRouting.FromBank(bank);
         var gIndex = WwiseBankGraphIndex.Build(bank);
+        var exports = pkgIndex.Exports.WithChanges(bankExport, []);
 
         // Live validation skips full binary serialization dry-run (ApplyToPackage runs the full check)
-        var issues = WwiseBankOperations.Validate(bank, pkgIndex.Exports.StreamIds, pkgIndex.Exports.EventIds,
-            runSerializationCheck: false, checkPrefetchStream: pkgIndex.Exports.CheckPrefetch,
+        var issues = WwiseBankOperations.Validate(bank, exports.StreamIds, exports.EventIds,
+            runSerializationCheck: false, checkPrefetchStream: exports.CheckPrefetch,
             resolveExternalHirc: id => pkgIndex.CrossBankIndex.FormatExternalSummary(id, bankExport, resolver));
 
         var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory,
@@ -1292,12 +1316,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircIds(gIndex, resolver, focusHircId, null);
         var (graphNodes, graphConns) = WwiseGraphAndTreeBuilder.BuildGraph(
             bank, package, resolver, routing, showPackageExports: true,
-            savedLocations: null, issues, pkgIndex.Exports,
+            savedLocations: null, issues, exports,
             allowedHircIds: null, pkgIndex.CrossBankIndex, bankExport,
             allowedHircKeys: scopeSelection.HircKeys);
 
         return new BankViewSnapshot
         {
+            Exports = exports,
             Routing = routing,
             GraphIndex = gIndex,
             ScopeSelection = scopeSelection,
@@ -1306,7 +1331,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             Tree = tree,
             FlatHirc = flat,
             EmbeddedMedia = mediaRows,
-            PackageStreams = ReferencedStreams(pkgIndex.Exports, gIndex),
+            PackageStreams = ReferencedStreams(exports, gIndex),
             GraphNodes = graphNodes,
             GraphConnections = graphConns
         };
@@ -1356,7 +1381,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void ApplyBankViewSnapshot(WwiserBank bank, BankViewSnapshot snap)
     {
-        SetDraftExports(packageIndex.Exports);
+        SetDraftExports(snap.Exports);
         busRouting = snap.Routing;
         graphIndex = snap.GraphIndex ?? WwiseBankGraphIndex.Build(bank);
         graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
@@ -2279,9 +2304,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private bool CanEditEventLink(WwiseExportReference ev)
     {
-        if (ev.Export == null || WwisePackageSync.GetLinkedBankExport(ev.Export) is not { } owner ||
-            owner == editorState.BankExport) return true;
-        StatusText = $"{ev.Name} belongs to another bank ({owner.ObjectName.Instanced}).";
+        if (ev.Export == null || WwisePackageSync.CanPairEvent(ev.Export, editorState.BankExport)) return true;
+        StatusText = $"{ev.Name} belongs to another bank.";
         return false;
     }
 
@@ -3007,9 +3031,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private void SyncAllPackageEvents_Click(object sender, RoutedEventArgs e)
     {
         if (Pcc == null || editorState.BankExport == null || !editorState.IsLoaded) return;
-        int updated = WwisePackageSync.SyncExistingEventExportsForBank(Pcc, editorState.BankExport, editorState.Draft);
-        StatusText = $"Synced {updated} paired UE WwiseEvent export{(updated == 1 ? "" : "s")}.";
-        RefreshAllViews(preserveGraphPositions: true);
+        var change = new PendingPackageChange("Sync paired UE WwiseEvent exports") { SyncAllEvents = true };
+        if (CommitEdit(change.Description, _ => { }, change))
+            StatusText = "Apply to sync matching UE WwiseEvents. Events belonging to other banks will be skipped.";
     }
 
     private void ReIdBank_Click(object sender, RoutedEventArgs e)
@@ -3081,6 +3105,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         // Gather all existing package IDs so newly generated IDs never collide with other banks in the package
         var externalIds = new HashSet<uint>(draftExports.StreamIds);
+        externalIds.UnionWith(packageIndex.Exports.EventIds);
         externalIds.UnionWith(draftExports.EventIds);
         externalIds.UnionWith(packageIndex.CrossBankIndex.AllHircIds);
 
@@ -3654,16 +3679,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, path, sampleRate);
 
-            if (prefetch)
-            {
-                CaptureCurrentGraphPositions();
-                if (editorState.ReplacePrefetch(entry.Id, wemBytes, dlg.PrefetchBytes.Value, afcName))
-                    StatusText = $"Replaced {entry.Name} in draft. Apply to write the full stream and its prefetch.";
-                return;
-            }
-            WwisePackageSync.ReplaceWwiseStreamAudio(entry.Export, wemBytes, afcName);
-            RefreshAfterPackageExportsChanged();
-            StatusText = $"Replaced audio in WwiseStream #{entry.Export.UIndex} ({entry.Name}). Press Ctrl+S to save package.";
+            CaptureCurrentGraphPositions();
+            if (editorState.ReplaceStream(entry.Id, wemBytes, afcName, prefetch ? dlg.PrefetchBytes.Value : null))
+                StatusText = $"Replaced {entry.Name} in the draft. Apply to update the stream and its paired events.";
         }
         catch (Exception ex)
         {
@@ -3992,8 +4010,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files &&
             files[0].RepresentsPackageFilePath())
         {
-            if (ConfirmDiscardOrApplyDirtyBank())
-                LoadFile(files[0]);
+            LoadFile(files[0]);
         }
     }
 

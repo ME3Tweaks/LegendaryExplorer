@@ -18,6 +18,7 @@ public sealed record WwiseExportReference
     public string Name { get; init; }
     public uint Id { get; init; }
     public bool IsEvent => PendingEvent != null || Export?.ClassName == "WwiseEvent";
+    internal int? BankIndex { get; }
     public bool IsPending { get; init; }
     public string Label
     {
@@ -41,7 +42,9 @@ public sealed record WwiseExportReference
         Export = entry;
         Name = entry.ObjectName.Instanced;
         Id = IsEvent ? WwisePackageSync.GetEventId(entry) : unchecked((uint)(entry.GetProperty<IntProperty>("Id")?.Value ?? 0));
-        if (!IsEvent)
+        if (IsEvent)
+            BankIndex = WwisePackageSync.GetEventBankIndex(entry);
+        else
         {
             string fn = entry.GetProperty<NameProperty>("Filename")?.Value.Instanced;
             Storage = string.IsNullOrEmpty(fn) ? "PCC" : $"{fn}.afc";
@@ -121,7 +124,7 @@ public sealed class WwiseExportIndex
         return streams;
     }
 
-    /// <summary>Whether both indexes list the same exports with the same names, IDs and storage.</summary>
+    /// <summary>Whether both indexes list the same exports with the same names, IDs, owners and storage.</summary>
     public bool HasSameExports(WwiseExportIndex other) =>
         StreamRows.SequenceEqual(other.StreamRows) && eventRows.SequenceEqual(other.eventRows);
 
@@ -154,24 +157,25 @@ public sealed class WwiseExportIndex
     }
 
     private WwiseExportIndex source;
+    private ExportEntry projectedBank;
     private List<PendingPackageChange> projectedChanges;
 
     public WwiseExportIndex WithChanges(ExportEntry bank, IEnumerable<PendingPackageChange> changes,
         WwiseExportIndex previous = null)
     {
         var pending = changes.ToList();
-        if (pending.Count == 0) return this;
         // Most inspector edits only change HIRC data. Reuse the projection until its inputs change.
-        if (previous?.source == this && pending.SequenceEqual(previous.projectedChanges)) return previous;
+        if (previous?.source == this && previous.projectedBank == bank && pending.SequenceEqual(previous.projectedChanges)) return previous;
 
+        // Foreign events must not appear as paired in the graph, inspector, or validation.
+        var events = eventRows.Where(e => e.BankIndex == 0 || e.BankIndex == bank.UIndex).ToList();
+        if (pending.Count == 0 && events.Count == eventRows.Count) return this;
         var streams = new List<WwiseExportReference>(StreamRows);
-        var events = new List<WwiseExportReference>(eventRows);
-        var result = new WwiseExportIndex { source = this, projectedChanges = pending };
+        var result = new WwiseExportIndex { source = this, projectedBank = bank, projectedChanges = pending };
         foreach (var change in pending)
         {
             foreach (var stream in change.Streams)
             {
-                // A previous attempt to apply may have written this stream before a later export failed.
                 if (stream.Replacement != null)
                 {
                     int index = streams.FindIndex(s => s.Export == stream.Replacement && s.Id == stream.Id);
@@ -185,6 +189,7 @@ public sealed class WwiseExportIndex
                 // CreateOrUpdateWwiseEventExport prefers a same-name sibling, then an ID match.
                 int i = events.FindIndex(e => (e.Export == null || e.Export.Parent == bank.Parent)
                     && e.Name.Equals(ev.Name, StringComparison.OrdinalIgnoreCase));
+                if (i < 0) i = events.FindIndex(e => e.Id == ev.Id && (e.IsPending || e.BankIndex == bank.UIndex));
                 if (i < 0) i = events.FindIndex(e => e.Id == ev.Id);
                 if (i < 0) events.Add(new WwiseExportReference(ev));
                 else events[i] = events[i] with { Id = ev.Id, PendingEvent = ev, IsPending = true };
@@ -210,7 +215,6 @@ public sealed class WwiseExportIndex
                 var map = rename.Result.HircIdMap;
                 uint oldId = ev.Id;
                 if (!map.TryGetValue(oldId, out uint id)) continue;
-                if (ev.PendingEvent == null && WwisePackageSync.GetLinkedBankExport(ev.Export) is { } owner && owner != bank) continue;
                 events[i] = ev with { Id = id, Name = rename.EventNames.GetValueOrDefault(oldId, ev.Name), IsPending = true };
             }
         }
