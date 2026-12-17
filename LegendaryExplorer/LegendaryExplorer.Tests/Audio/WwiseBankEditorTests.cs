@@ -2309,9 +2309,11 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
-    [DataRow(WwiseImportStorageMode.PccStream)]
-    [DataRow(WwiseImportStorageMode.AfcStream)]
-    public async Task MusicTrack_ImportedStreamIsVisibleAndPlayableBeforeApply(WwiseImportStorageMode storage)
+    [DataRow(WwiseImportStorageMode.PccStream, false)]
+    [DataRow(WwiseImportStorageMode.AfcStream, false)]
+    [DataRow(WwiseImportStorageMode.PccStream, true)]
+    [DataRow(WwiseImportStorageMode.AfcStream, true)]
+    public async Task MusicTrack_ImportedStreamIsVisibleAndPlayableBeforeApply(WwiseImportStorageMode storage, bool prefetch)
     {
         await SharedStaDispatcher.Value.InvokeAsync(async () =>
         {
@@ -2329,9 +2331,16 @@ public class WwiseBankEditorTests
                 window.SelectHircById(100);
                 using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
                 dialog.FilePathBox.Text = wav;
+                dialog.PrefetchBox.IsChecked = prefetch;
+                dialog.PrefetchBytesBox.Text = "1";
                 await window.ExecuteAudioImportAsync(dialog, 100, 0);
 
                 var pending = state.PendingStreams.Single();
+                var track = state.Draft.HIRC.Items.Select(i => i.Item).OfType<MusicTrack>().Single();
+                Assert.AreEqual(pending.Id, track.Playlist.Single().SourceId);
+                Assert.AreEqual(prefetch ? StreamType.StreamTypeInner.PrefetchStreaming : StreamType.StreamTypeInner.Streaming,
+                    track.Sources.Single().StreamType.Value);
+                Assert.AreEqual(prefetch ? 1 : 0, state.Draft.EmbeddedFiles.Count);
                 Assert.IsNull(WwisePackageSync.FindWwiseStreamExport(pkg, pending.Id));
                 Assert.IsFalse(File.Exists(afc));
                 Assert.AreSame(pending.Wem, window.ResolvePlayableMedia(pending.Id, out _));
@@ -2603,6 +2612,414 @@ public class WwiseBankEditorTests
         Assert.AreEqual("OldStream", Preview().Streams[987].Name);
         state.Revert();
         Assert.AreSame(package, Preview());
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2, WwiseImportStorageMode.AfcStream)]
+    [DataRow(MEGame.LE2, WwiseImportStorageMode.PccStream)]
+    [DataRow(MEGame.LE3, WwiseImportStorageMode.AfcStream)]
+    [DataRow(MEGame.LE3, WwiseImportStorageMode.PccStream)]
+    public async Task Prefetch_ImportReplaceRollbackAndReopen(MEGame game, WwiseImportStorageMode storage)
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_Prefetch_");
+            string path = Path.Combine(folder.FullName, "Pair.pcc");
+            string afc = Path.Combine(folder.FullName, folder.Name + ".afc");
+            bool external = storage == WwiseImportStorageMode.AfcStream;
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage(path, game);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            var dialog = new WwiseQuickImportDialog(folder.Name, [], initialStorage: storage);
+            try
+            {
+                var bank = WwisePackageSync.CreateNewBankExport(pkg, "PairBank");
+                state.Load(bank);
+                string wav = Path.Combine(folder.FullName, "Pair.wav");
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.FilePathBox.Text = wav;
+                dialog.EventNameBox.Text = "Play_Pair";
+                dialog.CreateStopEventCheckBox.IsChecked = true;
+                dialog.PrefetchBox.IsChecked = true;
+                dialog.PrefetchBytesBox.Text = "1";
+                await window.ExecuteAudioImportAsync(dialog, null, -1);
+                var pending = state.PendingStreams.Single();
+                uint id = pending.Id;
+                var prefix = state.Draft.EmbeddedFiles.Single().Data;
+                Assert.IsTrue(WwiseMedia.IsPreload(prefix));
+                Assert.IsTrue(pending.Wem.AsSpan().StartsWith(prefix));
+                Assert.AreSame(pending.Wem, window.ResolvePlayableMedia(id, out _));
+                Assert.IsTrue(state.Undo());
+                Assert.IsEmpty(state.Draft.EmbeddedFiles);
+                Assert.IsNull(window.ResolvePlayableMedia(id, out _));
+                Assert.IsTrue(state.Redo());
+                Assert.IsFalse(File.Exists(afc));
+                Assert.IsTrue(state.PerformEdit("Share with music", b => b.HIRC.Items.Add(
+                    WwiseBankFactory.CreateMusicTrack(200, id, StreamType.StreamTypeInner.PrefetchStreaming, (uint)prefix.Length))));
+                state.PerformEdit("Fail after writing", _ => { }, new PendingPackageChange("Fail", _ => throw new IOException()));
+                Assert.ThrowsExactly<IOException>(() => state.ApplyToPackage());
+                Assert.IsFalse(File.Exists(afc));
+                Assert.IsNull(WwisePackageSync.FindWwiseStreamExport(pkg, id));
+                Assert.IsTrue(state.Undo());
+                Assert.IsTrue(window.TryApplyBank());
+                var stream = WwisePackageSync.FindWwiseStreamExport(pkg, id);
+                Assert.AreEqual(external, File.Exists(afc));
+                CollectionAssert.AreEqual(pending.Wem, window.ResolvePlayableMedia(id, out _));
+                pkg.Save(path, compress: false);
+                using (var copy = MEPackageHandler.OpenMEPackage(path, forceLoadFromDisk: true))
+                {
+                    var savedPrefix = copy.GetUExport(bank.UIndex).GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>()
+                        .Bank.EmbeddedFiles.Single().Data;
+                    CollectionAssert.AreEqual(prefix, savedPrefix);
+                    CollectionAssert.AreEqual(pending.Wem, copy.GetUExport(stream.UIndex).GetBinaryData<WwiseStream>().ReadRaw());
+                }
+                byte[] originalStream = stream.Data;
+                byte[] originalBank = bank.Data;
+                byte[] replacement = await TestWemAsync(game);
+                Assert.IsTrue(state.ReplacePrefetch(id, replacement, int.MaxValue, folder.Name));
+                Assert.AreSame(replacement, window.ResolvePlayableMedia(id, out _));
+                Assert.IsTrue(window.EmbeddedMedia.Single().IsPrefetch);
+                Assert.IsTrue(state.Undo());
+                CollectionAssert.AreEqual(pending.Wem, window.ResolvePlayableMedia(id, out _));
+                Assert.IsTrue(state.Redo());
+                state.Revert();
+                CollectionAssert.AreEqual(pending.Wem, window.ResolvePlayableMedia(id, out _));
+                Assert.IsTrue(state.ReplacePrefetch(id, replacement, int.MaxValue, folder.Name));
+                if (external)
+                {
+                    using (File.Open(afc, FileMode.Open, FileAccess.Read, FileShare.None))
+                        Assert.ThrowsExactly<IOException>(() => state.ApplyToPackage());
+                    CollectionAssert.AreEqual(originalStream, stream.Data);
+                    CollectionAssert.AreEqual(pending.Wem, File.ReadAllBytes(afc));
+                    Assert.IsTrue(state.HasPendingPackageChanges);
+                }
+                state.PerformEdit("Fail", _ => { }, new PendingPackageChange("Fail", _ => throw new IOException()));
+                Assert.ThrowsExactly<IOException>(() => state.ApplyToPackage());
+                CollectionAssert.AreEqual(originalBank, bank.Data);
+                CollectionAssert.AreEqual(originalStream, stream.Data);
+                if (external) CollectionAssert.AreEqual(pending.Wem, File.ReadAllBytes(afc));
+                else Assert.IsFalse(File.Exists(afc));
+                Assert.IsTrue(state.Undo());
+                Assert.AreSame(replacement, window.ResolvePlayableMedia(id, out _));
+                Assert.IsTrue(window.TryApplyBank());
+                pkg.Save(path, compress: false);
+                using var reopened = MEPackageHandler.OpenMEPackage(path, forceLoadFromDisk: true);
+                var saved = reopened.GetUExport(bank.UIndex).GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>().Bank;
+                var full = reopened.GetUExport(stream.UIndex).GetBinaryData<WwiseStream>();
+                CollectionAssert.AreEqual(replacement, full.ReadRaw());
+                CollectionAssert.AreEqual(replacement, saved.EmbeddedFiles.Single().Data);
+                var sources = saved.HIRC.Items.SelectMany(i => WwiseBankOperations.GetMediaSources(i.Item)).ToList();
+                Assert.HasCount(2, sources);
+                Assert.IsTrue(sources.All(s => s.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming &&
+                    s.MediaInformation.SourceId == id && s.MediaInformation.Flags == 0 &&
+                    s.MediaInformation.InMemoryMediaSize == replacement.Length));
+                var clip = saved.HIRC.Items.Select(i => i.Item).OfType<MusicTrack>().Single().Playlist.Single();
+                Assert.AreEqual(id, clip.SourceId);
+                Assert.AreEqual(WwiseMedia.GetAudioInfo(replacement).GetLength().TotalMilliseconds, clip.SrcDuration, 0.01);
+                var ev = WwisePackageSync.FindWwiseEventExports(reopened, WwiseHelper.GetId("Play_Pair")).Single();
+                Assert.AreEqual(stream.UIndex, game == MEGame.LE3 ? ev.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams.Single()
+                    : ev.GetProperty<ArrayProperty<StructProperty>>("References").Single().GetProp<StructProperty>("Relationships")
+                        .GetProp<ArrayProperty<ObjectProperty>>("Streams").Single().Value);
+
+                var stop = WwisePackageSync.FindWwiseEventExports(reopened, WwiseHelper.GetId("Stop_Pair")).Single();
+                if (game == MEGame.LE3) Assert.IsEmpty(stop.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams);
+                else Assert.IsEmpty(stop.GetProperty<ArrayProperty<StructProperty>>("References").Single()
+                    .GetProp<StructProperty>("Relationships").GetProp<ArrayProperty<ObjectProperty>>("Streams"));
+
+                byte[] altered = (byte[])replacement.Clone();
+                altered[^1] ^= 1;
+                state.PerformEdit("Stale prefix", b => b.EmbeddedFiles.Single().Data = altered);
+                Assert.IsTrue(state.ApplyToPackage().Any(i => i.Severity == WwiseValidationSeverity.Error));
+                Assert.IsTrue(state.IsDirty);
+            }
+            finally
+            {
+                dialog.Close();
+                state.Unload();
+                window.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE3, "SFXPower_BioticCharge", "Wwise_Power_Tech_Overload", 615702073u)]
+    [DataRow(MEGame.LE2, "BioP_BchLmL", "Wwise_Jacob_Loy_Cinedesign", 337593597u)]
+    public async Task Prefetch_VanillaReplacementAndExternalGuard(MEGame game, string file, string name, uint id)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !Directory.Exists(Path.Combine(root.FullName, "Testing", "testdata"))) root = root.Parent;
+        Assert.IsNotNull(root);
+        var folder = Directory.CreateTempSubdirectory("LEX_Vanilla_");
+        try
+        {
+            string path = Path.Combine(folder.FullName, file + ".pcc");
+            File.Copy(Path.Combine(root.FullName, "Testing", "testdata", "packages", "PC", game.ToString(),
+                "BioGame", "CookedPCConsole", file + ".pcc"), path);
+            using var pkg = MEPackageHandler.OpenMEPackage(path, forceLoadFromDisk: true);
+            var bank = pkg.Exports.Single(e => e.ClassName == "WwiseBank" && e.ObjectName == name);
+            var state = new WwiseBankEditorState();
+            state.Load(bank);
+            var wem = await TestWemAsync(game);
+            if (game == MEGame.LE2)
+            {
+                Assert.ThrowsExactly<InvalidOperationException>(() => state.ReplacePrefetch(id, wem, 1000, null));
+                Assert.IsFalse(state.IsDirty);
+                state.PerformEdit("Bank half only", b => WwiseBankOperations.SetPrefetch(b, id, wem, 1000));
+                Assert.IsTrue(state.ApplyToPackage().Any(i => i.Severity == WwiseValidationSeverity.Error));
+                state.Revert();
+                Assert.IsFalse(state.ApplyToPackage().Any(i => i.Severity == WwiseValidationSeverity.Error));
+                return;
+            }
+
+            Assert.IsTrue(state.ReplacePrefetch(id, wem, 1733, null));
+            var errors = state.ApplyToPackage().Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
+            Assert.IsEmpty(errors, string.Join("\n", errors));
+            pkg.Save(path, compress: false);
+            using var reopened = MEPackageHandler.OpenMEPackage(path, forceLoadFromDisk: true);
+            state.Load(reopened.GetUExport(bank.UIndex));
+            var full = WwisePackageSync.FindWwiseStreamExport(reopened, id).GetBinaryData<WwiseStream>();
+            CollectionAssert.AreEqual(wem, full.ReadRaw());
+            var prefix = state.Draft.EmbeddedFiles.Single(f => f.Id == id).Data;
+            CollectionAssert.AreEqual(WwiseMedia.CreatePrefetch(wem, 1733), prefix);
+            var sources = state.Draft.HIRC.Items.SelectMany(i => WwiseBankOperations.GetMediaSources(i.Item))
+                .Where(s => s.MediaInformation.SourceId == id).ToList();
+            Assert.HasCount(3, sources);
+            Assert.IsTrue(sources.All(s => s.MediaInformation.InMemoryMediaSize == prefix.Length && s.MediaInformation.Flags == 0));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Prefetch_ImportingOverOrDeletingAPendingPrefetchStillApplies()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_Reimport_");
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage(Path.Combine(folder.FullName, "Reimport.pcc"), MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            var dialog = new WwiseQuickImportDialog(folder.Name, [], createEventMode: false, initialStorage: WwiseImportStorageMode.PccStream);
+            void Apply()
+            {
+                var errors = state.ApplyToPackage().Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
+                Assert.IsEmpty(errors, string.Join("\n", errors));
+                Assert.IsFalse(state.IsDirty);
+            }
+            try
+            {
+                var bank = WwisePackageSync.CreateNewBankExport(pkg, "Wwise_Reimport");
+                state.Load(bank);
+                state.PerformEdit("Add sound", b => b.HIRC.Items.Add(
+                    WwiseBankFactory.CreateSound(100, 0, StreamType.StreamTypeInner.DataBnk, 0)));
+                string wav = Path.Combine(folder.FullName, "Take.wav");
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.FilePathBox.Text = wav;
+                dialog.PrefetchBox.IsChecked = true;
+                dialog.PrefetchBytesBox.Text = "1";
+                await window.ExecuteAudioImportAsync(dialog, 100, -1);
+                await window.ExecuteAudioImportAsync(dialog, 100, -1);
+                uint second = state.PendingStreams.Last().Id;
+                Assert.AreNotEqual(second, state.PendingStreams.First().Id);
+                Apply();
+                Assert.IsTrue(WwiseBankOperations.IsPrefetch(state.Draft, second));
+                var stream = WwisePackageSync.FindWwiseStreamExport(pkg, second);
+                Assert.IsNotNull(stream);
+
+                // Also when the edit replaced a stream the package already had.
+                byte[] replacement = await TestWemAsync(MEGame.LE3);
+                Assert.IsTrue(state.ReplacePrefetch(second, replacement, 1, null));
+                state.PerformEdit("Delete", b => WwiseBankOperations.DeleteItems(b, [100u]));
+                state.PerformEdit("Remove prefix", b => WwiseBankOperations.RemoveEmbeddedWem(b, second));
+                Apply();
+                CollectionAssert.AreEqual(replacement, stream.GetBinaryData<WwiseStream>().ReadRaw());
+            }
+            finally
+            {
+                dialog.Close();
+                state.Unload();
+                window.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task Prefetch_ReplacementIsRefusedBeforeEditingWhenItCouldNotBeApplied()
+    {
+        const uint id = 987;
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("PrefetchRefusal.pcc", MEGame.LE3);
+        byte[] wem = await TestWemAsync(MEGame.LE3);
+        ExportEntry AddBank(string name)
+        {
+            var export = WwisePackageSync.CreateNewBankExport(pkg, name);
+            var binary = export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+            binary.Bank.HIRC.Items.Add(WwiseBankFactory.CreateSound(100, id, StreamType.StreamTypeInner.PrefetchStreaming, 0));
+            WwiseBankOperations.SetPrefetch(binary.Bank, id, wem, 1);
+            export.WriteBinary(binary);
+            return export;
+        }
+        var state = new WwiseBankEditorState();
+        var bank = AddBank("First");
+        WwisePackageSync.CreateWwiseStreamExport(pkg, bank, "Test", id, wem);
+        state.Load(bank);
+        Assert.IsTrue(state.ReplacePrefetch(id, wem, int.MaxValue, null));
+        QueueReId(state, "Renamed", hirc: false);
+        uint renamed = state.Draft.EmbeddedFiles.Single().Id;
+        Assert.AreNotEqual(id, renamed);
+        Assert.ThrowsExactly<InvalidOperationException>(() => state.ReplacePrefetch(renamed, wem, 1, null));
+        var errors = state.ApplyToPackage().Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
+        Assert.IsEmpty(errors, string.Join("\n", errors));
+        Assert.IsTrue(state.ReplacePrefetch(renamed, wem, 1, null));
+        Assert.IsTrue(state.Undo());
+
+        // Another bank that uses the recording would be left with the old beginning.
+        var other = AddBank("Second");
+        WwisePackageSync.CreateWwiseStreamExport(pkg, other, "Shared", id, wem);
+        state.Load(other);
+        Assert.IsTrue(state.ReplacePrefetch(id, wem, int.MaxValue, null));
+        AddBank("Third");
+        state.Load(other);
+        var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => state.ReplacePrefetch(id, wem, int.MaxValue, null));
+        StringAssert.Contains(refusal.Message, "Third");
+        Assert.IsFalse(state.IsDirty);
+    }
+
+    [TestMethod]
+    public async Task Prefetch_DuplicateStreamsNeedOneMatch()
+    {
+        const uint id = 987;
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("PrefetchDuplicates.pcc", MEGame.LE3);
+        byte[] wem = await TestWemAsync(MEGame.LE3);
+        byte[] different = (byte[])wem.Clone();
+        different[^1] ^= 1;
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "Duplicates");
+        var binary = bank.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+        binary.Bank.HIRC.Items.Add(WwiseBankFactory.CreateSound(100, id, StreamType.StreamTypeInner.PrefetchStreaming, 0));
+        WwiseBankOperations.SetPrefetch(binary.Bank, id, wem, int.MaxValue);
+        bank.WriteBinary(binary);
+        WwisePackageSync.CreateWwiseStreamExport(pkg, bank, "Copy", id, different);
+        var state = new WwiseBankEditorState();
+        state.Load(bank);
+        bool Applies()
+        {
+            state.PerformEdit("Edit", b => WwiseBankOperations.SetNodeVolumeAndLoop(
+                (Sound)b.HIRC.Items.Single().Item, volumeDb: state.IsDirty ? -2 : -1));
+            return !state.ApplyToPackage().Any(i => i.Severity == WwiseValidationSeverity.Error);
+        }
+        Assert.IsFalse(Applies());
+        WwisePackageSync.CreateWwiseStreamExport(pkg, bank, "Copy", id, wem);
+        Assert.IsTrue(Applies());
+    }
+
+    [TestMethod]
+    public async Task Prefetch_FailedReIdRestoresTheBankAndItsStream()
+    {
+        const uint id = 987;
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("FailedReId.pcc", MEGame.LE3);
+        var bank = AddPrefetchBank(pkg, "Original", id, await TestWemAsync(MEGame.LE3), 1);
+        var stream = WwisePackageSync.FindWwiseStreamExport(pkg, id);
+        var state = new WwiseBankEditorState();
+        state.Load(bank);
+        QueueReId(state, "Renamed", hirc: true);
+        uint renamed = state.Draft.EmbeddedFiles.Single().Id;
+        bool fail = true;
+        state.PerformEdit("Later change", _ => { }, new PendingPackageChange("Later change", _ =>
+        {
+            if (fail) throw new IOException("Simulated failure");
+        }));
+        byte[] bankBefore = bank.Data, streamBefore = stream.Data;
+
+        Assert.ThrowsExactly<IOException>(() => state.ApplyToPackage());
+        Assert.AreEqual("Original", bank.ObjectName.Instanced);
+        CollectionAssert.AreEqual(bankBefore, bank.Data);
+        CollectionAssert.AreEqual(streamBefore, stream.Data);
+
+        fail = false;
+        AssertApplies(state);
+        Assert.AreEqual("Renamed", bank.ObjectName.Instanced);
+        Assert.AreSame(stream, WwisePackageSync.FindWwiseStreamExport(pkg, renamed));
+    }
+
+    [TestMethod]
+    public async Task Prefetch_StreamCanBeRelinkedAfterItsSoundIsDeleted()
+    {
+        const uint id = 987;
+        byte[] wem = await TestWemAsync(MEGame.LE3);
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Relink.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                state.Load(AddPrefetchBank(pkg, "Relink", id, wem, 1));
+                int prefix = state.Draft.EmbeddedFiles.Single().Data.Length;
+                Assert.IsLessThan(wem.Length, prefix);
+                // A second track keeps the stream on the graph.
+                state.PerformEdit("Replace sound", b =>
+                {
+                    WwiseBankOperations.DeleteItems(b, [100u]);
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateSound(200, 0, StreamType.StreamTypeInner.DataBnk, 0));
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateMusicTrack(201, id));
+                });
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                WwiseGraphNode Node(uint node) => window.GraphNodes.Single(n => n.Id == node);
+                window.GraphConnectCommand.Execute((Node(200).FindPin(WwisePinKind.MediaOut), Node(id).FindPin(WwisePinKind.MediaIn)));
+                state.PerformEdit("Delete track", b => WwiseBankOperations.DeleteItems(b, [201u]));
+
+                var source = ((Sound)state.Draft.HIRC.Items.Single().Item).BankSourceData;
+                Assert.AreEqual(StreamType.StreamTypeInner.PrefetchStreaming, source.StreamType.Value);
+                Assert.AreEqual((uint)prefix, source.MediaInformation.InMemoryMediaSize);
+                AssertApplies(state);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task Prefetch_CompleteClipCanBeReusedAsEmbeddedAudio()
+    {
+        const uint id = 987;
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Reuse.pcc", MEGame.LE3);
+        byte[] wem = await TestWemAsync(MEGame.LE3);
+        byte[] other = (byte[])wem.Clone();
+        other[^1] ^= 1;
+        var state = new WwiseBankEditorState();
+        state.Load(AddPrefetchBank(pkg, "Reuse", id, wem, int.MaxValue));
+        state.PerformEdit("Reuse as embedded", b =>
+        {
+            WwiseBankOperations.DeleteItems(b, [100u]);
+            b.HIRC.Items.Add(WwiseBankFactory.CreateSound(200, id, StreamType.StreamTypeInner.DataBnk, (uint)wem.Length));
+        });
+        state.PerformEdit("Replace embedded", b => WwiseBankOperations.AddOrReplaceEmbeddedWem(b, id, other));
+        AssertApplies(state);
+        CollectionAssert.AreEqual(other, state.Draft.EmbeddedFiles.Single().Data);
+    }
+
+    private static ExportEntry AddPrefetchBank(IMEPackage pkg, string name, uint id, byte[] wem, int targetBytes)
+    {
+        var export = WwisePackageSync.CreateNewBankExport(pkg, name);
+        var binary = export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+        binary.Bank.HIRC.Items.Add(WwiseBankFactory.CreateSound(100, id, StreamType.StreamTypeInner.PrefetchStreaming, 0));
+        WwiseBankOperations.SetPrefetch(binary.Bank, id, wem, targetBytes);
+        export.WriteBinary(binary);
+        WwisePackageSync.CreateWwiseStreamExport(pkg, export, "Test", id, wem);
+        return export;
+    }
+
+    private static void AssertApplies(WwiseBankEditorState state)
+    {
+        var errors = state.ApplyToPackage().Where(i => i.Severity == WwiseValidationSeverity.Error).ToList();
+        Assert.IsEmpty(errors, string.Join("\n", errors));
+        Assert.IsFalse(state.IsDirty);
     }
 
     private static async Task<byte[]> TestWemAsync(MEGame game)

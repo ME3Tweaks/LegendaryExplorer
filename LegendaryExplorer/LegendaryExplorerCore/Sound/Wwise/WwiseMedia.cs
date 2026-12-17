@@ -33,8 +33,12 @@ public static class WwiseMedia
         }
     }
 
-    private static AudioInfo ReadHeader(Stream input, out long dataStart, out long declaredSize)
+    private static AudioInfo ReadHeader(Stream input, out long dataStart, out long declaredSize) =>
+        ReadHeader(input, out dataStart, out declaredSize, out _);
+
+    private static AudioInfo ReadHeader(Stream input, out long dataStart, out long declaredSize, out long formatStart)
     {
+        formatStart = 0;
         long start = input.Position;
         var reader = new EndianReader(input);
         reader.Endian = reader.ReadStringASCII(4) switch
@@ -63,6 +67,7 @@ public static class WwiseMedia
             if (length > end - payload) break;
             if (chunk == "fmt " && length >= 16)
             {
+                formatStart = payload - start;
                 info.CodecID = reader.ReadUInt16();
                 info.CodecName = info.CodecID switch
                 {
@@ -113,6 +118,69 @@ public static class WwiseMedia
         {
             if (big) BinaryPrimitives.WriteInt32BigEndian(copy.AsSpan(offset), value);
             else BinaryPrimitives.WriteInt32LittleEndian(copy.AsSpan(offset), value);
+        }
+    }
+
+    /// <summary>
+    /// LE v134 banks store a literal prefix, including the original full RIFF and data lengths.
+    /// Round the byte target up to a packet boundary. Include the seek table, setup, overlap
+    /// primer and first playable packet even for a tiny target. Short clips can fit in full.
+    /// </summary>
+    public static byte[] CreatePrefetch(byte[] wem, int targetBytes)
+    {
+        if (targetBytes <= 0) throw new ArgumentOutOfRangeException(nameof(targetBytes));
+        int end = InspectPrefetch(wem, targetBytes, out long size);
+        if (size != wem.Length) throw new InvalidDataException("Prefetch requires a complete WEM.");
+        return wem[..end];
+    }
+
+    internal static long PrefetchRecordingSize(byte[] prefix)
+    {
+        InspectPrefetch(prefix, prefix.Length, out long size);
+        return size;
+    }
+
+    private static int InspectPrefetch(byte[] bytes, int target, out long size)
+    {
+        using var input = new MemoryStream(bytes, false);
+        var info = ReadHeader(input, out long start, out size, out long formatStart);
+        if (info.CodecID != 0xffff || !bytes.AsSpan().StartsWith("RIFF"u8) ||
+            info.SampleCount == 0 || size < bytes.Length || start + info.AudioDataSize > size)
+            throw new InvalidDataException("Expected LE Wwise Vorbis audio.");
+
+        // Offsets in the LE 66-byte fmt payload are relative to the data chunk.
+        int fmt = (int)formatStart;
+        if (fmt + 66 > start - 8 || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(fmt - 4)) != 66 ||
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(fmt + 16)) != 48)
+            throw new InvalidDataException("Unsupported LE Vorbis format header.");
+
+        long setup = start + BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(fmt + 40));
+        long first = start + BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(fmt + 44));
+        int limit = (int)Math.Min(bytes.Length, start + info.AudioDataSize);
+        if (setup > limit - 2 || first > limit || PacketEnd((int)setup) != first)
+            throw new InvalidDataException("Invalid Vorbis setup or seek table.");
+
+        int pos = (int)first;
+        int cut = 0;
+        int packets = 0;
+        while (pos < limit)
+        {
+            pos = PacketEnd(pos);
+            packets++;
+            if (packets >= 2 && pos >= target && cut == 0) cut = pos;
+        }
+        if (packets < 2 || (bytes.Length != size && bytes.Length != limit))
+            throw new InvalidDataException("Incomplete Vorbis prefetch.");
+        return cut == 0 || cut == limit ? bytes.Length : cut;
+
+        int PacketEnd(int offset)
+        {
+            if (offset <= limit - 2)
+            {
+                int length = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));
+                if (length > 0 && length <= limit - offset - 2) return offset + 2 + length;
+            }
+            throw new InvalidDataException("Invalid or truncated Vorbis packet.");
         }
     }
 

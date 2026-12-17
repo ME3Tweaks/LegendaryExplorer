@@ -66,7 +66,11 @@ public static class WwiseBankFactory
         if (bank?.HIRC?.Items != null)
         {
             foreach (var item in bank.HIRC.Items)
+            {
                 used.Add(item.Item.Id);
+                foreach (var source in WwiseBankOperations.GetMediaSources(item.Item))
+                    used.Add(source.MediaInformation.SourceId);
+            }
         }
         if (bank?.EmbeddedFiles != null)
         {
@@ -303,9 +307,8 @@ public static class WwiseBankFactory
         MediaInformation = new MediaInformation
         {
             SourceId = sourceId,
-            InMemoryMediaSize = inMemoryMediaSize,
-            Flags = streamType == StreamType.StreamTypeInner.PrefetchStreaming
-                ? MediaInformation.MediaInformationFlags.Prefetch : 0
+            // LE2/LE3 v134 use the stream type alone, even for full-length prefetches.
+            InMemoryMediaSize = inMemoryMediaSize
         }
     };
 

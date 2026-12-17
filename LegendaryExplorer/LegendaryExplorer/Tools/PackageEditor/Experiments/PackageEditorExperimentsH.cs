@@ -334,7 +334,12 @@ namespace LegendaryExplorer.Tools.PackageEditor.Experiments
             pew.BusyText = "Replacing WwiseStreams";
             try
             {
-                WwiseAudio.ReplaceStreamsFromFolder(pew.Pcc, dlg.FileName);
+                var skipped = WwiseAudio.ReplaceStreamsFromFolder(pew.Pcc, dlg.FileName);
+                if (skipped.Count > 0)
+                {
+                    MessageBox.Show("These streams were not replaced because a bank holds a prefetch of them. " +
+                        "Replace them in the Wwise Bank Editor:\n\n" + string.Join("\n", skipped), "Some streams were skipped");
+                }
             }
             catch (Exception ex)
             {

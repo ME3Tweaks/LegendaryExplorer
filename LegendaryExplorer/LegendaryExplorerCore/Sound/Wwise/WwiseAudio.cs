@@ -113,6 +113,12 @@ public static class WwiseAudio
     {
         if (export.ClassName != "WwiseStream" || export.IsDefaultObject)
             throw new ArgumentException("Expected a WwiseStream export.", nameof(export));
+        WwisePackageSync.GuardStandaloneStreamEdit(export);
+        ReplaceUnpairedStream(export, encoded, destinationAfc, updateReferencedEvents);
+    }
+
+    private static void ReplaceUnpairedStream(ExportEntry export, byte[] encoded, string destinationAfc, bool updateReferencedEvents)
+    {
         byte[] media = WwiseMedia.PrepareReplacement(export.Game, encoded, out var info);
         var stream = export.GetBinaryData<WwiseStream>();
         float duration = (float)info.GetLength().TotalMilliseconds;
@@ -185,17 +191,27 @@ public static class WwiseAudio
         }
     }
 
-    /// <summary>Matches instanced stream names to WEMs and keeps external writes beside the package.</summary>
-    public static void ReplaceStreamsFromFolder(IMEPackage package, string folder)
+    /// <summary>
+    /// Matches instanced stream names to WEMs and keeps external writes beside the package. Returns the names of
+    /// matching streams that were skipped because a bank holds a prefetch of them.
+    /// </summary>
+    public static List<string> ReplaceStreamsFromFolder(IMEPackage package, string folder)
     {
         if (!SupportsReplacement(package.Game))
             throw new NotSupportedException($"Wwise replacement is not supported for {package.Game}.");
         var files = Directory.EnumerateFiles(folder, "*.wem")
             .ToDictionary(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
+        var prefetched = WwisePackageSync.PrefetchedStreamIds(package);
+        var skipped = new List<string>();
         foreach (var export in package.Exports)
         {
             if (export.ClassName != "WwiseStream" || export.IsDefaultObject ||
                 !files.TryGetValue(export.ObjectName.Instanced, out string file)) continue;
+            if (prefetched.Contains(unchecked((uint)(export.GetProperty<IntProperty>("Id")?.Value ?? 0))))
+            {
+                skipped.Add(export.ObjectName.Instanced);
+                continue;
+            }
 
             string name = export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
             string destination = null;
@@ -205,8 +221,9 @@ public static class WwiseAudio
                     throw new InvalidDataException($"Invalid AFC name for {export.InstancedFullPath}.");
                 destination = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package.FilePath)), name + ".afc");
             }
-            ReplaceStream(export, File.ReadAllBytes(file), destination);
+            ReplaceUnpairedStream(export, File.ReadAllBytes(file), destination, updateReferencedEvents: false);
         }
+        return skipped;
     }
 
     private static string ResolveDestination(WwiseStream stream, string destination)
@@ -249,7 +266,11 @@ public static class WwiseAudio
         var files = bank.Bank.EmbeddedFiles;
         if (files.Count(file => file.Id == mediaId) != 1)
             throw new InvalidDataException($"Expected exactly one embedded WEM with ID 0x{mediaId:X8}.");
-        files.Single(file => file.Id == mediaId).Data = media;
+        // Only LE2/LE3 can write the stream and its prefetch together, so ME3 keeps replacing the bank's bytes directly.
+        if (WwisePackageSync.IsSupportedGame(export.Game))
+            WwiseBankOperations.AddOrReplaceEmbeddedWem(bank.Bank, mediaId, media);
+        else
+            WwiseBankOperations.StoreMedia(bank.Bank, mediaId, media);
         export.WriteBinary(bank);
         return bank;
     }

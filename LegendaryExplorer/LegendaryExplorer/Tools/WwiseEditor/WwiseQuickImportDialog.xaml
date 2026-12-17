@@ -64,6 +64,18 @@
             <TextBox x:Name="AfcNameBox" />
         </StackPanel>
 
+        <StackPanel x:Name="PrefetchPanel" Visibility="Collapsed" Margin="0,12,0,0">
+            <StackPanel Orientation="Horizontal">
+                <CheckBox x:Name="PrefetchBox" Content="Prefetch in bank" VerticalAlignment="Center"/>
+                <TextBox x:Name="PrefetchBytesBox" Text="2048" Width="90" Margin="16,0,6,0"
+                         IsEnabled="{Binding IsChecked, ElementName=PrefetchBox}"/>
+                <TextBlock VerticalAlignment="Center" Text="target bytes"/>
+            </StackPanel>
+            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="12"
+                       Text="LE Vorbis only. Includes headers and rounds up to whole packets. Short clips may fit entirely in the bank."/>
+            <TextBlock x:Name="PrefetchHint" TextWrapping="Wrap" FontSize="12"/>
+        </StackPanel>
+
         <!-- Event Creation Section -->
         <Border x:Name="EventSection" Background="{StaticResource EditorPanel}" BorderBrush="{StaticResource EditorBorder}"
                 BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,12,0,0">

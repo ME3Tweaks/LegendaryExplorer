@@ -51,6 +51,7 @@ public sealed record WwiseExportReference
     public WwiseExportReference(PendingWwiseStream stream)
     {
         PendingStream = stream;
+        Export = stream.Replacement;
         Id = stream.Id;
         Name = stream.Name;
         Storage = stream.Storage;
@@ -90,6 +91,20 @@ public sealed class WwiseExportIndex
             if (exp.IsDefaultObject) continue;
             if (exp.ClassName == "WwiseStream") result.AddStream(exp);
             else if (exp.ClassName == "WwiseEvent") result.AddEvent(exp);
+        }
+        return result;
+    }
+
+    public WwiseValidationIssue CheckPrefetch(uint id, byte[] prefix, long size)
+    {
+        // LE3's ending files hold two copies of some streams, one for each bank that uses them. One match is enough.
+        WwiseValidationIssue result = null;
+        foreach (var stream in StreamRows.Where(s => s.Id == id))
+        {
+            var issue = WwisePackageSync.CheckPrefetchStream(id, prefix, size, stream.Export, stream.PendingStream?.Wem);
+            if (issue == null) return null;
+            // A copy that can't be read may still be the match, so it outranks one that differs.
+            if (result == null || issue.Severity != WwiseValidationSeverity.Error) result = issue;
         }
         return result;
     }
@@ -157,7 +172,12 @@ public sealed class WwiseExportIndex
             foreach (var stream in change.Streams)
             {
                 // A previous attempt to apply may have written this stream before a later export failed.
-                if (!StreamIds.Contains(stream.Id)) streams.Add(new WwiseExportReference(stream));
+                if (stream.Replacement != null)
+                {
+                    int index = streams.FindIndex(s => s.Export == stream.Replacement && s.Id == stream.Id);
+                    if (index >= 0) streams[index] = new WwiseExportReference(stream);
+                }
+                else if (!StreamIds.Contains(stream.Id)) streams.Add(new WwiseExportReference(stream));
             }
 
             foreach (var ev in change.Events)

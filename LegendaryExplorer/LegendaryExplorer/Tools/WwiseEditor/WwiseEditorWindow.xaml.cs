@@ -86,7 +86,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private sealed record CachedMediaInfo(string FormatSummary, bool IsPrefetch);
     private static readonly ConditionalWeakTable<byte[], CachedMediaInfo> MediaInfoCache = new();
 
-    private static (string FormatSummary, bool IsPrefetch) GetCachedMediaInfo(byte[] data)
+    private static (string FormatSummary, bool IsPrefetch) GetCachedMediaInfo(byte[] data, bool paired)
     {
         if (data == null || data.Length == 0) return ("Raw WEM", false);
         var entry = MediaInfoCache.GetValue(data, static bytes =>
@@ -98,7 +98,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 : "Raw WEM";
             return new CachedMediaInfo(fmt, prefetch);
         });
-        return (entry.FormatSummary, entry.IsPrefetch);
+        return paired && !entry.IsPrefetch ? ($"{entry.FormatSummary} (Prefetch)", true) : (entry.FormatSummary, entry.IsPrefetch);
     }
 
     private readonly WwiseBankEditorState editorState;
@@ -1247,7 +1247,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         // Live validation skips full binary serialization dry-run (ApplyToPackage runs the full check)
         var issues = WwiseBankOperations.Validate(bank, pkgIndex.Exports.StreamIds, pkgIndex.Exports.EventIds,
-            runSerializationCheck: false,
+            runSerializationCheck: false, checkPrefetchStream: pkgIndex.Exports.CheckPrefetch,
             resolveExternalHirc: id => pkgIndex.CrossBankIndex.FormatExternalSummary(id, bankExport, resolver));
 
         var tree = WwiseGraphAndTreeBuilder.BuildHierarchyTree(bank, resolver, treeSearch, treeCategory,
@@ -1274,9 +1274,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
 
         var mediaRows = new List<WwiseMediaEntry>(bank.EmbeddedFiles.Count);
+        var prefetchIds = WwiseBankOperations.PrefetchIds(bank);
         foreach (var file in bank.EmbeddedFiles)
         {
-            var (fmt, prefetch) = GetCachedMediaInfo(file.Data);
+            var (fmt, prefetch) = GetCachedMediaInfo(file.Data, prefetchIds.Contains(file.Id));
             mediaRows.Add(new WwiseMediaEntry
             {
                 Id = file.Id,
@@ -1592,7 +1593,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         graphIndex = WwiseBankGraphIndex.Build(bank);
         SetDraftExports(packageIndex.Exports.WithChanges(editorState.BankExport, editorState.PendingChanges, draftExports));
         var issues = WwiseBankOperations.Validate(bank, draftExports.StreamIds, draftExports.EventIds,
-            runSerializationCheck: false,
+            runSerializationCheck: false, checkPrefetchStream: draftExports.CheckPrefetch,
             resolveExternalHirc: id => packageIndex.CrossBankIndex.FormatExternalSummary(id, editorState.BankExport, nameResolver));
         UpdateValidationDisplay(issues);
         UpdateBkhdFields(bank);
@@ -1660,9 +1661,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             FlatHircItems.ReplaceAll(newFlat);
 
         var newMedia = new List<WwiseMediaEntry>(bank.EmbeddedFiles.Count);
+        var prefetchIds = WwiseBankOperations.PrefetchIds(bank);
         foreach (var file in bank.EmbeddedFiles)
         {
-            var (fmt, prefetch) = GetCachedMediaInfo(file.Data);
+            var (fmt, prefetch) = GetCachedMediaInfo(file.Data, prefetchIds.Contains(file.Id));
             newMedia.Add(new WwiseMediaEntry
             {
                 Id = file.Id,
@@ -1765,7 +1767,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         for (int i = 0; i < a.Count; i++)
         {
             if (a[i].Id != b[i].Id || a[i].SizeBytes != b[i].SizeBytes || a[i].ReferenceCount != b[i].ReferenceCount
-                || !ReferenceEquals(a[i].Data, b[i].Data))
+                || a[i].IsPrefetch != b[i].IsPrefetch || !ReferenceEquals(a[i].Data, b[i].Data))
                 return false;
         }
         return true;
@@ -2314,7 +2316,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         CommitEdit($"Link {owner.TypeLabel} {owner.Id} to {target.Title}", bank =>
         {
             var source = WwiseBankFactory.CreateMediaSource(id);
-            if (fx != null)
+            if (fx == null) WwiseBankOperations.UseExistingPrefetch(bank, source);
+            else
             {
                 source.StreamType.Value = StreamType.StreamTypeInner.DataBnk;
                 source.Plugin.PluginId = fx.Plugin.PluginId;
@@ -3087,6 +3090,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             ReIdHircObjects = dlg.ReIdHircObjects,
             ReIdEmbeddedMedia = dlg.ReIdEmbeddedMedia,
             ReIdStreamingSources = dlg.ReIdStreamingSources,
+            LocalStreamIds = draftExports.StreamIds,
             EventIdOverrides = eventIdOverrides,
             ExistingExternalIds = externalIds
         };
@@ -3422,7 +3426,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (!CanEditCurrentBank) return;
         var dlg = new WwiseQuickImportDialog(DraftBankName, GetBusOptions(),
             createEventMode: false, initialStorage: WwiseImportStorageMode.Embedded,
-            dialogTitle: "Import Audio as Embedded WEM")
+            dialogTitle: "Import Audio as Embedded WEM", standalone: true)
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
@@ -3434,7 +3438,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (!CanEditCurrentBank) return;
         var dlg = new WwiseQuickImportDialog(DraftBankName, GetBusOptions(),
             createEventMode: false, initialStorage: WwiseImportStorageMode.AfcStream,
-            dialogTitle: "Import Audio as Streaming WwiseStream")
+            dialogTitle: "Import Audio as Streaming WwiseStream", standalone: true)
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
@@ -3471,13 +3475,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 mediaId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
             } while (draftExports.StreamIds.Contains(mediaId));
             bool embedded = storage == WwiseImportStorageMode.Embedded;
-            var streamType = embedded ? StreamType.StreamTypeInner.DataBnk : StreamType.StreamTypeInner.Streaming;
+            int? prefetch = dlg.PrefetchBytes;
+            var streamType = embedded ? StreamType.StreamTypeInner.DataBnk :
+                prefetch.HasValue ? StreamType.StreamTypeInner.PrefetchStreaming : StreamType.StreamTypeInner.Streaming;
             uint inMemSize = embedded ? (uint)wemBytes.Length : 0;
             string streamName = Path.GetFileNameWithoutExtension(path);
             string streamAfc = storage == WwiseImportStorageMode.AfcStream ? afcName : null;
             var audioInfo = WwiseMedia.GetAudioInfo(wemBytes);
 
-            if (!assignToHircId.HasValue && !createEvent)
+            if (!assignToHircId.HasValue && !createEvent && !prefetch.HasValue)
             {
                 if (embedded)
                 {
@@ -3504,45 +3510,59 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 var events = new List<PendingWwiseEvent>();
                 if (needsUeEvent)
                 {
-                    float? durSec = audioInfo != null ? (float)audioInfo.GetLength().TotalSeconds : null;
+                    float? durSec = audioInfo != null && !loopIndefinitely ? (float)audioInfo.GetLength().TotalSeconds : null;
                     events.Add(new PendingWwiseEvent(eventId, eventName, durSec));
                     if (createStopEvent && !string.IsNullOrWhiteSpace(stopEventName))
                         events.Add(new PendingWwiseEvent(WwiseHelper.GetId(stopEventName), stopEventName, LinkStreams: false, EstimateDuration: false));
                 }
                 packageChange = new PendingPackageChange($"Create exports for {Path.GetFileName(path)}")
                 {
-                    Streams = embedded ? [] : [new PendingWwiseStream(mediaId, streamName, wemBytes, streamAfc)],
+                    Streams = embedded ? [] : [new PendingWwiseStream(mediaId, streamName, wemBytes, streamAfc) { Prefetch = prefetch.HasValue }],
                     Events = events
                 };
             }
 
+            void StoreBankMedia(WwiserBank bank)
+            {
+                if (embedded) WwiseBankOperations.AddOrReplaceEmbeddedWem(bank, mediaId, wemBytes);
+                if (prefetch is int target) WwiseBankOperations.SetPrefetch(bank, mediaId, wemBytes, target);
+            }
+
             uint focusId;
-            if (assignToHircId.HasValue)
+            if (!assignToHircId.HasValue && !createEvent)
+            {
+                focusId = WwiseBankFactory.GenerateUniqueId(editorState.Draft);
+                if (!CommitEdit("Import prefetched Sound", b =>
+                {
+                    b.HIRC.Items.Add(WwiseBankFactory.CreateSound(focusId, mediaId, streamType, 0));
+                    StoreBankMedia(b);
+                }, packageChange)) return;
+            }
+            else if (assignToHircId.HasValue)
             {
                 bool committed = CommitEdit($"Import & assign audio to HIRC {assignToHircId.Value}", b =>
                 {
-                    if (embedded)
-                        WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
-
                     var target = WwiseBankOperations.FindItem(b, assignToHircId.Value, WwiseHircNamespace.AudioNode)?.Item;
+                    var source = WwiseBankFactory.CreateMediaSource(mediaId, streamType, inMemSize);
                     if (target is Sound snd)
                     {
-                        snd.BankSourceData.StreamType.Value = streamType;
-                        snd.BankSourceData.MediaInformation.SourceId = mediaId;
-                        snd.BankSourceData.MediaInformation.InMemoryMediaSize = inMemSize;
+                        source.MediaInformation.Flags = snd.BankSourceData.MediaInformation.Flags & ~MediaInformation.MediaInformationFlags.Prefetch;
+                        snd.BankSourceData = source;
                     }
                     else if (target is MusicTrack mt && musicTrackSourceIndex >= 0 && musicTrackSourceIndex < mt.Sources.Count)
                     {
-                        uint oldSid = mt.Sources[musicTrackSourceIndex].MediaInformation.SourceId;
-                        mt.Sources[musicTrackSourceIndex].StreamType.Value = streamType;
-                        mt.Sources[musicTrackSourceIndex].MediaInformation.SourceId = mediaId;
-                        mt.Sources[musicTrackSourceIndex].MediaInformation.InMemoryMediaSize = inMemSize;
+                        var old = mt.Sources[musicTrackSourceIndex].MediaInformation;
+                        uint oldSid = old.SourceId;
+                        source.MediaInformation.Flags = old.Flags & ~MediaInformation.MediaInformationFlags.Prefetch;
+                        mt.Sources[musicTrackSourceIndex] = source;
                         foreach (var clip in mt.Playlist.Where(c => c.SourceId == oldSid))
                         {
                             clip.SourceId = mediaId;
                             if (audioInfo != null) clip.SrcDuration = audioInfo.GetLength().TotalMilliseconds;
                         }
                     }
+                    else throw new InvalidOperationException("The selected source no longer exists.");
+                    StoreBankMedia(b);
                 }, packageChange);
                 if (!committed) return;
                 focusId = assignToHircId.Value;
@@ -3555,10 +3575,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
                 bool committed = CommitEdit($"Import Audio & Create Event '{eventName}'", b =>
                 {
-                    if (embedded)
-                        WwiseBankOperations.AddOrReplaceEmbeddedWem(b, mediaId, wemBytes);
-
                     var (evItem, _, sndItem) = WwiseBankOperations.CreateSoundEventChain(b, eventName, mediaId, streamType, inMemSize, busId);
+                    StoreBankMedia(b);
                     eventId = evItem.Item.Id;
                     WwiseBankOperations.SetNodeVolumeAndLoop((Sound)sndItem.Item,
                         volumeDb: Math.Abs(volumeDb) > 0.001f ? volumeDb : null,
@@ -3591,21 +3609,28 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private async void ReplaceSelectedStream_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEditCurrentBank || PackageStreamsListBox.SelectedItem is not WwiseStreamListEntry entry) return;
+        if (CanEditCurrentBank && PackageStreamsListBox.SelectedItem is WwiseStreamListEntry entry)
+            await ReplaceStreamAsync(entry);
+    }
 
+    private async Task ReplaceStreamAsync(WwiseStreamListEntry entry)
+    {
         if (entry.Export == null)
         {
             StatusText = "Apply the bank before replacing this stream, or undo its import.";
             return;
         }
-        string existingAfc = entry.Export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+        bool prefetch = WwiseBankOperations.IsPrefetch(editorState.Draft, entry.Id);
+        int? prefix = prefetch ? editorState.Draft.EmbeddedFiles.FirstOrDefault(f => f.Id == entry.Id)?.Data.Length ?? 2048 : null;
+        var pending = draftExports.Streams.GetValueOrDefault(entry.Id)?.PendingStream;
+        string existingAfc = pending != null ? pending.AfcName : entry.Export.GetProperty<NameProperty>("Filename")?.Value.Instanced;
         var initialStorage = string.IsNullOrWhiteSpace(existingAfc)
             ? WwiseImportStorageMode.PccStream
             : WwiseImportStorageMode.AfcStream;
 
         var dlg = new WwiseQuickImportDialog(existingAfc ?? DraftBankName, GetBusOptions(),
             createEventMode: false, initialStorage: initialStorage,
-            dialogTitle: $"Replace WwiseStream '{entry.Name}'")
+            dialogTitle: $"Replace WwiseStream '{entry.Name}'", replaceStream: true, replacePrefix: prefix)
         { Owner = this };
 
         if (dlg.ShowDialog() != true) return;
@@ -3629,6 +3654,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             byte[] wemBytes = await AudioImport.LoadWemAsync(Pcc.Game, path, sampleRate);
 
+            if (prefetch)
+            {
+                CaptureCurrentGraphPositions();
+                if (editorState.ReplacePrefetch(entry.Id, wemBytes, dlg.PrefetchBytes.Value, afcName))
+                    StatusText = $"Replaced {entry.Name} in draft. Apply to write the full stream and its prefetch.";
+                return;
+            }
             WwisePackageSync.ReplaceWwiseStreamAudio(entry.Export, wemBytes, afcName);
             RefreshAfterPackageExportsChanged();
             StatusText = $"Replaced audio in WwiseStream #{entry.Export.UIndex} ({entry.Name}). Press Ctrl+S to save package.";
@@ -3646,6 +3678,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private async void ReplaceSelectedWem_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditCurrentBank || EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
+        if (entry.IsPrefetch)
+        {
+            var matches = PackageStreams.Where(s => s.Id == entry.Id).ToList();
+            if (matches.Count == 1 && WwiseBankOperations.IsPrefetch(editorState.Draft, entry.Id))
+                await ReplaceStreamAsync(matches[0]);
+            else
+                StatusText = "Replacing a prefetch requires a unique local WwiseStream. External streams cannot be replaced here.";
+            return;
+        }
         var dlg = WwiseQuickImportDialog.ForEmbeddedReplacement(entry.IdHex);
         dlg.Owner = this;
         if (dlg.ShowDialog() != true) return;
@@ -3697,6 +3738,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     private void DeleteSelectedWem_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditCurrentBank || EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
+        if (WwiseBankOperations.IsPrefetch(editorState.Draft, entry.Id))
+        {
+            StatusText = "Cannot remove a referenced prefetch. Reassign its sources first.";
+            return;
+        }
         if (entry.ReferenceCount > 0 && MessageBox.Show(this,
                 $"Embedded WEM {entry.IdHex} is still referenced by {entry.ReferenceCount} HIRC object(s). Remove it anyway?",
                 "Remove Embedded WEM", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
@@ -3738,7 +3784,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 StatusText = $"Audio source 0x{sourceId:X8} could not be located in this bank or package.";
                 return;
             }
-            _ = PlayAudioAsync(sourceId, string.IsNullOrEmpty(label) ? resolvedLabel : label,
+            _ = PlayAudioAsync(sourceId, string.IsNullOrEmpty(label) || WwiseBankOperations.IsPrefetch(editorState.Draft, sourceId) ? resolvedLabel : label,
                 () => WwiseAudio.DecodeWave(rawMedia));
         }
         catch (Exception ex)
@@ -3782,16 +3828,23 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     internal byte[] ResolvePlayableMedia(uint sourceId, out string resolvedLabel)
     {
         var emb = editorState.Draft?.EmbeddedFiles.FirstOrDefault(f => f.Id == sourceId);
+        bool prefetch = WwiseBankOperations.IsPrefetch(editorState.Draft, sourceId);
+        if ((prefetch || emb == null) && draftExports.Streams.TryGetValue(sourceId, out var stream))
+        {
+            try
+            {
+                resolvedLabel = stream.Name;
+                return stream.PendingStream?.Wem ?? stream.Export.GetBinaryData<WwiseStream>().ReadRaw();
+            }
+            catch (Exception ex) when (emb != null && ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // Unavailable external recording. Decode a size-corrected copy of the prefix only.
+            }
+        }
         if (emb is { Data.Length: > 0 })
         {
-            resolvedLabel = $"Embedded WEM 0x{sourceId:X8}";
+            resolvedLabel = prefetch ? $"Prefetch only 0x{sourceId:X8}" : $"Embedded WEM 0x{sourceId:X8}";
             return emb.Data;
-        }
-
-        if (draftExports.Streams.TryGetValue(sourceId, out var stream))
-        {
-            resolvedLabel = stream.Name;
-            return stream.PendingStream?.Wem ?? stream.Export.GetBinaryData<WwiseStream>().ReadRaw();
         }
 
         resolvedLabel = null;

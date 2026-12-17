@@ -18,16 +18,19 @@ public sealed record PendingWwiseStream(uint Id, string Name, byte[] Wem, string
     public string Storage => string.IsNullOrWhiteSpace(AfcName) ? "PCC"
         : AfcName.EndsWith(".afc", StringComparison.OrdinalIgnoreCase) ? AfcName : $"{AfcName}.afc";
 
-    internal ExportEntry CreateExport(ExportEntry bank) =>
+    public bool Prefetch { get; init; }
+    public ExportEntry Replacement { get; init; }
+
+    internal ExportEntry CreateExport(ExportEntry bank, WwiseBankWriteBatch batch = null) =>
         WwisePackageSync.CreateWwiseStreamExport(bank.FileRef, bank, Name, Id, Wem, AfcName,
-            Dialogue ? WwisePackageSync.FindDialogueStreamParent(bank.FileRef, bank) : null);
+            Dialogue ? WwisePackageSync.FindDialogueStreamParent(bank.FileRef, bank) : null, batch);
 }
 
 public sealed record PendingWwiseEvent(uint Id, string Name, float? DurationSeconds = null,
     bool Localised = false, bool LinkStreams = true, bool EstimateDuration = true)
 {
     // Keep the exact export for graph reconciliation and retries after a later change fails.
-    internal ExportEntry WrittenExport { get; private set; }
+    internal ExportEntry WrittenExport { get; set; }
 
     /// <summary>
     /// Writes the export under this event's own ID. <paramref name="draftId"/> is the event's ID in the draft, which
@@ -123,6 +126,18 @@ public sealed class WwiseBankEditorState
     /// <summary>The export's data as loaded or last applied, to spot changes made outside the editor.</summary>
     private byte[] knownExportData;
 
+    // Unavailable external streams are legal, but never authorize changing their bank bytes alone.
+    private Dictionary<uint, byte[]> loadedPrefetches = [];
+
+    private void RememberPrefetches()
+    {
+        loadedPrefetches.Clear();
+        if (Draft == null) return;
+        var ids = WwiseBankOperations.PrefetchIds(Draft);
+        foreach (var file in Draft.EmbeddedFiles)
+            if (ids.Contains(file.Id)) loadedPrefetches[file.Id] = file.Data;
+    }
+
     public bool IsDirty => IsLoaded && CanUndo;
     public bool CanUndo => !IsReadOnly && undoStack.Count > 0;
     public bool CanRedo => !IsReadOnly && redoStack.Count > 0;
@@ -158,6 +173,7 @@ public sealed class WwiseBankEditorState
         ReadOnlyReason = null;
         currentStructureBytes = null;
         knownExportData = null;
+        loadedPrefetches.Clear();
         ClearHistory();
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Unloaded));
     }
@@ -219,6 +235,7 @@ public sealed class WwiseBankEditorState
         ReadOnlyReason = prepared?.ReadOnlyReason;
         currentStructureBytes = null;
         knownExportData = prepared?.ExportData;
+        RememberPrefetches();
         ClearHistory();
         if (raiseStateChanged)
             StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Loaded));
@@ -331,6 +348,20 @@ public sealed class WwiseBankEditorState
         Load(BankExport);
     }
 
+    public bool ReplacePrefetch(uint id, byte[] wem, int targetBytes, string afcName)
+    {
+        var live = WwiseExportIndex.Build(BankExport.FileRef);
+        var exports = live.WithChanges(BankExport, PendingChanges);
+        // Apply finds the export by the ID it has now, so a pending re-ID has to be written first.
+        if (!exports.Streams.TryGetValue(id, out var stream) || stream.Export == null ||
+            exports.StreamRows.Count(s => s.Id == id) != 1 || live.Streams.GetValueOrDefault(id)?.Export != stream.Export)
+            throw new InvalidOperationException("Replacement requires a unique local WwiseStream. Apply any pending re-ID first.");
+        WwisePackageSync.GuardStandaloneStreamEdit(stream.Export, BankExport);
+        var replacement = new PendingWwiseStream(id, stream.Name, wem, afcName) { Prefetch = true, Replacement = stream.Export };
+        return PerformEdit($"Replace prefetched stream 0x{id:X8}", b => WwiseBankOperations.SetPrefetch(b, id, wem, targetBytes),
+            new PendingPackageChange("Replace prefetched audio") { Streams = [replacement] });
+    }
+
     /// <summary>
     /// Validates the Draft, runs the package changes its edits depend on, and writes it back to the ExportEntry binary.
     /// Does NOT save the .pcc file to disk (Ctrl+S saves the package).
@@ -339,44 +370,87 @@ public sealed class WwiseBankEditorState
     {
         if (!IsLoaded || IsReadOnly) return [];
 
-        var issues = WwiseBankOperations.Validate(Draft);
+        var changes = PendingChanges.ToList();
+        var live = WwiseExportIndex.Build(BankExport.FileRef);
+        var projected = live.WithChanges(BankExport, changes);
+        var issues = WwiseBankOperations.Validate(Draft, projected.StreamIds, checkPrefetchStream: projected.CheckPrefetch);
+        var paired = PendingStreams.Where(s => s.Prefetch).GroupBy(s => s.Id).Select(g => g.Last()).ToList();
+        var reIds = changes.Where(c => c.ReId != null).Select(c => c.ReId.Result).ToList();
+        var affected = new HashSet<uint>();
+        foreach (var pending in paired)
+        {
+            uint id = WwiseBankReIdResult.MapStreamSourceId(pending.Id, reIds);
+            // The source may have been deleted or given other audio since. The stream is still written, like any other import.
+            if (live.Streams.GetValueOrDefault(pending.Id)?.Export != pending.Replacement ||
+                projected.Streams.GetValueOrDefault(id)?.PendingStream != pending)
+                issues.Add(new(WwiseValidationSeverity.Error, $"Prefetch 0x{id:X8} lost its paired stream. Undo the conflicting edit.", id));
+            affected.Add(id);
+        }
+        var prefetchIds = WwiseBankOperations.PrefetchIds(Draft);
+        foreach (var (originalId, bytes) in loadedPrefetches)
+        {
+            uint id = WwiseBankReIdResult.MapStreamSourceId(originalId, reIds);
+            if (affected.Contains(id) || !prefetchIds.Contains(id)) continue;
+            var current = Draft.EmbeddedFiles.FirstOrDefault(f => f.Id == id);
+            if ((current != null && !current.Data.AsSpan().SequenceEqual(bytes)) ||
+                (id != originalId && !projected.StreamIds.Contains(id)))
+                issues.Add(new(WwiseValidationSeverity.Error, $"Cannot change prefetch 0x{id:X8} without its paired stream.", id));
+        }
         if (issues.Any(i => i.Severity == WwiseValidationSeverity.Error))
             return issues;
 
-        var changes = PendingChanges.ToList();
-        if (changes.Count > 0) ApplyPackageChanges(changes);
-
-        byte[] structureBytes = currentStructureBytes ?? SerializeStructure(Draft);
-        currentStructureBytes = structureBytes;
-        UnrealBank.Bank = Restore(structureBytes, Draft.EmbeddedFiles);
-        BankExport.WriteBinary(UnrealBank);
-
-        // Keep bank Id property in sync if present
-        if (BankExport.GetProperty<LegendaryExplorerCore.Unreal.IntProperty>("Id") != null)
+        // A re-ID also renumbers both halves of each prefetch, so neither may be left changed on its own.
+        using var batch = paired.Count == 0 && reIds.Count == 0 ? null : new WwiseBankWriteBatch(BankExport,
+            live.StreamRows.Where(s => paired.Any(p => p.Replacement == s.Export) ||
+                reIds.Any(r => r.StreamSourceIdMap.ContainsKey(s.Id))).Select(s => s.Export));
+        try
         {
-            BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.IntProperty(unchecked((int)Draft.BKHD.SoundBankId), "Id"));
+            if (changes.Count > 0) ApplyPackageChanges(changes, batch);
+            if (affected.Count > 0)
+                WwisePackageSync.SyncExistingEventExportsForBank(BankExport.FileRef, BankExport, Draft, affected);
+
+            currentStructureBytes ??= SerializeStructure(Draft);
+            UnrealBank.Bank = Restore(currentStructureBytes, Draft.EmbeddedFiles);
+            BankExport.WriteBinary(UnrealBank);
+            if (BankExport.GetProperty<LegendaryExplorerCore.Unreal.IntProperty>("Id") != null)
+                BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.IntProperty(unchecked((int)Draft.BKHD.SoundBankId), "Id"));
+
+            batch?.Commit();
+        }
+        catch when (batch != null)
+        {
+            foreach (var change in changes)
+            {
+                change.IsApplied = false;
+                foreach (var ev in change.Events) ev.WrittenExport = null;
+            }
+            throw;
         }
 
         knownExportData = BankExport.Data;
+        RememberPrefetches();
         ClearHistory();
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Applied));
         return issues;
     }
 
-    private void ApplyPackageChanges(List<PendingPackageChange> changes)
+    private void ApplyPackageChanges(List<PendingPackageChange> changes, WwiseBankWriteBatch batch)
     {
         // An event can precede its audio in the undo history. Resolve links against the final draft
         // and the live package, including streams created during this Apply.
         var package = BankExport.FileRef;
         var streams = WwiseExportIndex.StreamExports(package);
-        foreach (var stream in changes.SelectMany(change => change.Streams))
+        var reIds = changes.Where(change => change.ReId != null).Select(change => change.ReId.Result).ToList();
+        foreach (var stream in changes.SelectMany(change => change.Streams).GroupBy(s => s.Id).Select(g => g.Last()))
         {
-            if (!streams.ContainsKey(stream.Id))
-                streams.Add(stream.Id, stream.CreateExport(BankExport));
+            if (stream.Replacement != null)
+                batch.ReplacePrefetchedStream(stream.Replacement, Draft,
+                    WwiseBankReIdResult.MapStreamSourceId(stream.Id, reIds), stream.Wem, stream.AfcName);
+            else if (!streams.ContainsKey(stream.Id))
+                streams.Add(stream.Id, stream.CreateExport(BankExport, batch));
         }
 
         // The draft already has every re-ID, while the package gets them one at a time.
-        var reIds = changes.Where(change => change.ReId != null).Select(change => change.ReId.Result).ToList();
         var streamsByDraftId = new Dictionary<uint, ExportEntry>();
         foreach (var (id, export) in streams)
             streamsByDraftId.TryAdd(WwiseBankReIdResult.MapStreamSourceId(id, reIds), export);

@@ -805,7 +805,9 @@ public static partial class WwiseInspectorBuilder
         {
             var info = WwiseMedia.GetAudioInfo(embFile.Data);
             string fmt = info != null ? $"{info.CodecName} · {info.SampleRate}Hz · {info.Channels}ch · {info.GetLength().TotalSeconds:0.00}s" : "Raw WEM";
-            infoText = $"Embedded WEM: {embFile.Data.Length:N0} bytes ({fmt})";
+            infoText = src.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming
+                ? $"Prefetch · {embFile.Data.Length:N0} bytes ({fmt}) · WwiseStream: {stream?.Name ?? "external"}"
+                : $"Embedded WEM: {embFile.Data.Length:N0} bytes ({fmt})";
         }
         else if (stream != null)
         {
@@ -840,18 +842,20 @@ public static partial class WwiseInspectorBuilder
         }
         panel.Children.Add(btns);
 
-        // StreamType
-        panel.Children.Add(LabeledRow("Stream Type", MakeEnumCombo(src.StreamType.Value, !ro, newType =>
+        bool paired = src.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming;
+        var streamType = MakeEnumCombo(src.StreamType.Value, !ro && !paired, newType =>
         {
             commit($"Change StreamType to {newType}", s =>
             {
                 s.StreamType.Value = newType;
-                if (newType == StreamType.StreamTypeInner.PrefetchStreaming)
-                    s.MediaInformation.Flags |= MediaInformation.MediaInformationFlags.Prefetch;
-                else
-                    s.MediaInformation.Flags &= ~MediaInformation.MediaInformationFlags.Prefetch;
+                s.MediaInformation.Flags &= ~MediaInformation.MediaInformationFlags.Prefetch;
+                s.MediaInformation.InMemoryMediaSize = newType == StreamType.StreamTypeInner.Streaming
+                    ? 0 : (uint)(embFile?.Data.Length ?? 0);
             });
-        })));
+        });
+        // Prefetch requires a complete WEM and a staged stream. Offer it through Import & Assign.
+        if (!paired) streamType.ItemsSource = new[] { StreamType.StreamTypeInner.DataBnk, StreamType.StreamTypeInner.Streaming };
+        panel.Children.Add(LabeledRow("Stream Type", streamType));
 
         // SourceId: inline editable ID + searchable picker (Embedded WEMs / Package Streams / Source Plugin FX / Custom ID)
         string sourceSummary = sid == 0
@@ -871,14 +875,16 @@ public static partial class WwiseInspectorBuilder
             pickerTitle: "Select Audio Source ID (Embedded WEM, WwiseStream, Source Plugin FX, or Custom ID)",
             buildItems: () => BuildSourceIdPickerItems(host),
             defaultCategory: isSourcePlugin ? "Source Plugin FX" : null,
-            enabled: !ro,
+            enabled: !ro && !paired,
             onChange: newId =>
             {
                 commit($"Set SourceId to 0x{newId:X8}", s =>
                 {
                     s.MediaInformation.SourceId = newId;
+                    if (WwiseBankOperations.IsSourcePlugin(s) || WwiseBankOperations.UseExistingPrefetch(host.DraftBank, s)) return;
                     var emb = host.DraftBank.EmbeddedFiles.FirstOrDefault(f => f.Id == newId);
-                    if (emb != null && !WwiseBankOperations.IsSourcePlugin(s) && s.StreamType.Value != StreamType.StreamTypeInner.Streaming)
+                    if (emb == null) return;
+                    if (s.StreamType.Value != StreamType.StreamTypeInner.Streaming)
                         s.MediaInformation.InMemoryMediaSize = (uint)emb.Data.Length;
                 });
             },
@@ -888,11 +894,11 @@ public static partial class WwiseInspectorBuilder
                     ? () => host.OpenExternalHirc(extSourcePluginRefs[0].BankExport, sid)
                     : null));
 
-        panel.Children.Add(LabeledRow("In-Memory Size", MakeUIntBox(src.MediaInformation.InMemoryMediaSize, !ro, val =>
+        panel.Children.Add(LabeledRow("In-Memory Size", MakeUIntBox(src.MediaInformation.InMemoryMediaSize, !ro && !paired, val =>
             commit("Set InMemoryMediaSize", s => s.MediaInformation.InMemoryMediaSize = val))));
 
         uint bankVersion = GetBankVersion(host);
-        panel.Children.Add(LabeledRow("Plugin / Codec", MakePluginIdPicker(src.Plugin.PluginId, PluginParamRegistry.KnownSourcePlugins, !ro, val =>
+        panel.Children.Add(LabeledRow("Plugin / Codec", MakePluginIdPicker(src.Plugin.PluginId, PluginParamRegistry.KnownSourcePlugins, !ro && !paired, val =>
             commit($"Change Source Plugin to {PluginParamRegistry.GetKnownPluginName(val) ?? $"0x{val:X8}"}", s =>
             {
                 s.Plugin.PluginId = val;
@@ -920,8 +926,6 @@ public static partial class WwiseInspectorBuilder
         var flags = src.MediaInformation.Flags;
         panel.Children.Add(MakeCheckRow("Language Specific", flags.HasFlag(MediaInformation.MediaInformationFlags.IsLanguageSpecific), !ro, val =>
             commit("Toggle IsLanguageSpecific", s => s.MediaInformation.Flags = SetFlag(s.MediaInformation.Flags, MediaInformation.MediaInformationFlags.IsLanguageSpecific, val))));
-        panel.Children.Add(MakeCheckRow("Prefetch Flag", flags.HasFlag(MediaInformation.MediaInformationFlags.Prefetch), !ro, val =>
-            commit("Toggle Prefetch", s => s.MediaInformation.Flags = SetFlag(s.MediaInformation.Flags, MediaInformation.MediaInformationFlags.Prefetch, val))));
         panel.Children.Add(MakeCheckRow("Non-Cachable", flags.HasFlag(MediaInformation.MediaInformationFlags.NonCachable), !ro, val =>
             commit("Toggle NonCachable", s => s.MediaInformation.Flags = SetFlag(s.MediaInformation.Flags, MediaInformation.MediaInformationFlags.NonCachable, val))));
         panel.Children.Add(MakeCheckRow("Has Source", flags.HasFlag(MediaInformation.MediaInformationFlags.HasSource), !ro, val =>

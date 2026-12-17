@@ -33,6 +33,10 @@ public partial class WwiseQuickImportDialog : Window
         "PccStream" => WwiseImportStorageMode.PccStream,
         _ => WwiseImportStorageMode.Embedded
     };
+    public int? PrefetchBytes => StorageMode != WwiseImportStorageMode.Embedded && PrefetchBox.IsChecked == true
+        ? int.TryParse(PrefetchBytesBox.Text, out int value) ? value : 0
+        : null;
+
     public int SampleRate => int.TryParse(((ComboBoxItem)SampleRateBox.SelectedItem)?.Tag as string, out int sr) ? sr : 48000;
     public string AfcName => AfcNameBox.Text?.Trim();
     public string EventName => EventNameBox.Text?.Trim();
@@ -48,7 +52,7 @@ public partial class WwiseQuickImportDialog : Window
         IReadOnlyList<WwiseBusOption> busOptions,
         bool createEventMode = true,
         WwiseImportStorageMode initialStorage = WwiseImportStorageMode.Embedded,
-        string dialogTitle = null)
+        string dialogTitle = null, bool standalone = false, int? replacePrefix = null, bool replaceStream = false)
     {
         this.createEventMode = createEventMode;
         InitializeComponent();
@@ -80,6 +84,21 @@ public partial class WwiseQuickImportDialog : Window
                 StorageModeBox.SelectedItem = item;
                 break;
             }
+        }
+        if (standalone)
+            PrefetchHint.Text = "Prefetch also creates a Sound in this bank. Apply to write both parts.";
+        if (replaceStream)
+        {
+            ImportLabel.Text = "Replace";
+            ((ComboBoxItem)StorageModeBox.Items[0]).IsEnabled = false;
+            PrefetchBox.IsEnabled = false;
+            PrefetchBox.IsChecked = replacePrefix.HasValue;
+            if (replacePrefix.HasValue)
+            {
+                PrefetchBytesBox.Text = replacePrefix.Value.ToString(CultureInfo.InvariantCulture);
+                PrefetchHint.Text = "Apply updates the full stream and all references to this prefetch.";
+            }
+            else PrefetchPanel.IsEnabled = false;
         }
         UpdateAfcVisibility();
         UpdateHashPreview();
@@ -120,6 +139,8 @@ public partial class WwiseQuickImportDialog : Window
     private void UpdateAfcVisibility()
     {
         if (AfcPanel == null) return;
+        PrefetchPanel.Visibility = PrefetchPanel.IsEnabled && StorageMode != WwiseImportStorageMode.Embedded
+            ? Visibility.Visible : Visibility.Collapsed;
         AfcPanel.Visibility = StorageMode == WwiseImportStorageMode.AfcStream ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -203,6 +224,11 @@ public partial class WwiseQuickImportDialog : Window
         if (StorageMode == WwiseImportStorageMode.AfcStream && string.IsNullOrWhiteSpace(AfcName))
         {
             MessageBox.Show(this, "Enter an AFC filename for external streaming audio.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (PrefetchBytes is <= 0)
+        {
+            MessageBox.Show(this, "Enter a positive whole number of prefetch bytes.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (createEventMode && string.IsNullOrWhiteSpace(EventName))

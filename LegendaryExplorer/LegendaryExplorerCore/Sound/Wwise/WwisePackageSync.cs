@@ -6,6 +6,7 @@ using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
@@ -103,10 +104,11 @@ public static class WwisePackageSync
     /// <summary>
     /// Collects all streaming SourceIds reachable from a given HIRC Event inside a bank.
     /// </summary>
-    public static HashSet<uint> CollectReachableStreamIds(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId)
+    /// <remarks>Shipping Stop events link the streams they stop. <paramref name="playedOnly"/> leaves those out.</remarks>
+    public static HashSet<uint> CollectReachableStreamIds(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, bool playedOnly = false)
     {
         var streamIds = new HashSet<uint>();
-        foreach (var item in ReachableAudioNodes(bank, eventId))
+        foreach (var item in ReachableAudioNodes(bank, eventId, playedOnly))
         {
             foreach (var src in WwiseBankOperations.GetMediaSources(item))
             {
@@ -119,7 +121,7 @@ public static class WwisePackageSync
     }
 
     // Event, Action, Bus and audio objects can all have the same numeric ID.
-    private static IEnumerable<HircItem> ReachableAudioNodes(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId)
+    private static IEnumerable<HircItem> ReachableAudioNodes(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, bool playedOnly)
     {
         if (bank?.HIRC == null) yield break;
         var items = new Dictionary<WwiseHircKey, HircItem>();
@@ -139,6 +141,7 @@ public static class WwisePackageSync
                     foreach (uint aid in ev.ActionIds) stack.Push(new(aid, WwiseHircNamespace.Action));
                     break;
                 case Action act:
+                    if (playedOnly && act.Type.Value is ActionTypeValue.Stop or ActionTypeValue.Pause or ActionTypeValue.Resume) break;
                     if (act.TargetId != 0) stack.Push(new(act.TargetId, WwiseBankOperations.ActionTargetNamespace(act)));
                     break;
                 default:
@@ -183,7 +186,7 @@ public static class WwisePackageSync
 
     /// <summary>Update a specific export, even when several exports share a name or event ID.</summary>
     public static void WriteWwiseEventExport(ExportEntry eventExport, ExportEntry bankExport, uint eventId,
-        IEnumerable<ExportEntry> linkedStreams, float? durationSeconds, bool? isLocalised = null)
+        IEnumerable<IEntry> linkedStreams, float? durationSeconds, bool? isLocalised = null)
     {
         var package = eventExport.FileRef;
         var streamList = (linkedStreams ?? []).Where(e => e != null).Distinct().ToList();
@@ -253,6 +256,71 @@ public static class WwisePackageSync
     public static string GetStreamExportName(string streamName, uint sourceId) =>
         string.IsNullOrWhiteSpace(streamName) ? $"WwiseStream_{sourceId}" : streamName.Replace('.', '_').Replace(' ', '_');
 
+    /// <summary>Compare only the prefetched range, even for a multi-minute AFC track.</summary>
+    public static WwiseValidationIssue CheckPrefetchStream(uint id, byte[] prefix, long size,
+        ExportEntry export, byte[] pending = null)
+    {
+        WwiseValidationIssue Error(string detail) => new(WwiseValidationSeverity.Error, $"Prefetch 0x{id:X8}: {detail}", id);
+        byte[] bytes = pending;
+        if (pending == null)
+        {
+            if (export == null) return null; // external reference
+            var stream = export.GetBinaryData<WwiseStream>();
+            if (stream.DataSize != size) return Error($"WwiseStream size {stream.DataSize} differs from declared WEM size {size}.");
+            if (stream.IsPCCStored) bytes = stream.EmbeddedData;
+            else
+            {
+                string path = stream.GetPathToAFC();
+                if (string.IsNullOrEmpty(path))
+                    return new(WwiseValidationSeverity.Info, $"Cannot verify prefetch 0x{id:X8} without {stream.Filename}.afc.", id);
+                if (stream.DataOffset < 0 || stream.DataOffset + size > new FileInfo(path).Length)
+                    return Error("WwiseStream extends outside its AFC.");
+                bytes = WwiseAudio.ReadAfc(path, stream.DataOffset, prefix.Length);
+            }
+        }
+        if (pending != null && pending.Length != size) return Error("Pending recording has a different length.");
+        return bytes.AsSpan().StartsWith(prefix) ? null : Error("Bank bytes do not match the beginning of the WwiseStream.");
+    }
+
+    /// <summary>The IDs of every stream that has a prefetch in one of the package's banks.</summary>
+    internal static HashSet<uint> PrefetchedStreamIds(IMEPackage package)
+    {
+        var ids = new HashSet<uint>();
+        if (!IsSupportedGame(package.Game)) return ids;
+        foreach (var entry in package.Exports)
+            if (entry.ClassName == "WwiseBank" && !entry.IsDefaultObject && ReadCurrentBank(entry) is { } bank)
+                ids.UnionWith(WwiseBankOperations.PrefetchIds(bank));
+        return ids;
+    }
+
+    /// <summary>Returns null for empty banks and the unused v38 banks in LE2.</summary>
+    private static ME3Tweaks.Wwiser.WwiseBank ReadCurrentBank(ExportEntry entry)
+    {
+        var bank = entry.GetBinaryData<WwiseBank>();
+        return bank.BnkFile.Length >= 12 && BitConverter.ToUInt32(bank.BnkFile, 8) == 134 ? bank.Bank : null;
+    }
+
+    /// <summary>
+    /// Throws when a bank other than <paramref name="pairedBank"/> holds a prefetch of this stream, which replacing
+    /// the stream would leave out of step.
+    /// </summary>
+    public static void GuardStandaloneStreamEdit(ExportEntry stream, ExportEntry pairedBank = null)
+    {
+        if (!IsSupportedGame(stream.Game)) return;
+        uint id = unchecked((uint)(stream.GetProperty<IntProperty>("Id")?.Value ?? 0));
+        if (id == 0) return;
+        byte[] key = BitConverter.GetBytes(id);
+        foreach (var entry in stream.FileRef.Exports)
+        {
+            if (entry == pairedBank || entry.ClassName != "WwiseBank" || entry.IsDefaultObject ||
+                entry.DataReadOnly.IndexOf(key) < 0) continue;
+            if (WwiseBankOperations.IsPrefetch(ReadCurrentBank(entry), id))
+                throw new InvalidOperationException($"Stream 0x{id:X8} also has a prefetch in {entry.ObjectName.Instanced}. " +
+                    (pairedBank == null ? "Replace the pair in the Wwise Bank Editor."
+                        : "Replacing it here would break that bank. Import the audio as a new stream instead."));
+        }
+    }
+
     /// <summary>
     /// Creates a new WwiseStream export in the package from WEM audio bytes, stored either in an AFC beside the package or embedded in the PCC.
     /// </summary>
@@ -263,7 +331,7 @@ public static class WwisePackageSync
         uint sourceId,
         byte[] encodedWem,
         string afcName = null,
-        IEntry parentOverride = null)
+        IEntry parentOverride = null, WwiseBankWriteBatch batch = null)
     {
         if (!IsSupportedGame(package.Game))
             throw new NotSupportedException($"WwiseStream creation is only supported for LE2/LE3 (got {package.Game}).");
@@ -290,7 +358,7 @@ public static class WwisePackageSync
 
         if (!string.IsNullOrWhiteSpace(afcName))
         {
-            (afcPath, string cleanAfcName, offset) = AppendMediaToAfc(package, afcName, media);
+            (afcPath, string cleanAfcName, offset) = AppendMediaToAfc(package, afcName, media, batch);
 
             props.AddOrReplaceProp(new NameProperty(cleanAfcName, "Filename"));
             if (package.Game == MEGame.LE2 && bankExport == null)
@@ -319,7 +387,7 @@ public static class WwisePackageSync
         }
         catch
         {
-            TruncateAfcRollback(afcPath, offset);
+            if (batch == null) TruncateAfcRollback(afcPath, offset);
             throw;
         }
     }
@@ -331,6 +399,12 @@ public static class WwisePackageSync
     public static void ReplaceWwiseStreamAudio(ExportEntry streamExport, byte[] encodedWem, string afcName = null)
     {
         ArgumentNullException.ThrowIfNull(streamExport);
+        GuardStandaloneStreamEdit(streamExport);
+        WriteStreamAudio(streamExport, encodedWem, afcName, null);
+    }
+
+    internal static void WriteStreamAudio(ExportEntry streamExport, byte[] encodedWem, string afcName, WwiseBankWriteBatch batch)
+    {
         var package = streamExport.FileRef;
         if (!IsSupportedGame(package.Game))
             throw new NotSupportedException($"Replacing WwiseStream audio is only supported for LE2/LE3 (got {package.Game}).");
@@ -343,7 +417,7 @@ public static class WwisePackageSync
         int offset = 0;
         if (!string.IsNullOrWhiteSpace(afcName))
         {
-            (afcPath, string cleanAfcName, offset) = AppendMediaToAfc(package, afcName, media);
+            (afcPath, string cleanAfcName, offset) = AppendMediaToAfc(package, afcName, media, batch);
             props.AddOrReplaceProp(new NameProperty(cleanAfcName, "Filename"));
             ws.Filename = cleanAfcName;
             ws.BulkDataFlags = 0x1;
@@ -367,7 +441,7 @@ public static class WwisePackageSync
         }
         catch
         {
-            TruncateAfcRollback(afcPath, offset);
+            if (batch == null) TruncateAfcRollback(afcPath, offset);
             throw;
         }
     }
@@ -494,7 +568,18 @@ public static class WwisePackageSync
         return null;
     }
 
-    private static (string AfcPath, string CleanAfcName, int Offset) AppendMediaToAfc(IMEPackage package, string afcName, byte[] media)
+    internal static List<IEntry> GetLinkedStreams(ExportEntry eventExport)
+    {
+        var package = eventExport.FileRef;
+        var links = package.Game.IsGame3()
+            ? eventExport.GetBinaryData<WwiseEvent>().Links.SelectMany(l => l.WwiseStreams)
+            : (eventExport.GetProperty<ArrayProperty<StructProperty>>("References") ?? Enumerable.Empty<StructProperty>())
+                .SelectMany(r => r.GetProp<StructProperty>("Relationships")?.GetProp<ArrayProperty<ObjectProperty>>("Streams")
+                    ?? Enumerable.Empty<ObjectProperty>()).Select(link => link.Value);
+        return links.Select(package.GetEntry).Where(e => e != null).ToList();
+    }
+
+    private static (string AfcPath, string CleanAfcName, int Offset) AppendMediaToAfc(IMEPackage package, string afcName, byte[] media, WwiseBankWriteBatch batch)
     {
         if (string.IsNullOrEmpty(package.FilePath))
             throw new InvalidOperationException("Save the package to disk before writing streams to an AFC beside it.");
@@ -508,7 +593,8 @@ public static class WwisePackageSync
             : Path.GetDirectoryName(Path.GetFullPath(package.FilePath));
         string afcPath = Path.Combine(afcDir, cleanAfcName + ".afc");
 
-        if (!File.Exists(afcPath))
+        bool exists = File.Exists(afcPath);
+        if (!exists)
         {
             // A new AFC named like an existing one would hide that AFC's recordings from every stream that
             // still points into it, so start from a full copy, as WwiseAudio.ReplaceStream does.
@@ -524,8 +610,18 @@ public static class WwisePackageSync
                 throw new IOException("WwiseStream AFC offsets are limited to 2 GB.");
             offset = (int)fs.Length;
             fs.Position = offset;
-            fs.Write(media);
-            fs.Flush();
+            try
+            {
+                fs.Write(media);
+                fs.Flush();
+            }
+            catch
+            {
+                fs.SetLength(offset);
+                if (!exists) batch?.RecordAppend(afcPath, false, offset, 0);
+                throw;
+            }
+            batch?.RecordAppend(afcPath, exists, offset, media.Length);
         }
         return (afcPath, cleanAfcName, offset);
     }
@@ -543,7 +639,10 @@ public static class WwisePackageSync
     /// Updates stream references and durations on all existing WwiseEvent exports in the package linked to this bank.
     /// Returns the number of WwiseEvent exports updated.
     /// </summary>
-    public static int SyncExistingEventExportsForBank(IMEPackage package, ExportEntry bankExport, ME3Tweaks.Wwiser.WwiseBank bank)
+    /// <param name="affectedStreamIds">When given, only updates the bank's own events that play one of these streams,
+    /// and keeps their existing links. Shipping events often link streams that the bank doesn't lead to.</param>
+    public static int SyncExistingEventExportsForBank(IMEPackage package, ExportEntry bankExport, ME3Tweaks.Wwiser.WwiseBank bank,
+        ISet<uint> affectedStreamIds = null)
     {
         if (!IsSupportedGame(package.Game) || bank?.HIRC == null) return 0;
 
@@ -562,29 +661,48 @@ public static class WwisePackageSync
             var eventExports = FindWwiseEventExports(package, ev.Id);
             if (eventExports.Count == 0) continue;
 
-            var streamIds = CollectReachableStreamIds(bank, ev.Id);
-            var streamExports = streamIds.Where(streamById.ContainsKey).Select(id => streamById[id]).ToList();
+            var streamIds = CollectReachableStreamIds(bank, ev.Id, playedOnly: affectedStreamIds != null);
+            if (affectedStreamIds != null)
+            {
+                streamIds.IntersectWith(affectedStreamIds);
+                if (streamIds.Count == 0) continue;
+            }
+            var streamExports = streamIds.Where(streamById.ContainsKey).Select(id => streamById[id]).ToList<IEntry>();
 
             // Estimate max duration from embedded or linked stream media
             float? maxDurationSec = EstimateEventDurationSeconds(bank, ev.Id, streamById);
 
             foreach (var evExp in eventExports)
             {
-                WriteWwiseEventExport(evExp, bankExport, ev.Id, streamExports, maxDurationSec);
+                var links = streamExports;
+                if (affectedStreamIds != null)
+                {
+                    if (GetLinkedBankExport(evExp) != bankExport) continue;
+                    links = GetLinkedStreams(evExp);
+                    // LE2 events have no duration to update.
+                    if (package.Game == MEGame.LE2 && streamExports.All(links.Contains)) continue;
+                    links.AddRange(streamExports); // Duplicates are dropped when written.
+                }
+                WriteWwiseEventExport(evExp, bankExport, ev.Id, links, maxDurationSec);
                 updated++;
             }
         }
         return updated;
     }
 
+    /// <summary>
+    /// The length of the longest audio an event plays, 0 if a Sound loops forever, or null if unknown.
+    /// Nearly all shipping events that play an endless loop have no duration.
+    /// </summary>
     public static float? EstimateEventDurationSeconds(ME3Tweaks.Wwiser.WwiseBank bank, uint eventId, IReadOnlyDictionary<uint, ExportEntry> streamById = null)
     {
         if (bank?.HIRC == null) return null;
         var embeddedById = bank.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Data);
         double maxSec = 0;
 
-        foreach (var item in ReachableAudioNodes(bank, eventId))
+        foreach (var item in ReachableAudioNodes(bank, eventId, playedOnly: true))
         {
+            if (item is ME3Tweaks.Wwiser.Model.Hierarchy.Sound sound && WwiseBankOperations.IsLoopingIndefinitely(sound)) return 0;
             if (item is MusicSegment seg && seg.Duration > 0)
                 maxSec = Math.Max(maxSec, seg.Duration / 1000.0);
 

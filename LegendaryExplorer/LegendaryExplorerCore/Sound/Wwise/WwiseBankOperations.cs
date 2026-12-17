@@ -69,6 +69,9 @@ public sealed class WwiseBankReIdOptions
     /// <summary>Assign fresh unique IDs to external/prefetch streaming SourceIds referenced by this bank.</summary>
     public bool ReIdStreamingSources { get; init; } = true;
 
+    /// <summary>When known, leave unresolved prefetch pairs at their external IDs.</summary>
+    public ISet<uint> LocalStreamIds { get; init; }
+
     /// <summary>Optional explicit new Event IDs keyed by old Event ID (e.g. FNV-1 hashes of renamed WwiseEvent exports).</summary>
     public IReadOnlyDictionary<uint, uint> EventIdOverrides { get; init; }
 
@@ -815,6 +818,52 @@ public static class WwiseBankOperations
     /// </summary>
     public static EmbeddedFile AddOrReplaceEmbeddedWem(ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId, byte[] wemBytes)
     {
+        if (IsPrefetch(bank, mediaId))
+            throw new InvalidOperationException("Replace the paired WwiseStream to update its prefetch.");
+        return StoreMedia(bank, mediaId, wemBytes);
+    }
+
+    public static bool IsPrefetch(WwiseBank bank, uint id) =>
+        bank?.HIRC?.Items.Any(item => GetMediaSources(item.Item).Any(source => !IsSourcePlugin(source) &&
+            source.MediaInformation.SourceId == id && source.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming)) == true;
+
+    /// <summary>
+    /// Sets a source up to use the bank's prefetch of its stream, including a partial one left behind when the last
+    /// source using it was deleted. Returns false when the bank has none.
+    /// </summary>
+    public static bool UseExistingPrefetch(WwiseBank bank, BankSourceData source)
+    {
+        uint id = source.MediaInformation.SourceId;
+        byte[] media = bank.EmbeddedFiles.FirstOrDefault(f => f.Id == id)?.Data;
+        if (!IsPrefetch(bank, id) && (media == null || !WwiseMedia.IsPreload(media))) return false;
+        source.StreamType.Value = StreamType.StreamTypeInner.PrefetchStreaming;
+        source.Plugin.PluginId = WwiseBankFactory.VorbisPluginId;
+        source.MediaInformation.InMemoryMediaSize = (uint)(media?.Length ?? 0);
+        return true;
+    }
+
+    /// <summary>Rebuilds the bank half of a paired edit. The caller must stage the same complete WEM for Apply.</summary>
+    public static void SetPrefetch(WwiseBank bank, uint id, byte[] wem, int targetBytes)
+    {
+        if (id == 0 || !IsPrefetch(bank, id)) throw new InvalidOperationException("Expected a prefetched source.");
+        byte[] prefix = WwiseMedia.CreatePrefetch(wem, targetBytes);
+        StoreMedia(bank, id, prefix);
+        double duration = WwiseMedia.GetAudioInfo(wem).GetLength().TotalMilliseconds;
+        foreach (var container in bank.HIRC.Items)
+        {
+            foreach (var source in GetMediaSources(container.Item))
+            {
+                if (IsSourcePlugin(source) || source.MediaInformation.SourceId != id ||
+                    source.StreamType.Value != StreamType.StreamTypeInner.PrefetchStreaming) continue;
+                source.Plugin.PluginId = WwiseBankFactory.VorbisPluginId;
+                if (container.Item is MusicTrack track)
+                    foreach (var clip in track.Playlist.Where(c => c.SourceId == id)) clip.SrcDuration = duration;
+            }
+        }
+    }
+
+    internal static EmbeddedFile StoreMedia(WwiseBank bank, uint mediaId, byte[] wemBytes)
+    {
         var existing = bank.EmbeddedFiles.FirstOrDefault(f => f.Id == mediaId);
         if (existing != null)
         {
@@ -831,7 +880,7 @@ public static class WwiseBankOperations
     }
 
     public static bool RemoveEmbeddedWem(ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId) =>
-        bank.EmbeddedFiles.RemoveAll(f => f.Id == mediaId) > 0;
+        !IsPrefetch(bank, mediaId) && bank.EmbeddedFiles.RemoveAll(f => f.Id == mediaId) > 0;
 
     public static int SyncEmbeddedMediaSize(ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId, uint newSize)
     {
@@ -1106,10 +1155,14 @@ public static class WwiseBankOperations
 
         var embeddedMap = new Dictionary<uint, uint>();
         var embeddedIdSet = new HashSet<uint>(bank.EmbeddedFiles.Select(f => f.Id));
+        var prefetchIds = PrefetchIds(bank);
         if (options.ReIdEmbeddedMedia)
         {
             foreach (var file in bank.EmbeddedFiles)
             {
+                // Keep the two halves together when only one re-ID option is enabled.
+                if (prefetchIds.Contains(file.Id) &&
+                    (!options.ReIdStreamingSources || options.LocalStreamIds?.Contains(file.Id) == false)) continue;
                 if (embeddedMap.ContainsKey(file.Id)) continue;
                 embeddedMap[file.Id] = WwiseBankFactory.GenerateUniqueId(usedIds);
             }
@@ -1124,7 +1177,7 @@ public static class WwiseBankOperations
                 {
                     if (IsSourcePlugin(src)) continue;
                     uint sid = src.MediaInformation.SourceId;
-                    if (sid == 0 || streamMap.ContainsKey(sid) || hircIdMap.ContainsKey(sid)) continue;
+                    if (sid == 0 || streamMap.ContainsKey(sid) || (hircIdMap.ContainsKey(sid) && !prefetchIds.Contains(sid))) continue;
                     if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk) continue;
                     // Prefetch streaming shares its SourceId with an embedded prefetch WEM: reuse the same new ID!
                     if (embeddedMap.TryGetValue(sid, out uint mappedPrefetch))
@@ -1308,6 +1361,11 @@ public static class WwiseBankOperations
         return fixes;
     }
 
+    public static HashSet<uint> PrefetchIds(WwiseBank bank) =>
+        (bank.HIRC?.Items ?? []).SelectMany(i => GetMediaSources(i.Item))
+            .Where(s => !IsSourcePlugin(s) && s.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming)
+            .Select(s => s.MediaInformation.SourceId).ToHashSet();
+
     /// <summary>
     /// Validates a WwiseBank for structural, reference, media, and optionally serialization integrity.
     /// Set <paramref name="runSerializationCheck"/> to false for fast live UI validation while editing,
@@ -1318,7 +1376,8 @@ public static class WwiseBankOperations
         ISet<uint> knownPackageStreamIds = null,
         ISet<uint> knownPackageEventIds = null,
         bool runSerializationCheck = true,
-        Func<uint, string> resolveExternalHirc = null)
+        Func<uint, string> resolveExternalHirc = null,
+        Func<uint, byte[], long, WwiseValidationIssue> checkPrefetchStream = null)
     {
         var issues = new List<WwiseValidationIssue>();
         if (bank == null)
@@ -1335,6 +1394,24 @@ public static class WwiseBankOperations
         }
 
         var mediaById = bank.EmbeddedFiles.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First());
+        var prefetchIds = PrefetchIds(bank);
+        foreach (uint id in prefetchIds)
+        {
+            if (id == 0 || !mediaById.TryGetValue(id, out var file) || file.Data is not { Length: > 0 })
+            {
+                issues.Add(new(WwiseValidationSeverity.Error, $"Missing embedded prefetch for source 0x{id:X8}.", id));
+                continue;
+            }
+            try
+            {
+                long size = WwiseMedia.PrefetchRecordingSize(file.Data);
+                if (checkPrefetchStream?.Invoke(id, file.Data, size) is { } issue) issues.Add(issue);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                issues.Add(new(WwiseValidationSeverity.Error, $"Invalid prefetch 0x{id:X8}: {ex.Message}", id));
+            }
+        }
 
         if (bank.HIRC?.Items != null)
         {
@@ -1447,6 +1524,13 @@ public static class WwiseBankOperations
                         continue;
                     }
 
+                    bool prefetch = src.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming;
+                    if (!prefetch && (prefetchIds.Contains(sid) || src.MediaInformation.Flags.HasFlag(MediaInformation.MediaInformationFlags.Prefetch)
+                        || mediaById.TryGetValue(sid, out var media) && WwiseMedia.IsPreload(media.Data)))
+                        issues.Add(new(WwiseValidationSeverity.Error, $"Source 0x{sid:X8} has conflicting prefetch and stream types.", item.Id, ObjectKey: key));
+                    if (prefetch && src.Plugin.PluginId != WwiseBankFactory.VorbisPluginId)
+                        issues.Add(new(WwiseValidationSeverity.Error, $"Prefetch 0x{sid:X8} requires the Vorbis codec.", item.Id, ObjectKey: key));
+
                     if (src.StreamType.Value == StreamType.StreamTypeInner.DataBnk)
                     {
                         if (!mediaById.TryGetValue(sid, out var emb))
@@ -1463,10 +1547,10 @@ public static class WwiseBankOperations
                     }
                     else if (src.StreamType.Value == StreamType.StreamTypeInner.PrefetchStreaming)
                     {
-                        if (mediaById.TryGetValue(sid, out var emb) && src.MediaInformation.InMemoryMediaSize != emb.Data.Length)
+                        if (mediaById.TryGetValue(sid, out var emb) && src.MediaInformation.InMemoryMediaSize != emb.Data?.Length)
                         {
-                            issues.Add(new(WwiseValidationSeverity.Warning,
-                                $"{container.Type.Value} {item.Id} prefetch InMemoryMediaSize ({src.MediaInformation.InMemoryMediaSize}) does not match embedded prefetch WEM size ({emb.Data.Length}).",
+                            issues.Add(new(WwiseValidationSeverity.Error,
+                                $"{container.Type.Value} {item.Id} prefetch InMemoryMediaSize ({src.MediaInformation.InMemoryMediaSize}) does not match embedded prefetch WEM size ({emb.Data?.Length}).",
                                 item.Id, "FixMediaSizes", key));
                         }
                         if (knownPackageStreamIds != null && !knownPackageStreamIds.Contains(sid))
