@@ -397,7 +397,7 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     /// </summary>
     private void PlaceStartingCamera(ExportEntry levelExport)
     {
-        if (pendingRecentCamera is { } recent)
+        if (pendingRecentSet?.Camera is { } recent)
         {
             PlaceCamera(new Vector3(recent.X, recent.Y, recent.Z), recent.Pitch, recent.Yaw);
         }
@@ -1487,6 +1487,12 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
     {
         var dialog = new VolumeColorsWindow(OpenFiles.SelectMany(f => f.Actors).Where(a => a.IsVolume)) { Owner = this };
         dialog.ShowDialog();
+        SceneViewer.Focus();
+    }
+
+    private void CategoryVisibility_Click(object sender, RoutedEventArgs e)
+    {
+        new CategoryVisibilityWindow { Owner = this }.ShowDialog();
         SceneViewer.Focus();
     }
 

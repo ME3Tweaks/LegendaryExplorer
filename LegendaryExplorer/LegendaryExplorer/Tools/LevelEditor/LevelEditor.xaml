@@ -132,10 +132,21 @@
                     <MenuItem Header="Commit Changes" Command="{Binding CommitChangesCommand}" IsEnabled="{Binding IsDirty, Converter={StaticResource BoolEnabledConverter}}"/>
                     <MenuItem Header="Reset Uncommitted Changes..." Click="ResetUncommittedChanges_Click" IsEnabled="{Binding IsDirty}"/>
                 </MenuItem>
-                <MenuItem Header="_View">
+                <MenuItem Header="_View" SubmenuOpened="ViewMenu_SubmenuOpened">
                     <MenuItem Header="Focus Selected Actor" Command="{Binding FocusSelectedCommand}" InputGestureText="F"/>
                     <MenuItem Header="Top Down" IsCheckable="True" IsChecked="{Binding IsOrthographicView}" InputGestureText="Numpad 5"/>
                     <MenuItem Header="Local Coordinates" IsCheckable="True" IsChecked="{Binding UseLocalCoordsForWidget}" InputGestureText="L"/>
+                    <Separator/>
+                    <MenuItem Header="Show Categories" ItemsSource="{Binding ViewMenuCategories}" IsEnabled="{Binding HasAnyFileOpen}">
+                        <MenuItem.ItemContainerStyle>
+                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                <Setter Property="Header" Value="{Binding Name}"/>
+                                <Setter Property="IsCheckable" Value="True"/>
+                                <Setter Property="IsChecked" Value="{Binding IsVisible, Mode=TwoWay}"/>
+                                <Setter Property="StaysOpenOnClick" Value="True"/>
+                            </Style>
+                        </MenuItem.ItemContainerStyle>
+                    </MenuItem>
                     <Separator/>
                     <MenuItem Header="Open Selected Actor in Package Editor" Command="{Binding OpenInPackageEditorCommand}"/>
                 </MenuItem>
@@ -150,6 +161,7 @@
                 <MenuItem Header="_Settings">
                     <MenuItem Header="Controller Bindings..." Click="ControllerBindings_Click"/>
                     <MenuItem Header="Volume Colors..." Click="VolumeColors_Click" ToolTip="Choose the color each type of volume is drawn in"/>
+                    <MenuItem Header="Default Category Visibility..." Click="CategoryVisibility_Click" ToolTip="Choose which outliner categories are visible when you open a level set"/>
                 </MenuItem>
                 <MenuItem Header="_Help">
                     <MenuItem Header="Level Editor Help" Click="Help_Click"/>

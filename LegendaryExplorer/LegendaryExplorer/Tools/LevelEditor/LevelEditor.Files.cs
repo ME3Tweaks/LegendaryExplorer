@@ -136,6 +136,8 @@ public partial class LevelEditor
 
         Level levelBin = levelExport.GetBinaryData<Level>();
         bool isFirstFile = OpenFiles.Count == 1;
+        //(files added to an open set leave what's shown and hidden as it is)
+        if (isFirstFile) SetStartingVisibility();
 
         // Callers hold a RenderGuard, which keeps the editor busy until every file is loaded
         string fileProgress = FileLoadProgress(path, fileNumber, fileCount);
@@ -217,7 +219,7 @@ public partial class LevelEditor
 
     private void CloseAllFiles()
     {
-        RememberCameraInRecents();
+        RememberViewInRecents();
         CancelViewportDrag();
         Game = MEGame.Unknown;
         // Through ClearSelection, so that the details panes stop showing (and offering to select) the closed levels' actors
@@ -347,7 +349,7 @@ public partial class LevelEditor
     {
         //what CloseFile asked about
         if (HistoryDependsOn([file])) UndoHistory.Clear();
-        if (OpenFiles.Count == 1) RememberCameraInRecents();
+        if (OpenFiles.Count == 1) RememberViewInRecents();
         CancelViewportDrag();
         var actors = file.Actors.ToArray();
         var actorSet = actors.ToHashSet();

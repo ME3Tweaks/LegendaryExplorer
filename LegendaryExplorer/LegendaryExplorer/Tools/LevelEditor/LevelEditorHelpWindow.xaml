@@ -94,7 +94,9 @@
 
             <TextBlock Style="{StaticResource HelpHeading}" Text="Actor Visibility"/>
             <TextBlock Style="{StaticResource HelpBody}">
-                In the World Outliner, when sorting by Groups, you may toggle the visibility of actors in each group on or off. Note that some groups are hidden by default!
+                In the World Outliner, when sorting by Groups, you may toggle the visibility of actors in each group on or off. The same toggles are in the View menu, under Show Categories. Note that some groups are hidden by default!
+                Open <Bold>Settings → Default Category Visibility</Bold> to choose which groups are visible when you open a level set.
+                A level set opened from Recent instead shows the groups and hidden actors it did when you last closed it.
                 Also hidden by default are any actors that are marked hidden in their properties.
                 To show these actors, you must toggle hidden actors visible in the viewport toolbar's Show menu.
                 The eye on a file tab or file header hides that file and its preview lights without unloading it or changing group settings.

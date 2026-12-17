@@ -222,6 +222,11 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _leveleditor_volumecolors;
             set => SetProperty(ref _leveleditor_volumecolors, value);
         }
+        private static Dictionary<string, string> _leveleditor_categoryvisibility = new Dictionary<string, string>();
+        public static Dictionary<string, string> LevelEditor_CategoryVisibility {
+            get => _leveleditor_categoryvisibility;
+            set => SetProperty(ref _leveleditor_categoryvisibility, value);
+        }
         private static string _assetdb_defaultgame = "";
         public static string AssetDB_DefaultGame {
             get => _assetdb_defaultgame;
@@ -492,6 +497,7 @@ namespace LegendaryExplorer.Misc.AppSettings
             LevelEditor_ShowSelectionOutline = TryGetSetting(settingsJson, "leveleditor_showselectionoutline", false);
             LevelEditor_SolidVolumes = TryGetSetting(settingsJson, "leveleditor_solidvolumes", true);
             LevelEditor_VolumeColors = TryGetSetting(settingsJson, "leveleditor_volumecolors", new Dictionary<string, string>());
+            LevelEditor_CategoryVisibility = TryGetSetting(settingsJson, "leveleditor_categoryvisibility", new Dictionary<string, string>());
             AssetDB_DefaultGame = TryGetSetting(settingsJson, "assetdb_defaultgame", "");
             AssetDBGame = TryGetSetting(settingsJson, "assetdbgame", "LE3");
             AssetDBPath = TryGetSetting(settingsJson, "assetdbpath", "");
@@ -583,6 +589,7 @@ namespace LegendaryExplorer.Misc.AppSettings
                     settingsJson["leveleditor_showselectionoutline"] = LevelEditor_ShowSelectionOutline.ToString();
                     settingsJson["leveleditor_solidvolumes"] = LevelEditor_SolidVolumes.ToString();
                     settingsJson["leveleditor_volumecolors"] = LevelEditor_VolumeColors;
+                    settingsJson["leveleditor_categoryvisibility"] = LevelEditor_CategoryVisibility;
                     settingsJson["assetdb_defaultgame"] = AssetDB_DefaultGame.ToString();
                     settingsJson["assetdbgame"] = AssetDBGame.ToString();
                     settingsJson["assetdbpath"] = AssetDBPath.ToString();
