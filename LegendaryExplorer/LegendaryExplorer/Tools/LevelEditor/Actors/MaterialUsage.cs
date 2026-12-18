@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -15,28 +16,44 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 public static class MaterialUsage
 {
     /// <summary>
+    /// Why the game won't draw a material for a use, or null; and, when all it lacks is a usage flag and it's a material itself (not an instance, whose
+    /// flags are its base material's), that flag, which recompiling it with the flag set would give it
+    /// </summary>
+    public readonly record struct UsageCheck(string Problem, string MissingUsage)
+    {
+        public static readonly UsageCheck None = new(null, null);
+    }
+
+    /// <summary>
     /// Why the game won't draw a material on a spline mesh, or null (FSplineMeshSceneProxy, UMaterial::SetMaterialUsage): its base material must
     /// not be a decal or fog volume material, and must be marked bUsedWithSplineMeshes or be a special engine material. LE1's and LE2's only such
     /// materials are engine and debug ones
     /// </summary>
-    public static string SplineMeshProblem(IEntry material, PackageCache cache) => PrimitiveProblem(material, cache, "bUsedWithSplineMeshes", "a spline mesh");
+    public static string SplineMeshProblem(IEntry material, PackageCache cache) => SplineMeshCheck(material, cache).Problem;
+
+    /// <inheritdoc cref="SplineMeshProblem"/>
+    public static UsageCheck SplineMeshCheck(IEntry material, PackageCache cache) => PrimitiveCheck(material, cache, "bUsedWithSplineMeshes", "a spline mesh");
 
     /// <summary>
     /// Why the game won't draw a material on a skeletal mesh, or null (FSkeletalMeshSceneProxy, UMaterial::SetMaterialUsage, as UE3's source has them):
     /// its base material must not be a decal or fog volume material, and must be marked bUsedWithSkeletalMesh or be a special engine material. (Morph
     /// targets, while they're applied, also need bUsedWithMorphTargets, which isn't asked here: the editor doesn't apply them)
     /// </summary>
-    public static string SkeletalMeshProblem(IEntry material, PackageCache cache) => PrimitiveProblem(material, cache, "bUsedWithSkeletalMesh", "a skeletal mesh");
+    public static string SkeletalMeshProblem(IEntry material, PackageCache cache) => SkeletalMeshCheck(material, cache).Problem;
+
+    /// <inheritdoc cref="SkeletalMeshProblem"/>
+    public static UsageCheck SkeletalMeshCheck(IEntry material, PackageCache cache) => PrimitiveCheck(material, cache, "bUsedWithSkeletalMesh", "a skeletal mesh");
 
     //a primitive type's usage (UMaterial::SetMaterialUsage): a decal or fog volume material is drawn on nothing else; otherwise usage is marked, or it's an engine material
-    private static string PrimitiveProblem(IEntry material, PackageCache cache, string usage, string primitive)
+    private static UsageCheck PrimitiveCheck(IEntry material, PackageCache cache, string usage, string primitive)
     {
-        if (BaseMaterial(material, cache, out _, out var baseMaterial) is { } problem) return problem;
+        if (BaseMaterial(material, cache, out var resolved, out var baseMaterial) is { } problem) return new(problem, null);
         string name = material.ObjectName.Instanced;
         if (Flag(baseMaterial, "bUsedWithDecals", cache) || Flag(baseMaterial, "bUsedWithFogVolumes", cache))
-            return $"{name} is a decal or fog volume material, which the game won't draw on {primitive}.";
-        if (Flag(baseMaterial, usage, cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return null;
-        return $"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked {usage}. The game will render it with UE3's default material instead.";
+            return new($"{name} is a decal or fog volume material, which the game won't draw on {primitive}.", null);
+        if (Flag(baseMaterial, usage, cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return UsageCheck.None;
+        return new($"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked {usage}. The game will render it with UE3's default material instead.",
+            resolved == baseMaterial ? usage : null);
     }
 
     /// <summary>
@@ -45,11 +62,15 @@ public static class MaterialUsage
     /// only usage a static mesh asks for, and it isn't a primitive usage, so a decal or fog volume material isn't refused (LE3 RVA 0x29E260)
     /// </summary>
     /// <param name="staticLighting">Whether the mesh is drawn with a light-map, shadow maps or shadow vertex buffers once its level is baked</param>
-    public static string StaticMeshProblem(IEntry material, PackageCache cache, bool staticLighting)
+    public static string StaticMeshProblem(IEntry material, PackageCache cache, bool staticLighting) => StaticMeshCheck(material, cache, staticLighting).Problem;
+
+    /// <inheritdoc cref="StaticMeshProblem"/>
+    public static UsageCheck StaticMeshCheck(IEntry material, PackageCache cache, bool staticLighting)
     {
-        if (BaseMaterial(material, cache, out _, out var baseMaterial) is { } problem) return problem;
-        if (!staticLighting || Flag(baseMaterial, "bUsedWithStaticLighting", cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return null;
-        return $"{material.ObjectName.Instanced}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithStaticLighting. If this mesh is lit by static lighting, it will render with the UE3 default material in-game.";
+        if (BaseMaterial(material, cache, out var resolved, out var baseMaterial) is { } problem) return new(problem, null);
+        if (!staticLighting || Flag(baseMaterial, "bUsedWithStaticLighting", cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return UsageCheck.None;
+        return new($"{material.ObjectName.Instanced}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked bUsedWithStaticLighting. If this mesh is lit by static lighting, it will render with the UE3 default material in-game.",
+            resolved == baseMaterial ? "bUsedWithStaticLighting" : null);
     }
 
     /// <summary>
@@ -97,7 +118,10 @@ public static class MaterialUsage
            ?? EffectiveLightingProperties.ClassDefaultProperty<EnumProperty>(baseMaterial, "LightingModel", cache))?.Value.Name == "MLM_Unlit"
         : null;
 
-    /// <summary>The material, resolved, and the base material it's an instance of (through every parent), or why they can't be found</summary>
+    /// <summary>
+    /// The material, resolved, and the base material it's an instance of (through every parent), or why they can't be found. An LE3 effects user
+    /// (<see cref="EffectsMaterialUser"/>) in the chain is read through its base material, which its multiplexor draws with no effect on
+    /// </summary>
     private static string BaseMaterial(IEntry material, PackageCache cache, out ExportEntry resolved, out ExportEntry baseMaterial)
     {
         resolved = baseMaterial = null;
@@ -107,14 +131,17 @@ public static class MaterialUsage
         {
             var export = EffectiveLightingProperties.Resolve(entry, cache);
             if (export is null) return $"{name}'s base material couldn't be found ({entry.InstancedFullPath}), so it can't be checked.";
-            resolved ??= export;
             if (export.IsA("Material"))
             {
+                resolved ??= export;
                 baseMaterial = export;
                 return null;
             }
-            if (!export.IsA("MaterialInstance")) return $"{name} isn't a material.";
-            entry = export.GetProperty<ObjectProperty>("Parent")?.ResolveToEntry(export.FileRef);
+            bool user = EffectsMaterialUser.Is(export);
+            if (!user && !export.IsA("MaterialInstance"))
+                return resolved is null ? $"{name} isn't a material." : $"{name}'s parent, {export.ObjectName.Instanced}, isn't a material.";
+            resolved ??= export;
+            entry = export.GetProperty<ObjectProperty>(user ? "m_pBaseMaterial" : "Parent")?.ResolveToEntry(export.FileRef);
         }
         return name is null ? "It isn't a material." : $"{name} has no base material, or its parents loop.";
     }

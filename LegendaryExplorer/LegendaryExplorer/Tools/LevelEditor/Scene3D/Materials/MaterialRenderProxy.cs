@@ -298,7 +298,8 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
     private readonly Dictionary<string, float> ScalarParameterValues = [];
     private readonly Dictionary<string, LinearColor> VectorParameterValues = [];
     private readonly Dictionary<string, string> TextureParameterValues = [];
-    // A time-varying instance's parameters that play a curve, which give ScalarParameterValues and VectorParameterValues their values each frame
+    // Time-varying instances' parameters that play a curve, which give ScalarParameterValues and VectorParameterValues their values each frame. Least
+    // derived first, so that the most derived wins. Ones that don't auto-activate only play in some contexts (MeshRenderContext.PlaysUnactivatedCurves)
     private readonly List<TimeVaryingParameter<float>> ScalarCurves = [];
     private readonly List<TimeVaryingParameter<Vector3>> VectorCurves = [];
     private uint CurvesFrameNumber = uint.MaxValue;
@@ -972,17 +973,19 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
         if (!Game.IsLEGame()) return;
 
         //The most derived value wins (UMaterialInstanceConstant::Get*ParameterValue); a null texture defers to the parent. A time-varying instance's
-        //value with a curve is the curve's, once it's activated
+        //value with a curve is the curve's, once it's activated: until then, it defers to the parent too
+        bool autoActivateAll = props.GetProp<BoolProperty>("bAutoActivateAll")?.Value ?? false;
         if (props.GetProp<ArrayProperty<StructProperty>>("ScalarParameterValues") is { } scalarValues)
         {
             foreach (StructProperty scalarValue in scalarValues)
             {
                 if (scalarValue.GetProp<NameProperty>("ParameterName") is { } paramNameProp
                     && scalarValue.GetProp<FloatProperty>("ParameterValue") is { } valProp
-                    && ScalarParameterValues.TryAdd(paramNameProp.Value.Instanced, valProp.Value)
-                    && TimeVaryingParameter<float>.Read(paramNameProp.Value.Instanced, scalarValue, Game) is { } curve)
+                    && !ScalarParameterValues.ContainsKey(paramNameProp.Value.Instanced))
                 {
-                    ScalarCurves.Add(curve);
+                    var curve = TimeVaryingParameter<float>.Read(paramNameProp.Value.Instanced, scalarValue, Game, autoActivateAll);
+                    if (curve is not null) ScalarCurves.Insert(0, curve);
+                    if (curve is null or { AutoActivates: true }) ScalarParameterValues.Add(paramNameProp.Value.Instanced, valProp.Value);
                 }
             }
         }
@@ -992,10 +995,11 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
             {
                 if (vectorValue.GetProp<NameProperty>("ParameterName") is { } paramNameProp
                     && vectorValue.GetProp<StructProperty>("ParameterValue") is { } valProp
-                    && VectorParameterValues.TryAdd(paramNameProp.Value.Instanced, CommonStructs.GetLinearColor(valProp))
-                    && TimeVaryingParameter<Vector3>.Read(paramNameProp.Value.Instanced, vectorValue, Game) is { } curve)
+                    && !VectorParameterValues.ContainsKey(paramNameProp.Value.Instanced))
                 {
-                    VectorCurves.Add(curve);
+                    var curve = TimeVaryingParameter<Vector3>.Read(paramNameProp.Value.Instanced, vectorValue, Game, autoActivateAll);
+                    if (curve is not null) VectorCurves.Insert(0, curve);
+                    if (curve is null or { AutoActivates: true }) VectorParameterValues.Add(paramNameProp.Value.Instanced, CommonStructs.GetLinearColor(valProp));
                 }
             }
         }
@@ -1107,9 +1111,13 @@ public class MaterialRenderProxy : MaterialInstanceConstantLevelEditor
         CurvesFrameNumber = context.NumFrames;
         // (as if activated at 0, as the game plays them once they auto-activate, or script starts them)
         float sinceActivated = context.MaterialTime;
-        foreach (var curve in ScalarCurves) ScalarParameterValues[curve.Name] = curve.Evaluate(sinceActivated);
+        foreach (var curve in ScalarCurves)
+        {
+            if (curve.AutoActivates || context.PlaysUnactivatedCurves) ScalarParameterValues[curve.Name] = curve.Evaluate(sinceActivated);
+        }
         foreach (var curve in VectorCurves)
         {
+            if (!curve.AutoActivates && !context.PlaysUnactivatedCurves) continue;
             var color = curve.Evaluate(sinceActivated);
             // (a curve has no alpha: the game gives it 0)
             VectorParameterValues[curve.Name] = new LinearColor(color.X, color.Y, color.Z, 0);

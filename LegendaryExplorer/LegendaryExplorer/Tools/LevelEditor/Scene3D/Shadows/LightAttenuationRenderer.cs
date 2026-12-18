@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using LegendaryExplorer.Resources;
 using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Packages;
@@ -70,14 +71,6 @@ public sealed class LightAttenuationRenderer : IDisposable
         float PSWriteDepth(FullscreenOutput input) : SV_Depth
         {
             return SceneDepthCopy.Load(int3(int2(input.Position.xy), 0));
-        }
-
-        Texture2D<float4> Modulation : register(t0);
-
-        //multiplied into the scene color, each of whose samples is darkened the same
-        float4 PSApplyModulation(FullscreenOutput input) : SV_Target
-        {
-            return Modulation.Load(int3(int2(input.Position.xy), 0));
         }
 
         cbuffer ShadowVolumeConstants : register(b0)
@@ -174,6 +167,7 @@ public sealed class LightAttenuationRenderer : IDisposable
     private SharpDX.Direct3D11.Buffer ShadowVolumeConstantBuffer;
     private SharpDX.Direct3D11.Buffer ShadowDepthConstantBuffer;
     private BlendState MultiplyBlendState;
+    private BlendState ModulationBlendState;
     private DepthStencilState WriteDepthState;
     private DepthStencilState ShadowDepthState;
     private DepthStencilState ShadowVolumeState;
@@ -372,7 +366,10 @@ public sealed class LightAttenuationRenderer : IDisposable
     /// </summary>
     /// <param name="sceneDepth">The scene's depth buffer (multisampled if <see cref="MeshRenderContext.SampleCount"/> is more than 1). Must not be bound as the depth target</param>
     /// <param name="sceneColor">The lit scene color</param>
-    public void RenderModulatedShadows(IEnumerable<DynamicLightEnvironment> lightEnvironments, ShaderResourceView sceneDepth, RenderTargetView sceneColor)
+    /// <param name="sceneHitTest">The scene's hit test target, whose alpha says which selection tint each sample has, which the shadows don't darken
+    /// (LevelEditorShader.hlsl's PSMainApplyModulation). Multisampled like <paramref name="sceneDepth"/>. Must not be bound as a render target</param>
+    public void RenderModulatedShadows(IEnumerable<DynamicLightEnvironment> lightEnvironments, ShaderResourceView sceneDepth, RenderTargetView sceneColor,
+        ShaderResourceView sceneHitTest)
     {
         BeginFrame();
         List<(ProjectedShadowInfo Shadow, LightEnvironmentShadowLight ShadowLight)> shadows = [];
@@ -437,18 +434,20 @@ public sealed class LightAttenuationRenderer : IDisposable
         Context.LEEffect.PixelShaderResources.Reset();
         ctx.Rasterizer.SetViewport(0, 0, Context.Width, Context.Height);
 
-        //the shadows darken the lit scene
+        //the shadows darken the lit scene, but not the selection tint
         ctx.OutputMerger.SetRenderTargets((DepthStencilView)null, sceneColor);
         ctx.OutputMerger.SetDepthStencilState(null);
-        ctx.OutputMerger.SetBlendState(MultiplyBlendState);
+        ctx.OutputMerger.SetBlendState(ModulationBlendState);
         ctx.InputAssembler.InputLayout = null;
         ctx.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
         ctx.VertexShader.Set(FullscreenVertexShader);
         ctx.PixelShader.Set(ApplyModulationPixelShader);
-        ctx.PixelShader.SetShaderResource(0, ModulationTarget.View);
+        ctx.PixelShader.SetShaderResource(1, sceneHitTest);
+        ctx.PixelShader.SetShaderResource(4, ModulationTarget.View);
         Context.RestoreRasterizerState();
         ctx.Draw(3, 0);
-        ctx.PixelShader.SetShaderResource(0, null);
+        ctx.PixelShader.SetShaderResource(1, null);
+        ctx.PixelShader.SetShaderResource(4, null);
         ctx.OutputMerger.SetBlendState(null);
     }
 
@@ -1136,7 +1135,8 @@ public sealed class LightAttenuationRenderer : IDisposable
             {
                 WriteDepthPixelShader = new PixelShader(device, bytecode);
             }
-            using (ShaderBytecode bytecode = ShaderBytecode.Compile(shaderCode, "PSApplyModulation", "ps_5_0").Bytecode)
+            using (ShaderBytecode bytecode = ShaderBytecode.Compile($"#define MSAA_SAMPLES {Context.SampleCount}\n" + EmbeddedResources.LevelEditorShader,
+                       "PSMainApplyModulation", "ps_5_0").Bytecode)
             {
                 ApplyModulationPixelShader = new PixelShader(device, bytecode);
             }
@@ -1184,6 +1184,20 @@ public sealed class LightAttenuationRenderer : IDisposable
                 RenderTargetWriteMask = ColorWriteMaskFlags.All,
             };
             MultiplyBlendState = new BlendState(device, multiplyDescription);
+            //PSMainApplyModulation: scene color * its second output + its first. The alpha, LEX's game-shader marker, is kept
+            var modulationDescription = new BlendStateDescription();
+            modulationDescription.RenderTarget[0] = new RenderTargetBlendDescription
+            {
+                IsBlendEnabled = true,
+                SourceBlend = BlendOption.One,
+                DestinationBlend = BlendOption.SecondarySourceColor,
+                BlendOperation = BlendOperation.Add,
+                SourceAlphaBlend = BlendOption.Zero,
+                DestinationAlphaBlend = BlendOption.One,
+                AlphaBlendOperation = BlendOperation.Add,
+                RenderTargetWriteMask = ColorWriteMaskFlags.All,
+            };
+            ModulationBlendState = new BlendState(device, modulationDescription);
             WriteDepthState = new DepthStencilState(device, new DepthStencilStateDescription
             {
                 IsDepthEnabled = true,
@@ -1395,6 +1409,7 @@ public sealed class LightAttenuationRenderer : IDisposable
         ShadowVolumeConstantBuffer?.Dispose();
         ShadowDepthConstantBuffer?.Dispose();
         MultiplyBlendState?.Dispose();
+        ModulationBlendState?.Dispose();
         WriteDepthState?.Dispose();
         ShadowDepthState?.Dispose();
         ShadowVolumeState?.Dispose();

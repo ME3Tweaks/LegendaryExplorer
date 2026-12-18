@@ -85,7 +85,8 @@ public partial class MeshRenderContext : RenderContext
 
     /// <summary>
     /// UE3's SelectionColor material parameter for what's being drawn: every game material adds it to its emissive and takes it off its diffuse
-    /// (FMaterialResource::CompileProperty), so it shows on dark surfaces and in every light pass. LevelEditorShader.hlsl's SelectionColor() matches it
+    /// (FMaterialResource::CompileProperty), so it shows on dark surfaces and in every light pass. LevelEditorShader.hlsl's SelectionColor matches it.
+    /// The modulated shadows leave it alone (PSMainApplyModulation), as the light passes do, so a shadow doesn't hide it
     /// </summary>
     public Vector4 SelectionColor => (RenderFlags & ShaderFlags.Selected) != 0 ? SelectedMaterialColor
         : (RenderFlags & ShaderFlags.Highlighted) != 0 ? HighlightedMaterialColor
@@ -221,12 +222,17 @@ public partial class MeshRenderContext : RenderContext
     public float Time { get; private set; }
     /// <summary>
     /// The time materials see: Time expressions' (and panners' and rotators'), flipbook textures', and time-varying instances' curves', which play as
-    /// if activated at 0, as the game plays auto-activated ones from the level's start. It ticks with <see cref="Time"/> while
-    /// <see cref="MaterialTimeTicks"/>; the material editor's timeline sets it
+    /// if activated at 0, as the game plays auto-activated ones from the level's start (see <see cref="PlaysUnactivatedCurves"/> for the others).
+    /// It ticks with <see cref="Time"/> while <see cref="MaterialTimeTicks"/>; the material editor's timeline sets it
     /// </summary>
     public float MaterialTime { get; set; }
     /// <summary>Whether <see cref="MaterialTime"/> ticks. Off, time-based material effects hold still where they are</summary>
     public bool MaterialTimeTicks { get; set; } = true;
+    /// <summary>
+    /// Whether time-varying instances' curves that don't auto-activate play too, as if script had activated them: for previewing a material by itself.
+    /// Off, they're as the game loads them, with the value of the instance's parent
+    /// </summary>
+    public bool PlaysUnactivatedCurves { get; init; } = true;
     public uint NumFrames { get; private set; }
 
     private float FPS;
@@ -744,6 +750,23 @@ public partial class MeshRenderContext : RenderContext
         Wireframe = wireframeBackup;
     }
 
+    /// <summary>
+    /// Draws the first <paramref name="indexCount"/> indices of <paramref name="mesh"/> as lines, two indices each, as its wireframe is drawn: for an outline
+    /// without the edges across its faces
+    /// </summary>
+    internal void RenderMeshAsLines(Mesh<WorldVertex> mesh, int indexCount)
+    {
+        if (mesh.Vertices.Count is 0 || indexCount < 2) return;
+        bool wireframeBackup = Wireframe;
+        Wireframe = true;
+        DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(mesh.VertexBuffer, WorldVertex.Stride, 0));
+        ImmediateContext.InputAssembler.SetIndexBuffer(mesh.IndexBuffer, Format.R32_UInt, 0);
+        ImmediateContext.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+        ImmediateContext.DrawIndexed(indexCount, 0, 0);
+        Wireframe = wireframeBackup;
+    }
+
     public void RenderMeshAsWireframe(Mesh<LEVertex> mesh)
     {
         bool wireframeBackup = Wireframe;
@@ -762,6 +785,31 @@ public partial class MeshRenderContext : RenderContext
         DefaultEffect.PrepDraw(ImmediateContext, AlphaBlendState, GetWorldConstants(mesh.LocalToWorld));
         DefaultEffect.RenderObject(ImmediateContext, mesh, (int)section.StartIndex, (int)section.TriangleCount * 3, null);
         Wireframe = wireframeBackup;
+    }
+
+    /// <summary>
+    /// Draws a volume's faces see-through (<see cref="ShaderFlags.VertexColored"/>): blended by their alpha, without hiding what's behind them, and not
+    /// clickable, so that what's inside a volume can still be picked (only its outline is)
+    /// </summary>
+    internal void RenderVolumeFaces(Mesh<WorldVertex> mesh)
+    {
+        //(only the color target: the hit test target is left as it is)
+        BlendState blend = GetCachedBlendState(new RenderTargetBlendDescription
+        {
+            IsBlendEnabled = true,
+            SourceBlend = BlendOption.SourceAlpha,
+            DestinationBlend = BlendOption.InverseSourceAlpha,
+            BlendOperation = BlendOperation.Add,
+            SourceAlphaBlend = BlendOption.Zero,
+            DestinationAlphaBlend = BlendOption.One,
+            AlphaBlendOperation = BlendOperation.Add,
+            RenderTargetWriteMask = ColorWriteMaskFlags.All
+        });
+        RestoreRasterizerState();
+        DefaultEffect.PrepDraw(ImmediateContext, blend, GetWorldConstants(mesh.LocalToWorld));
+        ImmediateContext.OutputMerger.SetDepthStencilState(TranslucentDepthState);
+        DefaultEffect.RenderObject(ImmediateContext, mesh, null);
+        ImmediateContext.OutputMerger.SetDepthStencilState(DefaultDepthState);
     }
 
     public WorldConstants GetWorldConstants(Matrix4x4 localToWorld)

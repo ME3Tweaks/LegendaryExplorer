@@ -30,7 +30,17 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 
 public partial class LevelEditor
 {
-    public async Task LoadFileAsync(string s)
+    public Task LoadFileAsync(string s) => ReplaceFilesAsync(Path.GetFileName(s), () => AddLevelFile(s));
+
+    /// <summary>Closes the open files, then opens <paramref name="files"/>. One that fails to load is reported, and the rest still load</summary>
+    public Task LoadFilesAsync(IReadOnlyList<string> files) =>
+        ReplaceFilesAsync(string.Join(", ", files.Select(Path.GetFileName)), () => AddLevelFiles(files));
+
+    /// <summary>Closes the open files, then opens <paramref name="package"/>, which another tool has open</summary>
+    public Task LoadPackageAsync(IMEPackage package) => ReplaceFilesAsync(Path.GetFileName(package.FilePath), () => AddLevelPackage(package));
+
+    /// <param name="description">What <paramref name="open"/> opens, for its error</param>
+    private async Task ReplaceFilesAsync(string description, Func<Task> open)
     {
         if (!ConfirmCloseFiles("Open the new files anyway?")) return;
 
@@ -42,12 +52,12 @@ public partial class LevelEditor
 
             using var guard = new RenderGuard(this);
 
-            await AddLevelFile(s).ConfigureAwait(true);
+            await open().ConfigureAwait(true);
         }
         catch (Exception e)
         {
-            StatusBar_LeftMostText.Text = "Failed to load " + Path.GetFileName(s);
-            MessageBox.Show($"Error loading {Path.GetFileName(s)}:\n{e.Message}");
+            StatusBar_LeftMostText.Text = "Failed to load " + description;
+            MessageBox.Show($"Error loading {description}:\n{e.Message}");
             IsBusyTaskbar = false;
         }
     }
@@ -126,6 +136,8 @@ public partial class LevelEditor
 
         Level levelBin = levelExport.GetBinaryData<Level>();
         bool isFirstFile = OpenFiles.Count == 1;
+        //(files added to an open set leave what's shown and hidden as it is)
+        if (isFirstFile) SetStartingVisibility();
 
         // Callers hold a RenderGuard, which keeps the editor busy until every file is loaded
         string fileProgress = FileLoadProgress(path, fileNumber, fileCount);
@@ -207,7 +219,7 @@ public partial class LevelEditor
 
     private void CloseAllFiles()
     {
-        RememberCameraInRecents();
+        RememberViewInRecents();
         CancelViewportDrag();
         Game = MEGame.Unknown;
         // Through ClearSelection, so that the details panes stop showing (and offering to select) the closed levels' actors
@@ -337,7 +349,7 @@ public partial class LevelEditor
     {
         //what CloseFile asked about
         if (HistoryDependsOn([file])) UndoHistory.Clear();
-        if (OpenFiles.Count == 1) RememberCameraInRecents();
+        if (OpenFiles.Count == 1) RememberViewInRecents();
         CancelViewportDrag();
         var actors = file.Actors.ToArray();
         var actorSet = actors.ToHashSet();

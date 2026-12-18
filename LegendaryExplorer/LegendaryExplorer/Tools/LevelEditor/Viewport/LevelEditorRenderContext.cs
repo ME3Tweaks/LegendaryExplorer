@@ -97,6 +97,15 @@ public partial class LevelEditorRenderContext : MeshRenderContext
 
     public readonly SplineTangentGizmo SplineGizmo = new();
 
+    /// <summary>The points of the volume being reshaped, if one is</summary>
+    public readonly VolumeShapeGizmo VolumeGizmo = new();
+
+    /// <summary>What the selected actors are attached to, and what's attached to them</summary>
+    public readonly AttachmentArrows AttachmentArrows = new();
+
+    /// <summary>Registers a handle drawn with a hit ID of its own, until the level is unloaded</summary>
+    internal int AddHitProxy(IHitProxy proxy) => HitProxies.Add(proxy);
+
     /// <summary>
     /// Lines and meshes drawn on top of the scene: widgets, gizmos, etc
     /// </summary>
@@ -167,6 +176,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     internal bool TryDrawHelper(ActorProxy actor)
     {
         if (actor is DecalActorProxy && !IsActorSelected(actor) && !GetCategoryState("Effects helpers").IsVisible) return false;
+        //(one that can't be picked would only cover what can be)
+        if (Picker?.Refusal(actor) is not null) return false;
         Vector3 position = actor.LocalToWorld.Translation;
         if (!IsActorVisible(actor) || !WorldToPixel(position, out var pixel)
             || pixel.X < -16 || pixel.Y < -16 || pixel.X > Width + 16 || pixel.Y > Height + 16) return false;
@@ -362,6 +373,47 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     /// </summary>
     public Action<int, int> PlaceAt { get; set; }
 
+    /// <summary>
+    /// While set, a left click picks an actor with it instead of selecting one, and gizmos are put away. The camera's controls, left drags included, are
+    /// unchanged. (Escape, unhandled here, reaches the window, which ends it)
+    /// </summary>
+    public ActorPicker Picker
+    {
+        get => picker;
+        set
+        {
+            picker = value;
+            ForgetHoveredPick();
+            TransformWidget.CurrentAxis = EWidgetAxis.None;
+        }
+    }
+    private ActorPicker picker;
+
+    /// <summary>While picking: the actor a click picks, where the cursor last hovered, and why it can't be picked if it can't. Null over no actor</summary>
+    internal (ActorProxy Actor, string Refusal)? HoveredPick { get; private set; }
+
+    /// <summary>The visible actors that have been picked already, which are drawn tinted. Filled each frame while picking</summary>
+    internal readonly HashSet<ActorProxy> PickedActors = [];
+
+    //where HoveredPick was tested, and the view the hit buffer was drawn in then: it's tested again once a frame is drawn in another
+    private (int X, int Y)? pickCursor;
+    private Matrix4x4 pickView;
+    //the view the hit buffer was last drawn in, which input moves the camera on from before the next frame
+    private Matrix4x4 drawnView;
+
+    private void ForgetHoveredPick()
+    {
+        HoveredPick = null;
+        pickCursor = null;
+    }
+
+    /// <summary>Whether clicks go through <paramref name="decal"/> to what it's on: a decal that can't be picked would otherwise cover what can be</summary>
+    internal bool PicksThrough(DecalActorProxy decal) => Picker?.Refusal(decal) is not null;
+
+    /// <summary>Draws what follows with the hit ID <paramref name="hitId"/></summary>
+    internal void SetHitTestId(int hitId) =>
+        CurrentHitTestId = new Vector3((hitId & 0xFF) / 255f, ((hitId >> 8) & 0xFF) / 255f, ((hitId >> 16) & 0xFF) / 255f);
+
     /// <summary>While set, a left drag that starts on a terrain sculpts it instead of selecting or moving the camera (see <see cref="TerrainSculptMode"/>)</summary>
     public TerrainSculptMode TerrainSculpt
     {
@@ -408,9 +460,10 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     private bool IsHitProxyVisible(IHitProxy hitProxy) => hitProxy switch
     {
         ActorProxy actor => IsActorVisible(actor),
-        AxisHitProxy => TransformWidget.HasVisibleTarget(this),
+        AxisHitProxy => TransformWidget.HasVisibleTarget(this) && VolumeGizmo.Attach is null,
         LightHandleHitProxy => LightGizmo.Attach is ActorProxy light && IsActorVisible(light),
         SplineTangentHitProxy => SplineGizmo.Attach is { } loft && IsActorVisible(loft),
+        VolumeHandleHitProxy => VolumeGizmo.Attach is { } volume && IsActorVisible(volume),
         SplinePointHitProxy point => IsActorVisible(point.Point),
         _ => true
     };
@@ -420,6 +473,9 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     /// </summary>
     public bool ShowHidden;
 
+    /// <summary>Draw volumes' faces see-through in their color, as well as their outlines</summary>
+    public bool SolidVolumes;
+
     private bool IsReadOnly;
 
     public LevelEditorRenderContext(bool readOnly = false) : base(sharePackages: !readOnly)
@@ -428,13 +484,16 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         Camera.FirstPerson = true;
         TransformWidget = new Widget();
         IsReadOnly = readOnly;
+        // A level is drawn as the game loads it
+        PlaysUnactivatedCurves = false;
     }
 
     const int HitTestSize = 3;
     private ModifierKeys? clickModifiers;
 
     /// <summary>Whether a transform, light handle, spline tangent or terrain stroke is in progress, including controller transforms.</summary>
-    public bool IsDragging => TransformWidget.IsDragging || LightGizmo.IsDragging || SplineGizmo.IsDragging || TerrainSculpt?.IsStroking == true;
+    public bool IsDragging => TransformWidget.IsDragging || LightGizmo.IsDragging || SplineGizmo.IsDragging || VolumeGizmo.IsDragging
+        || TerrainSculpt?.IsStroking == true;
 
     public override bool HoldsMouseCapture => (IsDragging && !TransformWidget.IsGamepadDrag) || base.HoldsMouseCapture;
 
@@ -444,7 +503,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     public override bool ClaimsAltKeys => IsDragging || altReleaseOwed;
 
     /// <summary>
-    /// Hide the pointer for controller input. Mouse tools use a copy cursor for Alt+drag and a crosshair for placement and sculpting.
+    /// Hide the pointer for controller input. Mouse tools use a copy cursor for Alt+drag and a crosshair for placement, sculpting and picking.
     /// </summary>
     public override Cursor ViewportCursor
     {
@@ -452,7 +511,8 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         {
             if (usingGamepad) return Cursors.None;
             if (TransformWidget.IsDuplicateDrag) return CopyCursor;
-            if (PlaceAt is not null || TerrainSculpt is not null) return Cursors.Cross;
+            if (HoveredPick?.Refusal is not null) return Cursors.No;
+            if (PlaceAt is not null || TerrainSculpt is not null || Picker is not null) return Cursors.Cross;
             return !IsDragging && TransformWidget.CurrentAxis is not EWidgetAxis.None && TransformWidget.CanDuplicateDrag
                 && CurrentModifiers() is ModifierKeys.Alt ? CopyCursor : null;
         }
@@ -486,6 +546,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         TransformWidget.EndDrag(reason);
         LightGizmo.EndDrag(reason);
         SplineGizmo.EndDrag(reason);
+        VolumeGizmo.EndDrag(reason);
         TerrainSculpt?.EndStroke(reason);
     }
 
@@ -514,6 +575,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             return true;
         }
         if (base.MouseUp(button, x, y)) return true;
+        if (Picker is not null)
+        {
+            //(a right click's menu would select what it's on)
+            if (button is MouseButtons.Left) PickAt(x, y);
+            return true;
+        }
 
         if (HitBufferView is not null)
         {
@@ -522,6 +589,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             TransformWidget.CurrentAxis = EWidgetAxis.None;
             if (button is MouseButtons.Left && EditSplineConnection(selected, modifiers)) return true;
             ActorProxy picked = HitActor(selected);
+            //a click off the reshaped volume's points (on nothing, or on the volume itself) lets go of them
+            if (button is MouseButtons.Left && VolumeGizmo.Attach is { } reshaping && selected is not VolumeHandleHitProxy
+                && (picked is null || picked == reshaping) && modifiers is ModifierKeys.None)
+            {
+                VolumeGizmo.ClearSelection();
+            }
             if (picked is not null)
             {
                 if (button is MouseButtons.Right)
@@ -582,10 +655,10 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             if (!sculpt.IsStroking) swallowedReleases.Add(button);
             return true;
         }
-        //a placement click neither selects nor drags a widget; dragging still moves the camera
-        if (button is MouseButtons.Left && PlaceAt is not null)
+        //a placement or picking click neither selects nor drags a widget; dragging still moves the camera
+        if (button is MouseButtons.Left && PlaceAt is not null || Picker is not null)
         {
-            //the click is the placement's, whether or not it starts a camera drag
+            //the click is the placement's or the picker's, whether or not it starts a camera drag
             base.MouseDown(button, x, y);
             return true;
         }
@@ -610,6 +683,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
                     SplineGizmo.BeginDrag(this, tangentProxy.Handle, x, y);
                     if (SplineGizmo.IsDragging) return true;
                     break;
+                case VolumeHandleHitProxy volumeHandle when button is MouseButtons.Left && VolumeGizmo.Press(this, volumeHandle, x, y, modifiers):
+                    //(a Ctrl+click selects without dragging, and its release mustn't click the scene; an Alt+drag extrudes a face, and Alt's release mustn't
+                    //open the window's menu)
+                    if (!VolumeGizmo.IsDragging) swallowedReleases.Add(button);
+                    altReleaseOwed = modifiers.HasFlag(ModifierKeys.Alt);
+                    return true;
             }
         }
         return base.MouseDown(button, x, y);
@@ -649,7 +728,13 @@ public partial class LevelEditorRenderContext : MeshRenderContext
     }
 
     //(the brush isn't outlined where the cursor was once it's gone)
-    public override void MouseLeft() => TerrainSculpt?.MoveCursor(null);
+    public override void MouseLeft()
+    {
+        TerrainSculpt?.MoveCursor(null);
+        if (Picker is null) return;
+        pendingHover = null;
+        ForgetHoveredPick();
+    }
 
     public override bool LostKeyboardFocus()
     {
@@ -689,9 +774,15 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             else if (LightGizmo.IsDragging) LightGizmo.Drag(this, x, y);
             //(a stroke is applied each frame, where the cursor now is)
             else if (SplineGizmo.IsDragging) SplineGizmo.Drag(this, x, y);
+            else if (VolumeGizmo.IsDragging) VolumeGizmo.Drag(this, x, y);
             return true;
         }
-        if (base.MouseMove(x, y)) return true;
+        if (base.MouseMove(x, y))
+        {
+            //(a camera drag: what it leaves under the cursor is tested once it ends)
+            if (Picker is not null) (pickCursor, pickView) = ((x, y), default);
+            return true;
+        }
 
         pendingHover = (x, y);
         return false;
@@ -705,6 +796,13 @@ public partial class LevelEditorRenderContext : MeshRenderContext
 
     private void UpdateHover(int x, int y)
     {
+        if (Picker is not null)
+        {
+            HoveredPick = FindPick(x, y);
+            pickCursor = (x, y);
+            pickView = drawnView;
+            return;
+        }
         if (HitBufferView is not null)
         {
             IHitProxy selected = GetHitProxy(x, y);
@@ -712,8 +810,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             TransformWidget.CurrentAxis = EWidgetAxis.None;
             LightGizmo.HoveredHandle = LightHandle.None;
             SplineGizmo.HoveredHandle = SplineTangentHandle.None;
+            VolumeGizmo.Hovered = null;
             switch (selected)
             {
+                case VolumeHandleHitProxy volumeHandle:
+                    VolumeGizmo.Hovered = volumeHandle;
+                    break;
                 case AxisHitProxy axisProxy:
                     TransformWidget.CurrentAxis = axisProxy.Axis;
                     break;
@@ -734,7 +836,40 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         _ => null
     };
 
-    private IHitProxy GetHitProxy(int x, int y, bool actorsOnly = false)
+    private void PickAt(int x, int y)
+    {
+        UpdateHover(x, y);
+        if (HoveredPick is not (var actor, null)) return;
+        Picker.Pick(actor);
+        //(picking it may have changed whether it can be picked)
+        if (Picker is not null) pendingHover = (x, y);
+    }
+
+    /// <summary>
+    /// The actor a click at a pixel picks with <see cref="Picker"/>: the one there, or if that can't be picked, one within the pick radius that can be (a
+    /// thin outline, say). If none can be, the one that's there or near it, with why it can't be picked
+    /// </summary>
+    private (ActorProxy Actor, string Refusal)? FindPick(int x, int y)
+    {
+        //(a click can be released just outside the viewport)
+        if (HitBufferView is null || x < 0 || y < 0 || x >= Width || y >= Height) return null;
+        int[] ids = ReadHitIds(x, y, out int center);
+        (ActorProxy Actor, string Refusal)? best = null;
+        int bestScore = 0;
+        foreach (int id in ids.Distinct())
+        {
+            if (!HitProxies.TryGetAt(id, out var hit) || HitActor(hit) is not { } actor || !IsHitProxyVisible(hit)) continue;
+            string refusal = Picker.Refusal(actor);
+            int score = (refusal is null ? 100 : 0) + (id == ids[center] ? 10 : 0) + hit.HitPriority;
+            if (score <= bestScore) continue;
+            best = (actor, refusal);
+            bestScore = score;
+        }
+        return best;
+    }
+
+    /// <summary>The hit IDs within the pick radius of a pixel, whose own is at <paramref name="center"/></summary>
+    private int[] ReadHitIds(int x, int y, out int center)
     {
         int minX = Math.Max(x - HitTestSize, 0);
         int maxX = Math.Min(x + HitTestSize, Width - 1);
@@ -743,10 +878,16 @@ public partial class LevelEditorRenderContext : MeshRenderContext
 
         var hitData = ReadHitTestData(minX, minY, maxX, maxY);
 
-        var indexes = MemoryMarshal.Cast<SharpDX.Color, int>(hitData);
+        center = (y - minY) * (maxX - minX + 1) + x - minX;
+        return MemoryMarshal.Cast<SharpDX.Color, int>(hitData).ToArray();
+    }
+
+    private IHitProxy GetHitProxy(int x, int y, bool actorsOnly = false)
+    {
+        int[] indexes = ReadHitIds(x, y, out int under);
 
         // Prefer the actor under the reticle. Fall back to the normal pick radius for thin edges and handles.
-        if (actorsOnly && HitProxies.TryGetAt(indexes[(y - minY) * (maxX - minX + 1) + x - minX], out var center)
+        if (actorsOnly && HitProxies.TryGetAt(indexes[under], out var center)
             && HitActor(center) is not null && IsHitProxyVisible(center)) return center;
 
         IHitProxy selected = null;
@@ -814,14 +955,24 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         helperMarkers = 0;
         foreach (UIElement uiElem in DrawList_UI)
         {
-            if (uiElem == TransformWidget && !TransformWidget.HasVisibleTarget(this)) continue;
+            //(a gizmo would cover what's to be picked. The arrows can't be clicked, and show what picking an attachment did)
+            if (Picker is not null && uiElem != AttachmentArrows) continue;
+            //(a volume being reshaped is edited by its points' gizmo instead)
+            if (uiElem == TransformWidget && (!TransformWidget.HasVisibleTarget(this) || VolumeGizmo.Attach is not null)) continue;
             uiElem.Draw(this);
         }
         UIPrimitives.Render(this);
     }
 
+    public override void Render()
+    {
+        drawnView = Camera.ViewProjectionMatrix;
+        base.Render();
+    }
+
     public override void Update(float timestep)
     {
+        if (Picker is not null && !HoldsMouseCapture && pickCursor is { } cursor && pickView != drawnView) pendingHover ??= cursor;
         //(a drag owns what's hovered until it ends)
         if (pendingHover is (int hoverX, int hoverY) &&!IsDragging) UpdateHover(hoverX, hoverY);
         pendingHover = null;
@@ -862,6 +1013,9 @@ public partial class LevelEditorRenderContext : MeshRenderContext
             DrawList_UI.Add(TransformWidget);
             TransformWidget.GetAxisHitProxies(ref HitProxies);
         }
+        //(registers its handles as it draws them)
+        if (!IsReadOnly && !DrawList_UI.Contains(VolumeGizmo)) DrawList_UI.Add(VolumeGizmo);
+        if (!DrawList_UI.Contains(AttachmentArrows)) DrawList_UI.Insert(0, AttachmentArrows);
     }
 
     public void UnloadLevel()
@@ -880,8 +1034,12 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         SetSelection(null);
         LightGizmo.Attach = null;
         SplineGizmo.Attach = null;
+        VolumeGizmo.End();
+        VolumeGizmo.ForgetHitProxies();
         HighlightedComponents.Clear();
         HighlightedLights.Clear();
+        PickedActors.Clear();
+        ForgetHoveredPick();
     }
 
     public override void CreateSizeDependentResources(int width, int height, Texture2D newBackBuffer)
@@ -911,6 +1069,7 @@ public partial class LevelEditorRenderContext : MeshRenderContext
         actorViews = null;
         decalReceivers = null;
         DrawList_3D.RemoveAll(removed.Contains);
+        if (HoveredPick is var (hovered, _) && removed.Contains(hovered)) ForgetHoveredPick();
         foreach (var actor in removed)
         {
             actor.IsInScene = false;

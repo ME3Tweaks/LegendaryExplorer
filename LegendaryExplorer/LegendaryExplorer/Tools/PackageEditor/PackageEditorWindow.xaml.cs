@@ -1098,6 +1098,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
             {
                 switch (toolName)
                 {
+                    case "AnimationImporter":
+                        if (exp.ClassName == "AnimSequence")
+                        {
+                            new AnimationImporterExporter.AnimationImporterExporterWindow(exp).Show();
+                        }
+                        break;
                     case "SequenceEditor":
                         if (exp.IsA("SequenceObject"))
                         {
@@ -1113,7 +1119,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                         {
                             var p = new InterpEditor.InterpEditorWindow();
                             p.Show();
-                            p.LoadFile(Pcc.FilePath);
+                            p.LoadPackage(Pcc);
                             if (exp.ObjectName == "InterpData")
                             {
                                 p.SelectedInterpData = exp;
@@ -1177,6 +1183,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
             {
                 switch (toolName)
                 {
+                    case "AnimationImporter":
+                        return exp.ClassName == "AnimSequence";
                     case "DialogueEditor":
                         return exp.ClassName == "BioConversation";
                     case "FaceFXEditor":
@@ -4553,40 +4561,58 @@ namespace LegendaryExplorer.Tools.PackageEditor
             AllTreeViewNodesX.ClearEx();
         }
 
+        // Each tool gets this window's package, not its file path: a package from an SFAR or memory has no file that leads to it
         private void OpenIn_Clicked(object sender, RoutedEventArgs e)
         {
-            var myValue = (string)((MenuItem)sender).Tag;
-            switch (myValue)
+            switch ((string)((MenuItem)sender).Tag)
             {
-                case "SequenceEditor":
-                    var seqEditor = new Sequence_Editor.SequenceEditorWPF(Pcc);
-                    seqEditor.Show();
+                case "AnimationImporter":
+                    var animationImporter = new AnimationImporterExporter.AnimationImporterExporterWindow();
+                    animationImporter.Show();
+                    animationImporter.LoadPackage(Pcc);
+                    break;
+                case "DialogueEditor":
+                    var dialogueEditor = new DialogueEditorWindow();
+                    dialogueEditor.Show();
+                    dialogueEditor.LoadPackage(Pcc);
                     break;
                 case "FaceFXEditor":
                     var facefxEditor = new FaceFXEditor.FaceFXEditorWindow();
-                    facefxEditor.LoadFile(Pcc.FilePath);
                     facefxEditor.Show();
+                    facefxEditor.LoadPackage(Pcc);
                     break;
-                case "SoundplorerWPF":
-                    var soundplorerWPF = new Soundplorer.SoundplorerWPF();
-                    soundplorerWPF.LoadFile(Pcc.FilePath);
-                    soundplorerWPF.Show();
+                case "InterpEditor":
+                    var interpEditor = new InterpEditor.InterpEditorWindow();
+                    interpEditor.Show();
+                    interpEditor.LoadPackage(Pcc);
                     break;
-                case "DialogueEditor":
-                    var dialogueEditorWPF = new DialogueEditorWindow();
-                    dialogueEditorWPF.LoadFile(Pcc.FilePath);
-                    dialogueEditorWPF.Show();
+                case "LevelEditor":
+                    new LevelEditor.LevelEditor(Pcc).Show();
                     break;
-                case "PathfindingEditor":
-                    var pathEditor = new PathfindingEditor.PathfindingEditorWindow(Pcc);
-                    pathEditor.Show();
+                case "MaterialEditor":
+                    MaterialEditorWindow.Open(Pcc);
                     break;
                 case "Meshplorer":
                     var meshplorer = new MeshplorerWindow();
-                    meshplorer.LoadFile(Pcc.FilePath);
                     meshplorer.Show();
+                    meshplorer.LoadPackage(Pcc);
                     break;
-
+                case "PathfindingEditor":
+                    new PathfindingEditor.PathfindingEditorWindow(Pcc).Show();
+                    break;
+                case "SequenceEditor":
+                    new Sequence_Editor.SequenceEditorWPF(Pcc).Show();
+                    break;
+                case "SoundplorerWPF":
+                    var soundplorer = new Soundplorer.SoundplorerWPF();
+                    soundplorer.Show();
+                    soundplorer.LoadPackage(Pcc);
+                    break;
+                case "WwiseEditor":
+                    var wwiseEditor = new WwiseEditor.WwiseEditorWindow();
+                    wwiseEditor.Show();
+                    wwiseEditor.LoadPackage(Pcc);
+                    break;
             }
         }
 

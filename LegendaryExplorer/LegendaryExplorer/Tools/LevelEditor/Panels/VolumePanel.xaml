@@ -1,0 +1,34 @@
+<UserControl x:Class="LegendaryExplorer.Tools.LevelEditor.VolumePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../LevelEditorStyles.xaml"/></ResourceDictionary.MergedDictionaries>
+            <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+            <converters:BoolEnabledConverter x:Key="BoolEnabledConverter"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Expander Header="Volume shape" IsExpanded="True" Padding="10,0,10,10" Visibility="{Binding IsVolumeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+        <StackPanel>
+            <ToggleButton Content="Edit Shape" IsChecked="{Binding IsEditingVolumeShape}" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,2"
+                          IsEnabled="{Binding CanEditVolumeShape, Converter={StaticResource BoolEnabledConverter}}"
+                          ToolTip="Edit this volume's shape in the viewport"/>
+            <TextBlock Text="{Binding VolumeShapeStatus}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,6,0,0"/>
+            <StackPanel Visibility="{Binding IsEditingVolumeShape, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,6,0,0"
+                           Text="Drag a point, or its arrows to move along one axis. Shift+click adds points to the selection, Ctrl+click toggles. Drag a blue handle to add a point on an edge or face. Alt+drag a mid-face handle to extrude the face. Split face divides a face between two selected points."/>
+                <WrapPanel Margin="0,6,0,0">
+                    <Button Content="Select piece" Click="SelectVolumePiece_Click" Margin="0,0,4,4" ToolTip="Select every point of the piece being edited."/>
+                    <Button Content="Copy piece" Click="DuplicateVolumePiece_Click" Margin="0,0,4,4" ToolTip="Add a copy of the piece being edited."/>
+                    <Button Content="Delete piece" Click="DeleteVolumePiece_Click" Margin="0,0,4,4"/>
+                    <Button Content="Split face" Click="SplitVolumeFace_Click" Margin="0,0,4,4" 
+                            IsEnabled="{Binding HasTwoVolumePointsSelected, Converter={StaticResource BoolEnabledConverter}}"
+                            ToolTip="Add an edge between two selected co-planar points"/>
+                    <Button Content="Delete points" Click="DeleteVolumePoints_Click" Margin="0,0,0,4"
+                            IsEnabled="{Binding HasVolumePointSelection, Converter={StaticResource BoolEnabledConverter}}"/>
+                </WrapPanel>
+            </StackPanel>
+        </StackPanel>
+    </Expander>
+</UserControl>

@@ -36,12 +36,12 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
 
     public List<PrimitiveComponentProxy> Components = [];
 
+    /// <summary>The view of the actor it's attached to (<see cref="Attachment"/>), while that's in the scene; null otherwise</summary>
+    public ActorProxy Base { get; private set; }
+    /// <summary>The views in the scene of what's attached to it</summary>
+    public List<ActorProxy> Attached { get; } = [];
+
     #region UProp mirrors. DO NOT CHANGE NAMES!
-    public ActorProxy Base;
-    public SkeletalMeshComponentProxy BaseSkelComponent;
-    public NameReference BaseBoneName;
-    public List<ActorProxy> Attached = [];
-    public bool bHardAttach;
     public NameReference Tag;
     #endregion
 
@@ -54,11 +54,20 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     public ExportEntry Export { get; private set; }
     public bool IsDraft => Export is null;
     private readonly IMEPackage pcc;
-    protected IMEPackage Pcc => pcc;
+    protected internal IMEPackage Pcc => pcc;
     /// <summary>The package the actor belongs to, whether or not it has an export there yet</summary>
     public IMEPackage Package => pcc;
     private readonly IEntry actorClass;
-    protected IEntry ActorClass => actorClass;
+    protected internal IEntry ActorClass => actorClass;
+
+    /// <summary>A value of the actor's: its own, else its archetypes' or its class default's (a draft's, its class default's). Null if none sets it</summary>
+    internal T InheritedValue<T>(string name) where T : Property
+    {
+        if (Properties.GetProp<T>(name) is { } own) return own;
+        var cache = Editor?.RenderContext.PackageCache;
+        return Export is not null ? EffectiveLightingProperties.Inherited<T>(Export, name, cache).Property
+            : EffectiveLightingProperties.ClassDefaultProperty<T>(actorClass, null, name, cache);
+    }
 
     /// <summary>
     /// Gives a draft the export a commit created for it, as its actor's export too; null takes it back when the commit is abandoned
@@ -290,10 +299,12 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
             if (mesh is StaticMeshComponentProxy staticMesh) staticMesh.AcceptChosenMesh();
             mesh.AcceptChosenMaterials();
         }
+        ShapeComponent?.MarkShapeClean();
         upgradeRequested = false;
         neededBy = null;
         propertiesBeforeCommit = null;
         _cleanSnapshot = SnapshotTransform();
+        committedHiddenInGame = hiddenInGame;
         IsDirty = false;
         if (Materialized)
         {
@@ -507,11 +518,18 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// </summary>
     public bool IsTransformDirty => !SnapshotTransform().Equals(_cleanSnapshot);
 
-    protected virtual bool HasUncommittedChanges() => IsDraft || IsTransformDirty
+    /// <summary>
+    /// Whether it has uncommitted changes besides to its attachment (<see cref="IsAttachmentDirty"/>), which is written by itself
+    /// (<see cref="AttachmentCommit"/>), and which a bake doesn't read
+    /// </summary>
+    protected virtual bool HasUncommittedChanges() => IsHiddenDirty || HasUncommittedValueChanges;
+
+    /// <summary>Whether it has uncommitted changes besides to its attachment and its bHidden, which is also written by itself (<see cref="WriteHiddenInGame"/>)</summary>
+    private protected bool HasUncommittedValueChanges => IsDraft || IsTransformDirty || IsShapeDirty
         || Components.OfType<MeshComponentProxy>().Any(mesh => mesh.ExistingLighting?.HasChanges == true) || ChosenMeshes.Any()
         || Components.OfType<MeshComponentProxy>().Any(m => m.HasChosenMaterials);
 
-    /// <summary>Whether its uncommitted changes are more than a pending upgrade, which moves a collection member under an actor of its own unchanged</summary>
+    /// <summary>Whether its uncommitted changes, besides to its attachment, are more than a pending upgrade, which moves a collection member under an actor of its own unchanged</summary>
     internal virtual bool HasChangesBesidesUpgrade => HasUncommittedChanges();
 
     internal void RefreshLightingDirty() => UpdateDirty();
@@ -522,7 +540,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         Editor?.OnActorLightingEdited(mesh, before, after);
     }
 
-    protected void UpdateDirty() => IsDirty = HasUncommittedChanges();
+    protected void UpdateDirty() => IsDirty = HasUncommittedChanges() || IsAttachmentDirty;
 
     private bool _isBeingAnimated;
     public bool IsBeingAnimated
@@ -707,6 +725,43 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     }
 
     public virtual bool IsVolume => false;
+
+    #region Volume shape
+
+    /// <summary>A volume's brush component, whose hulls are its shape: its own, or a copy's stand-in of its source's. Null for other actors</summary>
+    public BrushComponentProxy ShapeComponent => IsVolume ? Components.OfType<BrushComponentProxy>().FirstOrDefault() : null;
+
+    /// <summary>A volume's hulls as it's drawn with them, with any pending shape edit; null if it isn't a volume, or has no BrushComponent</summary>
+    public VolumeShape Shape => ShapeComponent?.Shape;
+
+    /// <summary>Whether a volume's shape has been edited since it was loaded, placed, copied or committed</summary>
+    public bool IsShapeDirty => ShapeComponent?.IsShapeDirty == true;
+
+    /// <summary>Changes a volume's shape without recording an undo step (a drag, undo itself, and restoring)</summary>
+    internal void RestoreShape(VolumeShape shape)
+    {
+        if (ShapeComponent is not { } component || shape == component.Shape) return;
+        component.SetShape(shape);
+        UpdateDirty();
+        OnPropertyChanged(nameof(Shape));
+    }
+
+    /// <summary>Why a volume's shape can't be edited; null if it can</summary>
+    public virtual string ShapeEditRefusal
+    {
+        get
+        {
+            if (!IsVolume) return "It isn't a volume.";
+            if (ShapeComponent is not { } component) return "It has no BrushComponent of its own, so it has no shape to edit.";
+            if (component.Shape.Pieces.Count == 0) return "None of its hulls has any volume, so it has no shape to edit.";
+            if (IsReadOnly) return "Its file is read-only.";
+            if (PendingDeletion is not null) return "It's being deleted.";
+            if (!Matrix4x4.Invert(component.LocalToWorld, out _)) return "It's scaled to nothing along an axis: give it a size first.";
+            return null;
+        }
+    }
+
+    #endregion
     private bool isVolumetricMesh;
     public bool IsVolumetricMesh
     {
@@ -718,9 +773,74 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         }
     }
     /// <summary>
-    /// The actor's bHidden is set, so none of its components are rendered in game. (Individual components can also be hidden, see <see cref="PrimitiveComponentProxy.HiddenGame"/>)
+    /// Its components aren't rendered in game: its bHidden is set (<see cref="HiddenInGame"/>). (Individual components can also be hidden, see <see cref="PrimitiveComponentProxy.HiddenGame"/>)
     /// </summary>
-    public bool IsHidden { get; protected set; }
+    public virtual bool IsHidden => hiddenInGame;
+
+    private bool hiddenInGame, committedHiddenInGame;
+
+    /// <summary>Its bHidden (its class default's if it has none), with any uncommitted edit, which a commit writes (<see cref="WriteHiddenInGame"/>)</summary>
+    public bool HiddenInGame
+    {
+        get => hiddenInGame;
+        set
+        {
+            if (IsReadOnly || !HasHiddenInGame || value == hiddenInGame) return;
+            bool before = hiddenInGame;
+            SetHiddenInGame(value);
+            Editor?.OnActorHiddenEdited(new ActorHiddenAction(this, before, value));
+        }
+    }
+
+    /// <summary>Whether it has a bHidden to edit: a collection's member is a component, with no actor's values</summary>
+    public virtual bool HasHiddenInGame => MemberCollection is null;
+
+    /// <summary>Whether its bHidden differs from the committed one</summary>
+    internal bool IsHiddenDirty => hiddenInGame != committedHiddenInGame;
+
+    /// <summary>
+    /// Takes its committed bHidden from <paramref name="props"/>, its saved values, or its class's default if they have none (classes such as Trigger are
+    /// hidden by default). A pending edit is kept
+    /// </summary>
+    private protected void ReadCommittedHiddenInGame(PropertyCollection props, PackageCache cache)
+    {
+        bool edited = IsHiddenDirty;
+        committedHiddenInGame = (props.GetProp<BoolProperty>("bHidden")
+            ?? EffectiveLightingProperties.ClassDefaultProperty<BoolProperty>(actorClass ?? Export?.Class, Export, "bHidden", cache))?.Value ?? false;
+        if (edited || hiddenInGame == committedHiddenInGame) return;
+        hiddenInGame = committedHiddenInGame;
+        OnPropertyChanged(nameof(HiddenInGame));
+        OnPropertyChanged(nameof(IsHidden));
+    }
+
+    /// <summary>Sets its bHidden without recording an undo step (which undo itself uses)</summary>
+    internal void SetHiddenInGame(bool value)
+    {
+        if (value == hiddenInGame) return;
+        hiddenInGame = value;
+        OnPropertyChanged(nameof(HiddenInGame));
+        OnPropertyChanged(nameof(IsHidden));
+        UpdateDirty();
+        Editor?.OnActorHiddenChanged(this);
+    }
+
+    /// <summary>For a copy, whose saved values are its source's (<see cref="ActorCloning"/>): takes on its source's bHidden, as it's shown</summary>
+    internal void SeedHiddenInGame(ActorProxy source)
+    {
+        if (HasHiddenInGame && source.HasHiddenInGame) hiddenInGame = source.hiddenInGame;
+    }
+
+    /// <summary>For a commit, once its other values are written (they may be written whole, with the committed bHidden): writes its edited bHidden to its export</summary>
+    internal void WriteHiddenInGame()
+    {
+        if (!IsHiddenDirty) return;
+        var hidden = new BoolProperty(hiddenInGame, "bHidden");
+        var props = Export.GetProperties();
+        props.AddOrReplaceProp(hidden);
+        Export.WriteProperties(props);
+        //(its values are written whole by later commits: CommitChanges. Replaced, not edited, so AbandonCommit restores them)
+        Properties.AddOrReplaceProp(hidden);
+    }
 
     public TransformSnapshot SnapshotTransform() => new(location, rotation, drawScale, drawScale3D);
 
@@ -753,9 +873,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         var cache = context.RenderContext.PackageCache;
 
         props.ReadProp(ref Tag);
-        //classes such as Trigger are hidden by default
-        IsHidden = (props.GetProp<BoolProperty>("bHidden")
-                    ?? EffectiveLightingProperties.ClassDefaultProperty<BoolProperty>(actorClass, actorExport, "bHidden", cache))?.Value ?? false;
+        ReadCommittedHiddenInGame(props, cache);
 
         DisplayText = Label(name);
 
@@ -795,50 +913,124 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         _cleanSnapshot = SnapshotTransform();
     }
 
+    #region Attachment
+
+    private ActorAttachment committedAttachment;
+    private ActorAttachment pendingAttachment;
+
+    //what its package has it attached to
+    private ActorAttachment CommittedAttachment => committedAttachment ??= new ActorAttachment(
+        Properties.GetProp<ObjectProperty>("Base") is { Value: not 0 } stored && Editor is not null ? Editor.RenderContext.Registry.IdForStored(Pcc, stored.Value) : default,
+        Properties.TryResolveObjectProp(Pcc, "BaseSkelComponent", out ExportEntry component) ? component : null,
+        Properties.GetProp<NameProperty>("BaseBoneName")?.Value ?? NameReference.None,
+        InheritedValue<BoolProperty>("bHardAttach")?.Value ?? false,
+        InheritedValue<BoolProperty>("bIgnoreBaseRotation")?.Value ?? false);
+
+    /// <summary>What it's attached to, and how, with any uncommitted edit. Its base can be out of the scene, or not be loaded (<see cref="Base"/>)</summary>
+    public ActorAttachment Attachment => pendingAttachment ?? CommittedAttachment;
+
+    /// <summary>Whether what it's attached to, or how, was edited since it was loaded or committed</summary>
+    public bool IsAttachmentDirty => pendingAttachment is not null;
+
+    /// <summary>Whether it's one of its level's actors, rather than a member of one or something drawn as if it were one: only those are attached to each other</summary>
+    public virtual bool IsAttachable => HasSpatialRepresentation && !IsCollectionMember && CollectionOwner is null
+        && (IsDraft || Export.Parent is ExportEntry { ClassName: "Level" });
+
+    //its class decides these, and nothing in the editor changes them. Asked of every actor each frame while picking one
+    private (bool CanMove, bool CanCarry)? movement;
+    private (bool CanMove, bool CanCarry) Movement
+    {
+        get
+        {
+            if (movement is { } known) return known;
+            bool canMove = InheritedValue<BoolProperty>("bStatic") is not { Value: true } && InheritedValue<BoolProperty>("bMovable") is not { Value: false };
+            movement = (canMove, canMove && InheritedValue<BoolProperty>("bWorldGeometry") is not { Value: true });
+            return movement.Value;
+        }
+    }
+
+    /// <summary>Whether the game can move it: it's bMovable, and not bStatic</summary>
+    internal bool CanMoveInGame => Movement.CanMove;
+
+    /// <summary>Whether it takes what's attached to it along: it can move, and isn't bWorldGeometry, whose attached actors AActor::SetBase doesn't keep</summary>
+    internal bool CanCarryActors => Movement.CanCarry;
+
+    /// <summary>Attaches it as <paramref name="attachment"/> says, until a commit writes it, as one undo step</summary>
+    public void EditAttachment(ActorAttachment attachment)
+    {
+        var before = Attachment;
+        if (attachment == before) return;
+        SetAttachment(attachment);
+        Editor.OnAttachmentEdited(new AttachmentAction(this, before, attachment));
+    }
+
+    /// <summary>Attaches it as <paramref name="attachment"/> says, without recording an undo step (which undo itself uses)</summary>
+    internal void SetAttachment(ActorAttachment attachment)
+    {
+        var before = Attachment.Base;
+        pendingAttachment = attachment == CommittedAttachment ? null : attachment;
+        if (attachment.Base != before)
+        {
+            Base?.Attached.Remove(this);
+            Base = null;
+            if (attachment.IsAttached && Editor.RenderContext.FindActor(attachment.Base) is { } baseActor) AttachTo(baseActor);
+        }
+        UpdateDirty();
+        Editor.OnAttachmentChanged();
+    }
+
+    /// <summary>Takes on what a commit wrote of its attachment (<see cref="AttachmentCommit"/>), once the commit is accepted</summary>
+    internal void AcceptAttachment(IEnumerable<Property> written)
+    {
+        foreach (var property in written) Properties.AddOrReplaceProp(property);
+        pendingAttachment = committedAttachment = null;
+    }
+
+    /// <summary>Takes on the list of what's attached to it a commit wrote, once the commit is accepted</summary>
+    internal void AcceptAttached(ArrayProperty<ObjectProperty> written) => Properties.AddOrReplaceProp(written);
+
+    /// <summary>The transform it was loaded or committed with</summary>
+    internal TransformSnapshot CommittedTransform => _cleanSnapshot;
+
+    /// <summary>Its transform with any uncommitted edit, wherever a matinee preview has it now</summary>
+    internal TransformSnapshot EditedTransform => _prematineeSnapshot ?? SnapshotTransform();
+
+    /// <summary>Its transform to the world if it were at <paramref name="transform"/></summary>
+    internal Matrix4x4 LocalToWorldAt(TransformSnapshot transform) =>
+        ActorUtils.ComposeLocalToWorld(transform.Location, transform.Rotation, transform.DrawScale * transform.DrawScale3D, prePivot);
+
+    /// <summary>Where the package has it relative to the bone it's attached to, if that hasn't been edited; null otherwise</summary>
+    internal (Vector3 Location, Rotator Rotation)? SavedRelativeTransform =>
+        Attachment.Component is not null && (Attachment.Base, Attachment.Component, Attachment.Bone) == (CommittedAttachment.Base, CommittedAttachment.Component, CommittedAttachment.Bone)
+        && Properties.GetProp<StructProperty>("RelativeLocation") is { } relativeLocation && Properties.GetProp<StructProperty>("RelativeRotation") is { } relativeRotation
+            ? (CommonStructs.GetVector3(relativeLocation), CommonStructs.GetRotator(relativeRotation)) : null;
+
+    /// <summary>Where it's attached to its base, as that's drawn: at the bone, or at the base itself. Null if its base isn't in the scene</summary>
+    internal Vector3? AttachmentPoint => Base is null ? null
+        : Base.Components.OfType<SkeletalMeshComponentProxy>().FirstOrDefault(c => c.Export == Attachment.Component)?.BoneLocation(Attachment.Bone)
+            ?? Base.LocalToWorld.Translation;
+
     public void ResolveAttachment(IEnumerable<ActorProxy> actorProxies)
     {
-        if (Properties.TryResolveObjectProp(Pcc, "Base", out ExportEntry baseExport)
-            && actorProxies.FirstOrDefault(ap => ap.Export == baseExport) is ActorProxy baseActor)
-        {
-            AttachTo(baseActor);
-        }
+        if (HasBase) ResolveAttachment(new AttachmentLookup(actorProxies as IReadOnlyCollection<ActorProxy> ?? [.. actorProxies]));
     }
 
-    internal void ResolveAttachment(IReadOnlyDictionary<ExportEntry, ActorProxy> actorsByExport)
+    internal void ResolveAttachment(AttachmentLookup actors)
     {
-        if (Properties.TryResolveObjectProp(Pcc, "Base", out ExportEntry baseExport)
-            && actorsByExport.TryGetValue(baseExport, out ActorProxy baseActor))
-        {
-            AttachTo(baseActor);
-        }
+        var baseActor = pendingAttachment is not null ? actors.Find(pendingAttachment.Base)
+            : Properties.TryResolveObjectProp(Pcc, "Base", out ExportEntry baseExport) ? actors.Find(baseExport) : null;
+        if (baseActor is not null) AttachTo(baseActor);
     }
 
-    internal bool HasBaseProperty => Properties.ContainsNamedProp("Base");
-
-    internal static Dictionary<ExportEntry, ActorProxy> BuildExportLookup(IEnumerable<ActorProxy> actors)
-    {
-        var lookup = actors.TryGetNonEnumeratedCount(out int count)
-            ? new Dictionary<ExportEntry, ActorProxy>(count)
-            : new Dictionary<ExportEntry, ActorProxy>();
-        foreach (var actor in actors)
-        {
-            if (actor?.Export is { } export) lookup.TryAdd(export, actor);
-        }
-        return lookup;
-    }
+    internal bool HasBase => pendingAttachment?.IsAttached ?? Properties.GetProp<ObjectProperty>("Base") is { Value: not 0 };
 
     private void AttachTo(ActorProxy baseActor)
     {
         Base = baseActor;
         baseActor.Attached.Add(this);
-        if (Properties.TryResolveObjectProp(Pcc, nameof(BaseSkelComponent), out ExportEntry baseSkelComponentExport))
-        {
-            BaseSkelComponent = baseActor.Components.OfType<SkeletalMeshComponentProxy>().FirstOrDefault(cmp => cmp.Export == baseSkelComponentExport);
-        }
-        Properties.ReadProp(ref BaseBoneName);
-        Properties.ReadProp(ref bHardAttach);
     }
 
+    /// <summary>Lets go of the views of what it's attached to and what's attached to it, as it leaves the scene. What it's attached to is unchanged</summary>
     public void Detach()
     {
         Base?.Attached.Remove(this);
@@ -855,7 +1047,25 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// whole, so they'd bring it back otherwise
     /// </summary>
     /// <param name="indexes">The UIndexes of what was deleted in this actor's file, when it was</param>
-    internal void ForgetDeletedAttachments(IReadOnlySet<int> indexes) => ActorDeletionPlan.WithoutAttachment(Properties, indexes);
+    internal void ForgetDeletedAttachments(IReadOnlySet<int> indexes)
+    {
+        ActorDeletionPlan.WithoutAttachment(Properties, indexes);
+        committedAttachment = null;
+    }
+
+    #endregion
+
+    internal static Dictionary<ExportEntry, ActorProxy> BuildExportLookup(IEnumerable<ActorProxy> actors)
+    {
+        var lookup = actors.TryGetNonEnumeratedCount(out int count)
+            ? new Dictionary<ExportEntry, ActorProxy>(count)
+            : new Dictionary<ExportEntry, ActorProxy>();
+        foreach (var actor in actors)
+        {
+            if (actor?.Export is { } export) lookup.TryAdd(export, actor);
+        }
+        return lookup;
+    }
 
     protected virtual void UpdateLocalToWorld()
     {
@@ -1009,12 +1219,10 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         {
             if (!context.IsComponentVisible(component)) continue;
             // Meshes eligible for the selected light are tinted, and outlined after lighting so the outline survives additive light passes.
+            // Actors picked already (ActorPicker) are only tinted.
             bool highlighted = context.HighlightedComponents.Contains(component);
-            if (highlighted)
-            {
-                context.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Highlighted;
-                if (pass is RenderPass.Base) context.DrawHighlightBounds(component.GetBounds());
-            }
+            if (highlighted || context.PickedActors.Contains(this)) context.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Highlighted;
+            if (highlighted && pass is RenderPass.Base) context.DrawHighlightBounds(component.GetBounds());
             component.Render(context, pass);
             context.RenderFlags &= ~LevelEditorRenderContext.ShaderFlags.Highlighted;
         }

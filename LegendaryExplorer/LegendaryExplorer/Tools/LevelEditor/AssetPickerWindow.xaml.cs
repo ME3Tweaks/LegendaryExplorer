@@ -170,6 +170,18 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     }
     public bool HasSelectedProblem => selectedProblem is not null;
 
+    //the usage flag that's all the highlighted choice lacks, which choosing it has the requester add (AssetPickRequest.MissingUsage); null if none
+    private string missingUsage;
+    /// <summary>What choosing the highlighted choice anyway does about the usage flag it lacks, or null</summary>
+    public string SelectedUsageFix => missingUsage is null ? null
+        : $"Choosing it anyway adds {missingUsage} to it. If it's a stock material or one from another file a copy of it with that flag is made.";
+
+    private void SetMissingUsage(string value)
+    {
+        missingUsage = value;
+        OnPropertyChanged(nameof(SelectedUsageFix));
+    }
+
     private bool hasPreview;
     public bool HasPreview { get => hasPreview; private set => SetProperty(ref hasPreview, value); }
 
@@ -184,22 +196,38 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     {
         MEGame game = request.Destination.Game;
         var loading = AssetIndex.Load(game);
-        List<AssetChoice> inFile;
-        //what's in this file, for the status line: the rest of the game's are listed even if the file's own couldn't be
+        List<AssetChoice> listed;
+        //what's in this file (and the related file), for the status line: the rest of the game's are listed even if those couldn't be
         string inThisFile;
         try
         {
             //listing a file's decal materials checks each one, which can open the packages its imports are in
-            inFile = await preview.ReadPackages(cache => AssetPicking.InFile(request.Destination, request.Kind, cache));
-            inThisFile = $"{Count(inFile.Count)} in this file.";
+            listed = await preview.ReadPackages(cache => AssetPicking.InFile(request.Destination, request.Kind, cache));
+            inThisFile = $"{Count(listed.Count)} in this file.";
         }
         catch (Exception e)
         {
-            inFile = [];
+            listed = [];
             inThisFile = $"This file's own {Noun(2)} couldn't be listed: {e.Message}";
         }
         if (closed) return;
-        choices = inFile;
+        //then the related file's, listed after this file's whether or not the database loads
+        if (request.RelatedFile is { } relatedFile)
+        {
+            string relatedName = System.IO.Path.GetFileName(relatedFile);
+            try
+            {
+                var related = await preview.ReadPackages(cache => AssetPicking.InRelatedFile(request.Destination, relatedFile, request.Kind, cache));
+                listed = [.. listed, .. related];
+                inThisFile += $" {Count(related.Count)} in {relatedName}.";
+            }
+            catch (Exception e)
+            {
+                inThisFile += $" {relatedName}'s {Noun(2)} couldn't be listed: {e.Message}";
+            }
+            if (closed) return;
+        }
+        choices = listed;
         ApplySearch();
         Status = $"{inThisFile} Loading the {game} asset database to list the rest of the game's…";
         AssetIndexLoad load;
@@ -216,7 +244,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         {
             try
             {
-                choices = await Task.Run(() => AssetPicking.WithCatalog(request.Destination, inFile, request.Kind, catalog));
+                choices = await Task.Run(() => AssetPicking.WithCatalog(request.Destination, listed, request.Kind, catalog));
             }
             catch (Exception e)
             {
@@ -224,7 +252,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
                 return;
             }
             if (closed) return;
-            Status = $"{inThisFile} {Count(choices.Count - inFile.Count)} elsewhere in {game}, from its asset database of {catalog.GenerationDate}.";
+            Status = $"{inThisFile} {Count(choices.Count - listed.Count)} elsewhere in {game}, from its asset database of {catalog.GenerationDate}.";
             ApplySearch();
         }
         else
@@ -267,6 +295,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         SelectedPath = choice?.InstancedFullPath;
         SelectedDetails = choice is null ? null : Details(choice, null);
         SelectedProblem = null;
+        SetMissingUsage(null);
         if (choice is null)
         {
             PreviewNote = "Select an asset to preview it.";
@@ -291,7 +320,8 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         if (cancellation.IsCancellationRequested || closed) return;
         SelectedDetails = Details(choice, resolved.Export);
         SelectedProblem = resolved.Problem;
-        CanUse = resolved.Problem is null;
+        SetMissingUsage(resolved.MissingUsage);
+        CanUse = resolved.Problem is null || resolved.MissingUsage is not null;
         if (CanUse) usable = resolved.Reference;
         if (resolved.Export is not { } export)
         {
@@ -309,7 +339,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
                 HasPreview = bitmap != null;
                 if (bitmap == null) PreviewNote = "No texture preview is available.";
                 break;
-            case AssetKind.StaticMesh:
+            case AssetKind.StaticMesh or AssetKind.SkeletalMesh:
                 preview.ShowMesh(export);
                 HasPreview = true;
                 break;
@@ -318,8 +348,11 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
                 preview.ShowMaterial(export, shape);
                 HasPreview = true;
                 break;
-            default:
+            case AssetKind.ParticleSystem:
                 PreviewNote = "The Level Editor doesn't draw particle systems, so there's no preview.";
+                break;
+            default:
+                PreviewNote = $"There's no preview of {Noun(2)}.";
                 break;
         }
     }
@@ -336,19 +369,20 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         {
             ImportEntry => $"Imported by {fileName}",
             not null => $"In {fileName}",
-            _ => $"From {choice.Indexed.Source.File.FileName} ({choice.SourceLabel})"
+            _ when choice.Origin is AssetOrigin.RelatedFile => $"From {choice.Copy.File.FileName}",
+            _ => $"From {choice.Copy.File.FileName} ({choice.SourceLabel})"
         });
-        if (choice.Entry is null)
+        if (choice.Entry is null && !request.OnlyRead)
         {
-            lines.Add(AssetPackage.IsNeeded(AssetReference.InFile(choice.Indexed.Source.File.FilePath, choice.InstancedFullPath), request.Destination)
+            lines.Add(AssetPackage.IsNeeded(AssetReference.InFile(choice.Copy.File.FilePath, choice.InstancedFullPath), request.Destination)
                 ? $"Copied into {fileName} on commit."
                 : $"Added as an import to {fileName} on commit.");
         }
         if (choice.Indexed is { } indexed)
         {
-            //the file being edited may be a game file the database lists
+            //the file being edited, or the one it's picked from, may be a game file the database lists
             var others = indexed.Copies.Where(c => !string.Equals(c.File.FilePath, request.Destination.FilePath, StringComparison.OrdinalIgnoreCase)
-                && (choice.Entry is not null || c.File != indexed.Source.File)).ToList();
+                && (choice.Entry is not null || !string.Equals(c.File.FilePath, choice.Copy.File.FilePath, StringComparison.OrdinalIgnoreCase))).ToList();
             var elsewhere = others.Select(c => c.File.Label).Distinct().ToList();
             int files = others.Count;
             if (files > 0)
@@ -368,11 +402,13 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         {
             // (another file's asset is copied, from its file read again from disk, which takes a while for a large level)
             Mouse.OverrideCursor = Cursors.Wait;
-            chosen = keep(usable);
+            //(one lacking a usage flag is given it in a copy of its own, or in place, by the requester, which copies it from where it is)
+            chosen = missingUsage is null ? keep(usable) : usable;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             SelectedProblem = $"It couldn't be used: {error.Message}";
+            SetMissingUsage(null);
             CanUse = false;
             usable = null;
             return;

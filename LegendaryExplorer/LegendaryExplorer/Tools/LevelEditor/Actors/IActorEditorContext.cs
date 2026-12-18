@@ -16,8 +16,20 @@ public interface IActorEditorContext
     /// </summary>
     void OnLightEdited(ILightProxy light) { }
 
+    /// <summary>An actor's bHidden was edited (<see cref="ActorProxy.HiddenInGame"/>), already applied as one undo step</summary>
+    void OnActorHiddenEdited(IUndoAction action) { }
+
+    /// <summary>An actor's uncommitted bHidden changed, by an edit or an undo step</summary>
+    void OnActorHiddenChanged(ActorProxy actor) { }
+
     /// <summary>A mesh component's pending lighting settings changed.</summary>
     void OnActorLightingEdited(MeshComponentProxy mesh, ActorLightingSettings before, ActorLightingSettings after) { }
+
+    /// <summary>What an actor's attached to was edited (<see cref="ActorProxy.EditAttachment"/>), already applied as one undo step</summary>
+    void OnAttachmentEdited(IUndoAction action) { }
+
+    /// <summary>What an actor's attached to changed, by an edit or an undo step</summary>
+    void OnAttachmentChanged() { }
 
     void OnDecalEdited(DecalActorProxy actor, DecalSettings before, DecalSettings after, string property) { }
 

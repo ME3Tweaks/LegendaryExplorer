@@ -1,0 +1,37 @@
+<Window x:Class="LegendaryExplorer.Tools.LevelEditor.CategoryVisibilityWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Default Category Visibility" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Width="420" Height="620" MinWidth="360" MinHeight="300"
+        Background="{DynamicResource EditorChrome}" Foreground="{DynamicResource EditorText}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="LevelEditorStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,12" TextWrapping="Wrap"
+                   Text="These are the default visibility of categories when you first open a level. Use the View menu or the category headers in the Outliner to change the visibility on the current level."/>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+            <Button Content="Reset All" Click="ResetAll_Click" Padding="12,6" HorizontalAlignment="Left" ToolTip="Check the categories Legendary Explorer shows by default"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancel" IsCancel="True" MinWidth="84" Padding="12,6" Margin="0,0,8,0"/>
+                <Button Content="Done" IsDefault="True" Click="Done_Click" Background="{StaticResource EditorAccent}" MinWidth="84" Padding="12,6"/>
+            </StackPanel>
+        </DockPanel>
+        <Border Background="{StaticResource EditorPanel}" Padding="10" CornerRadius="4">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="RowList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox Content="{Binding Name}" IsChecked="{Binding IsVisible, Mode=TwoWay}" Margin="0,3"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</Window>

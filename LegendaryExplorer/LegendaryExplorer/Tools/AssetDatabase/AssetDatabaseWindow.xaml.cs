@@ -51,7 +51,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         // v9: Textures now use .IsTexture() to get more texture class types. Add MaterialInstances to Materials.
         // v10: Meshes, materials and particle systems record their instanced full path, and materials their class and parent's path, for the Level Editor's asset pickers.
         // v11 Texture picks require full paths and class names.
-        public const string dbCurrentBuild = "11"; //If changes are made that invalidate old databases edit this.
+        // v12: Materials record whether they're inside an RvrEffectsMaterialUser, which the asset pickers leave out.
+        // v13: FaceFXAssets are recorded, for the FaceFX editor's animation preview picker.
+        public const string dbCurrentBuild = "13"; //If changes are made that invalidate old databases edit this.
 
         private int previousView { get; set; }
         private int _currentView;
@@ -236,6 +238,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         public ICommand OpenInAnimViewerCommand { get; set; }
         public ICommand ExportToPSACommand { get; set; }
         public ICommand OpenInAnimationImporterCommand { get; set; }
+        public ICommand OpenInLevelEditorCommand { get; set; }
         public ICommand SetFilterCommand { get; set; }
         public ICommand SetCRCCommand { get; set; }
         public ICommand FilterFilesCommand { get; set; }
@@ -269,8 +272,11 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 || (guiUsagesPanel.SelectedIndex >= 0 && currentView == 7)
                 || (lstbx_Lines.SelectedIndex >= 0 && currentView == 8)
                 || (currentView == 9 && lstbx_PlotUsages.SelectedIndex >= 0)
-                || (currentView == 0 && IsNotCND(lstbx_Files.SelectedItem));
+                || (currentView == 0 && lstbx_Files.SelectedItems.OfType<FileDirPair>().Any(IsNotCND));
         }
+
+        private bool CanOpenInLevelEditor() =>
+            CurrentGame.IsLEGame() && currentView == 0 && lstbx_Files.SelectedItems.OfType<FileDirPair>().Any(IsNotCND);
 
         private bool IsNotCND(object obj)
         {
@@ -351,6 +357,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             OpenInAnimViewerCommand = new RelayCommand(OpenInAnimViewer, CanUseAnimViewer);
             ExportToPSACommand = new GenericCommand(ExportToPSA, IsAnimSequenceSelected);
             OpenInAnimationImporterCommand = new GenericCommand(OpenInAnimationImporter, IsAnimSequenceSelected);
+            OpenInLevelEditorCommand = new GenericCommand(OpenInLevelEditor, CanOpenInLevelEditor);
             FilterFilesCommand = new RelayCommand(SetFilters);
             LoadFileListCommand = new GenericCommand(LoadCustomFileList);
             SaveFileListCommand = new GenericCommand(SaveCustomFileList);
@@ -644,6 +651,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     case MEGame.LE3:
                         ol.Line = LE3TalkFiles.FindDataById(ol.StrRef);
                         break;
+                    case MEGame.LMP:
+                        ol.Line = LMPTalkFiles.FindDataById(ol.StrRef);
+                        break;
                 }
                 GeneratedDB.GeneratedLines.TryAdd(ol.StrRef.ToString(), ol);
             }
@@ -671,6 +681,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             switchLE1_menu.IsChecked = false;
             switchLE2_menu.IsChecked = false;
             switchLE3_menu.IsChecked = false;
+            switchLMP_menu.IsChecked = false;
             ClearDataBase();
             currentView = 0;
             MeshRendererTab_MeshRenderer.UnloadExport();
@@ -726,6 +737,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 case "LE3":
                     CurrentGame = MEGame.LE3;
                     switchLE3_menu.IsChecked = true;
+                    break;
+                case "LMP":
+                    CurrentGame = MEGame.LMP;
+                    switchLMP_menu.IsChecked = true;
                     break;
             }
 
@@ -953,9 +968,36 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             return (usagepkg, contentdir, usagemount, usageUID);
         }
 
+        private static string GetToolDisplayName(string tool) => tool switch
+        {
+            "Meshplorer" => "Meshplorer",
+            "PathEd" => "Pathfinding Editor",
+            "DlgEd" => "Dialogue Editor",
+            "SeqEd" => "Sequence Editor",
+            "MatEd" => "Material Editor",
+            "SoundExplorer" => "Sound Explorer",
+            "CndEd" => "Conditionals Editor",
+            _ => "Package Editor"
+        };
+
         private void OpenUsagePkg(object obj)
         {
             var tool = obj as string;
+            if (currentView == 0)
+            {
+                var selectedFiles = lstbx_Files.SelectedItems.OfType<FileDirPair>().Where(IsNotCND).ToList();
+                if (selectedFiles.Count > 5 && MessageBox.Show(this,
+                        $"Are you sure you want to open {selectedFiles.Count} {GetToolDisplayName(tool)} windows?",
+                        "Open multiple files", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+                foreach (var file in selectedFiles)
+                {
+                    OpenInToolkit(tool, GetFilePath(file.FileName, file.Directory), realFileName: file.FileName);
+                }
+                return;
+            }
             string usagepkg = null;
             int usagemount = 0;
             int usageUID = 0;
@@ -991,6 +1033,22 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             }
 
             OpenInToolkit(tool, GetFilePath(usagepkg, contentdir), usageUID, strRef, realFileName: usagepkg);
+        }
+
+        private void OpenInLevelEditor()
+        {
+            var selectedFiles = lstbx_Files.SelectedItems.OfType<FileDirPair>().Where(IsNotCND).ToList();
+            if (selectedFiles.Count > 15 && MessageBox.Show(this,
+                    $"Are you sure you want to open {selectedFiles.Count} files in Level Editor at once? This may use a large amount of memory and be non-performant.",
+                    "Open multiple files", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            var files = selectedFiles.Select(file => GetFilePath(file.FileName, file.Directory)).Where(path => path != null).ToList();
+            if (files.Count > 0)
+            {
+                new LevelEditor.LevelEditor(files).Show();
+            }
         }
 
         private void OpenSourcePkg(object obj)
@@ -1104,82 +1162,65 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 if (package.TryGetUExport(uindex, out var goodExport)) exportEntry = goodExport;
             }
 
-            switch (tool)
+            // The tool gets the package, not filePath, as one from an SFAR has no file of its own.
+            // Windows that defer registration until Loaded retain their own queued reference in their constructor.
+            try
             {
-                case "Meshplorer":
-                    var meshPlorer = new Meshplorer.MeshplorerWindow();
-                    meshPlorer.Show();
-                    if (uindex != 0)
-                    {
-                        meshPlorer.LoadFile(filePath, uindex);
-                    }
-                    else
-                    {
-                        meshPlorer.LoadFile(filePath);
-                    }
-                    break;
-                case "PathEd":
-                    var pathEd = new PathfindingEditor.PathfindingEditorWindow(package);
-                    pathEd.Show();
-                    break;
-                case "DlgEd":
-                    var diagEd = new DialogueEditor.DialogueEditorWindow();
-                    diagEd.Show();
-                    if (uindex != 0)
-                    {
-                        diagEd.LoadFile(filePath, uindex);
-                        if (strRef != 0) diagEd.TrySelectStrRef(strRef);
-                    }
-                    else
-                    {
-                        diagEd.LoadFile(filePath);
-                    }
-                    break;
-                case "SeqEd":
-                    if (exportEntry is not null)
-                    {
-                        var SeqEd = new Sequence_Editor.SequenceEditorWPF(exportEntry);
-                        SeqEd.Show();
-                    }
-                    else
-                    {
-                        var SeqEd = new Sequence_Editor.SequenceEditorWPF(package);
-                        SeqEd.Show();
-                    }
-                    break;
-                case "SoundExplorer":
-                    var soundplorer = new Soundplorer.SoundplorerWPF();
-                    soundplorer.Show();
-                    soundplorer.LoadFile(filePath);
-                    break;
-                case "CndEd":
-                    var cndEd = new ConditionalsEditor.ConditionalsEditorWindow();
-                    cndEd.Show();
-                    if (uindex != 0)
-                    {
-                        cndEd.LoadFile(filePath, uindex);
-                    }
-                    else
-                    {
-                        cndEd.LoadFile(filePath);
-                    }
+                switch (tool)
+                {
+                    case "Meshplorer":
+                        var meshPlorer = new Meshplorer.MeshplorerWindow();
+                        meshPlorer.Show();
+                        meshPlorer.LoadPackage(package, uindex);
+                        break;
+                    case "PathEd":
+                        new PathfindingEditor.PathfindingEditorWindow(package).Show();
+                        break;
+                    case "DlgEd":
+                        var diagEd = new DialogueEditor.DialogueEditorWindow();
+                        diagEd.Show();
+                        diagEd.LoadPackage(package, uindex);
+                        if (uindex != 0 && strRef != 0) diagEd.TrySelectStrRef(strRef);
+                        break;
+                    case "SeqEd":
+                        var seqEd = exportEntry is not null ? new Sequence_Editor.SequenceEditorWPF(exportEntry) : new Sequence_Editor.SequenceEditorWPF(package);
+                        seqEd.Show();
+                        break;
+                    case "MatEd":
+                        if (exportEntry is not null && MaterialEditor.MaterialGraphDocument.Supports(exportEntry))
+                            MaterialEditor.MaterialEditorWindow.Open(exportEntry);
+                        else
+                            MaterialEditor.MaterialEditorWindow.Open(package);
+                        break;
+                    case "SoundExplorer":
+                        var soundplorer = new Soundplorer.SoundplorerWPF();
+                        soundplorer.Show();
+                        soundplorer.LoadPackage(package);
+                        break;
+                    case "CndEd":
+                        var cndEd = new ConditionalsEditor.ConditionalsEditorWindow();
+                        cndEd.Show();
+                        if (uindex != 0)
+                        {
+                            cndEd.LoadFile(filePath, uindex);
+                        }
+                        else
+                        {
+                            cndEd.LoadFile(filePath);
+                        }
 
-                    break;
-                default:
-                    var packEditor = new PackageEditor.PackageEditorWindow();
-                    packEditor.Show();
-                    if (uindex != 0)
-                    {
+                        break;
+                    default:
+                        var packEditor = new PackageEditor.PackageEditorWindow();
+                        packEditor.Show();
                         packEditor.LoadPackage(package, uindex);
-                    }
-                    else
-                    {
-                        packEditor.LoadPackage(package);
-                    }
-                    break;
+                        break;
+                }
             }
-            // We dispose of package here so it loses the package handler reference, since we don't open it in a using block.
-            package?.Dispose();
+            finally
+            {
+                package?.Dispose();
+            }
         }
 
         /// <summary>

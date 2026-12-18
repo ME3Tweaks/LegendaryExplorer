@@ -240,12 +240,12 @@ public class StaticMeshComponentProxy : MeshComponentProxy
     }
 
     /// <summary>Its base material must be marked bUsedWithStaticLighting if it's drawn with static lighting (<see cref="MaterialUsage.StaticMeshProblem"/>)</summary>
-    internal override Func<IEntry, PackageCache, string> MaterialProblem
+    private protected override Func<IEntry, PackageCache, MaterialUsage.UsageCheck> MaterialCheck
     {
         get
         {
             bool staticLighting = HasStaticLighting;
-            return (material, cache) => MaterialUsage.StaticMeshProblem(material, cache, staticLighting);
+            return (material, cache) => MaterialUsage.StaticMeshCheck(material, cache, staticLighting);
         }
     }
 

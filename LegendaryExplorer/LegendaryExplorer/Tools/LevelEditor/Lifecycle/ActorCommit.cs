@@ -12,7 +12,7 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 namespace LegendaryExplorer.Tools.LevelEditor;
 
 /// <summary>
-/// Writes level files' pending actor edits (transforms, spline points, lights, decals, sculpted terrain, mesh lighting and chosen meshes) inside one <see cref="PackageEditScope"/>,
+/// Writes level files' pending actor edits (transforms, attachments, spline points, lights, decals, sculpted terrain, mesh lighting and chosen meshes) inside one <see cref="PackageEditScope"/>,
 /// then accepts them. Either every write lands and the actors become clean, or the packages are restored exactly and every actor keeps its pending edits.
 /// Writers change only the packages (and what <see cref="ActorProxy.AbandonCommit"/> puts back); views take on what was written in <see cref="ActorProxy.MarkClean"/>.
 /// Their uncommitted materials (<see cref="MaterialWorkspace"/>) are copied in with them.
@@ -43,6 +43,7 @@ public static class ActorCommit
         var written = new List<(OpenLevelFile File, ActorProxy Actor)>();
         var created = new HashSet<ActorProxy>();
         Action useChosenAssets = null;
+        var acceptAttachments = new List<Action>();
         using (var scope = PackageEditScope.Begin(files.Select(f => f.Package)))
         {
             try
@@ -95,6 +96,8 @@ public static class ActorCommit
                 }
                 foreach (var file in files) Write(file, skipped, written, created);
                 foreach (var file in files) CollectionMemberUpgrade.Apply(file);
+                // Every actor one could be attached to has an export by now
+                foreach (var file in files) acceptAttachments.Add(AttachmentCommit.Write(file, skipped));
                 // Cooked collision for the meshes and scales the written actors now have, and where they're drawn for texture streaming, as a save in UE3's
                 // editor builds them
                 foreach (var file in files.Where(f => f.LevelExport is not null && !f.IsCapture))
@@ -129,6 +132,7 @@ public static class ActorCommit
                 throw;
             }
         }
+        foreach (var accept in acceptAttachments) accept();
         foreach (var (_, actor) in written)
         {
             foreach (var mesh in actor.LightingMeshes) mesh.ExistingLighting?.MarkClean();
@@ -198,6 +202,7 @@ public static class ActorCommit
             if (actor.CloneSource is not null)
             {
                 actor.CommitClone();
+                actor.WriteHiddenInGame();
                 continue;
             }
             if (actor is CollectionActorComponentProxy cacp)
@@ -221,11 +226,13 @@ public static class ActorCommit
             else
             {
                 // A loft point can be dirty without moving: its spline values, or a connection rebuilt because the next point moved. A terrain, by being sculpted
-                // or painted, or by its shading settings
-                if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy
+                // or painted, or by its shading settings. A volume, by being reshaped
+                if (created.Contains(actor) || actor.IsTransformDirty || actor is ILightProxy or DecalActorProxy or SplineActorProxy or BrushProxy { IsShapeDirty: true }
                         or TerrainProxy { IsHeightFieldDirty: true } or TerrainProxy { HasShadingChanges: true } or TerrainProxy { HasWeightChanges: true })
                     actor.CommitChanges();
             }
+            // After its values, which may be written whole
+            actor.WriteHiddenInGame();
             foreach (var mesh in actor.LightingMeshes) mesh.ExistingLighting?.Write();
             // A chosen mesh is written to its saved component (a draft's new component is made with it, and its materials: MeshActorProxy.CommitChanges)
             // So are chosen materials, after it (the mesh's commit rewrites its properties)

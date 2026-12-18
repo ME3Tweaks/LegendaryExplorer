@@ -56,6 +56,8 @@ public static class ActorCloning
             if (!anotherFile && destination.IsReadOnly) return "Its file is read-only.";
         }
         if (!actor.Package.Game.IsLEGame()) return "Only the Legendary Edition's actors can be cloned.";
+        // A copy would follow its base about, wherever it was put
+        if (actor.IsAttachmentDirty && actor.Attachment.IsAttached) return $"It's attached to {actor.Editor.RenderContext.Registry.NameOf(actor.Attachment.Base)}.";
         // A placed draft is copied by its recipe, as it was made: in another level, as one placed there would be
         if (actor is { IsDraft: true, CloneSource: null })
         {
@@ -101,9 +103,12 @@ public static class ActorCloning
         if (kind is not null) return kind;
         if (saved.IsA("NavigationPoint")) return "It's a navigation point: use Pathfinding Editor.";
         if (saved.Parent is not ExportEntry { ClassName: "Level" }) return "It isn't one of its level's actors.";
-        // A copy would follow its base about, wherever it was put
+        // It's made from the saved actor, so one that's been detached can be copied once that's committed
         if (saved.GetProperty<ObjectProperty>("Base") is { Value: not 0 } attachment)
-            return $"It's attached to {actor.Package.GetEntry(attachment.Value)?.ObjectName.Instanced ?? $"#{attachment.Value}"}.";
+        {
+            string name = actor.Package.GetEntry(attachment.Value)?.ObjectName.Instanced ?? $"#{attachment.Value}";
+            return actor.IsAttachmentDirty ? $"It was attached to {name} until you detached it. Commit that first." : $"It's attached to {name}.";
+        }
         return anotherFile ? SharedComponentRefusal(saved, (ExportEntry)saved.Parent) : null;
     }
 
@@ -497,6 +502,7 @@ public static class ActorCloning
     {
         copy.OwningFile = destination;
         copy.RestoreTransform(source.SnapshotTransform());
+        copy.SeedHiddenInGame(source);
         if (copy is LightActorProxy light && source is LightActorProxy { Light.HasChanges: true } sourceLight) light.Light.Seed(sourceLight.Light);
         if (copy is DecalActorProxy { Decal: { } decal } && source is DecalActorProxy { Decal: { HasChanges: true } sourceDecal })
         {

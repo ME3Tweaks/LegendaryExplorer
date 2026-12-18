@@ -92,6 +92,7 @@
                 <MenuItem Header="{Binding Data.MenuUpgradeHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.UpgradeActorCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanUpgrade, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" Visibility="{Binding Data.MenuShowUpgrade, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding Data.MenuUpgradeRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="{Binding Data.MenuBakeSelectedHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.BakeSelectedActorsCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanBakeSelected, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding Data.MenuBakeSelectedRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Focus Camera" Command="{Binding Data.FocusSelectedCommand, Source={StaticResource bindingProxy}}" InputGestureText="F"/>
+                <MenuItem Header="{Binding Data.MenuEditShapeHeader, Source={StaticResource bindingProxy}}" Command="{Binding Data.EditVolumeShapeCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" IsEnabled="{Binding Data.MenuCanEditShape, Source={StaticResource bindingProxy}, Converter={StaticResource BoolEnabledConverter}}" Visibility="{Binding Data.MenuShowEditShape, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="{Binding Data.MenuEditShapeRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Open Terrain Editor" Command="{Binding Data.OpenTerrainEditorForCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" Visibility="{Binding Data.MenuShowTerrainEditor, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 <MenuItem Header="Open in Package Editor" Visibility="{Binding Data.CanEditScene, Source={StaticResource bindingProxy}, Converter={StaticResource BoolToVisibilityConverter}}" Command="{Binding Data.OpenInPackageEditorCommand, Source={StaticResource bindingProxy}}" ToolTip="{Binding Data.MenuPackageEditorRefusal, Source={StaticResource bindingProxy}}" ToolTipService.ShowOnDisabled="True"/>
             </ContextMenu>
@@ -131,10 +132,21 @@
                     <MenuItem Header="Commit Changes" Command="{Binding CommitChangesCommand}" IsEnabled="{Binding IsDirty, Converter={StaticResource BoolEnabledConverter}}"/>
                     <MenuItem Header="Reset Uncommitted Changes..." Click="ResetUncommittedChanges_Click" IsEnabled="{Binding IsDirty}"/>
                 </MenuItem>
-                <MenuItem Header="_View">
+                <MenuItem Header="_View" SubmenuOpened="ViewMenu_SubmenuOpened">
                     <MenuItem Header="Focus Selected Actor" Command="{Binding FocusSelectedCommand}" InputGestureText="F"/>
                     <MenuItem Header="Top Down" IsCheckable="True" IsChecked="{Binding IsOrthographicView}" InputGestureText="Numpad 5"/>
                     <MenuItem Header="Local Coordinates" IsCheckable="True" IsChecked="{Binding UseLocalCoordsForWidget}" InputGestureText="L"/>
+                    <Separator/>
+                    <MenuItem Header="Show Categories" ItemsSource="{Binding ViewMenuCategories}" IsEnabled="{Binding HasAnyFileOpen}">
+                        <MenuItem.ItemContainerStyle>
+                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                <Setter Property="Header" Value="{Binding Name}"/>
+                                <Setter Property="IsCheckable" Value="True"/>
+                                <Setter Property="IsChecked" Value="{Binding IsVisible, Mode=TwoWay}"/>
+                                <Setter Property="StaysOpenOnClick" Value="True"/>
+                            </Style>
+                        </MenuItem.ItemContainerStyle>
+                    </MenuItem>
                     <Separator/>
                     <MenuItem Header="Open Selected Actor in Package Editor" Command="{Binding OpenInPackageEditorCommand}"/>
                 </MenuItem>
@@ -148,6 +160,8 @@
                 </MenuItem>
                 <MenuItem Header="_Settings">
                     <MenuItem Header="Controller Bindings..." Click="ControllerBindings_Click"/>
+                    <MenuItem Header="Volume Colors..." Click="VolumeColors_Click" ToolTip="Choose the color each type of volume is drawn in"/>
+                    <MenuItem Header="Default Category Visibility..." Click="CategoryVisibility_Click" ToolTip="Choose which outliner categories are visible when you open a level set"/>
                 </MenuItem>
                 <MenuItem Header="_Help">
                     <MenuItem Header="Level Editor Help" Click="Help_Click"/>
@@ -159,11 +173,35 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal" Margin="0,0,3,0" Background="{StaticResource EditorPanel}">
-                            <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" ToolTip="{Binding FilePath}" Padding="8,6">
+                            <Button Style="{StaticResource EditorButtonBase}" Command="{Binding Data.FocusFileCommand, Source={StaticResource bindingProxy}}" CommandParameter="{Binding}" Padding="8,6">
+                                <Button.ToolTip>
+                                    <ToolTip>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding FilePath}"/>
+                                            <TextBlock Text="Uncommitted changes" Foreground="{StaticResource EditorDirty}" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock Text="Committed changes not saved to disk" Visibility="{Binding Package.IsModified, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </StackPanel>
+                                    </ToolTip>
+                                </Button.ToolTip>
                                 <StackPanel Orientation="Horizontal">
                                     <fa:ImageAwesome Icon="Regular_File" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}"/>
                                     <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
-                                    <TextBlock Text=" •" Foreground="{StaticResource EditorDirty}" Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    <!--shown until the file's edits are on disk: amber while any are uncommitted, light once they're all committed-->
+                                    <Ellipse Width="7" Height="7" Margin="7,1,0,0" VerticalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Setter Property="Fill" Value="{StaticResource EditorText}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Package.IsModified}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsDirty}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                        <Setter Property="Fill" Value="{StaticResource EditorDirty}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
                                 </StackPanel>
                             </Button>
                             <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource LevelFileControls}" VerticalAlignment="Center"/>
@@ -219,11 +257,11 @@
 
             <Border DockPanel.Dock="Bottom" Padding="8,4" BorderBrush="{StaticResource EditorBorder}" BorderThickness="0,1,0,0" Visibility="{Binding CanEditScene, Converter={StaticResource BoolToVisibilityConverter}}">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentModeName}" Foreground="{StaticResource EditorMuted}" Margin="12,0,0,0"/>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentModeName}" Foreground="{StaticResource EditorMuted}" Margin="12,0,0,0" VerticalAlignment="Center"/>
                     <!--the selected actor(s), and file/summary info-->
-                    <TextBlock DockPanel.Dock="Right" Foreground="#81B3DD" Margin="12,0" Text="{Binding StatusBarSelectionText}" ToolTip="{Binding StatusBarSelectionToolTip}"/>
+                    <TextBlock DockPanel.Dock="Right" Foreground="#81B3DD" Margin="12,0" Text="{Binding StatusBarSelectionText}" ToolTip="{Binding StatusBarSelectionToolTip}" VerticalAlignment="Center"/>
                     <sharedToolControls:StatusBarGameIDIndicator DockPanel.Dock="Left" GameType="{Binding Game}" Visibility="{Binding HasAnyFileOpen, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,-3,8,-3"/>
-                    <TextBlock x:Name="StatusBar_LeftMostText" Text="Open a level package to begin" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="StatusBar_LeftMostText" Text="Open a level package to begin" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
 
@@ -349,6 +387,8 @@
                                             <MenuItem Header="Hidden Actors" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowHidden}"/>
                                             <MenuItem Header="Selection Outline" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowSelectionOutline}" ToolTip="Outline the selected actor, as well as tinting it"/>
                                             <MenuItem Header="Selected Light's Reach" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowLightReach}" ToolTip="Tint and outline the meshes the selected light is eligible to light"/>
+                                            <Separator/>
+                                            <MenuItem Header="Solid Volumes" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding SolidVolumes}" ToolTip="Fill volumes' faces see-through in their color. Only their outlines can be clicked"/>
                                         </MenuItem>
                                     </Menu>
                                     <ToggleButton Style="{StaticResource MaterialTimeToggle}" IsChecked="{Binding MaterialTimeTicks}" Margin="2,0,0,0"
@@ -377,6 +417,16 @@
                                     </StackPanel>
                                 </Border>
                             </Grid>
+                            <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#D5161B22" CornerRadius="4" Padding="12,8" Margin="10,12"
+                                    Visibility="{Binding IsPickingActors, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Done" Click="EndActorPicking_Click" VerticalAlignment="Center" Margin="14,0,0,0" ToolTip="Stop picking actors (Esc)"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding PickPrompt}" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding PickStatus}" Foreground="#97D3FF" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                             <local:WelcomePanel Visibility="{Binding HasAnyFileOpen, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"/>
                         </Grid>
                     </DockPanel>
@@ -388,6 +438,7 @@
                                 <StackPanel Margin="10,10,10,12" Visibility="{Binding IsMultiSelection, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}">
                                     <Border Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" BorderThickness="1" Padding="8,6" CornerRadius="2"><TextBlock Text="{Binding SelectedActor.ActorName, TargetNullValue='Select an actor'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></Border>
                                     <TextBlock Text="{Binding SelectedActor.DisplayText}" Foreground="#81B3DD" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SelectedActor.OwningFileName, StringFormat='File: {0}'}" ToolTip="{Binding SelectedActor.Package.FilePath}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding SelectedActor.ExportLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageLabel}" FontWeight="SemiBold" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageReason}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,3,0,0"/>
@@ -404,9 +455,12 @@
                                     <TextBlock Text="{Binding SelectionNonTransformableNote}" Foreground="{StaticResource EditorMuted}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="{Binding SelectionNonTransformableNote, Converter={StaticResource NullVisibilityConverter}}"/>
                                 </StackPanel>
                                 <local:TransformPanel/>
+                                <local:VisibilityPanel/>
                                 <local:MeshPanel/>
+                                <local:AttachmentPanel/>
                                 <local:DecalPanel/>
                                 <local:SplinePanel/>
+                                <local:VolumePanel/>
                                 <local:LightPanel/>
                                 <local:ActorLightingPanel/>
                             </StackPanel>

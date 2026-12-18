@@ -46,14 +46,15 @@ steps:
     script: |
       $artifactname = "legendaryexplorernightly_$(appMajorMin).$(appPatch).$(Build.BuildId)"
       # Date--------------------------------------------
-      $date=$(Get-Date -Format s);
+      $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
       Write-Host "##vso[task.setvariable variable=time]$date"
       # Commit Message (Multiliner)-----------------------
-      $commitMessageFull = git log -1 --pretty=%B
-      $numlines = $($commitMessageFull | measure).Count
-      if ($numlines > 0) { 
-        $commitMessageFull=[system.String]::Join(" ", $commitMessageFull)
-      }
+      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+      $commitLines = @(git log -1 --pretty=%B)
+      $commitMessageRaw = ($commitLines -join "`n").Trim()
+      $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+      [System.IO.File]::WriteAllText("$(Agent.TempDirectory)\commit_message.txt", $commitMessageRaw, $utf8NoBom)
+      $commitMessageFull = ($commitLines | Where-Object { $_ -ne '' }) -join ' '
       Write-Host "##vso[task.setvariable variable=commitMessageFull]$commitMessageFull"
       # Author-------------------------------------------
       $author = git log -1 --pretty=format:'%an'
@@ -87,12 +88,13 @@ steps:
     restoreSolution: '$(solution)'
 
 # Test LegendaryExplorerCore
+# (portable PDBs: Fody's writer for Windows PDBs, which pdbonly makes, sometimes crashes the build with an access violation)
 - task: DotNetCoreCLI@2
   displayName: 'Test LEC'
   inputs:
     command: 'test'
     projects: 'LegendaryExplorer/LegendaryExplorerCore.Tests/LegendaryExplorerCore.Tests.csproj'
-    arguments: '--configuration WinAzureTest /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:DebugType=pdbonly -v normal'
+    arguments: '--configuration WinAzureTest /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:DebugType=portable -v normal'
     publishTestResults: true
 
 - task: PowerShell@2
@@ -275,40 +277,64 @@ steps:
     errorActionPreference: 'continue'
 
 # NOT PULL REQUEST DISCORD WEBHOOK
-- task: ado-discord-webhook@1
+- task: PowerShell@2
   displayName: 'Discord - New official nightly'
   condition: and(succeeded(), eq(variables['Build.SourceBranchName'], 'Beta'))
+  env:
+    DISCORD_CHANNEL_ID: $(discord_channel_id)
+    DISCORD_WEBHOOK_KEY: $(discord_webhook_key)
+    COMMIT_MESSAGE_FILE: $(Agent.TempDirectory)\commit_message.txt
+    COMMIT_MESSAGE_FALLBACK: $(commitMessageFull)
+    COMMIT_AUTHOR: $(author)
+    BRANCH_NAME: $(Build.SourceBranchName)
+    BUILD_VERSION: $(appMajorMin).$(appPatch).$(Build.BuildId)
+    BUILD_ID: $(Build.BuildId)
+    BUILD_TIME: $(time)
   inputs:
-    channelId: '$(discord_channel_id)'
-    webhookKey: '$(discord_webhook_key)'
-    name: 'Azure DevOps CI'
-    avatar: 'https://i.imgur.com/mUtPj2S.png'
-    messageType: 'embeds'
-    embeds: |
-      [{
-        "title": "Legendary Explorer Build Complete",
-        "description": "A new nightly build of Legendary Explorer has been built. You can manually download this build through this link. Nightly builds may be unstable and have bugs.",
-        "thumbnail": {
-          "url": "https://i.imgur.com/mUtPj2S.png",
-          "height": 64,
-          "width": 64
-        },
-        "fields": [{
-          "name": "Triggering commit",
-          "value": "$(commitMessageFull)"
-        },
-        {
-          "name": "Author",
-          "value": "$(author)"
-        },
-        {
-          "name": "Branch",
-          "value": "$(Build.SourceBranchName)"
-        },
-        {
-          "name": "Version",
-          "value": "$(appMajorMin).$(appPatch).$(Build.BuildId)"
-        }],
-        "url": "https://dev.azure.com/ME3Tweaks/LegendaryExplorer/_build/results?buildId=$(Build.BuildId)&view=artifacts",
-        "timestamp": "$(time)"
-      }]
+    pwsh: true
+    targetType: 'inline'
+    script: |
+      $commitMessage = if (Test-Path -LiteralPath $env:COMMIT_MESSAGE_FILE) {
+        Get-Content -LiteralPath $env:COMMIT_MESSAGE_FILE -Raw -Encoding utf8
+      } else {
+        $env:COMMIT_MESSAGE_FALLBACK
+      }
+      $commitMessage = if ($null -ne $commitMessage) { $commitMessage.Trim() } else { '' }
+      if ([string]::IsNullOrWhiteSpace($commitMessage)) {
+        $commitMessage = '(no commit message)'
+      } elseif ($commitMessage.Length -gt 1024) {
+        $truncated = $commitMessage.Substring(0, 1021)
+        if ([char]::IsHighSurrogate($truncated[$truncated.Length - 1])) {
+          $truncated = $truncated.Substring(0, $truncated.Length - 1)
+        }
+        $commitMessage = $truncated.TrimEnd() + '...'
+      }
+
+      $author = if ([string]::IsNullOrWhiteSpace($env:COMMIT_AUTHOR)) { 'Unknown' } else { $env:COMMIT_AUTHOR }
+      if ($author.Length -gt 1024) { $author = $author.Substring(0, 1021).TrimEnd() + '...' }
+
+      $payload = @{
+        username   = 'Azure DevOps CI'
+        avatar_url = 'https://i.imgur.com/mUtPj2S.png'
+        embeds     = @(
+          @{
+            title       = 'Legendary Explorer Build Complete'
+            description = 'A new nightly build of Legendary Explorer has been built. You can manually download this build through this link. Nightly builds may be unstable and have bugs.'
+            thumbnail   = @{
+              url = 'https://i.imgur.com/mUtPj2S.png'
+            }
+            fields      = @(
+              @{ name = 'Triggering commit'; value = $commitMessage }
+              @{ name = 'Author';            value = $author }
+              @{ name = 'Branch';            value = $env:BRANCH_NAME }
+              @{ name = 'Version';           value = $env:BUILD_VERSION }
+            )
+            url         = "https://dev.azure.com/ME3Tweaks/LegendaryExplorer/_build/results?buildId=$($env:BUILD_ID)&view=artifacts"
+            timestamp   = $env:BUILD_TIME
+          }
+        )
+      }
+
+      $json = $payload | ConvertTo-Json -Depth 5 -Compress
+      $uri = "https://discord.com/api/v10/webhooks/$($env:DISCORD_CHANNEL_ID)/$($env:DISCORD_WEBHOOK_KEY)"
+      Invoke-RestMethod -Uri $uri -Method Post -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($json))

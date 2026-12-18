@@ -165,7 +165,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public WwiseEditorWindow(ExportEntry exportToLoad) : this()
     {
-        fileQueuedForLoad = exportToLoad.FileRef.FilePath;
+        QueuePackageForLoad(exportToLoad.FileRef);
         exportQueuedForFocusing = exportToLoad;
     }
 
@@ -561,7 +561,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (export == null) return;
         var pe = new PackageEditorWindow();
         pe.Show();
-        pe.LoadFile(export.FileRef.FilePath, export.UIndex);
+        pe.LoadPackage(export.FileRef, export.UIndex);
         pe.Activate();
     }
 
@@ -789,12 +789,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void WwiseEditorWPF_OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrEmpty(fileQueuedForLoad))
+        if (HasQueuedPackage || !string.IsNullOrEmpty(fileQueuedForLoad))
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new System.Action(() =>
             {
                 int targetIdx = exportQueuedForFocusing?.UIndex ?? uIndexQueuedForFocusing;
-                LoadFile(fileQueuedForLoad, targetIdx);
+                if (HasQueuedPackage)
+                    LoadQueuedBankPackage(targetIdx);
+                else if (!string.IsNullOrEmpty(fileQueuedForLoad))
+                    LoadFile(fileQueuedForLoad, targetIdx);
                 fileQueuedForLoad = null;
                 exportQueuedForFocusing = null;
             }));
@@ -849,6 +852,15 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public void LoadFile(string path, int goToIndex = 0) => _ = LoadFileAsync(path, goToIndex);
 
+    public void LoadPackage(IMEPackage package, int goToIndex = 0)
+    {
+        QueuePackageForLoad(package);
+        LoadQueuedBankPackage(goToIndex);
+    }
+
+    private void LoadQueuedBankPackage(int goToIndex) =>
+        _ = LoadQueuedPackageAsync(package => LoadFileAsync(package.FilePath, goToIndex, package));
+
     internal async Task<bool> ConfirmPackageSwitchAsync(IMEPackage package)
     {
         if (!ConfirmDiscardOrApplyDirtyBank()) return false;
@@ -862,7 +874,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         };
     }
 
-    private async Task LoadFileAsync(string path, int goToIndex = 0)
+    private async Task LoadFileAsync(string path, int goToIndex, IMEPackage package = null)
     {
         if (IsBusy) return;
         int gen = ++loadGeneration;
@@ -881,8 +893,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             var result = await Task.Run(async () =>
             {
-                var pkg = MEPackageHandler.OpenMEPackage(path);
-                openedPkg = pkg;
+                // LoadQueuedPackageAsync holds the reference for packages opened in another tool.
+                var pkg = package ?? (openedPkg = MEPackageHandler.OpenMEPackage(path));
 
                 var resolver = new WwiseNameResolver();
                 resolver.SetBusNames(WwiseBusNames.ForGame(pkg.Game));
@@ -923,11 +935,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 return (pkg, resolver, banks, index, toSelect, prepared, snapshot);
             });
 
-            if (gen != loadGeneration)
-            {
-                openedPkg?.Dispose();
-                return;
-            }
+            if (gen != loadGeneration) return;
 
             // Keep the old document and its undo history available if opening the new one fails.
             editorState.Unload();
@@ -935,8 +943,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             selectedHircKey = null;
             selectedExportNode = null;
             RegisterPackage(result.pkg);
-            result.pkg.Dispose(); // release temporary background ref; `this` now owns the package reference
-            openedPkg = null;
 
             nameResolver = result.resolver;
             packageIndex = result.index;
@@ -985,7 +991,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
         catch (Exception ex)
         {
-            openedPkg?.Dispose();
             if (gen == loadGeneration)
             {
                 MessageBox.Show(this, $"Error loading {fileName}:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
@@ -994,6 +999,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
         finally
         {
+            openedPkg?.Dispose();
             if (gen == loadGeneration)
                 EndBusy();
         }

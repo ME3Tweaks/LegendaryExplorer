@@ -74,9 +74,8 @@ public partial class LevelEditor
         });
     }
 
-    //an override must be a material the game draws on a spline mesh (SetDeformMesh)
-    private static AssetPickRequest SplineMaterialRequest(string title, SplineActorProxy point) =>
-        new(title, point.Package, AssetKind.Material) { Problem = MaterialUsage.SplineMeshProblem };
+    //an override must be a material the game draws on a spline mesh (SetDeformMesh), or one that lacks only the usage flag for it (UseMaterialPick)
+    private static AssetPickRequest SplineMaterialRequest(string title, SplineActorProxy point) => MaterialRequest(title, point, point.SplineMeshMaterialCheck);
 
     //the game draws a material it can't draw on a spline mesh with its default material instead
     private bool RefuseSplineMaterial(SplineActorProxy point, AssetReference material)
@@ -92,7 +91,7 @@ public partial class LevelEditor
     internal void SplineMaterials_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedSpline is not { IsLoft: true } point) return;
-        UsePick(SplineMaterialRequest($"Add a DeformMeshMaterials override to {point.ActorName}", point), material =>
+        UseMaterialPick(SplineMaterialRequest($"Add a DeformMeshMaterials override to {point.ActorName}", point), point, material =>
         {
             if (!RefuseSplineMaterial(point, material)) point.SetDeformMesh(point.DeformMesh, point.DeformMeshMaterials.Append(material));
         });
@@ -113,7 +112,7 @@ public partial class LevelEditor
                 UseMaterialTool(TargetOf(slot), operation);
                 return;
             case "Choose":
-                UsePick(SplineMaterialRequest($"Material override for slot {slot.Index} of {slot.Point.ActorName}", slot.Point), material =>
+                UseMaterialPick(SplineMaterialRequest($"Material override for slot {slot.Index} of {slot.Point.ActorName}", slot.Point), slot.Point, material =>
                 {
                     if (RefuseSplineMaterial(slot.Point, material)) return;
                     values[slot.Index] = material;
@@ -195,17 +194,15 @@ public partial class LevelEditor
         if (step is not null) UndoHistory.Push(step);
     }
 
-    //Choose: another material for a slot of the component's mesh, drawn until a commit writes it, as one undo step. Only one the game draws there
+    //Choose: another material for a slot of the component's mesh, drawn until a commit writes it, as one undo step. Only one the game draws there, or one that
+    //lacks only the usage flag for it, which is added first (UseMaterialPick)
     internal void ChooseMaterial_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: MeshMaterialSlot slot } || MaterialChangeRefused(slot.Mesh)) return;
         var mesh = slot.Mesh;
-        var request = new AssetPickRequest($"Material for slot {slot.Index} of {mesh.Actor.ActorName}", mesh.Actor.Package, AssetKind.Material)
-        {
-            Problem = mesh.MaterialProblem
-        };
+        var request = MaterialRequest($"Material for slot {slot.Index} of {mesh.Actor.ActorName}", mesh.Actor, mesh.CommittedMaterialCheck);
         // Asked again once it's picked: the picker is modal, so a preview refresh may have begun meanwhile
-        UsePick(request, chosen =>
+        UseMaterialPick(request, mesh.Actor, chosen =>
         {
             if (!MaterialChangeRefused(mesh)) ChangeMaterials(() => mesh.ChooseMaterial(slot.Index, chosen));
         });
@@ -238,6 +235,38 @@ public partial class LevelEditor
 
     internal void RefreshDecalFilter_Click(object sender, RoutedEventArgs e) => SelectedDecal?.RefreshFilterCandidates();
     internal void ClearDecalFilter_Click(object sender, RoutedEventArgs e) => SelectedDecal?.ClearFilter();
+
+    private ActorPicker decalFilterPicker;
+    /// <summary>Whether clicks in the viewport put actors in the selected decal's Filter, and take them out</summary>
+    public bool IsPickingDecalFilter
+    {
+        get => picking is not null && picking == decalFilterPicker;
+        set
+        {
+            if (value == IsPickingDecalFilter) return;
+            if (!value) EndActorPicking();
+            else if (selectedActor is DecalActorProxy { Decal.IsEditable: true, Id: var id })
+            {
+                //(by its id: a commit replaces the decal's view, and picking goes on with the new one)
+                decalFilterPicker = new ActorPicker
+                {
+                    Prompt = () => SelectedDecal.FilterMode switch
+                    {
+                        "FM_Affect" => "Click the meshes this decal may land on. Click one again to uncheck it.",
+                        "FM_Ignore" => "Click the meshes this decal shouldn't land on. Click one again to uncheck it.",
+                        _ => "Click meshes to check or uncheck them. Checked meshes have no effect while Receiving meshes is All meshes."
+                    },
+                    Refusal = actor => SelectedDecal.FilterPickRefusal(actor),
+                    IsPicked = actor => SelectedDecal.IsInFilter(actor),
+                    Pick = actor => SelectedDecal.ToggleInFilter(actor),
+                    IsCurrent = () => selectedActor is DecalActorProxy { Decal.IsEditable: true } decal && decal.Id == id
+                };
+                BeginActorPicking(decalFilterPicker);
+            }
+            //(a toggle that was refused pops back out)
+            NotifyActorPicking();
+        }
+    }
 
     internal void DecalMaterial_Click(object sender, RoutedEventArgs e)
     {

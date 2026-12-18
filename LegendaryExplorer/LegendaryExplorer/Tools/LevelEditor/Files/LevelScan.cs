@@ -396,6 +396,8 @@ public static class LevelScan
         internal HashSet<int> PendingDeletions { get; init; }
         /// <summary>Volumes with a pending scale change: the commit cooks the collision of those with cooked data again (<see cref="BrushProxy.CommitChanges"/>)</summary>
         internal HashSet<int> RescaledVolumes { get; init; }
+        /// <summary>Volumes with a pending shape edit: the commit writes their hulls, and cooks them if they collide with rigid bodies (<see cref="BrushProxy.CommitChanges"/>)</summary>
+        internal HashSet<int> ReshapedVolumes { get; init; } = [];
         private MemoryStream saved;
 
         internal LevelCopy(MemoryStream saved) => this.saved = saved;
@@ -447,7 +449,8 @@ public static class LevelScan
                     File = file, FilePath = file.FilePath, LevelUIndex = file.LevelExport.UIndex,
                     Exports = file.Package.Exports.ToArray(), Imports = file.Package.Imports.ToArray(),
                     PendingDeletions = file.PendingDeletions.Select(d => d.Actor.Export?.UIndex ?? 0).ToHashSet(),
-                    RescaledVolumes = file.Actors.OfType<BrushProxy>().Where(v => !v.IsDraft && v.IsScaleDirty).Select(v => v.Export.UIndex).ToHashSet()
+                    RescaledVolumes = file.Actors.OfType<BrushProxy>().Where(v => !v.IsDraft && v.IsScaleDirty).Select(v => v.Export.UIndex).ToHashSet(),
+                    ReshapedVolumes = file.Actors.OfType<BrushProxy>().Where(v => !v.IsDraft && v.IsShapeDirty).Select(v => v.Export.UIndex).ToHashSet()
                 });
             }
             return copies;
@@ -593,7 +596,7 @@ public static class LevelScan
         foreach (int uIndex in levelExport.GetBinaryData<Level>().Actors.Distinct())
         {
             token.ThrowIfCancellationRequested();
-            if (copy.PendingDeletions.Contains(uIndex) || !package.TryGetUExport(uIndex, out var volume) || !volume.IsA("Brush")) continue;
+            if (copy.PendingDeletions.Contains(uIndex) || copy.ReshapedVolumes.Contains(uIndex) || !package.TryGetUExport(uIndex, out var volume) || !volume.IsA("Brush")) continue;
             if (EffectiveLightingProperties.ResolveReference(volume, "BrushComponent", cache) is not { ClassName: "BrushComponent" } component
                 || component.FileRef != package) continue;
             var props = EffectiveLightingProperties.Read(component, cache);

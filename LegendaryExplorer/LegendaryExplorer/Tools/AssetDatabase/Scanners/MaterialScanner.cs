@@ -17,6 +17,14 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
         {
         }
 
+        //inside an LE3 RvrEffectsMaterialUser (MaterialRecord.IsEffectsVariant)
+        private static bool IsInEffectsUser(ExportEntry export)
+        {
+            for (var outer = export.Parent; outer is not null; outer = outer.Parent)
+                if (LegendaryExplorer.Tools.MaterialEditor.EffectsMaterialUser.Is(outer)) return true;
+            return false;
+        }
+
         public override void ScanExport(ExportScanInfo e, ConcurrentAssetDB db, AssetDBScanOptions options)
         {
             if (e.IsDefault) return;
@@ -51,7 +59,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
                         objectNameInstanced += "_Decal";
                     }
 
-                    var NewMat = new MaterialRecord(objectNameInstanced, parent, e.IsDlc, mSets) { InstancedFullPath = e.Export.InstancedFullPath, ClassName = e.ClassName };
+                    var NewMat = new MaterialRecord(objectNameInstanced, parent, e.IsDlc, mSets)
+                    {
+                        InstancedFullPath = e.Export.InstancedFullPath, ClassName = e.ClassName, IsEffectsVariant = IsInEffectsUser(e.Export)
+                    };
                     NewMat.Usages.Add(matUsage);
                     if (!db.GeneratedMats.TryAdd(e.AssetKey, NewMat))
                     {
@@ -97,7 +108,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
                     {
                         InstancedFullPath = e.Export.InstancedFullPath,
                         ClassName = e.ClassName,
-                        ParentPath = e.Properties.GetProp<ObjectProperty>("Parent")?.ResolveToEntry(e.Export.FileRef)?.InstancedFullPath
+                        ParentPath = e.Properties.GetProp<ObjectProperty>("Parent")?.ResolveToEntry(e.Export.FileRef)?.InstancedFullPath,
+                        IsEffectsVariant = IsInEffectsUser(e.Export)
                     };
                     NewMat.Usages.Add(matUsage);
                     if (!db.GeneratedMats.TryAdd(e.AssetKey, NewMat))

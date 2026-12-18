@@ -100,6 +100,7 @@ public partial class LevelEditor
             CancelViewportDrag();
             EndPlacement();
             EndSculpting();
+            EndActorPicking();
         }
         OnPropertyChanged(nameof(IsMaterialEditing));
         foreach (var file in OpenFiles) file.NotifyReadOnlyChanged();
@@ -557,6 +558,170 @@ public partial class LevelEditor
         QueuePreviewUpdate(package, [.. package.Exports.Where(export => export.ClassName != "ShaderCache")
             .Select(export => new PackageUpdate(PackageChange.ExportData, export.UIndex))]);
         RefreshMaterialSubstitutes();
+    }
+
+    /// <summary>
+    /// A request for a material for <paramref name="actor"/>, by <paramref name="check"/> (of the material as the actor's level has it once committed). One
+    /// that lacks only a usage flag can be picked when the material editor edits the level's materials: <see cref="UseMaterialPick"/> adds it
+    /// </summary>
+    private static AssetPickRequest MaterialRequest(string title, ActorProxy actor, Func<IEntry, PackageCache, MaterialUsage.UsageCheck> check) =>
+        new(title, actor.Package, AssetDatabase.AssetKind.Material)
+        {
+            Problem = (material, cache) => check(material, cache).Problem,
+            MissingUsage = MaterialTarget.IsSupported(actor.Package) ? (material, cache) => check(material, cache).MissingUsage : null
+        };
+
+    /// <summary>
+    /// For a material pick for <paramref name="actor"/> (<see cref="MaterialRequest"/>): <paramref name="use"/> uses the material picked, but one that lacks
+    /// only a usage flag is first given it, as an undo step of its own (<see cref="WithUsage"/>), and what that makes is used. Nothing is if that's declined,
+    /// cancelled or fails
+    /// </summary>
+    private void UseMaterialPick(AssetPickRequest request, ActorProxy actor, Action<AssetReference> use) => UsePick(request, picked =>
+    {
+        var cache = RenderContext.PackageCache;
+        if (picked.Find(cache) is { } found && request.MissingUsage?.Invoke(found, cache) is { } usage)
+        {
+            if (WithUsage(actor, picked, usage) is not { } flagged) return;
+            picked = flagged;
+        }
+        use(picked);
+    });
+
+    /// <summary>
+    /// <paramref name="picked"/>, a material that lacks only the usage flag <paramref name="usage"/> where <paramref name="actor"/> uses it (as its level has it
+    /// once committed), recompiled with it set among the level's uncommitted materials, as one undo step, as a material editor session is: in place if it's
+    /// the level's own and not a stock material (or one made among them); otherwise, if the user agrees, as a copy with another name, where they say, since
+    /// it isn't the level's to change. What the actor is to be given, or null if it was declined, cancelled or failed, which is said
+    /// </summary>
+    private AssetReference WithUsage(ActorProxy actor, AssetReference picked, string usage)
+    {
+        string caption = $"Add {usage}";
+        var file = actor.OwningFile;
+        string refusal = SceneMutationRefusal ?? (actor.IsDisposed ? $"{actor.ActorName} isn't in the scene any more."
+            : file is not { IsReadOnly: false } ? OpenLevelFile.ReadOnlyRefusalOf(file) : null);
+        if (refusal is not null)
+        {
+            MessageBox.Show(this, refusal, caption);
+            return null;
+        }
+        MaterialWorkspace workspace;
+        MaterialWorkspace.State before;
+        try
+        {
+            workspace = file.GetOrCreateMaterials();
+            //(what's drawn: only sessions change it, so it's what the last left it as, which the history already holds)
+            before = workspace.Current;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            MessageBox.Show(this, $"The level's uncommitted materials couldn't be made ready: {error.Message}", caption);
+            return null;
+        }
+        MaterialGraphDocument document = null;
+        string description;
+        ExportEntry applied = null;
+        Dictionary<string, byte[]> baseline;
+        try
+        {
+            // What the level will have for it: what its uncommitted materials replace it with, if they do
+            var current = picked.Entry is { } entry && workspace.ReplacementOf(entry) is { } replacement ? replacement : picked;
+            var opened = workspace.ToEdit(current, RenderContext.PackageCache, out _);
+            baseline = workspace.MaterialHashes();
+            document = new MaterialGraphDocument(opened);
+            string name = opened.ObjectName.Instanced;
+            if (!document.GraphAvailable)
+                throw new InvalidOperationException($"{name} can't be recompiled with {usage}, since its graph isn't available: it was cooked, and isn't one of {opened.Game}'s own materials.");
+            string newName = null;
+            if (document.IsStock || workspace.IsCopyOnly(opened))
+            {
+                newName = AskUsageCopy(file, workspace, document, opened, usage, caption);
+                if (newName is null)
+                {
+                    RestoreEdited(file, before);
+                    return null;
+                }
+            }
+            var graph = document.Snapshot();
+            graph.Root.Properties.AddOrReplaceProp(new BoolProperty(true, usage));
+            SetBusy($"Compiling {name} with {usage}...");
+            bool built;
+            try
+            {
+                built = ShaderBuildDialog.Run(this, $"{caption}: {name}", async (progress, token) =>
+                {
+                    // In place, with the level's static-permutation instances of it, which ToEdit brought in with it
+                    using var build = await MaterialGraphBuild.CompileAsync(workspace.Package, document, graph, newName,
+                        newName is null ? MaterialGraphBuildScope.MaterialAndInstances : MaterialGraphBuildScope.Material, progress, token);
+                    applied = build.Apply(workspace.Package);
+                });
+            }
+            finally { EndBusy(); }
+            if (!built)
+            {
+                RestoreEdited(file, before);
+                return null;
+            }
+            description = newName is null ? $"Add {usage} to {name}" : $"Copy {name} as {applied.ObjectName.Instanced} with {usage}";
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            //(what it brought in or made before it failed)
+            RestoreEdited(file, before);
+            MessageBox.Show(this, $"{error.Message}\n\nNothing was chosen.", caption);
+            return null;
+        }
+        finally { document?.Dispose(); }
+        // What a material editor session's close does with what it saved (MaterialDialog_Closed)
+        MaterialWorkspace.State after;
+        try
+        {
+            var changed = workspace.ChangedSince(baseline).ToList();
+            workspace.RecordBrought();
+            workspace.Save(changed);
+            var replaced = workspace.PublishSnapshot(out after);
+            Retire(replaced, file.Package, replaced);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            string restored;
+            try
+            {
+                RestoreWorkspace(file, before);
+                restored = "The level's uncommitted materials are as they were.";
+            }
+            catch (Exception again) when (again is not OutOfMemoryException)
+            {
+                restored = $"They couldn't be put back as they were either ({again.Message}): undo or reset the level's changes before committing.";
+            }
+            MessageBox.Show(this, $"The recompiled material couldn't be kept: {error.Message}\n\n{restored} Nothing was chosen.", caption);
+            return null;
+        }
+        file.RecalculateDirty();
+        UndoHistory.Push(new MaterialSessionAction(this, file, before, after, description));
+        return workspace.ReferenceTo(applied);
+    }
+
+    /// <summary>
+    /// Asks whether to make a copy of <paramref name="material"/> (among <paramref name="file"/>'s uncommitted materials, opened as <paramref name="document"/>)
+    /// that's marked <paramref name="usage"/>, since it isn't the level's to change, and where: the path typed (<see cref="NewExportPath.Combine"/>), or null
+    /// </summary>
+    private string AskUsageCopy(OpenLevelFile file, MaterialWorkspace workspace, MaterialGraphDocument document, ExportEntry material, string usage, string caption)
+    {
+        string name = material.ObjectName.Instanced;
+        string why = document.IsStock ? $"{name} is a stock material: the game loads its own wherever a level has one at its path, so it can't be changed."
+            : $"{name} isn't {file.FileName}'s own material, so it isn't the level's to change.";
+        if (MessageBox.Show(this, $"{why}\n\nMake a copy of it with another name, marked {usage}, and use that?", caption,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return null;
+        // As the material editor's Save as New suggests for it
+        string path = document.IsStock ? MaterialSaveAsDialog.StockCopyPath(file.FilePath) : NewExportPath.DefaultPackage;
+        Action<string> check = typed =>
+        {
+            document.CopyPath(workspace.Package, typed);
+            workspace.CheckNewPath(typed, local: false);
+        };
+        const string usagePrefix = "bUsedWith";
+        string suffix = usage.StartsWith(usagePrefix, StringComparison.Ordinal) ? usage[usagePrefix.Length..] : usage;
+        return MaterialSaveAsDialog.Ask(this, $"Copy {name} with {usage}", MaterialSaveAsDialog.FreeName($"{material.ObjectName.Name}_{suffix}", path, check), path, check);
     }
 
     /// <summary>A material edit session, undone and redone as a whole: its level's uncommitted materials before and after it</summary>

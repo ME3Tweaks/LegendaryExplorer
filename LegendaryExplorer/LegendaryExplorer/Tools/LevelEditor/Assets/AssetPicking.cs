@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
+using LegendaryExplorer.Tools.MaterialEditor;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
 
@@ -19,40 +20,66 @@ public sealed record AssetPickRequest(string Title, IMEPackage Destination, Asse
     /// <summary>Optional filter for listed choices, without opening their packages.</summary>
     public Func<AssetChoice, bool> Filter { get; init; }
     public Func<IEntry, PackageCache, string> Problem { get; init; }
+    /// <summary>
+    /// For a use that can add a usage flag to a material it picks (by recompiling it, or a copy of it): the flag that's all an asset lacks for
+    /// <see cref="Problem"/>'s check, or null. One that lacks only that can be picked, and the requester adds it
+    /// </summary>
+    public Func<IEntry, PackageCache, string> MissingUsage { get; init; }
+    /// <summary>For a pick that's only read, such as a preview's: nothing is added to <see cref="Destination"/>, so a choice isn't said to be copied in</summary>
+    public bool OnlyRead { get; init; }
+    /// <summary>
+    /// A file whose own assets of the kind are listed after <see cref="Destination"/>'s, before the rest of the game's, or null: the non-localized file a
+    /// localized file's FaceFX lines go with, which has the FaceFX assets and meshes they're played on
+    /// </summary>
+    public string RelatedFile { get; init; }
 }
 
-/// <summary>An asset a picker offers: an entry of the file being edited, or an asset of the game that the asset database lists</summary>
+/// <summary>
+/// An asset a picker offers: an entry of the file being edited, an export of the request's related file (<see cref="AssetPickRequest.RelatedFile"/>), or
+/// an asset of the game that the asset database lists
+/// </summary>
 public sealed class AssetChoice
 {
     public string Name { get; private init; }
     public string InstancedFullPath { get; private init; }
     public AssetOrigin Origin { get; private init; }
-    /// <summary>"In this file", "Base game", "DLC: name" or "Mod: folder"</summary>
+    /// <summary>"In this file", "In file name" (the related file), "Base game", "DLC: name" or "Mod: folder"</summary>
     public string SourceLabel { get; private init; }
     public bool IsMod => Origin is AssetOrigin.Mod;
     /// <summary>The entry of the file being edited, for one in it (an export or an import). Null for one in other files</summary>
     public IEntry Entry { get; private init; }
+    /// <summary>For one in another file: the export a pick opens. The related file's, or the copy the asset database prefers</summary>
+    public AssetCopy Copy { get; private init; }
     /// <summary>The asset database's record of it, or null</summary>
     public IndexedAsset Indexed { get; private init; }
     internal string SearchText { get; private init; }
 
     internal static AssetChoice InFile(IEntry entry, IndexedAsset indexed) => Create(entry.ObjectName.Instanced, entry.InstancedFullPath,
-        AssetOrigin.ThisFile, AssetIndex.OriginLabel(AssetOrigin.ThisFile, null), entry, indexed, Path.GetFileName(entry.FileRef.FilePath));
+        AssetOrigin.ThisFile, AssetIndex.OriginLabel(AssetOrigin.ThisFile, null), entry, default, indexed, Path.GetFileName(entry.FileRef.FilePath));
+
+    /// <summary>An export of <paramref name="file"/>, the request's related file</summary>
+    internal static AssetChoice InRelatedFile(ExportEntry export, IndexedFile file, IndexedAsset indexed) => Create(export.ObjectName.Instanced,
+        export.InstancedFullPath, file.Origin, file.Label, null, new AssetCopy(file, export.UIndex), indexed, file.FileName);
 
     internal static AssetChoice FromIndex(IndexedAsset asset) => Create(asset.Name, asset.InstancedFullPath, asset.Source.File.Origin,
-        asset.Source.File.Label, null, asset, asset.Source.File.FileName);
+        asset.Source.File.Label, null, asset.Source, asset, asset.Source.File.FileName);
 
-    private static AssetChoice Create(string name, string path, AssetOrigin origin, string label, IEntry entry, IndexedAsset indexed, string fileName) => new()
+    /// <summary>This choice, with what the asset database records about it</summary>
+    internal AssetChoice WithIndexed(IndexedAsset indexed) => Create(Name, InstancedFullPath, Origin, SourceLabel, Entry, Copy, indexed,
+        Entry is not null ? Path.GetFileName(Entry.FileRef.FilePath) : Copy.File.FileName);
+
+    private static AssetChoice Create(string name, string path, AssetOrigin origin, string label, IEntry entry, AssetCopy copy, IndexedAsset indexed, string fileName) => new()
     {
-        Name = name, InstancedFullPath = path, Origin = origin, SourceLabel = label, Entry = entry, Indexed = indexed,
+        Name = name, InstancedFullPath = path, Origin = origin, SourceLabel = label, Entry = entry, Copy = copy, Indexed = indexed,
         SearchText = $"{path} {label} {fileName}"
     };
 }
 
 /// <summary>
-/// What a choice is, opened: what a pick refers to (<see cref="AssetReference"/>), the export it is (an import resolved), and why it can't be used, or null
+/// What a choice is, opened: what a pick refers to (<see cref="AssetReference"/>), the export it is (an import resolved), and why it can't be used, or null.
+/// <paramref name="MissingUsage"/> is the usage flag that's all it lacks, which the requester adds if it's picked anyway (<see cref="AssetPickRequest.MissingUsage"/>)
 /// </summary>
-public sealed record ResolvedAssetChoice(AssetReference Reference, ExportEntry Export, string Problem);
+public sealed record ResolvedAssetChoice(AssetReference Reference, ExportEntry Export, string Problem, string MissingUsage = null);
 
 public static class AssetPicking
 {
@@ -65,6 +92,8 @@ public static class AssetPicking
             AssetKind.ParticleSystem => ("particle system", "particle systems"),
             AssetKind.DecalMaterial => ("decal material", "decal materials"),
             AssetKind.Texture => ("texture", "textures"),
+            AssetKind.SkeletalMesh => ("skeletal mesh", "skeletal meshes"),
+            AssetKind.FaceFXAsset => ("FaceFX asset", "FaceFX assets"),
             _ => ("material", "materials")
         };
         return count == 1 ? one : many;
@@ -83,8 +112,22 @@ public static class AssetPicking
         AssetKind.StaticMesh => "StaticMesh",
         AssetKind.ParticleSystem => "ParticleSystem",
         AssetKind.Texture => "Texture",
+        AssetKind.SkeletalMesh => "SkeletalMesh",
+        AssetKind.FaceFXAsset => "FaceFXAsset",
         _ => "MaterialInterface"
     };
+
+    /// <summary>
+    /// Whether a material is one of an LE3 effects user's (<see cref="EffectsMaterialUser"/>): its CombinedEffect materials, their instances and its
+    /// multiplexor are inside it, and are drawn only as what the user is swapped to, so they aren't offered as materials of their own
+    /// </summary>
+    private static bool IsEffectsVariant(AssetKind kind, IEntry entry)
+    {
+        if (kind is not (AssetKind.Material or AssetKind.DecalMaterial)) return false;
+        for (var outer = entry.Parent; outer is not null; outer = outer.Parent)
+            if (EffectsMaterialUser.Is(outer)) return true;
+        return false;
+    }
 
     private static bool IsHiddenTexture(AssetKind kind, string className) => kind == AssetKind.Texture
         && (string.Equals(className, "LightMapTexture2D", StringComparison.OrdinalIgnoreCase)
@@ -95,25 +138,45 @@ public static class AssetPicking
     /// resolving them through <paramref name="cache"/>). Judged as they are in the file, which may be edited, not as the asset database recorded them.
     /// Can be called off the UI thread
     /// </summary>
-    public static List<AssetChoice> InFile(IMEPackage destination, AssetKind kind, PackageCache cache)
-    {
-        string className = ClassOf(kind);
-        return destination.Exports.Where(e => !e.IsDefaultObject).Cast<IEntry>().Concat(destination.Imports)
-            .Where(e => !IsHiddenTexture(kind, e.ClassName) && e.IsA(className) && ProblemOf(kind, e, cache) is null)
-            .Select(e => AssetChoice.InFile(e, null))
-            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.InstancedFullPath, StringComparer.OrdinalIgnoreCase).ToList();
-    }
+    public static List<AssetChoice> InFile(IMEPackage destination, AssetKind kind, PackageCache cache) =>
+        ByName(destination.Exports.Where(e => !e.IsDefaultObject).Cast<IEntry>().Concat(destination.Imports)
+            .Where(e => IsChoice(kind, e, cache)).Select(e => AssetChoice.InFile(e, null)));
 
     /// <summary>
-    /// The choices for a pick with the game's asset database: <paramref name="inFile"/> (<see cref="InFile"/>, of <paramref name="destination"/>) with
-    /// what the catalog records about each, then the catalog's other assets of the kind, by name. None at a path the destination has any entry at, even
-    /// one <see cref="InFile"/> left out or of another class: the game loads one object per path, so a commit would use the destination's, or refuse a
-    /// different one (<see cref="AssetPorting.Copy"/>). Opens no other package
+    /// The related file's own exports of the kind (<see cref="AssetPickRequest.RelatedFile"/>, opened through <paramref name="cache"/>), by name, as
+    /// <see cref="InFile"/> judges them. None at a path <paramref name="destination"/> has any entry at (<see cref="WithCatalog"/> says why). Its imports
+    /// are left out: they're other files' assets, which the asset database lists where they are. Can be called off the UI thread
     /// </summary>
-    public static List<AssetChoice> WithCatalog(IMEPackage destination, IReadOnlyList<AssetChoice> inFile, AssetKind kind, AssetCatalog catalog)
+    public static List<AssetChoice> InRelatedFile(IMEPackage destination, string relatedFile, AssetKind kind, PackageCache cache)
     {
-        var choices = inFile.Select(c => AssetChoice.InFile(c.Entry, catalog.Find(c.InstancedFullPath))).ToList();
-        var paths = new HashSet<string>(destination.Exports.Cast<IEntry>().Concat(destination.Imports).Select(e => e.InstancedFullPath), StringComparer.OrdinalIgnoreCase);
+        var package = cache.GetCachedPackage(relatedFile) ?? throw new FileNotFoundException($"{Path.GetFileName(relatedFile)} couldn't be opened.", relatedFile);
+        var file = new IndexedFile(relatedFile, AssetOrigin.RelatedFile, Path.GetFileName(relatedFile));
+        var paths = EntryPaths(destination);
+        return ByName(package.Exports.Where(e => !e.IsDefaultObject && !paths.Contains(e.InstancedFullPath) && IsChoice(kind, e, cache))
+            .Select(e => AssetChoice.InRelatedFile(e, file, null)));
+    }
+
+    private static bool IsChoice(AssetKind kind, IEntry entry, PackageCache cache) => !IsHiddenTexture(kind, entry.ClassName) && entry.IsA(ClassOf(kind))
+        && !IsEffectsVariant(kind, entry) && ProblemOf(kind, entry, cache) is null;
+
+    private static List<AssetChoice> ByName(IEnumerable<AssetChoice> choices) =>
+        choices.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.InstancedFullPath, StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static HashSet<string> EntryPaths(IMEPackage package) =>
+        new(package.Exports.Cast<IEntry>().Concat(package.Imports).Select(e => e.InstancedFullPath), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The choices for a pick with the game's asset database: <paramref name="listed"/> (<see cref="InFile"/>, of <paramref name="destination"/>, then
+    /// any of <see cref="InRelatedFile"/>) with what the catalog records about each, then the catalog's other assets of the kind, by name. None at a path the
+    /// destination has any entry at, even one <see cref="InFile"/> left out or of another class: the game loads one object per path, so a commit would use
+    /// the destination's, or refuse a different one (<see cref="AssetPorting.Copy"/>). Nor at a related file's choice's path, which is the same asset.
+    /// Opens no other package
+    /// </summary>
+    public static List<AssetChoice> WithCatalog(IMEPackage destination, IReadOnlyList<AssetChoice> listed, AssetKind kind, AssetCatalog catalog)
+    {
+        var choices = listed.Select(c => c.WithIndexed(catalog.Find(c.InstancedFullPath))).ToList();
+        var paths = EntryPaths(destination);
+        paths.UnionWith(listed.Select(c => c.InstancedFullPath));
         choices.AddRange(catalog.Assets(kind).Where(a => !IsHiddenTexture(kind, a.ClassName) && !paths.Contains(a.InstancedFullPath)).Select(AssetChoice.FromIndex));
         return choices;
     }
@@ -142,19 +205,23 @@ public static class AssetPicking
         }
         else
         {
-            AssetCopy copy = choice.Indexed.Source;
+            AssetCopy copy = choice.Copy;
             var package = cache.GetCachedPackage(copy.File.FilePath);
             export = package?.TryGetUExport(copy.UIndex, out var atIndex) == true
                 && string.Equals(atIndex.InstancedFullPath, choice.InstancedFullPath, StringComparison.OrdinalIgnoreCase)
                 ? atIndex : package?.FindExport(choice.InstancedFullPath);
             if (export is null || !export.IsA(ClassOf(request.Kind)))
             {
-                return new(null, null, $"{choice.InstancedFullPath} isn't in {copy.File.FileName} any more, so the asset database is out of date. Rebuild it to use this asset.");
+                return new(null, null, choice.Origin is AssetOrigin.RelatedFile
+                    ? $"{choice.InstancedFullPath} isn't in {copy.File.FileName} any more."
+                    : $"{choice.InstancedFullPath} isn't in {copy.File.FileName} any more, so the asset database is out of date. Rebuild it to use this asset.");
             }
             entry = export;
             reference = AssetReference.InFile(copy.File.FilePath, export.InstancedFullPath);
         }
-        return new(reference, export, ProblemOf(request.Kind, entry, cache) ?? request.Problem?.Invoke(entry, cache));
+        if (ProblemOf(request.Kind, entry, cache) is { } kindProblem) return new(reference, export, kindProblem);
+        string problem = request.Problem?.Invoke(entry, cache);
+        return new(reference, export, problem, problem is null ? null : request.MissingUsage?.Invoke(entry, cache));
     }
 }
 

@@ -183,6 +183,10 @@ namespace LegendaryExplorer.UserControls.SharedToolControls
             }
             else
             {
+                if (string.IsNullOrEmpty(path) || (IsFolderRecents ? !Directory.Exists(path) : !File.Exists(path)))
+                {
+                    return;
+                }
                 // Remove the new recent from the list if it exists - as we will re-insert it (at the front)
                 RecentItems.ReplaceAll(RecentItems.Where(x =>
                     !x.Path.Equals(path, StringComparison.InvariantCultureIgnoreCase)).ToList());

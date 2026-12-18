@@ -551,7 +551,7 @@ public sealed class ActorDeletionPlan
     /// its actor. It's written as blank, as attachment is, in case it would be inherited
     /// </summary>
     /// <returns>Whether that changed anything</returns>
-    private static bool WithoutShadowParent(PropertyCollection properties, IReadOnlySet<int> entries)
+    internal static bool WithoutShadowParent(PropertyCollection properties, IReadOnlySet<int> entries)
     {
         if (properties.GetProp<ObjectProperty>("ShadowParent") is not { } parent || !entries.Contains(parent.Value)) return false;
         properties.AddOrReplaceProp(new ObjectProperty(0, "ShadowParent"));
@@ -599,7 +599,7 @@ public sealed class ActorDeletionPlan
 
     /// <summary>
     /// The actors attached to <paramref name="actor"/>, and to them in turn, that could be deleted with it. One that can't be, or is in <paramref name="refused"/>,
-    /// keeps what's attached to it
+    /// keeps what's attached to it, as does an uncommitted one, which nothing in the package refers to
     /// </summary>
     public static IReadOnlyList<ActorProxy> AttachedActors(ActorProxy actor, IReadOnlySet<ActorProxy> refused = null)
     {
@@ -607,7 +607,7 @@ public sealed class ActorDeletionPlan
         void Add(ActorProxy parent)
         {
             //(a Base cycle would come back round to what's already found)
-            foreach (var attached in parent.Attached.Where(a => a != actor && refused?.Contains(a) != true && a.DeleteRefusal is null && !found.Contains(a)))
+            foreach (var attached in parent.Attached.Where(a => a != actor && !a.IsDraft && refused?.Contains(a) != true && a.DeleteRefusal is null && !found.Contains(a)))
             {
                 found.Add(attached);
                 Add(attached);

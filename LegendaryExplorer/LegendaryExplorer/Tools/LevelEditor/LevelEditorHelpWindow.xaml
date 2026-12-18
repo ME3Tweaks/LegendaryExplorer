@@ -52,6 +52,7 @@
                 Once you're satisfied with the edits you've made, click the "Commit Changes" button, and all edits you have made will be written to the in-memory files,
                 and will be visible to any other LEX tool that has those files open. Saving the file to disk is a <Italic>separate</Italic> action.
                 Once committed though, the undo history is cleared.
+                A dot on a file's tab means it has changes that aren't on disk: amber if any are uncommitted, white if they're all committed but not saved.
                 It is inadvisable to attempt to edit a level's actors in, say, Package Editor, while that level has uncommitted changes in Level Editor.
             </TextBlock>
 
@@ -93,7 +94,9 @@
 
             <TextBlock Style="{StaticResource HelpHeading}" Text="Actor Visibility"/>
             <TextBlock Style="{StaticResource HelpBody}">
-                In the World Outliner, when sorting by Groups, you may toggle the visibility of actors in each group on or off. Note that some groups are hidden by default!
+                In the World Outliner, when sorting by Groups, you may toggle the visibility of actors in each group on or off. The same toggles are in the View menu, under Show Categories. Note that some groups are hidden by default!
+                Open <Bold>Settings → Default Category Visibility</Bold> to choose which groups are visible when you open a level set.
+                A level set opened from Recent instead shows the groups and hidden actors it did when you last closed it.
                 Also hidden by default are any actors that are marked hidden in their properties.
                 To show these actors, you must toggle hidden actors visible in the viewport toolbar's Show menu.
                 The eye on a file tab or file header hides that file and its preview lights without unloading it or changing group settings.
