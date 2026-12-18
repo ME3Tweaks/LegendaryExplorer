@@ -9,14 +9,18 @@ using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 namespace LegendaryExplorer.Tools.WwiseEditor;
 
 /// <summary>
-/// Sugiyama-style layered DAG auto-layout tailored for Wwise SoundBank graphs:
-/// 1. Weakly connected component partitioning with semantic ordering.
-/// 2. Feedback-arc cycle breaking for malformed/cyclic graphs.
-/// 3. Minimum-weighted-edge-span layering (longest-path + tight-block & single-node rank tightening).
-/// 4. Virtual (dummy) node insertion so long edges route cleanly between clusters.
-/// 5. Two-sided weighted barycenter + adjacent-pair transpose crossing minimization.
-/// 6. Exact 1D constrained quadratic vertical alignment via Pool-Adjacent-Violators (PAV).
-/// 7. Variable-width column placement and balanced multi-component packing.
+/// Hierarchy-first auto-layout tailored for Wwise SoundBank graphs:
+/// 1. Organizes audio graphs by Actor-Mixer hierarchies so each leaf Actor-Mixer
+///    (e.g., a single dialogue speaker) groups all of its children together with
+///    their upstream parent flow chains (UE Event -> Event -> Action -> Sound/Container).
+/// 2. Within each grouping (and in standalone Event/Music flow graphs), keeps
+///    unbranched Event -> Action -> Sound chains on a single pin-aligned horizontal line,
+///    and cleanly centers branching containers/events over their children.
+/// 3. Docks every Variable node (WwiseStream, Effect FX, Attenuation, State, Audio Device)
+///    directly beneath its user; when a Variable node has multiple users, docks it beneath
+///    its first user in visual layout order and clusters sibling rows sharing local media.
+/// 4. Falls back cleanly to Sugiyama + PAV for cyclic or diamond-DAG flow units and lays out
+///    Bus hierarchies, variable-only chains, and loose singletons without overlap.
 /// </summary>
 public static class WwiseGraphLayout
 {
@@ -26,6 +30,7 @@ public static class WwiseGraphLayout
     internal const double MaxVarNodeWidth = 220;
     private const double ColumnGap = 110;
     private const double RowGap = 28;
+    private const double MixerGroupGap = 48;
     private const double VariableVerticalGap = 44;
     private const double VariableHorizontalGap = 14;
     private const int MaxVarsPerRow = 3;
@@ -75,8 +80,48 @@ public static class WwiseGraphLayout
         public string SortKey;
     }
 
+    private sealed class FlowUnitSpec
+    {
+        public List<WwiseGraphNode> Nodes = [];
+        public List<WwiseGraphNode> AnchorNodes = [];
+        public string SortKey = "";
+        public uint MinId;
+    }
+
+    private sealed class MixerTreeNode
+    {
+        public WwiseGraphNode Mixer;
+        public MixerTreeNode Parent;
+        public int Depth;
+        public int Column;
+        public List<MixerTreeNode> ChildMixers = [];
+        public List<WwiseGraphNode> DirectItems = [];
+        public List<FlowUnitSpec> FlowUnits = [];
+        public List<FlowUnitSpec> TriggerUnits = [];
+    }
+
+    private enum ComponentKind
+    {
+        ActorMixerHierarchy,
+        StandaloneFlow,
+        BusHierarchy,
+        VariableLinkedRow,
+        VariableOnly
+    }
+
+    private sealed class PlannedComponent
+    {
+        public ComponentKind Kind;
+        public int CategoryPriority;
+        public string SortKey = "";
+        public int PrimaryCount;
+        public MixerTreeNode MixerRoot;
+        public List<WwiseGraphNode> Nodes = [];
+    }
+
     /// <summary>
-    /// Computes clean, crossing-minimized, vertically-aligned positions for all nodes in the graph.
+    /// Computes clean, hierarchy-organized, horizontally aligned, zero-overlap positions
+    /// for all nodes in the graph.
     /// </summary>
     public static void Arrange(
         IReadOnlyList<WwiseGraphNode> nodes,
@@ -94,7 +139,6 @@ public static class WwiseGraphLayout
                 nodeSizes[n] = EstimateNodeSize(n);
         }
 
-        // Group connections by endpoints (ignore self-loops)
         var nodeSet = new HashSet<WwiseGraphNode>(nodes);
         var validConns = (connections ?? [])
             .Where(c => c?.From?.Owner != null && c.To?.Owner != null
@@ -103,71 +147,400 @@ public static class WwiseGraphLayout
                         && nodeSet.Contains(c.To.Owner))
             .ToList();
 
-        var adjUndirected = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>(nodes.Count);
-        foreach (var n in nodes) adjUndirected[n] = [];
-        foreach (var c in validConns)
+        var varNodeSet = new HashSet<WwiseGraphNode>(nodes.Where(n => n.IsVariableNode));
+        var primaryNodes = nodes.Where(n => !varNodeSet.Contains(n)).ToList();
+
+        // Build adjacency tables separated by semantic role
+        var hierarchyChildren = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var hierarchyParents = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var busParent = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var busChildren = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var flowOut = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var flowIn = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var busVarEdges = new List<WwiseGraphConnection>();
+        var varIncoming = new Dictionary<WwiseGraphNode, List<WwiseGraphConnection>>();
+        var primaryVarUsers = new Dictionary<WwiseGraphNode, HashSet<WwiseGraphNode>>();
+
+        foreach (var p in primaryNodes)
         {
-            adjUndirected[c.From.Owner].Add(c.To.Owner);
-            adjUndirected[c.To.Owner].Add(c.From.Owner);
+            hierarchyChildren[p] = [];
+            hierarchyParents[p] = [];
+            busParent[p] = [];
+            busChildren[p] = [];
+            flowOut[p] = [];
+            flowIn[p] = [];
+        }
+        foreach (var v in varNodeSet)
+        {
+            varIncoming[v] = [];
+            primaryVarUsers[v] = [];
         }
 
-        // Partition into weakly connected components
-        var visited = new HashSet<WwiseGraphNode>(nodes.Count);
-        var connectedComps = new List<List<WwiseGraphNode>>();
+        var flowPairSeen = new HashSet<(WwiseGraphNode, WwiseGraphNode)>();
+        var hierPairSeen = new HashSet<(WwiseGraphNode, WwiseGraphNode)>();
+        var busPairSeen = new HashSet<(WwiseGraphNode, WwiseGraphNode)>();
+
+        foreach (var c in validConns)
+        {
+            var u = c.From.Owner;
+            var v = c.To.Owner;
+
+            // Any connection targeting a dedicated Variable node (Media, FX, Atten, State, Device, or Action->State/FX)
+            if (varNodeSet.Contains(v))
+            {
+                varIncoming[v].Add(c);
+                if (!varNodeSet.Contains(u))
+                    primaryVarUsers[v].Add(u);
+                continue;
+            }
+
+            // Variable nodes do not drive primary Flow/Hierarchy structure
+            if (varNodeSet.Contains(u))
+                continue;
+
+            if (c.Kind == WwiseConnectionKind.HierarchyParent && u.HircType == HircType.ActorMixer)
+            {
+                if (hierPairSeen.Add((u, v)))
+                {
+                    hierarchyChildren[u].Add(v);
+                    hierarchyParents[v].Add(u);
+                }
+            }
+            else if (c.Kind == WwiseConnectionKind.BusHierarchy)
+            {
+                if (busPairSeen.Add((u, v)))
+                {
+                    busParent[u].Add(v);
+                    busChildren[v].Add(u);
+                }
+            }
+            else if (c.Category == WwiseLinkCategory.Flow)
+            {
+                if (flowPairSeen.Add((u, v)))
+                {
+                    flowOut[u].Add(v);
+                    flowIn[v].Add(u);
+                }
+            }
+            else if (c.Category == WwiseLinkCategory.Variable)
+            {
+                // Primary-to-primary Variable links (AuxBusRoute / DuckTarget between Buses)
+                busVarEdges.Add(c);
+            }
+        }
+
+        // Map each primary node to the local/shared variable nodes it references (for sibling adjacency clustering)
+        var primaryToLocalVars = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        foreach (var (varNode, users) in primaryVarUsers)
+        {
+            if (users.Count >= 2 && users.Count <= 4)
+            {
+                foreach (var u in users)
+                {
+                    if (!primaryToLocalVars.TryGetValue(u, out var list))
+                        primaryToLocalVars[u] = list = [];
+                    list.Add(varNode);
+                }
+            }
+        }
+
+        // Phase 1: Build cycle-free Actor-Mixer hierarchy trees and group children + parent flow nodes
+        var claimedPrimary = new HashSet<WwiseGraphNode>();
+        var planned = new List<PlannedComponent>();
+        var mixerRoots = BuildActorMixerForest(
+            primaryNodes, hierarchyChildren, hierarchyParents, flowOut, flowIn,
+            primaryToLocalVars, claimedPrimary);
+
+        foreach (var root in mixerRoots)
+        {
+            var treeNodes = CollectMixerTreePrimaryNodes(root);
+            planned.Add(new PlannedComponent
+            {
+                Kind = ComponentKind.ActorMixerHierarchy,
+                CategoryPriority = 0,
+                SortKey = root.Mixer.Title ?? "",
+                PrimaryCount = treeNodes.Count,
+                MixerRoot = root,
+                Nodes = treeNodes
+            });
+        }
+
+        // Phase 2: Partition remaining (non-Actor-Mixer) primary nodes into Bus, Flow, Variable-linked, or Loose
+        var remainingPrimary = primaryNodes.Where(p => !claimedPrimary.Contains(p)).ToList();
         var looseNodes = new List<WwiseGraphNode>();
 
-        foreach (var n in nodes)
+        if (remainingPrimary.Count > 0)
         {
-            if (!visited.Add(n)) continue;
-            var comp = new List<WwiseGraphNode>();
-            var queue = new Queue<WwiseGraphNode>();
-            queue.Enqueue(n);
-            while (queue.Count > 0)
+            var remSet = new HashSet<WwiseGraphNode>(remainingPrimary);
+            var remAdj = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>(remainingPrimary.Count);
+            foreach (var p in remainingPrimary) remAdj[p] = [];
+
+            foreach (var p in remainingPrimary)
             {
-                var cur = queue.Dequeue();
-                comp.Add(cur);
-                foreach (var nb in adjUndirected[cur])
+                foreach (var nxt in flowOut[p])
                 {
-                    if (visited.Add(nb))
-                        queue.Enqueue(nb);
+                    if (remSet.Contains(nxt)) { remAdj[p].Add(nxt); remAdj[nxt].Add(p); }
+                }
+                foreach (var nxt in busParent[p])
+                {
+                    if (remSet.Contains(nxt)) { remAdj[p].Add(nxt); remAdj[nxt].Add(p); }
+                }
+            }
+            foreach (var c in busVarEdges)
+            {
+                if (remSet.Contains(c.From.Owner) && remSet.Contains(c.To.Owner))
+                {
+                    remAdj[c.From.Owner].Add(c.To.Owner);
+                    remAdj[c.To.Owner].Add(c.From.Owner);
                 }
             }
 
-            if (comp.Count == 1)
-                looseNodes.Add(comp[0]);
-            else
-                connectedComps.Add(comp);
+            var visited = new HashSet<WwiseGraphNode>();
+            var standaloneSingles = new List<WwiseGraphNode>();
+
+            foreach (var p in remainingPrimary)
+            {
+                if (!visited.Add(p)) continue;
+                var comp = new List<WwiseGraphNode>();
+                var q = new Queue<WwiseGraphNode>();
+                q.Enqueue(p);
+                while (q.Count > 0)
+                {
+                    var cur = q.Dequeue();
+                    comp.Add(cur);
+                    foreach (var nb in remAdj[cur])
+                    {
+                        if (visited.Add(nb)) q.Enqueue(nb);
+                    }
+                }
+
+                if (comp.Count == 1)
+                {
+                    standaloneSingles.Add(comp[0]);
+                    continue;
+                }
+
+                bool hasBusHier = comp.Any(n => busParent[n].Any(remSet.Contains)) ||
+                                  comp.All(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus);
+                bool hasEventOrAudio = comp.Any(IsAudioOrEventNode);
+                bool isBusOnly = !hasEventOrAudio && comp.All(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus);
+                int catPrio = hasEventOrAudio ? 0 : isBusOnly ? 1 : 2;
+                string sortKey = comp
+                    .OrderBy(GetNodeSemanticPriority)
+                    .ThenBy(n => n.Title, NaturalStringComparer.Instance)
+                    .First().Title ?? "";
+
+                planned.Add(new PlannedComponent
+                {
+                    Kind = hasBusHier ? ComponentKind.BusHierarchy : ComponentKind.StandaloneFlow,
+                    CategoryPriority = catPrio,
+                    SortKey = sortKey,
+                    PrimaryCount = comp.Count,
+                    Nodes = comp
+                });
+            }
+
+            // Standalone single primary nodes:
+            // - If completely unconnected (no variable edges either), send to looseNodes.
+            // - If connected only via Variable edges (e.g. Sound & MusicTrack sharing a WwiseStream),
+            //   group singles that share a Variable into one tidy horizontal row component.
+            var singleSet = new HashSet<WwiseGraphNode>(standaloneSingles);
+            var singleHasVar = new HashSet<WwiseGraphNode>();
+            var singleVarAdj = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+            foreach (var s in standaloneSingles) singleVarAdj[s] = [];
+
+            foreach (var (varNode, users) in primaryVarUsers)
+            {
+                var singleUsers = users.Where(singleSet.Contains).ToList();
+                if (singleUsers.Count == 0) continue;
+                foreach (var su in singleUsers) singleHasVar.Add(su);
+                for (int i = 1; i < singleUsers.Count; i++)
+                {
+                    singleVarAdj[singleUsers[0]].Add(singleUsers[i]);
+                    singleVarAdj[singleUsers[i]].Add(singleUsers[0]);
+                }
+            }
+
+            var visitedSingle = new HashSet<WwiseGraphNode>();
+            foreach (var s in standaloneSingles)
+            {
+                if (!singleHasVar.Contains(s))
+                {
+                    looseNodes.Add(s);
+                    continue;
+                }
+                if (!visitedSingle.Add(s)) continue;
+                var group = new List<WwiseGraphNode>();
+                var q = new Queue<WwiseGraphNode>();
+                q.Enqueue(s);
+                while (q.Count > 0)
+                {
+                    var cur = q.Dequeue();
+                    group.Add(cur);
+                    foreach (var nb in singleVarAdj[cur])
+                    {
+                        if (visitedSingle.Add(nb)) q.Enqueue(nb);
+                    }
+                }
+                group.Sort(CompareNodesByPriorityAndTitle);
+                bool hasEventOrAudio = group.Any(IsAudioOrEventNode);
+                bool isBusOnly = !hasEventOrAudio && group.All(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus);
+                planned.Add(new PlannedComponent
+                {
+                    Kind = ComponentKind.VariableLinkedRow,
+                    CategoryPriority = hasEventOrAudio ? 0 : isBusOnly ? 1 : 2,
+                    SortKey = group[0].Title ?? "",
+                    PrimaryCount = group.Count,
+                    Nodes = group
+                });
+            }
         }
 
-        // Lay out each connected component independently
-        var connByNode = validConns.ToLookup(c => c.From.Owner);
-        var layouts = new List<ComponentLayout>(connectedComps.Count);
-        foreach (var comp in connectedComps)
-        {
-            var compSet = new HashSet<WwiseGraphNode>(comp);
-            var compConns = comp.SelectMany(n => connByNode[n]).Where(c => compSet.Contains(c.To.Owner)).ToList();
-            layouts.Add(LayoutComponent(comp, compConns, nodeSizes));
-        }
-
-        // Sort components: primary audio/event flows first, bus hierarchies next, then others;
-        // within each category, larger components first, then alphabetical by primary root title.
-        layouts.Sort((a, b) =>
+        // Sort planned primary components into final visual order BEFORE assigning variable owners,
+        // so "first user" matches top-to-bottom visual placement.
+        planned.Sort((a, b) =>
         {
             int cmp = a.CategoryPriority.CompareTo(b.CategoryPriority);
             if (cmp != 0) return cmp;
-            cmp = b.Nodes.Count.CompareTo(a.Nodes.Count);
+            int aHier = a.Kind == ComponentKind.ActorMixerHierarchy ? 0 : 1;
+            int bHier = b.Kind == ComponentKind.ActorMixerHierarchy ? 0 : 1;
+            cmp = aHier.CompareTo(bHier);
             if (cmp != 0) return cmp;
-            return StringComparer.OrdinalIgnoreCase.Compare(a.SortKey, b.SortKey);
+            cmp = b.PrimaryCount.CompareTo(a.PrimaryCount);
+            if (cmp != 0) return cmp;
+            return NaturalStringComparer.Instance.Compare(a.SortKey, b.SortKey);
         });
 
-        // Pack connected components onto canvas
-        double bottomY = PackComponents(layouts);
+        // Phase 3: Compute deterministic visual visitOrder for every primary node,
+        // then dock EVERY reachable Variable node directly under its FIRST user!
+        var visitOrder = new Dictionary<WwiseGraphNode, int>(primaryNodes.Count);
+        int nextVisit = 0;
+        foreach (var comp in planned)
+            AssignComponentVisitOrder(comp, flowOut, flowIn, busChildren, visitOrder, ref nextVisit);
+        foreach (var p in looseNodes.Where(n => !varNodeSet.Contains(n)))
+            visitOrder.TryAdd(p, nextVisit++);
 
-        // Lay out unlinked singletons in a tidy type-grouped grid below connected components
-        if (looseNodes.Count > 0)
+        var dockedChildren = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
+        var assignedVars = AssignVariablesToFirstUser(varNodeSet, varIncoming, visitOrder, dockedChildren);
+
+        // Compute recursive satellite shelf bounds for every node that owns docked Variables
+        var satBounds = new Dictionary<WwiseGraphNode, Size>();
+        Size GetSatelliteBounds(WwiseGraphNode parent)
         {
-            LayoutLooseNodes(looseNodes, nodeSizes, bottomY);
+            if (satBounds.TryGetValue(parent, out var cached)) return cached;
+            if (!dockedChildren.TryGetValue(parent, out var kids) || kids.Count == 0)
+                return satBounds[parent] = new Size(0, 0);
+
+            double maxRowW = 0;
+            double totalH = 0;
+            int rows = (int)Math.Ceiling(kids.Count / (double)MaxVarsPerRow);
+            for (int r = 0; r < rows; r++)
+            {
+                double rowW = 0;
+                double rowH = 0;
+                int start = r * MaxVarsPerRow;
+                int end = Math.Min(kids.Count, start + MaxVarsPerRow);
+                for (int i = start; i < end; i++)
+                {
+                    var kid = kids[i];
+                    var ksz = nodeSizes[kid];
+                    var sub = GetSatelliteBounds(kid);
+                    double effW = Math.Max(ksz.Width, sub.Width);
+                    double effH = ksz.Height + (sub.Height > 0 ? VariableVerticalGap + sub.Height : 0);
+                    if (i > start) rowW += VariableHorizontalGap;
+                    rowW += effW;
+                    if (effH > rowH) rowH = effH;
+                }
+                if (rowW > maxRowW) maxRowW = rowW;
+                if (r > 0) totalH += VariableVerticalGap;
+                totalH += rowH;
+            }
+            return satBounds[parent] = new Size(maxRowW, totalH);
         }
+
+        foreach (var p in primaryNodes) GetSatelliteBounds(p);
+        foreach (var v in assignedVars) GetSatelliteBounds(v);
+
+        // Orphan Variable nodes (not reachable from any primary node):
+        // connected chains become VariableOnly components; isolated singletons go to looseNodes.
+        var orphanVars = varNodeSet.Where(v => !assignedVars.Contains(v)).ToList();
+        var orphanVarLayouts = new List<ComponentLayout>();
+        if (orphanVars.Count > 0)
+        {
+            var orphanSet = new HashSet<WwiseGraphNode>(orphanVars);
+            var orphanAdj = orphanVars.ToDictionary(v => v, _ => new List<WwiseGraphNode>());
+            var orphanConns = new List<WwiseGraphConnection>();
+            foreach (var c in validConns)
+            {
+                if (orphanSet.Contains(c.From.Owner) && orphanSet.Contains(c.To.Owner))
+                {
+                    orphanConns.Add(c);
+                    orphanAdj[c.From.Owner].Add(c.To.Owner);
+                    orphanAdj[c.To.Owner].Add(c.From.Owner);
+                }
+            }
+
+            var seenOrphan = new HashSet<WwiseGraphNode>();
+            foreach (var v in orphanVars)
+            {
+                if (!seenOrphan.Add(v)) continue;
+                var comp = new List<WwiseGraphNode>();
+                var q = new Queue<WwiseGraphNode>();
+                q.Enqueue(v);
+                while (q.Count > 0)
+                {
+                    var cur = q.Dequeue();
+                    comp.Add(cur);
+                    foreach (var nb in orphanAdj[cur])
+                    {
+                        if (seenOrphan.Add(nb)) q.Enqueue(nb);
+                    }
+                }
+                if (comp.Count == 1)
+                {
+                    looseNodes.Add(comp[0]);
+                }
+                else
+                {
+                    var compSet = new HashSet<WwiseGraphNode>(comp);
+                    var subConns = orphanConns.Where(c => compSet.Contains(c.From.Owner) && compSet.Contains(c.To.Owner)).ToList();
+                    orphanVarLayouts.Add(LayoutVerticalVariableOnlyComponent(comp, subConns, nodeSizes));
+                }
+            }
+        }
+
+        // Phase 4: Compute exact relative coordinates for each planned component
+        var connByFrom = validConns.ToLookup(c => c.From.Owner);
+        var layouts = new List<ComponentLayout>(planned.Count + orphanVarLayouts.Count);
+        foreach (var comp in planned)
+        {
+            ComponentLayout layout = comp.Kind switch
+            {
+                ComponentKind.ActorMixerHierarchy => LayoutActorMixerHierarchy(
+                    comp, flowOut, flowIn, connByFrom, nodeSizes, satBounds, dockedChildren),
+                ComponentKind.StandaloneFlow => LayoutStandaloneFlowComponent(
+                    comp, flowOut, flowIn, connByFrom, nodeSizes, satBounds, dockedChildren),
+                ComponentKind.BusHierarchy => LayoutBusHierarchyComponent(
+                    comp, flowOut, flowIn, busParent, busChildren, busVarEdges, connByFrom, nodeSizes, satBounds, dockedChildren),
+                ComponentKind.VariableLinkedRow => LayoutVariableLinkedRowComponent(
+                    comp, nodeSizes, satBounds, dockedChildren),
+                _ => null
+            };
+            if (layout != null)
+                layouts.Add(layout);
+        }
+
+        orphanVarLayouts.Sort((a, b) =>
+        {
+            int cmp = b.Nodes.Count.CompareTo(a.Nodes.Count);
+            return cmp != 0 ? cmp : NaturalStringComparer.Instance.Compare(a.SortKey, b.SortKey);
+        });
+        layouts.AddRange(orphanVarLayouts);
+
+        // Phase 5: Pack components by semantic category onto canvas, then place loose singletons
+        double bottomY = PackComponentsByCategory(layouts);
+        if (looseNodes.Count > 0)
+            LayoutLooseNodes(looseNodes, nodeSizes, bottomY);
     }
 
     public static Size EstimateNodeSize(WwiseGraphNode node)
@@ -218,38 +591,30 @@ public static class WwiseGraphLayout
         int idx = list.IndexOf(pin);
         if (idx < 0) return nodeHeight * 0.5;
         double topTrayH = node.HasTopInputs ? 42 : 0;
-        // Top tray (if any) + Header (~28px) + Subtitle (~22px) + Margin (~4px) + pin row center (22px per row)
         return Math.Min(nodeHeight - 10, topTrayH + 54 + idx * 22 + 11);
     }
 
-    private static double GetEdgeWeight(WwiseGraphConnection c, int targetVarInDegree) => c.Kind switch
+    private static double EstimateFlowPinOffsetY(WwiseGraphNode node, double nodeHeight)
     {
-        // Flow links: highest priority so playback chains stay straight and horizontally aligned
-        WwiseConnectionKind.ExportLink => 2.6,
-        WwiseConnectionKind.EventToAction => 2.4,
-        WwiseConnectionKind.PlaybackChild => 2.3,
-        WwiseConnectionKind.ActionToTarget => 2.1,
+        if (node == null) return nodeHeight * 0.5;
+        if (node.DialogueLine != null && !node.IsVariableNode) return nodeHeight - 15;
+        double topTrayH = node.HasTopInputs ? 42 : 0;
+        return Math.Min(nodeHeight - 10, topTrayH + 65);
+    }
 
-        // Hierarchy links: strong structural alignment, slightly subordinate to primary Flow
-        WwiseConnectionKind.BusHierarchy => 2.1,
-        WwiseConnectionKind.HierarchyParent => 1.9,
-
-        // Variable links: tuck dedicated ShareSets beside their owner, keep heavily shared hubs lightweight
-        WwiseConnectionKind.EffectFx => targetVarInDegree > 2 ? 0.55 : 1.25,
-        WwiseConnectionKind.AttenuationLink => targetVarInDegree > 2 ? 0.55 : 1.25,
-        WwiseConnectionKind.StateLink => targetVarInDegree > 2 ? 0.50 : 1.15,
-        WwiseConnectionKind.AudioDeviceLink => 1.2,
-        WwiseConnectionKind.AuxBusRoute => 0.50,
-        WwiseConnectionKind.DuckTarget => 0.50,
-        _ => 1.0
-    };
-
-    private static bool IsLowPriorityEdge(WwiseGraphConnection c, int targetVarInDegree) => c.Kind switch
+    private static double EffectiveHeight(WwiseGraphNode node, Dictionary<WwiseGraphNode, Size> nodeSizes, Dictionary<WwiseGraphNode, Size> satBounds)
     {
-        WwiseConnectionKind.AuxBusRoute or WwiseConnectionKind.DuckTarget => true,
-        WwiseConnectionKind.EffectFx or WwiseConnectionKind.AttenuationLink or WwiseConnectionKind.StateLink => targetVarInDegree > 2,
-        _ => false
-    };
+        double h = nodeSizes[node].Height;
+        if (satBounds.TryGetValue(node, out var sat) && sat.Height > 0)
+            h += VariableVerticalGap + sat.Height;
+        return h;
+    }
+
+    private static bool IsAudioOrEventNode(WwiseGraphNode n) =>
+        (n.ExportReference?.IsEvent == true)
+        || n.HircType is HircType.Event or HircType.Sound or HircType.MusicTrack or HircType.MusicSegment
+            or HircType.MusicRandomSequence or HircType.MusicSwitch or HircType.ActorMixer
+            or HircType.RandomSequenceContainer or HircType.SwitchContainer or HircType.LayerContainer;
 
     private static int GetNodeSemanticPriority(WwiseGraphNode n)
     {
@@ -266,136 +631,1610 @@ public static class WwiseGraphLayout
         };
     }
 
-    private static ComponentLayout LayoutComponent(
-        List<WwiseGraphNode> compNodes,
-        List<WwiseGraphConnection> compConns,
-        Dictionary<WwiseGraphNode, Size> nodeSizes)
+    private static int CompareNodesByPriorityAndTitle(WwiseGraphNode a, WwiseGraphNode b)
     {
-        // Partition into primary horizontal nodes (Flow / Hierarchy) and vertical Variable satellite nodes
-        // (WwiseStream, Effect FX, Attenuation, State, Audio Device) so Variable links drop cleanly top-to-bottom.
-        var varNodeSet = new HashSet<WwiseGraphNode>(compNodes.Where(n => n.IsVariableNode));
-        var primaryNodes = compNodes.Where(n => !varNodeSet.Contains(n)).ToList();
+        int cmp = GetNodeSemanticPriority(a).CompareTo(GetNodeSemanticPriority(b));
+        if (cmp != 0) return cmp;
+        cmp = NaturalStringComparer.Instance.Compare(a.Title, b.Title);
+        if (cmp != 0) return cmp;
+        return a.Id.CompareTo(b.Id);
+    }
 
-        // Degenerate case: component contains only Variable nodes (e.g., standalone Effect FX -> State)
-        if (primaryNodes.Count == 0)
-            return LayoutVerticalVariableOnlyComponent(compNodes, compConns, nodeSizes);
+    private static int CompareNodesByTitle(WwiseGraphNode a, WwiseGraphNode b)
+    {
+        int cmp = NaturalStringComparer.Instance.Compare(a.Title, b.Title);
+        if (cmp != 0) return cmp;
+        return a.Id.CompareTo(b.Id);
+    }
 
-        // Identify incoming owners for every Variable node
-        var varOwners = new Dictionary<WwiseGraphNode, List<WwiseGraphConnection>>();
-        foreach (var v in varNodeSet) varOwners[v] = [];
-        foreach (var c in compConns)
+    #region Phase 1: Actor-Mixer Hierarchy Forest & Flow Grouping
+
+    private static List<MixerTreeNode> BuildActorMixerForest(
+        List<WwiseGraphNode> primaryNodes,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> hierarchyChildren,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> hierarchyParents,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> primaryToLocalVars,
+        HashSet<WwiseGraphNode> claimedPrimary)
+    {
+        // Actor-Mixers that participate in at least one HierarchyParent edge
+        var hierarchyMixers = primaryNodes
+            .Where(n => n.HircType == HircType.ActorMixer &&
+                        (hierarchyChildren[n].Count > 0 || hierarchyParents[n].Count > 0))
+            .OrderBy(n => n.Title, NaturalStringComparer.Instance)
+            .ThenBy(n => n.Id)
+            .ToList();
+
+        if (hierarchyMixers.Count == 0)
+            return [];
+
+        var mixerSet = new HashSet<WwiseGraphNode>(hierarchyMixers);
+
+        // Assign a single parent Actor-Mixer per child (cycle-safe spanning forest)
+        var treeParent = new Dictionary<WwiseGraphNode, WwiseGraphNode>();
+        foreach (var m in hierarchyMixers)
         {
-            if (varNodeSet.Contains(c.To.Owner))
-                varOwners[c.To.Owner].Add(c);
+            if (hierarchyParents[m].Count > 0)
+                treeParent[m] = hierarchyParents[m][0];
         }
 
-        // Privately dock single-owner Variable nodes (and multi-hop chains like Bus -> FX -> State) directly below their owner.
-        var privateParent = new Dictionary<WwiseGraphNode, WwiseGraphNode>();
-        var dockedPinOrder = new Dictionary<WwiseGraphNode, int>();
-        foreach (var v in varNodeSet)
+        // Build cycle-free roots & tree nodes
+        var treeNodeMap = new Dictionary<WwiseGraphNode, MixerTreeNode>();
+        var roots = new List<MixerTreeNode>();
+        var visited = new HashSet<WwiseGraphNode>();
+
+        // Natural roots: mixers with no parent mixer
+        var rootCandidates = hierarchyMixers.Where(m => !treeParent.ContainsKey(m)).ToList();
+
+        void BuildTree(WwiseGraphNode mixer, MixerTreeNode parentNode, int depth)
         {
-            var distinctOwners = varOwners[v].Select(c => c.From.Owner).Distinct().ToList();
-            if (distinctOwners.Count == 1)
+            if (!visited.Add(mixer)) return;
+            var tn = new MixerTreeNode
             {
-                var owner = distinctOwners[0];
-                privateParent[v] = owner;
-                var firstConn = varOwners[v][0];
-                int pinIdx = owner.BottomOutputs.IndexOf(firstConn.From);
-                dockedPinOrder[v] = pinIdx >= 0 ? pinIdx : int.MaxValue;
-            }
-        }
-
-        // Break any hypothetical cycles in privateParent while allowing private children to dock under either
-        // a primary node OR a non-cyclic shared Variable root (e.g. Shared FX -> private State).
-        var sharedVars = new List<WwiseGraphNode>();
-        var dockedChildren = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>();
-        foreach (var v in varNodeSet)
-        {
-            if (!privateParent.ContainsKey(v))
-            {
-                sharedVars.Add(v);
-                continue;
-            }
-
-            bool hasCycle = false;
-            var seen = new HashSet<WwiseGraphNode> { v };
-            var cur = v;
-            while (privateParent.TryGetValue(cur, out var p))
-            {
-                if (!varNodeSet.Contains(p))
-                    break;
-                if (!seen.Add(p))
-                {
-                    hasCycle = true;
-                    break;
-                }
-                cur = p;
-            }
-
-            if (!hasCycle)
-            {
-                var p = privateParent[v];
-                if (!dockedChildren.TryGetValue(p, out var list))
-                    dockedChildren[p] = list = [];
-                list.Add(v);
-            }
+                Mixer = mixer,
+                Parent = parentNode,
+                Depth = depth
+            };
+            treeNodeMap[mixer] = tn;
+            if (parentNode == null)
+                roots.Add(tn);
             else
+                parentNode.ChildMixers.Add(tn);
+
+            var childMixers = hierarchyChildren[mixer]
+                .Where(c => mixerSet.Contains(c) && !visited.Contains(c) &&
+                            treeParent.TryGetValue(c, out var p) && ReferenceEquals(p, mixer))
+                .OrderBy(c => c.Title, NaturalStringComparer.Instance)
+                .ThenBy(c => c.Id)
+                .ToList();
+
+            foreach (var cm in childMixers)
+                BuildTree(cm, tn, depth + 1);
+        }
+
+        foreach (var r in rootCandidates)
+            BuildTree(r, null, 0);
+
+        // Handle any pure Actor-Mixer cycle (e.g. 10 <-> 11) by picking the first unvisited mixer as root
+        foreach (var m in hierarchyMixers)
+        {
+            if (visited.Contains(m)) continue;
+            treeParent.Remove(m);
+            BuildTree(m, null, 0);
+        }
+
+        // Order trees cleanly: larger mixer subtrees first, then root title
+        int CountMixers(MixerTreeNode tn) => 1 + tn.ChildMixers.Sum(CountMixers);
+        roots.Sort((a, b) =>
+        {
+            int cmp = CountMixers(b).CompareTo(CountMixers(a));
+            if (cmp != 0) return cmp;
+            return CompareNodesByTitle(a.Mixer, b.Mixer);
+        });
+
+        // Deterministic pre-order list of all mixers across all trees
+        var orderedMixers = new List<MixerTreeNode>();
+        void CollectPreOrder(MixerTreeNode tn)
+        {
+            orderedMixers.Add(tn);
+            foreach (var c in tn.ChildMixers)
+                CollectPreOrder(c);
+        }
+        foreach (var r in roots) CollectPreOrder(r);
+
+        // Claim all mixers and their direct non-Actor-Mixer children
+        var directItemOwner = new Dictionary<WwiseGraphNode, MixerTreeNode>();
+        foreach (var tn in orderedMixers)
+        {
+            claimedPrimary.Add(tn.Mixer);
+            var directItems = hierarchyChildren[tn.Mixer]
+                .Where(c => !mixerSet.Contains(c) && !directItemOwner.ContainsKey(c))
+                .OrderBy(c => c.Title, NaturalStringComparer.Instance)
+                .ThenBy(c => c.Id)
+                .ToList();
+
+            foreach (var d in directItems)
             {
-                privateParent.Remove(v);
-                sharedVars.Add(v);
+                tn.DirectItems.Add(d);
+                directItemOwner[d] = tn;
+                claimedPrimary.Add(d);
             }
         }
 
-        // Sort each owner's docked Variable pills to match the left-to-right order of its bottom Variable pins
+        // Claim downstream Flow descendants of each direct item (e.g. RandSeq -> Sounds, Switch -> RandSeq -> Sounds)
+        var childFlowNodesByMixer = orderedMixers.ToDictionary(tn => tn, tn => new HashSet<WwiseGraphNode>(tn.DirectItems));
+        var nodeToOwnerMixer = new Dictionary<WwiseGraphNode, (MixerTreeNode Mixer, bool IsChildFlow)>();
+        foreach (var tn in orderedMixers)
+        {
+            nodeToOwnerMixer[tn.Mixer] = (tn, false);
+            foreach (var d in tn.DirectItems)
+                nodeToOwnerMixer[d] = (tn, true);
+        }
+
+        foreach (var tn in orderedMixers)
+        {
+            var q = new Queue<WwiseGraphNode>(tn.DirectItems);
+            while (q.Count > 0)
+            {
+                var cur = q.Dequeue();
+                foreach (var nxt in flowOut[cur])
+                {
+                    if (claimedPrimary.Contains(nxt)) continue;
+                    if (nxt.HircType is HircType.Bus or HircType.AuxiliaryBus) continue;
+                    claimedPrimary.Add(nxt);
+                    childFlowNodesByMixer[tn].Add(nxt);
+                    nodeToOwnerMixer[nxt] = (tn, true);
+                    q.Enqueue(nxt);
+                }
+            }
+        }
+
+        // Claim upstream ("parent") Flow nodes (UE Event -> Event -> Action -> ...) for every mixer's children (and mixers themselves).
+        // Compute for every unclaimed upstream Flow node the earliest mixer in tree order that it can reach.
+        // Prefer child-flow ownership over mixer-trigger ownership when an Event triggers both a child and a mixer.
+        var mixerOrderIndex = new Dictionary<MixerTreeNode, int>(orderedMixers.Count);
+        for (int i = 0; i < orderedMixers.Count; i++)
+            mixerOrderIndex[orderedMixers[i]] = i;
+
+        var bestReach = new Dictionary<WwiseGraphNode, (int MixerIdx, bool IsChildFlow)>();
+        var revQueue = new Queue<WwiseGraphNode>();
+
+        // Seed reverse BFS from all currently owned nodes (direct items, downstream flow, and mixers)
+        foreach (var (node, (mixer, isChildFlow)) in nodeToOwnerMixer)
+        {
+            int idx = mixerOrderIndex[mixer];
+            foreach (var prev in flowIn[node])
+            {
+                if (claimedPrimary.Contains(prev)) continue;
+                if (prev.HircType is HircType.Bus or HircType.AuxiliaryBus) continue;
+                var cand = (idx, isChildFlow);
+                if (!bestReach.TryGetValue(prev, out var existing) || IsBetterReach(cand, existing))
+                {
+                    bestReach[prev] = cand;
+                    revQueue.Enqueue(prev);
+                }
+            }
+        }
+
+        while (revQueue.Count > 0)
+        {
+            var cur = revQueue.Dequeue();
+            var curReach = bestReach[cur];
+            foreach (var prev in flowIn[cur])
+            {
+                if (claimedPrimary.Contains(prev)) continue;
+                if (prev.HircType is HircType.Bus or HircType.AuxiliaryBus) continue;
+                if (!bestReach.TryGetValue(prev, out var existing) || IsBetterReach(curReach, existing))
+                {
+                    bestReach[prev] = curReach;
+                    revQueue.Enqueue(prev);
+                }
+            }
+        }
+
+        var triggerFlowNodesByMixer = orderedMixers.ToDictionary(tn => tn, _ => new HashSet<WwiseGraphNode>());
+        foreach (var (node, (mIdx, isChildFlow)) in bestReach)
+        {
+            var owner = orderedMixers[mIdx];
+            claimedPrimary.Add(node);
+            if (isChildFlow)
+                childFlowNodesByMixer[owner].Add(node);
+            else
+                triggerFlowNodesByMixer[owner].Add(node);
+        }
+
+        // If a claimed upstream Event also has a sibling branch to an unparented Sound/Action (not in any mixer),
+        // pull that unclaimed forward branch into the same mixer so the Event doesn't split across components.
+        foreach (var tn in orderedMixers)
+        {
+            PullUnclaimedForwardBranches(childFlowNodesByMixer[tn], flowOut, claimedPrimary);
+            PullUnclaimedForwardBranches(triggerFlowNodesByMixer[tn], flowOut, claimedPrimary);
+        }
+
+        // Partition each mixer's child-flow nodes and trigger-flow nodes into connected Flow Units
+        foreach (var tn in orderedMixers)
+        {
+            var directSet = new HashSet<WwiseGraphNode>(tn.DirectItems);
+            tn.FlowUnits = BuildFlowUnits(childFlowNodesByMixer[tn], directSet, flowOut, flowIn, primaryToLocalVars);
+            var triggerSinks = new HashSet<WwiseGraphNode>(
+                triggerFlowNodesByMixer[tn].Where(n => flowOut[n].Contains(tn.Mixer)));
+            tn.TriggerUnits = BuildFlowUnits(triggerFlowNodesByMixer[tn], triggerSinks, flowOut, flowIn, primaryToLocalVars);
+        }
+
+        return roots;
+    }
+
+    private static bool IsBetterReach((int MixerIdx, bool IsChildFlow) candidate, (int MixerIdx, bool IsChildFlow) existing)
+    {
+        // Prefer child-flow over mixer-trigger; among ties, prefer the earlier mixer in tree order.
+        if (candidate.IsChildFlow != existing.IsChildFlow)
+            return candidate.IsChildFlow;
+        return candidate.MixerIdx < existing.MixerIdx;
+    }
+
+    private static void PullUnclaimedForwardBranches(
+        HashSet<WwiseGraphNode> ownedSet,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        HashSet<WwiseGraphNode> claimedPrimary)
+    {
+        if (ownedSet.Count == 0) return;
+        var q = new Queue<WwiseGraphNode>(ownedSet);
+        while (q.Count > 0)
+        {
+            var cur = q.Dequeue();
+            foreach (var nxt in flowOut[cur])
+            {
+                if (claimedPrimary.Contains(nxt)) continue;
+                if (nxt.HircType is HircType.Bus or HircType.AuxiliaryBus or HircType.ActorMixer) continue;
+                claimedPrimary.Add(nxt);
+                ownedSet.Add(nxt);
+                q.Enqueue(nxt);
+            }
+        }
+    }
+
+    private static List<FlowUnitSpec> BuildFlowUnits(
+        HashSet<WwiseGraphNode> groupNodes,
+        HashSet<WwiseGraphNode> anchorSet,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> primaryToLocalVars)
+    {
+        if (groupNodes.Count == 0) return [];
+
+        var visited = new HashSet<WwiseGraphNode>();
+        var units = new List<FlowUnitSpec>();
+
+        foreach (var seed in groupNodes.OrderBy(n => n.Title, NaturalStringComparer.Instance).ThenBy(n => n.Id))
+        {
+            if (!visited.Add(seed)) continue;
+            var unitNodes = new List<WwiseGraphNode>();
+            var q = new Queue<WwiseGraphNode>();
+            q.Enqueue(seed);
+            while (q.Count > 0)
+            {
+                var cur = q.Dequeue();
+                unitNodes.Add(cur);
+                foreach (var nb in flowOut[cur])
+                {
+                    if (groupNodes.Contains(nb) && visited.Add(nb)) q.Enqueue(nb);
+                }
+                foreach (var nb in flowIn[cur])
+                {
+                    if (groupNodes.Contains(nb) && visited.Add(nb)) q.Enqueue(nb);
+                }
+            }
+
+            var anchors = unitNodes.Where(anchorSet.Contains).OrderBy(n => n.Title, NaturalStringComparer.Instance).ThenBy(n => n.Id).ToList();
+            string headline = PickFlowUnitSortKey(unitNodes, anchors);
+            units.Add(new FlowUnitSpec
+            {
+                Nodes = unitNodes,
+                AnchorNodes = anchors,
+                SortKey = headline,
+                MinId = unitNodes.Min(n => n.Id)
+            });
+        }
+
+        units.Sort((a, b) =>
+        {
+            int cmp = NaturalStringComparer.Instance.Compare(a.SortKey, b.SortKey);
+            if (cmp != 0) return cmp;
+            return a.MinId.CompareTo(b.MinId);
+        });
+
+        // Cluster Flow Units that share a local variable (e.g. NPC male/female lines sharing a WwiseStream)
+        // so the shared variable sits right between its users instead of stretching across unrelated lines.
+        if (units.Count > 2)
+        {
+            var varToUnits = new Dictionary<WwiseGraphNode, List<FlowUnitSpec>>();
+            var unitVars = new Dictionary<FlowUnitSpec, List<WwiseGraphNode>>();
+            foreach (var u in units)
+            {
+                var sharedVars = new HashSet<WwiseGraphNode>();
+                foreach (var n in u.Nodes)
+                {
+                    if (primaryToLocalVars.TryGetValue(n, out var lv))
+                        sharedVars.UnionWith(lv);
+                }
+                if (sharedVars.Count > 0)
+                {
+                    unitVars[u] = [.. sharedVars];
+                    foreach (var v in sharedVars)
+                    {
+                        if (!varToUnits.TryGetValue(v, out var list))
+                            varToUnits[v] = list = [];
+                        list.Add(u);
+                    }
+                }
+            }
+
+            if (varToUnits.Count > 0)
+            {
+                var clustered = new List<FlowUnitSpec>(units.Count);
+                var emitted = new HashSet<FlowUnitSpec>();
+                foreach (var u in units)
+                {
+                    if (!emitted.Add(u)) continue;
+                    clustered.Add(u);
+                    if (unitVars.TryGetValue(u, out var svList))
+                    {
+                        foreach (var v in svList)
+                        {
+                            foreach (var peer in varToUnits[v])
+                            {
+                                if (emitted.Add(peer))
+                                    clustered.Add(peer);
+                            }
+                        }
+                    }
+                }
+                units = clustered;
+            }
+        }
+
+        return units;
+    }
+
+    private static string PickFlowUnitSortKey(List<WwiseGraphNode> unitNodes, List<WwiseGraphNode> anchors)
+    {
+        var ueEvent = unitNodes
+            .Where(n => n.ExportReference?.IsEvent == true)
+            .OrderBy(n => n.Title, NaturalStringComparer.Instance)
+            .FirstOrDefault();
+        if (ueEvent != null) return ueEvent.Title ?? "";
+
+        var hircEvent = unitNodes
+            .Where(n => n.HircType == HircType.Event)
+            .OrderBy(n => n.Title, NaturalStringComparer.Instance)
+            .FirstOrDefault();
+        if (hircEvent != null) return hircEvent.Title ?? "";
+
+        if (anchors.Count > 0) return anchors[0].Title ?? "";
+
+        return unitNodes.OrderBy(n => n.Title, NaturalStringComparer.Instance).First().Title ?? "";
+    }
+
+    private static List<WwiseGraphNode> CollectMixerTreePrimaryNodes(MixerTreeNode root)
+    {
+        var list = new List<WwiseGraphNode>();
+        void Walk(MixerTreeNode tn)
+        {
+            list.Add(tn.Mixer);
+            foreach (var tu in tn.TriggerUnits) list.AddRange(tu.Nodes);
+            foreach (var fu in tn.FlowUnits) list.AddRange(fu.Nodes);
+            foreach (var child in tn.ChildMixers) Walk(child);
+        }
+        Walk(root);
+        return list;
+    }
+
+    #endregion
+
+    #region Phase 3: Visual Visit Order & First-User Variable Docking
+
+    private static void AssignComponentVisitOrder(
+        PlannedComponent comp,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> busChildren,
+        Dictionary<WwiseGraphNode, int> visitOrder,
+        ref int nextVisit)
+    {
+        int next = nextVisit;
+        void VisitNode(WwiseGraphNode n)
+        {
+            if (!visitOrder.ContainsKey(n))
+                visitOrder[n] = next++;
+        }
+
+        void VisitFlowUnit(List<WwiseGraphNode> unitNodes)
+        {
+            var unitSet = new HashSet<WwiseGraphNode>(unitNodes);
+            var localVisited = new HashSet<WwiseGraphNode>();
+
+            // Start from sources (Events / UE Events) in natural order and DFS forward
+            var starts = unitNodes
+                .OrderBy(n => flowIn[n].Any(unitSet.Contains) ? 1 : 0)
+                .ThenBy(GetNodeSemanticPriority)
+                .ThenBy(n => n.Title, NaturalStringComparer.Instance)
+                .ThenBy(n => n.Id)
+                .ToList();
+
+            void Dfs(WwiseGraphNode u)
+            {
+                if (!localVisited.Add(u)) return;
+                VisitNode(u);
+                foreach (var nxt in flowOut[u].Where(unitSet.Contains).OrderBy(n => n.Title, NaturalStringComparer.Instance).ThenBy(n => n.Id))
+                    Dfs(nxt);
+            }
+
+            foreach (var s in starts) Dfs(s);
+        }
+
+        if (comp.Kind == ComponentKind.ActorMixerHierarchy && comp.MixerRoot != null)
+        {
+            void WalkMixer(MixerTreeNode tn)
+            {
+                VisitNode(tn.Mixer);
+                foreach (var tu in tn.TriggerUnits) VisitFlowUnit(tu.Nodes);
+                foreach (var fu in tn.FlowUnits) VisitFlowUnit(fu.Nodes);
+                foreach (var c in tn.ChildMixers) WalkMixer(c);
+            }
+            WalkMixer(comp.MixerRoot);
+        }
+        else if (comp.Kind == ComponentKind.StandaloneFlow)
+        {
+            VisitFlowUnit(comp.Nodes);
+        }
+        else if (comp.Kind == ComponentKind.BusHierarchy)
+        {
+            var compSet = new HashSet<WwiseGraphNode>(comp.Nodes);
+            var seen = new HashSet<WwiseGraphNode>();
+            var roots = comp.Nodes
+                .Where(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus &&
+                            !comp.Nodes.Any(other => busChildren[other].Contains(n)))
+                .OrderBy(n => n.Title, NaturalStringComparer.Instance)
+                .ThenBy(n => n.Id)
+                .ToList();
+
+            void WalkBus(WwiseGraphNode b)
+            {
+                if (!seen.Add(b)) return;
+                foreach (var child in busChildren[b].Where(compSet.Contains).OrderBy(n => n.Title, NaturalStringComparer.Instance).ThenBy(n => n.Id))
+                    WalkBus(child);
+                foreach (var trig in flowIn[b].Where(compSet.Contains).OrderBy(n => n.Title, NaturalStringComparer.Instance).ThenBy(n => n.Id))
+                    WalkBus(trig);
+                VisitNode(b);
+            }
+
+            foreach (var r in roots) WalkBus(r);
+            foreach (var n in comp.Nodes.OrderBy(GetNodeSemanticPriority).ThenBy(n => n.Title, NaturalStringComparer.Instance))
+                VisitNode(n);
+        }
+        else
+        {
+            foreach (var n in comp.Nodes)
+                VisitNode(n);
+        }
+        nextVisit = next;
+    }
+
+    private static HashSet<WwiseGraphNode> AssignVariablesToFirstUser(
+        HashSet<WwiseGraphNode> varNodeSet,
+        Dictionary<WwiseGraphNode, List<WwiseGraphConnection>> varIncoming,
+        Dictionary<WwiseGraphNode, int> visitOrder,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> dockedChildren)
+    {
+        var assignedVars = new HashSet<WwiseGraphNode>();
+        var dockParent = new Dictionary<WwiseGraphNode, WwiseGraphNode>();
+        var dockPinOrder = new Dictionary<WwiseGraphNode, int>();
+        var varOwnerOrder = new Dictionary<WwiseGraphNode, int>();
+        var varDepth = new Dictionary<WwiseGraphNode, int>();
+
+        // 1. Direct primary users: pick the primary user with the smallest visual visitOrder (the FIRST user!)
+        foreach (var v in varNodeSet)
+        {
+            WwiseGraphNode bestOwner = null;
+            int bestOrder = int.MaxValue;
+            int bestPinIdx = int.MaxValue;
+
+            foreach (var c in varIncoming[v])
+            {
+                var u = c.From.Owner;
+                if (varNodeSet.Contains(u)) continue;
+                if (!visitOrder.TryGetValue(u, out int ord)) continue;
+                int pinIdx = u.BottomOutputs.IndexOf(c.From);
+                if (pinIdx < 0) pinIdx = int.MaxValue;
+
+                if (ord < bestOrder || (ord == bestOrder && pinIdx < bestPinIdx))
+                {
+                    bestOwner = u;
+                    bestOrder = ord;
+                    bestPinIdx = pinIdx;
+                }
+            }
+
+            if (bestOwner != null)
+            {
+                dockParent[v] = bestOwner;
+                dockPinOrder[v] = bestPinIdx;
+                varOwnerOrder[v] = bestOrder;
+                varDepth[v] = 1;
+                assignedVars.Add(v);
+            }
+        }
+
+        // 2. Multi-hop variable chains (e.g. Mixer -> SharedFX -> State):
+        //    assign each remaining variable to its earliest already-assigned variable user (cycle-safe BFS waves).
+        bool progress = true;
+        while (progress)
+        {
+            progress = false;
+            var wave = new List<(WwiseGraphNode Var, WwiseGraphNode Owner, int OwnerOrder, int Depth, int PinIdx)>();
+
+            foreach (var v in varNodeSet)
+            {
+                if (assignedVars.Contains(v)) continue;
+                WwiseGraphNode bestOwner = null;
+                int bestOrder = int.MaxValue;
+                int bestDepth = int.MaxValue;
+                int bestPinIdx = int.MaxValue;
+
+                foreach (var c in varIncoming[v])
+                {
+                    var u = c.From.Owner;
+                    if (!assignedVars.Contains(u)) continue;
+                    int ord = varOwnerOrder[u];
+                    int dep = varDepth[u];
+                    int pinIdx = u.BottomOutputs.IndexOf(c.From);
+                    if (pinIdx < 0) pinIdx = int.MaxValue;
+
+                    if (ord < bestOrder
+                        || (ord == bestOrder && dep < bestDepth)
+                        || (ord == bestOrder && dep == bestDepth && pinIdx < bestPinIdx)
+                        || (ord == bestOrder && dep == bestDepth && pinIdx == bestPinIdx &&
+                            bestOwner != null && CompareNodesByTitle(u, bestOwner) < 0))
+                    {
+                        bestOwner = u;
+                        bestOrder = ord;
+                        bestDepth = dep;
+                        bestPinIdx = pinIdx;
+                    }
+                }
+
+                if (bestOwner != null)
+                    wave.Add((v, bestOwner, bestOrder, bestDepth + 1, bestPinIdx));
+            }
+
+            foreach (var item in wave)
+            {
+                dockParent[item.Var] = item.Owner;
+                dockPinOrder[item.Var] = item.PinIdx;
+                varOwnerOrder[item.Var] = item.OwnerOrder;
+                varDepth[item.Var] = item.Depth;
+                assignedVars.Add(item.Var);
+                progress = true;
+            }
+        }
+
+        // Populate dockedChildren lists sorted by parent's left-to-right bottom pin order
+        foreach (var (v, owner) in dockParent)
+        {
+            if (!dockedChildren.TryGetValue(owner, out var list))
+                dockedChildren[owner] = list = [];
+            list.Add(v);
+        }
+
         foreach (var list in dockedChildren.Values)
         {
             list.Sort((a, b) =>
             {
-                int cmp = dockedPinOrder.GetValueOrDefault(a).CompareTo(dockedPinOrder.GetValueOrDefault(b));
+                int cmp = dockPinOrder.GetValueOrDefault(a, int.MaxValue).CompareTo(dockPinOrder.GetValueOrDefault(b, int.MaxValue));
                 if (cmp != 0) return cmp;
-                return StringComparer.OrdinalIgnoreCase.Compare(a.Title, b.Title);
+                return CompareNodesByTitle(a, b);
             });
         }
 
-        // Recursively compute satellite shelf dimensions for every node that has docked Variable children
-        var satBounds = new Dictionary<WwiseGraphNode, Size>();
-        Size GetSatelliteBounds(WwiseGraphNode parent)
-        {
-            if (satBounds.TryGetValue(parent, out var cached)) return cached;
-            if (!dockedChildren.TryGetValue(parent, out var kids) || kids.Count == 0)
-                return satBounds[parent] = new Size(0, 0);
+        return assignedVars;
+    }
 
-            double maxRowW = 0;
-            double totalH = 0;
+    #endregion
+
+    #region Phase 4A: Actor-Mixer Hierarchy Layout
+
+    private static ComponentLayout LayoutActorMixerHierarchy(
+        PlannedComponent comp,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        ILookup<WwiseGraphNode, WwiseGraphConnection> connByFrom,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> dockedChildren)
+    {
+        var root = comp.MixerRoot;
+
+        // 1. Compute max mixer depth across the hierarchy
+        int maxMixerDepth = 0;
+        void MeasureDepth(MixerTreeNode tn)
+        {
+            if (tn.Depth > maxMixerDepth) maxMixerDepth = tn.Depth;
+            foreach (var c in tn.ChildMixers) MeasureDepth(c);
+        }
+        MeasureDepth(root);
+
+        // 2. Assign relative columns to Actor-Mixers.
+        //    Tighten leaf Actor-Mixers that have direct children to maxMixerDepth so every speaker's
+        //    children and Event->Action->Sound chains align in the exact same columns.
+        void AssignMixerCols(MixerTreeNode tn)
+        {
+            bool isPopulatedLeaf = tn.ChildMixers.Count == 0 && tn.DirectItems.Count > 0;
+            tn.Column = isPopulatedLeaf ? maxMixerDepth : tn.Depth;
+            foreach (var c in tn.ChildMixers) AssignMixerCols(c);
+        }
+        AssignMixerCols(root);
+
+        var colMap = new Dictionary<WwiseGraphNode, int>();
+        var yMap = new Dictionary<WwiseGraphNode, double>();
+
+        // 3. Recursively lay out each Actor-Mixer subtree top-to-bottom.
+        //    Branch mixers sit on the same header row as their first child mixer
+        //    (e.g. [Root] -> [Speaker A] -> [Leaf A]) so the hierarchy header forms a crisp
+        //    horizontal band right above Speaker A's horizontal Event -> Action -> Sound rows.
+        double PlaceMixerSubtree(MixerTreeNode tn, double startY, double inheritedHeaderBottom, bool isRootHeader)
+        {
+            colMap[tn.Mixer] = tn.Column;
+            yMap[tn.Mixer] = startY;
+
+            double mixerEffBottom = startY + EffectiveHeight(tn.Mixer, nodeSizes, satBounds);
+            double headerBottom = Math.Max(inheritedHeaderBottom, mixerEffBottom);
+
+            // Place any Flow triggers targeting this Actor-Mixer directly (e.g. Stop_Event -> Stop_Action -> Mixer)
+            bool hasStackedTriggers = false;
+            if (tn.TriggerUnits.Count > 0)
+            {
+                int firstUnplacedIdx = 0;
+                // If this is the root mixer and its single trigger is a pure linear chain,
+                // align it directly to the left of the root mixer on the same horizontal row!
+                if (isRootHeader && tn.TriggerUnits.Count == 1 && IsLinearFlowChain(tn.TriggerUnits[0].Nodes, flowOut, flowIn))
+                {
+                    var tu = tn.TriggerUnits[0];
+                    var layout = ComputeFlowUnitLayout(tu.Nodes, tu.AnchorNodes, tn.Column - 1, flowOut, flowIn, connByFrom, nodeSizes, satBounds);
+                    double mixerPinY = startY + EstimateFlowPinOffsetY(tn.Mixer, nodeSizes[tn.Mixer].Height);
+                    var sink = tu.AnchorNodes.FirstOrDefault() ?? tu.Nodes[^1];
+                    double sinkPinY = layout.Y[sink] + EstimateFlowPinOffsetY(sink, nodeSizes[sink].Height);
+                    double shiftY = mixerPinY - sinkPinY;
+                    double minTop = layout.Y.Values.Min() + shiftY;
+                    if (minTop >= startY - 0.5)
+                    {
+                        foreach (var n in tu.Nodes)
+                        {
+                            colMap[n] = layout.Cols[n];
+                            yMap[n] = layout.Y[n] + shiftY;
+                            headerBottom = Math.Max(headerBottom, yMap[n] + EffectiveHeight(n, nodeSizes, satBounds));
+                        }
+                        firstUnplacedIdx = 1;
+                    }
+                }
+
+                for (int i = firstUnplacedIdx; i < tn.TriggerUnits.Count; i++)
+                {
+                    hasStackedTriggers = true;
+                    var tu = tn.TriggerUnits[i];
+                    var layout = ComputeFlowUnitLayout(tu.Nodes, tu.AnchorNodes, tn.Column - 1, flowOut, flowIn, connByFrom, nodeSizes, satBounds);
+                    double unitTop = headerBottom + RowGap;
+                    foreach (var n in tu.Nodes)
+                    {
+                        colMap[n] = layout.Cols[n];
+                        yMap[n] = unitTop + layout.Y[n];
+                    }
+                    headerBottom = Math.Max(headerBottom, unitTop + layout.Height);
+                }
+            }
+
+            // Place direct Flow Units of this Actor-Mixer (e.g. all dialogue lines for this speaker!)
+            double curY = headerBottom;
+            if (tn.FlowUnits.Count > 0)
+            {
+                int childAnchorCol = tn.Column + 1;
+                foreach (var fu in tn.FlowUnits)
+                {
+                    var layout = ComputeFlowUnitLayout(fu.Nodes, fu.AnchorNodes, childAnchorCol, flowOut, flowIn, connByFrom, nodeSizes, satBounds);
+                    double unitTop = curY + RowGap;
+                    foreach (var n in fu.Nodes)
+                    {
+                        colMap[n] = layout.Cols[n];
+                        yMap[n] = unitTop + layout.Y[n];
+                    }
+                    curY = unitTop + layout.Height;
+                }
+            }
+
+            // Place child Actor-Mixers
+            if (tn.ChildMixers.Count > 0)
+            {
+                bool firstSharesHeaderRow = tn.FlowUnits.Count == 0 && !hasStackedTriggers;
+                for (int i = 0; i < tn.ChildMixers.Count; i++)
+                {
+                    var child = tn.ChildMixers[i];
+                    if (i == 0 && firstSharesHeaderRow)
+                    {
+                        double childBottom = PlaceMixerSubtree(child, startY, headerBottom, isRootHeader: false);
+                        curY = Math.Max(curY, childBottom);
+                    }
+                    else
+                    {
+                        double nextStartY = curY + MixerGroupGap;
+                        double childBottom = PlaceMixerSubtree(child, nextStartY, nextStartY, isRootHeader: false);
+                        curY = Math.Max(curY, childBottom);
+                    }
+                }
+            }
+
+            return curY;
+        }
+
+        PlaceMixerSubtree(root, startY: 0, inheritedHeaderBottom: 0, isRootHeader: true);
+
+        return FinalizeColumnarComponent(
+            comp.Nodes, colMap, yMap, nodeSizes, satBounds, dockedChildren,
+            comp.CategoryPriority, comp.SortKey);
+    }
+
+    #endregion
+
+    #region Phase 4B: Flow Unit Layout (Chains, Trees, Hourglasses, DAG Fallback)
+
+    private sealed class FlowUnitLayoutResult
+    {
+        public Dictionary<WwiseGraphNode, int> Cols;
+        public Dictionary<WwiseGraphNode, double> Y;
+        public double Height;
+    }
+
+    private static bool IsLinearFlowChain(
+        List<WwiseGraphNode> unitNodes,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn)
+    {
+        if (unitNodes.Count == 0) return true;
+        var set = new HashSet<WwiseGraphNode>(unitNodes);
+        int roots = 0;
+        foreach (var n in unitNodes)
+        {
+            int inCnt = flowIn[n].Count(set.Contains);
+            int outCnt = flowOut[n].Count(set.Contains);
+            if (inCnt > 1 || outCnt > 1) return false;
+            if (inCnt == 0) roots++;
+        }
+        return roots == 1;
+    }
+
+    private static FlowUnitLayoutResult ComputeFlowUnitLayout(
+        List<WwiseGraphNode> unitNodes,
+        List<WwiseGraphNode> anchorNodes,
+        int? anchorCol,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        ILookup<WwiseGraphNode, WwiseGraphConnection> connByFrom,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds)
+    {
+        var unitSet = new HashSet<WwiseGraphNode>(unitNodes);
+        var localOut = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>(unitNodes.Count);
+        var localIn = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>(unitNodes.Count);
+        foreach (var n in unitNodes)
+        {
+            localOut[n] = flowOut[n].Where(unitSet.Contains).OrderBy(x => x.Title, NaturalStringComparer.Instance).ThenBy(x => x.Id).ToList();
+            localIn[n] = flowIn[n].Where(unitSet.Contains).OrderBy(x => x.Title, NaturalStringComparer.Instance).ThenBy(x => x.Id).ToList();
+        }
+
+        // Single-node unit
+        if (unitNodes.Count == 1)
+        {
+            var only = unitNodes[0];
+            return new FlowUnitLayoutResult
+            {
+                Cols = new Dictionary<WwiseGraphNode, int> { [only] = anchorCol ?? 0 },
+                Y = new Dictionary<WwiseGraphNode, double> { [only] = 0 },
+                Height = EffectiveHeight(only, nodeSizes, satBounds)
+            };
+        }
+
+        // Check topological acyclicity
+        bool isAcyclic = TryTopologicalSort(unitNodes, localOut, localIn, out var topo);
+        if (!isAcyclic)
+            return ComputeSugiyamaFlowUnitLayout(unitNodes, anchorNodes, anchorCol, connByFrom, nodeSizes, satBounds);
+
+        // Assign columns
+        var cols = AssignFlowUnitColumns(unitNodes, topo, localOut, localIn, anchorNodes, anchorCol);
+
+        // Case F1: Pure linear chain -> guaranteed single horizontal pin-aligned line!
+        if (unitNodes.All(n => localIn[n].Count <= 1 && localOut[n].Count <= 1))
+        {
+            var y = new Dictionary<WwiseGraphNode, double>(unitNodes.Count);
+            double minTop = double.PositiveInfinity;
+            foreach (var n in unitNodes)
+            {
+                double ny = -EstimateFlowPinOffsetY(n, nodeSizes[n].Height);
+                y[n] = ny;
+                if (ny < minTop) minTop = ny;
+            }
+            double maxBottom = 0;
+            foreach (var n in unitNodes)
+            {
+                y[n] -= minTop;
+                maxBottom = Math.Max(maxBottom, y[n] + EffectiveHeight(n, nodeSizes, satBounds));
+            }
+            return new FlowUnitLayoutResult { Cols = cols, Y = y, Height = maxBottom };
+        }
+
+        // Case F2: Forward tree (each node has at most 1 incoming flow edge, single root)
+        // Handles Event -> Action -> RandSeq -> { S1..Sn }, Event -> { Act1 -> S1, Act2 -> S2 }, MusicSwitch trees, etc.
+        var roots = unitNodes.Where(n => localIn[n].Count == 0).ToList();
+        if (roots.Count == 1 && unitNodes.All(n => localIn[n].Count <= 1))
+        {
+            var y = new Dictionary<WwiseGraphNode, double>(unitNodes.Count);
+            var (_, bottom) = PlaceTreeSubtree(roots[0], startY: 0, localOut, y, nodeSizes, satBounds);
+            return new FlowUnitLayoutResult { Cols = cols, Y = y, Height = bottom };
+        }
+
+        // Case F3: Backward tree (each node has at most 1 outgoing flow edge, single sink)
+        // Handles { PlayEvent -> PlayAction, StopEvent -> StopAction } -> Sound
+        var sinks = unitNodes.Where(n => localOut[n].Count == 0).ToList();
+        if (sinks.Count == 1 && unitNodes.All(n => localOut[n].Count <= 1))
+        {
+            var y = new Dictionary<WwiseGraphNode, double>(unitNodes.Count);
+            var (_, bottom) = PlaceTreeSubtree(sinks[0], startY: 0, localIn, y, nodeSizes, satBounds);
+            return new FlowUnitLayoutResult { Cols = cols, Y = y, Height = bottom };
+        }
+
+        // Case F3b: Hourglass (single hub H with a backward tree upstream AND a forward tree downstream!)
+        // Handles { PlayEvent -> PlayAction, StopEvent -> StopAction } -> RandSeq -> { S1..Sn }
+        if (TryFindHourglassHub(unitNodes, localOut, localIn, anchorNodes, out var hub, out var upNodes, out var downNodes))
+        {
+            var upSet = new HashSet<WwiseGraphNode>(upNodes) { hub };
+            var downSet = new HashSet<WwiseGraphNode>(downNodes) { hub };
+            var upAdj = upSet.ToDictionary(n => n, n => localIn[n].Where(upSet.Contains).ToList());
+            var downAdj = downSet.ToDictionary(n => n, n => localOut[n].Where(downSet.Contains).ToList());
+
+            var yUp = new Dictionary<WwiseGraphNode, double>(upSet.Count);
+            var (upPinY, _) = PlaceTreeSubtree(hub, startY: 0, upAdj, yUp, nodeSizes, satBounds);
+
+            var yDown = new Dictionary<WwiseGraphNode, double>(downSet.Count);
+            var (downPinY, _) = PlaceTreeSubtree(hub, startY: 0, downAdj, yDown, nodeSizes, satBounds);
+
+            double targetPinY = Math.Max(upPinY, downPinY);
+            double upShift = targetPinY - upPinY;
+            double downShift = targetPinY - downPinY;
+
+            var y = new Dictionary<WwiseGraphNode, double>(unitNodes.Count);
+            foreach (var n in upNodes) y[n] = yUp[n] + upShift;
+            foreach (var n in downNodes) y[n] = yDown[n] + downShift;
+            y[hub] = targetPinY - EstimateFlowPinOffsetY(hub, nodeSizes[hub].Height);
+
+            double minTop = y.Values.Min();
+            double maxBottom = 0;
+            foreach (var n in unitNodes)
+            {
+                y[n] -= minTop;
+                maxBottom = Math.Max(maxBottom, y[n] + EffectiveHeight(n, nodeSizes, satBounds));
+            }
+            return new FlowUnitLayoutResult { Cols = cols, Y = y, Height = maxBottom };
+        }
+
+        // Case F4: General DAG (diamonds, multi-event shared targets) -> Sugiyama + PAV on this flow unit
+        return ComputeSugiyamaFlowUnitLayout(unitNodes, anchorNodes, anchorCol, connByFrom, nodeSizes, satBounds);
+    }
+
+    private static bool TryFindHourglassHub(
+        List<WwiseGraphNode> unitNodes,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> localOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> localIn,
+        List<WwiseGraphNode> anchorNodes,
+        out WwiseGraphNode hub,
+        out List<WwiseGraphNode> upNodes,
+        out List<WwiseGraphNode> downNodes)
+    {
+        hub = null;
+        upNodes = null;
+        downNodes = null;
+
+        // Candidate hub: a single anchor node, or a node with inDeg > 1 && outDeg > 0
+        var candidates = anchorNodes != null && anchorNodes.Count == 1
+            ? anchorNodes
+            : unitNodes.Where(n => localIn[n].Count > 1 && localOut[n].Count >= 1).ToList();
+
+        foreach (var cand in candidates)
+        {
+            var up = new HashSet<WwiseGraphNode>();
+            var qUp = new Queue<WwiseGraphNode>(localIn[cand]);
+            bool valid = true;
+            while (qUp.Count > 0 && valid)
+            {
+                var cur = qUp.Dequeue();
+                if (!up.Add(cur)) { valid = false; break; }
+                if (localOut[cur].Count != 1) { valid = false; break; }
+                foreach (var p in localIn[cur]) qUp.Enqueue(p);
+            }
+            if (!valid) continue;
+
+            var down = new HashSet<WwiseGraphNode>();
+            var qDown = new Queue<WwiseGraphNode>(localOut[cand]);
+            while (qDown.Count > 0 && valid)
+            {
+                var cur = qDown.Dequeue();
+                if (up.Contains(cur) || !down.Add(cur)) { valid = false; break; }
+                if (localIn[cur].Count != 1) { valid = false; break; }
+                foreach (var c in localOut[cur]) qDown.Enqueue(c);
+            }
+            if (!valid) continue;
+
+            if (up.Count + down.Count + 1 == unitNodes.Count)
+            {
+                hub = cand;
+                upNodes = [.. up];
+                downNodes = [.. down];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static (double PinY, double BottomY) PlaceTreeSubtree(
+        WwiseGraphNode node,
+        double startY,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> childrenMap,
+        Dictionary<WwiseGraphNode, double> yMap,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds)
+    {
+        double myPinOff = EstimateFlowPinOffsetY(node, nodeSizes[node].Height);
+        double myEffH = EffectiveHeight(node, nodeSizes, satBounds);
+        var kids = childrenMap[node];
+
+        if (kids.Count == 0)
+        {
+            yMap[node] = startY;
+            return (startY + myPinOff, startY + myEffH);
+        }
+
+        var placedDescendants = new List<WwiseGraphNode>();
+        void CollectPlaced(WwiseGraphNode u)
+        {
+            placedDescendants.Add(u);
+            foreach (var k in childrenMap[u]) CollectPlaced(k);
+        }
+
+        double curY = startY;
+        double firstPinY = 0;
+        double lastPinY = 0;
+        double maxChildBottom = startY;
+
+        for (int i = 0; i < kids.Count; i++)
+        {
+            if (i > 0) curY += RowGap;
+            var (cPinY, cBottom) = PlaceTreeSubtree(kids[i], curY, childrenMap, yMap, nodeSizes, satBounds);
+            CollectPlaced(kids[i]);
+            if (i == 0) firstPinY = cPinY;
+            lastPinY = cPinY;
+            if (cBottom > maxChildBottom) maxChildBottom = cBottom;
+            curY = cBottom;
+        }
+
+        double targetPinY = (firstPinY + lastPinY) * 0.5;
+        double desiredY = targetPinY - myPinOff;
+
+        if (desiredY < startY)
+        {
+            double delta = startY - desiredY;
+            foreach (var d in placedDescendants)
+                yMap[d] += delta;
+            targetPinY += delta;
+            maxChildBottom += delta;
+            desiredY = startY;
+        }
+
+        yMap[node] = desiredY;
+        double totalBottom = Math.Max(maxChildBottom, desiredY + myEffH);
+        return (targetPinY, totalBottom);
+    }
+
+    private static Dictionary<WwiseGraphNode, int> AssignFlowUnitColumns(
+        List<WwiseGraphNode> unitNodes,
+        List<WwiseGraphNode> topo,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> localOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> localIn,
+        List<WwiseGraphNode> anchorNodes,
+        int? anchorCol)
+    {
+        var col = new Dictionary<WwiseGraphNode, int>(unitNodes.Count);
+
+        if (anchorCol.HasValue && anchorNodes != null && anchorNodes.Count > 0)
+        {
+            var anchorSet = new HashSet<WwiseGraphNode>(anchorNodes);
+            // 1. Seed anchors and propagate forward downstream
+            foreach (var a in anchorNodes) col[a] = anchorCol.Value;
+
+            foreach (var u in topo)
+            {
+                if (!col.TryGetValue(u, out int uc)) continue;
+                foreach (var v in localOut[u])
+                {
+                    int nextC = uc + 1;
+                    if (!col.TryGetValue(v, out int existing) || nextC > existing)
+                        col[v] = nextC;
+                }
+            }
+
+            // 2. Propagate backward upstream from anchors (e.g. Action = anchor-1, Event = anchor-2, UE Event = anchor-3)
+            for (int i = topo.Count - 1; i >= 0; i--)
+            {
+                var u = topo[i];
+                if (col.ContainsKey(u)) continue;
+                int minTarget = int.MaxValue;
+                foreach (var v in localOut[u])
+                {
+                    if (col.TryGetValue(v, out int vc) && vc - 1 < minTarget)
+                        minTarget = vc - 1;
+                }
+                if (minTarget < int.MaxValue)
+                    col[u] = minTarget;
+            }
+
+            // 3. Propagate forward again for any unparented sibling branches off a shared upstream Event
+            foreach (var u in topo)
+            {
+                if (!col.TryGetValue(u, out int uc)) continue;
+                foreach (var v in localOut[u])
+                {
+                    if (!col.TryGetValue(v, out int existing) || uc + 1 > existing)
+                        col[v] = uc + 1;
+                }
+            }
+
+            // Fallback for any disconnected node (shouldn't happen)
+            foreach (var n in unitNodes)
+                col.TryAdd(n, anchorCol.Value);
+
+            return col;
+        }
+
+        // Unanchored standalone flow unit: longest-path + rightward source tightening
+        foreach (var n in unitNodes) col[n] = 0;
+        foreach (var u in topo)
+        {
+            int uc = col[u];
+            foreach (var v in localOut[u])
+            {
+                if (col[v] < uc + 1)
+                    col[v] = uc + 1;
+            }
+        }
+        // Pull sources rightward next to their targets so short branches align tightly
+        for (int i = topo.Count - 1; i >= 0; i--)
+        {
+            var u = topo[i];
+            if (localOut[u].Count == 0 || localIn[u].Count > 0) continue;
+            int maxC = localOut[u].Min(v => col[v] - 1);
+            if (maxC > col[u]) col[u] = maxC;
+        }
+        return col;
+    }
+
+    private static bool TryTopologicalSort(
+        List<WwiseGraphNode> unitNodes,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> localOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> localIn,
+        out List<WwiseGraphNode> topo)
+    {
+        var inDeg = unitNodes.ToDictionary(n => n, n => localIn[n].Count);
+        var ready = new Queue<WwiseGraphNode>(unitNodes.Where(n => inDeg[n] == 0));
+        topo = new List<WwiseGraphNode>(unitNodes.Count);
+        while (ready.Count > 0)
+        {
+            var u = ready.Dequeue();
+            topo.Add(u);
+            foreach (var v in localOut[u])
+            {
+                if (--inDeg[v] == 0)
+                    ready.Enqueue(v);
+            }
+        }
+        return topo.Count == unitNodes.Count;
+    }
+
+    private static FlowUnitLayoutResult ComputeSugiyamaFlowUnitLayout(
+        List<WwiseGraphNode> unitNodes,
+        List<WwiseGraphNode> anchorNodes,
+        int? anchorCol,
+        ILookup<WwiseGraphNode, WwiseGraphConnection> connByFrom,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds)
+    {
+        var unitSet = new HashSet<WwiseGraphNode>(unitNodes);
+        var subConns = unitNodes
+            .SelectMany(n => connByFrom[n])
+            .Where(c => unitSet.Contains(c.To.Owner) && c.Category == WwiseLinkCategory.Flow)
+            .ToList();
+
+        var (cols, yMap, height) = RunSugiyamaCore(unitNodes, subConns, nodeSizes, satBounds);
+
+        if (anchorCol.HasValue && anchorNodes != null && anchorNodes.Count > 0)
+        {
+            int minAnchorRank = anchorNodes.Min(a => cols[a]);
+            int shift = anchorCol.Value - minAnchorRank;
+            foreach (var n in unitNodes)
+                cols[n] += shift;
+        }
+
+        return new FlowUnitLayoutResult { Cols = cols, Y = yMap, Height = height };
+    }
+
+    #endregion
+
+    #region Phase 4C: Standalone Flow, Bus Hierarchy, Variable-Linked Row & Variable-Only Components
+
+    private static ComponentLayout LayoutStandaloneFlowComponent(
+        PlannedComponent comp,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        ILookup<WwiseGraphNode, WwiseGraphConnection> connByFrom,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> dockedChildren)
+    {
+        var result = ComputeFlowUnitLayout(
+            comp.Nodes, anchorNodes: null, anchorCol: null,
+            flowOut, flowIn, connByFrom, nodeSizes, satBounds);
+
+        return FinalizeColumnarComponent(
+            comp.Nodes, result.Cols, result.Y, nodeSizes, satBounds, dockedChildren,
+            comp.CategoryPriority, comp.SortKey);
+    }
+
+    private static ComponentLayout LayoutBusHierarchyComponent(
+        PlannedComponent comp,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowOut,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> flowIn,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> busParent,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> busChildren,
+        List<WwiseGraphConnection> busVarEdges,
+        ILookup<WwiseGraphNode, WwiseGraphConnection> connByFrom,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> dockedChildren)
+    {
+        var compSet = new HashSet<WwiseGraphNode>(comp.Nodes);
+
+        // Build incoming tree edges: BusHierarchy (child -> parent) + Flow (Action -> Bus, Event -> Action)
+        var inTree = new Dictionary<WwiseGraphNode, List<WwiseGraphNode>>(comp.Nodes.Count);
+        var outCount = new Dictionary<WwiseGraphNode, int>(comp.Nodes.Count);
+        foreach (var n in comp.Nodes)
+        {
+            inTree[n] = [];
+            outCount[n] = 0;
+        }
+
+        foreach (var n in comp.Nodes)
+        {
+            foreach (var p in busParent[n])
+            {
+                if (!compSet.Contains(p)) continue;
+                inTree[p].Add(n);
+                outCount[n]++;
+            }
+            foreach (var nxt in flowOut[n])
+            {
+                if (!compSet.Contains(nxt)) continue;
+                inTree[nxt].Add(n);
+                outCount[n]++;
+            }
+        }
+
+        foreach (var list in inTree.Values)
+            list.Sort(CompareNodesByTitle);
+
+        // Check if this is a clean forest of inverted trees (e.g. ChildBus -> ParentBus -> MasterBus,
+        // optionally with AuxBus/DuckTarget links to separate Bus trees stacked cleanly below!)
+        var roots = comp.Nodes
+            .Where(n => outCount[n] == 0)
+            .OrderByDescending(n => CountIncomingReachable(n, inTree))
+            .ThenBy(n => n.Title, NaturalStringComparer.Instance)
+            .ThenBy(n => n.Id)
+            .ToList();
+
+        // Order AuxBus/Duck targets AFTER their sender roots so vertical Variable wires drop downward
+        if (roots.Count > 1)
+        {
+            var rootOf = new Dictionary<WwiseGraphNode, WwiseGraphNode>();
+            foreach (var r in roots)
+            {
+                var q = new Queue<WwiseGraphNode>();
+                q.Enqueue(r);
+                while (q.Count > 0)
+                {
+                    var cur = q.Dequeue();
+                    if (!rootOf.TryAdd(cur, r)) continue;
+                    foreach (var c in inTree[cur]) q.Enqueue(c);
+                }
+            }
+
+            var rootOutAux = roots.ToDictionary(r => r, _ => new HashSet<WwiseGraphNode>());
+            var rootInAux = roots.ToDictionary(r => r, _ => 0);
+            foreach (var e in busVarEdges)
+            {
+                if (rootOf.TryGetValue(e.From.Owner, out var rf) &&
+                    rootOf.TryGetValue(e.To.Owner, out var rt) &&
+                    !ReferenceEquals(rf, rt) &&
+                    rootOutAux[rf].Add(rt))
+                {
+                    rootInAux[rt]++;
+                }
+            }
+
+            // Stable topological order of roots (senders before Aux/Duck targets)
+            var orderedRoots = new List<WwiseGraphNode>(roots.Count);
+            var added = new HashSet<WwiseGraphNode>();
+            while (orderedRoots.Count < roots.Count)
+            {
+                var next = roots.FirstOrDefault(r => !added.Contains(r) && rootInAux[r] == 0)
+                    ?? roots.First(r => !added.Contains(r));
+                added.Add(next);
+                orderedRoots.Add(next);
+                foreach (var dst in rootOutAux[next])
+                    rootInAux[dst]--;
+            }
+            roots = orderedRoots;
+        }
+
+        bool isCleanForest = outCount.Values.All(c => c <= 1) && roots.Count > 0;
+        if (isCleanForest)
+        {
+            var visited = new HashSet<WwiseGraphNode>();
+            foreach (var r in roots)
+            {
+                var q = new Queue<WwiseGraphNode>();
+                q.Enqueue(r);
+                while (q.Count > 0)
+                {
+                    var cur = q.Dequeue();
+                    if (!visited.Add(cur)) { isCleanForest = false; break; }
+                    foreach (var c in inTree[cur]) q.Enqueue(c);
+                }
+                if (!isCleanForest) break;
+            }
+            if (visited.Count != comp.Nodes.Count)
+                isCleanForest = false;
+        }
+
+        if (isCleanForest)
+        {
+            var colMap = new Dictionary<WwiseGraphNode, int>(comp.Nodes.Count);
+            var yMap = new Dictionary<WwiseGraphNode, double>(comp.Nodes.Count);
+
+            // Right-align every Bus root at col = 0, children at col - 1, grandchildren at col - 2, etc.
+            // (Normalization shifts minCol to 0, so shallow children like uiDirect tighten right next to MasterBus!)
+            void AssignCols(WwiseGraphNode u, int c)
+            {
+                colMap[u] = c;
+                foreach (var child in inTree[u])
+                    AssignCols(child, c - 1);
+            }
+
+            double curY = 0;
+            for (int i = 0; i < roots.Count; i++)
+            {
+                var r = roots[i];
+                AssignCols(r, 0);
+                if (i > 0) curY += MixerGroupGap;
+                var (_, bottom) = PlaceTreeSubtree(r, curY, inTree, yMap, nodeSizes, satBounds);
+                curY = bottom;
+            }
+
+            return FinalizeColumnarComponent(
+                comp.Nodes, colMap, yMap, nodeSizes, satBounds, dockedChildren,
+                comp.CategoryPriority, comp.SortKey);
+        }
+
+        // Cyclic or multi-parent Bus component fallback
+        var subConns = comp.Nodes
+            .SelectMany(n => connByFrom[n])
+            .Where(c => compSet.Contains(c.To.Owner))
+            .ToList();
+        var (sCols, sY, _) = RunSugiyamaCore(comp.Nodes, subConns, nodeSizes, satBounds);
+        return FinalizeColumnarComponent(
+            comp.Nodes, sCols, sY, nodeSizes, satBounds, dockedChildren,
+            comp.CategoryPriority, comp.SortKey);
+    }
+
+    private static int CountIncomingReachable(WwiseGraphNode root, Dictionary<WwiseGraphNode, List<WwiseGraphNode>> inTree)
+    {
+        var seen = new HashSet<WwiseGraphNode>();
+        var q = new Queue<WwiseGraphNode>();
+        q.Enqueue(root);
+        while (q.Count > 0)
+        {
+            var cur = q.Dequeue();
+            if (!seen.Add(cur)) continue;
+            foreach (var c in inTree[cur]) q.Enqueue(c);
+        }
+        return seen.Count;
+    }
+
+    private static ComponentLayout LayoutVariableLinkedRowComponent(
+        PlannedComponent comp,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> dockedChildren)
+    {
+        var colMap = new Dictionary<WwiseGraphNode, int>(comp.Nodes.Count);
+        var yMap = new Dictionary<WwiseGraphNode, double>(comp.Nodes.Count);
+        for (int i = 0; i < comp.Nodes.Count; i++)
+        {
+            colMap[comp.Nodes[i]] = i;
+            yMap[comp.Nodes[i]] = 0;
+        }
+        return FinalizeColumnarComponent(
+            comp.Nodes, colMap, yMap, nodeSizes, satBounds, dockedChildren,
+            comp.CategoryPriority, comp.SortKey);
+    }
+
+    private static ComponentLayout LayoutVerticalVariableOnlyComponent(
+        List<WwiseGraphNode> compNodes,
+        List<WwiseGraphConnection> compConns,
+        Dictionary<WwiseGraphNode, Size> nodeSizes)
+    {
+        var inDeg = compNodes.ToDictionary(n => n, _ => 0);
+        var outMap = compNodes.ToDictionary(n => n, _ => new List<WwiseGraphNode>());
+        foreach (var c in compConns)
+        {
+            if (outMap.ContainsKey(c.From.Owner) && inDeg.ContainsKey(c.To.Owner))
+            {
+                outMap[c.From.Owner].Add(c.To.Owner);
+                inDeg[c.To.Owner]++;
+            }
+        }
+
+        var depth = compNodes.ToDictionary(n => n, _ => 0);
+        var remInDeg = new Dictionary<WwiseGraphNode, int>(inDeg);
+        var ready = new Queue<WwiseGraphNode>(compNodes.Where(n => remInDeg[n] == 0));
+        var processed = new HashSet<WwiseGraphNode>();
+
+        while (processed.Count < compNodes.Count)
+        {
+            if (ready.Count == 0)
+            {
+                var nextRoot = compNodes.Where(n => !processed.Contains(n)).OrderBy(n => remInDeg[n]).First();
+                ready.Enqueue(nextRoot);
+            }
+            while (ready.Count > 0)
+            {
+                var cur = ready.Dequeue();
+                if (!processed.Add(cur)) continue;
+                foreach (var nxt in outMap[cur])
+                {
+                    if (processed.Contains(nxt)) continue;
+                    if (depth[nxt] < depth[cur] + 1) depth[nxt] = depth[cur] + 1;
+                    if (--remInDeg[nxt] <= 0) ready.Enqueue(nxt);
+                }
+            }
+        }
+
+        var rows = compNodes.GroupBy(n => depth[n]).OrderBy(g => g.Key).ToList();
+        var relPos = new Dictionary<WwiseGraphNode, Point>(compNodes.Count);
+        double curY = 0;
+        double maxW = 0;
+        foreach (var row in rows)
+        {
+            double curX = 0;
+            double rowH = 0;
+            foreach (var n in row.OrderBy(x => x.Title, NaturalStringComparer.Instance).ThenBy(x => x.Id))
+            {
+                var sz = nodeSizes[n];
+                relPos[n] = new Point(Math.Round(curX), Math.Round(curY));
+                curX += sz.Width + VariableHorizontalGap;
+                if (sz.Height > rowH) rowH = sz.Height;
+            }
+            maxW = Math.Max(maxW, curX - VariableHorizontalGap);
+            curY += rowH + VariableVerticalGap;
+        }
+
+        return new ComponentLayout
+        {
+            Nodes = compNodes,
+            RelativePositions = relPos,
+            Width = Math.Max(MinVarNodeWidth, Math.Round(maxW)),
+            Height = Math.Max(80, Math.Round(curY - VariableVerticalGap)),
+            CategoryPriority = 2,
+            SortKey = compNodes.OrderBy(n => n.Title, NaturalStringComparer.Instance).First().Title ?? ""
+        };
+    }
+
+    #endregion
+
+    #region Phase 4D: Column Width Calculation, Variable Docking & Bounding Normalization
+
+    private static ComponentLayout FinalizeColumnarComponent(
+        List<WwiseGraphNode> primaryNodes,
+        Dictionary<WwiseGraphNode, int> colMap,
+        Dictionary<WwiseGraphNode, double> yMap,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds,
+        Dictionary<WwiseGraphNode, List<WwiseGraphNode>> dockedChildren,
+        int categoryPriority,
+        string sortKey)
+    {
+        // Normalize integer columns so minimum column is 0
+        int minCol = primaryNodes.Min(n => colMap[n]);
+        int maxCol = 0;
+        foreach (var n in primaryNodes)
+        {
+            int c = colMap[n] - minCol;
+            colMap[n] = c;
+            if (c > maxCol) maxCol = c;
+        }
+
+        // Compute per-column widths.
+        // Only widen column c for a wide docked variable shelf when another primary node
+        // (or its own variable shelf) actually occupies a column > c in the same vertical band.
+        // That keeps leaf Actor-Mixer multi-variable shelves and Sound media streams compact
+        // without bloating Action -> Sound gaps!
+        var colWidths = new double[maxCol + 1];
+        foreach (var n in primaryNodes)
+        {
+            int c = colMap[n];
+            double w = nodeSizes[n].Width;
+            if (w > colWidths[c]) colWidths[c] = w;
+        }
+
+        foreach (var n in primaryNodes)
+        {
+            var sat = satBounds.GetValueOrDefault(n);
+            int c = colMap[n];
+            if (sat.Width <= colWidths[c]) continue;
+
+            double shelfTop = yMap[n] + nodeSizes[n].Height;
+            double shelfBottom = shelfTop + VariableVerticalGap + sat.Height;
+
+            bool hasRightNeighborInBand = false;
+            foreach (var other in primaryNodes)
+            {
+                if (colMap[other] <= c) continue;
+                double otherTop = yMap[other];
+                double otherBottom = otherTop + EffectiveHeight(other, nodeSizes, satBounds);
+                if (otherBottom > shelfTop - 4 && otherTop < shelfBottom + 4)
+                {
+                    hasRightNeighborInBand = true;
+                    break;
+                }
+            }
+
+            if (hasRightNeighborInBand && sat.Width > colWidths[c])
+                colWidths[c] = sat.Width;
+        }
+
+        for (int c = 0; c <= maxCol; c++)
+            if (colWidths[c] <= 0) colWidths[c] = 40;
+
+        var colX = new double[maxCol + 1];
+        for (int c = 1; c <= maxCol; c++)
+            colX[c] = colX[c - 1] + colWidths[c - 1] + ColumnGap;
+
+        // Place primary nodes
+        var rawPos = new Dictionary<WwiseGraphNode, Point>(primaryNodes.Count);
+        foreach (var n in primaryNodes)
+            rawPos[n] = new Point(colX[colMap[n]], yMap[n]);
+
+        // Recursively place every docked Variable subtree directly beneath its owner
+        void PlaceDockedSubtree(WwiseGraphNode parent)
+        {
+            if (!dockedChildren.TryGetValue(parent, out var kids) || kids.Count == 0) return;
+            var pPos = rawPos[parent];
+            var pSize = nodeSizes[parent];
+            double curRowY = pPos.Y + pSize.Height + VariableVerticalGap;
+
             int rows = (int)Math.Ceiling(kids.Count / (double)MaxVarsPerRow);
             for (int r = 0; r < rows; r++)
             {
-                double rowW = 0;
-                double rowH = 0;
                 int start = r * MaxVarsPerRow;
                 int end = Math.Min(kids.Count, start + MaxVarsPerRow);
+                double rowW = 0;
+                double rowH = 0;
                 for (int i = start; i < end; i++)
                 {
                     var kid = kids[i];
                     var ksz = nodeSizes[kid];
-                    var sub = GetSatelliteBounds(kid);
+                    var sub = satBounds.GetValueOrDefault(kid);
                     double effW = Math.Max(ksz.Width, sub.Width);
                     double effH = ksz.Height + (sub.Height > 0 ? VariableVerticalGap + sub.Height : 0);
                     if (i > start) rowW += VariableHorizontalGap;
                     rowW += effW;
                     if (effH > rowH) rowH = effH;
                 }
-                if (rowW > maxRowW) maxRowW = rowW;
-                if (r > 0) totalH += VariableVerticalGap;
-                totalH += rowH;
+
+                // Center under parent when shelf fits within parent card (or inside a pre-centered Variable subtree);
+                // for wide primary shelves, left-align with the column so Col-1 stays completely clear.
+                double curX = (rowW <= pSize.Width || parent.IsVariableNode)
+                    ? pPos.X + (pSize.Width - rowW) * 0.5
+                    : pPos.X;
+
+                for (int i = start; i < end; i++)
+                {
+                    var kid = kids[i];
+                    var ksz = nodeSizes[kid];
+                    var sub = satBounds.GetValueOrDefault(kid);
+                    double effW = Math.Max(ksz.Width, sub.Width);
+                    double kidX = curX + (effW - ksz.Width) * 0.5;
+                    rawPos[kid] = new Point(kidX, curRowY);
+                    PlaceDockedSubtree(kid);
+                    curX += effW + VariableHorizontalGap;
+                }
+
+                curRowY += rowH + VariableVerticalGap;
             }
-            return satBounds[parent] = new Size(maxRowW, totalH);
         }
 
-        foreach (var p in primaryNodes) GetSatelliteBounds(p);
-        foreach (var sv in sharedVars) GetSatelliteBounds(sv);
+        foreach (var p in primaryNodes)
+            PlaceDockedSubtree(p);
 
-        // Build internal graph nodes for Primary nodes only (reserving GapAfter + SatelliteWidth for docked Variables)
+        // Normalize all placed nodes (primary + docked variables) to (0, 0) top-left origin
+        double minX = double.PositiveInfinity;
+        double minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity;
+        double maxY = double.NegativeInfinity;
+        foreach (var (gn, pt) in rawPos)
+        {
+            var sz = nodeSizes[gn];
+            if (pt.X < minX) minX = pt.X;
+            if (pt.Y < minY) minY = pt.Y;
+            if (pt.X + sz.Width > maxX) maxX = pt.X + sz.Width;
+            if (pt.Y + sz.Height > maxY) maxY = pt.Y + sz.Height;
+        }
+        if (!double.IsFinite(minX)) minX = 0;
+        if (!double.IsFinite(minY)) minY = 0;
+
+        var relPos = new Dictionary<WwiseGraphNode, Point>(rawPos.Count);
+        foreach (var (gn, pt) in rawPos)
+            relPos[gn] = new Point(Math.Round(pt.X - minX), Math.Round(pt.Y - minY));
+
+        return new ComponentLayout
+        {
+            Nodes = [.. rawPos.Keys],
+            RelativePositions = relPos,
+            Width = Math.Max(MinVarNodeWidth, Math.Round(maxX - minX)),
+            Height = Math.Max(80, Math.Round(maxY - minY)),
+            CategoryPriority = categoryPriority,
+            SortKey = sortKey
+        };
+    }
+
+    #endregion
+
+    #region Sugiyama + PAV Fallback for Cyclic / Diamond DAG Flow Units
+
+    private static double GetEdgeWeight(WwiseGraphConnection c) => c.Kind switch
+    {
+        WwiseConnectionKind.ExportLink => 2.6,
+        WwiseConnectionKind.EventToAction => 2.4,
+        WwiseConnectionKind.PlaybackChild => 2.3,
+        WwiseConnectionKind.ActionToTarget => 2.1,
+        WwiseConnectionKind.BusHierarchy => 2.1,
+        WwiseConnectionKind.HierarchyParent => 1.9,
+        WwiseConnectionKind.AuxBusRoute or WwiseConnectionKind.DuckTarget => 0.50,
+        _ => 1.0
+    };
+
+    private static bool IsLowPriorityEdge(WwiseGraphConnection c) =>
+        c.Kind is WwiseConnectionKind.AuxBusRoute or WwiseConnectionKind.DuckTarget;
+
+    private static (Dictionary<WwiseGraphNode, int> Cols, Dictionary<WwiseGraphNode, double> Y, double Height) RunSugiyamaCore(
+        List<WwiseGraphNode> primaryNodes,
+        List<WwiseGraphConnection> compConns,
+        Dictionary<WwiseGraphNode, Size> nodeSizes,
+        Dictionary<WwiseGraphNode, Size> satBounds)
+    {
         var lNodes = new List<LayoutNode>(primaryNodes.Count);
         var map = new Dictionary<WwiseGraphNode, LayoutNode>(primaryNodes.Count);
         for (int i = 0; i < primaryNodes.Count; i++)
@@ -416,26 +2255,16 @@ public static class WwiseGraphLayout
             map[gn] = ln;
         }
 
-        // Count incoming Variable links per target among primary nodes
-        var varInDegree = new Dictionary<WwiseGraphNode, int>();
-        foreach (var c in compConns)
-        {
-            if (c.Category == WwiseLinkCategory.Variable && map.ContainsKey(c.To.Owner))
-                varInDegree[c.To.Owner] = varInDegree.GetValueOrDefault(c.To.Owner) + 1;
-        }
-
-        // Collapse parallel horizontal edges between primary nodes
         var edgeLookup = new Dictionary<(int, int), LayoutEdge>();
         var edges = new List<LayoutEdge>();
         foreach (var c in compConns)
         {
             if (!map.TryGetValue(c.From.Owner, out var u) || !map.TryGetValue(c.To.Owner, out var v))
                 continue;
-            int targetVarIn = varInDegree.GetValueOrDefault(c.To.Owner);
-            double w = GetEdgeWeight(c, targetVarIn);
+            double w = GetEdgeWeight(c);
             double fromOff = EstimatePinOffsetY(c.From.Owner, c.From, u.Height);
             double toOff = EstimatePinOffsetY(c.To.Owner, c.To, v.Height);
-            bool lowPrio = IsLowPriorityEdge(c, targetVarIn);
+            bool lowPrio = IsLowPriorityEdge(c);
 
             var key = (u.Id, v.Id);
             if (edgeLookup.TryGetValue(key, out var existing))
@@ -464,272 +2293,38 @@ public static class WwiseGraphLayout
             }
         }
 
-        // Phase 1: Cycle breaking (reverse back-edges so graph is a strict DAG)
         BreakCycles(lNodes, edges);
+        int maxRank = AssignRanks(lNodes);
 
-        // Phase 2: Rank assignment (longest-path + tight-block & single-node edge-span tightening)
-        int maxRank = AssignRanks(lNodes, edges);
-
-        // Phase 3: Insert dummy nodes for edges spanning > 1 rank
         var allNodes = new List<LayoutNode>(lNodes);
-        var layeredEdges = InsertDummyNodes(allNodes, edges);
+        InsertDummyNodes(allNodes, edges);
 
-        // Build layers
         var layers = new List<LayoutNode>[maxRank + 1];
         for (int r = 0; r <= maxRank; r++) layers[r] = [];
 
-        // Phase 4: Crossing minimization (smart DFS initial ordering + barycenter + adjacent transpose)
         BuildInitialLayerOrder(allNodes, layers);
         MinimizeCrossings(layers);
-
-        // Phase 5: Exact constrained quadratic vertical coordinate assignment via PAV
         AssignVerticalCoordinates(layers);
 
-        // Phase 6: Horizontal column X placement (accounting for docked Variable shelf widths!)
-        var colWidths = new double[maxRank + 1];
-        for (int r = 0; r <= maxRank; r++)
-        {
-            double w = 0;
-            foreach (var n in layers[r])
-            {
-                if (n.IsDummy) continue;
-                double effW = Math.Max(n.Width, n.SatelliteWidth);
-                if (effW > w) w = effW;
-            }
-            colWidths[r] = w > 0 ? w : 40;
-        }
-
-        var colX = new double[maxRank + 1];
-        for (int r = 1; r <= maxRank; r++)
-            colX[r] = colX[r - 1] + colWidths[r - 1] + ColumnGap;
-
-        var rawPos = new Dictionary<WwiseGraphNode, Point>(compNodes.Count);
+        double minY = lNodes.Min(ln => ln.Y);
+        var cols = new Dictionary<WwiseGraphNode, int>(lNodes.Count);
+        var yMap = new Dictionary<WwiseGraphNode, double>(lNodes.Count);
+        double maxBottom = 0;
         foreach (var ln in lNodes)
-            rawPos[ln.GraphNode] = new Point(colX[ln.Rank], ln.Y);
-
-        // Phase 7: Place privately docked Variable pills directly underneath their owners
-        void PlaceDockedSubtree(WwiseGraphNode parent)
         {
-            if (!dockedChildren.TryGetValue(parent, out var kids) || kids.Count == 0) return;
-            var pPos = rawPos[parent];
-            var pSize = nodeSizes[parent];
-            double curRowY = pPos.Y + pSize.Height + VariableVerticalGap;
-
-            int rows = (int)Math.Ceiling(kids.Count / (double)MaxVarsPerRow);
-            for (int r = 0; r < rows; r++)
-            {
-                int start = r * MaxVarsPerRow;
-                int end = Math.Min(kids.Count, start + MaxVarsPerRow);
-                double rowW = 0;
-                double rowH = 0;
-                for (int i = start; i < end; i++)
-                {
-                    var kid = kids[i];
-                    var ksz = nodeSizes[kid];
-                    var sub = satBounds.GetValueOrDefault(kid);
-                    double effW = Math.Max(ksz.Width, sub.Width);
-                    double effH = ksz.Height + (sub.Height > 0 ? VariableVerticalGap + sub.Height : 0);
-                    if (i > start) rowW += VariableHorizontalGap;
-                    rowW += effW;
-                    if (effH > rowH) rowH = effH;
-                }
-
-                // Center under parent when shelf fits within parent card (or inside a pre-centered Variable subtree);
-                // for wide primary shelves, left-align with the column so Col+1 stays completely clear.
-                double curX = (rowW <= pSize.Width || parent.IsVariableNode)
-                    ? pPos.X + (pSize.Width - rowW) * 0.5
-                    : pPos.X;
-                for (int i = start; i < end; i++)
-                {
-                    var kid = kids[i];
-                    var ksz = nodeSizes[kid];
-                    var sub = satBounds.GetValueOrDefault(kid);
-                    double effW = Math.Max(ksz.Width, sub.Width);
-                    double kidX = curX + (effW - ksz.Width) * 0.5;
-                    rawPos[kid] = new Point(kidX, curRowY);
-                    PlaceDockedSubtree(kid);
-                    curX += effW + VariableHorizontalGap;
-                }
-
-                curRowY += rowH + VariableVerticalGap;
-            }
+            cols[ln.GraphNode] = ln.Rank;
+            double ny = ln.Y - minY;
+            yMap[ln.GraphNode] = ny;
+            maxBottom = Math.Max(maxBottom, ny + EffectiveHeight(ln.GraphNode, nodeSizes, satBounds));
         }
-
-        foreach (var p in primaryNodes) PlaceDockedSubtree(p);
-
-        // Phase 8: Place shared Variable nodes (referenced by 2+ owners) in tidy horizontal shelves below their owners.
-        // Process in dependency waves so a State shared by two shared FX nodes lands cleanly below those FX nodes.
-        if (sharedVars.Count > 0)
-        {
-            var remainingShared = new List<WwiseGraphNode>(sharedVars);
-            while (remainingShared.Count > 0)
-            {
-                var wave = remainingShared
-                    .Where(sv => varOwners[sv].All(c => rawPos.ContainsKey(c.From.Owner) || !remainingShared.Contains(c.From.Owner)))
-                    .ToList();
-                if (wave.Count == 0)
-                    wave = [.. remainingShared];
-
-                double currentBottomY = rawPos.Max(kv => kv.Value.Y + nodeSizes[kv.Key].Height);
-                double shelfY = currentBottomY + VariableVerticalGap + 8;
-
-                var orderedWave = wave
-                    .Select(sv =>
-                    {
-                        var ownerPositions = varOwners[sv]
-                            .Select(c => c.From.Owner)
-                            .Where(rawPos.ContainsKey)
-                            .Distinct()
-                            .Select(o => rawPos[o].X + nodeSizes[o].Width * 0.5)
-                            .ToList();
-                        double avgX = ownerPositions.Count > 0 ? ownerPositions.Average() : 0;
-                        return (Node: sv, AvgX: avgX);
-                    })
-                    .OrderBy(x => x.AvgX)
-                    .ThenBy(x => x.Node.Title, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                double nextFreeX = double.NegativeInfinity;
-                foreach (var (sv, avgX) in orderedWave)
-                {
-                    var ksz = nodeSizes[sv];
-                    var sub = satBounds.GetValueOrDefault(sv);
-                    double effW = Math.Max(ksz.Width, sub.Width);
-                    double desiredLeft = Math.Max(0, avgX - effW * 0.5);
-                    double placedLeft = double.IsNegativeInfinity(nextFreeX) ? desiredLeft : Math.Max(desiredLeft, nextFreeX);
-                    rawPos[sv] = new Point(placedLeft + (effW - ksz.Width) * 0.5, shelfY);
-                    PlaceDockedSubtree(sv);
-                    nextFreeX = placedLeft + effW + VariableHorizontalGap;
-                    remainingShared.Remove(sv);
-                }
-            }
-        }
-
-        // Normalize all real nodes (primary + docked + shared variables) to (0, 0) top-left origin
-        double minX = double.PositiveInfinity;
-        double minY = double.PositiveInfinity;
-        double maxX = double.NegativeInfinity;
-        double maxY = double.NegativeInfinity;
-        foreach (var (gn, pt) in rawPos)
-        {
-            var sz = nodeSizes[gn];
-            if (pt.X < minX) minX = pt.X;
-            if (pt.Y < minY) minY = pt.Y;
-            if (pt.X + sz.Width > maxX) maxX = pt.X + sz.Width;
-            if (pt.Y + sz.Height > maxY) maxY = pt.Y + sz.Height;
-        }
-        if (!double.IsFinite(minX)) minX = 0;
-        if (!double.IsFinite(minY)) minY = 0;
-
-        var relPos = new Dictionary<WwiseGraphNode, Point>(rawPos.Count);
-        foreach (var (gn, pt) in rawPos)
-            relPos[gn] = new Point(Math.Round(pt.X - minX), Math.Round(pt.Y - minY));
-
-        // Determine component category & sort key
-        bool hasEventOrAudio = compNodes.Any(n => (n.ExportReference?.IsEvent == true)
-            || n.HircType is HircType.Event or HircType.Sound or HircType.MusicTrack or HircType.MusicSegment
-                or HircType.MusicRandomSequence or HircType.MusicSwitch or HircType.ActorMixer
-                or HircType.RandomSequenceContainer or HircType.SwitchContainer or HircType.LayerContainer);
-        bool isBusOnly = !hasEventOrAudio && primaryNodes.All(n => n.HircType is HircType.Bus or HircType.AuxiliaryBus);
-        int catPrio = hasEventOrAudio ? 0 : isBusOnly ? 1 : 2;
-        string sortKey = primaryNodes
-            .OrderBy(GetNodeSemanticPriority)
-            .ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase)
-            .First().Title ?? "";
-
-        return new ComponentLayout
-        {
-            Nodes = compNodes,
-            RelativePositions = relPos,
-            Width = Math.Max(MinVarNodeWidth, Math.Round(maxX - minX)),
-            Height = Math.Max(80, Math.Round(maxY - minY)),
-            CategoryPriority = catPrio,
-            SortKey = sortKey
-        };
+        return (cols, yMap, maxBottom);
     }
-
-    private static ComponentLayout LayoutVerticalVariableOnlyComponent(
-        List<WwiseGraphNode> compNodes,
-        List<WwiseGraphConnection> compConns,
-        Dictionary<WwiseGraphNode, Size> nodeSizes)
-    {
-        // Simple top-to-bottom layered layout for standalone Variable-only chains (e.g. Effect FX -> State)
-        var inDeg = compNodes.ToDictionary(n => n, _ => 0);
-        var outMap = compNodes.ToDictionary(n => n, _ => new List<WwiseGraphNode>());
-        foreach (var c in compConns)
-        {
-            if (outMap.ContainsKey(c.From.Owner) && inDeg.ContainsKey(c.To.Owner))
-            {
-                outMap[c.From.Owner].Add(c.To.Owner);
-                inDeg[c.To.Owner]++;
-            }
-        }
-
-        // Longest-path topological layering (Kahn's algorithm with cycle-safe fallback) so diamond DAGs rank accurately
-        var depth = compNodes.ToDictionary(n => n, _ => 0);
-        var remInDeg = new Dictionary<WwiseGraphNode, int>(inDeg);
-        var ready = new Queue<WwiseGraphNode>(compNodes.Where(n => remInDeg[n] == 0));
-        var processed = new HashSet<WwiseGraphNode>();
-
-        while (processed.Count < compNodes.Count)
-        {
-            if (ready.Count == 0)
-            {
-                // Cycle fallback: pick the lowest-remaining-in-degree unprocessed node
-                var nextRoot = compNodes.Where(n => !processed.Contains(n)).OrderBy(n => remInDeg[n]).First();
-                ready.Enqueue(nextRoot);
-            }
-            while (ready.Count > 0)
-            {
-                var cur = ready.Dequeue();
-                if (!processed.Add(cur)) continue;
-                foreach (var nxt in outMap[cur])
-                {
-                    if (processed.Contains(nxt)) continue;
-                    if (depth[nxt] < depth[cur] + 1) depth[nxt] = depth[cur] + 1;
-                    if (--remInDeg[nxt] <= 0) ready.Enqueue(nxt);
-                }
-            }
-        }
-
-        var rows = compNodes.GroupBy(n => depth[n]).OrderBy(g => g.Key).ToList();
-        var relPos = new Dictionary<WwiseGraphNode, Point>(compNodes.Count);
-        double curY = 0;
-        double maxW = 0;
-        foreach (var row in rows)
-        {
-            double curX = 0;
-            double rowH = 0;
-            foreach (var n in row)
-            {
-                var sz = nodeSizes[n];
-                relPos[n] = new Point(Math.Round(curX), Math.Round(curY));
-                curX += sz.Width + VariableHorizontalGap;
-                if (sz.Height > rowH) rowH = sz.Height;
-            }
-            maxW = Math.Max(maxW, curX - VariableHorizontalGap);
-            curY += rowH + VariableVerticalGap;
-        }
-
-        return new ComponentLayout
-        {
-            Nodes = compNodes,
-            RelativePositions = relPos,
-            Width = Math.Max(MinVarNodeWidth, Math.Round(maxW)),
-            Height = Math.Max(80, Math.Round(curY - VariableVerticalGap)),
-            CategoryPriority = 2,
-            SortKey = compNodes.OrderBy(n => n.Title, StringComparer.OrdinalIgnoreCase).First().Title ?? ""
-        };
-    }
-
-    #region Phase 1: Cycle Breaking
 
     private static void BreakCycles(List<LayoutNode> nodes, List<LayoutEdge> edges)
     {
-        var state = new int[nodes.Count]; // 0 = unvisited, 1 = on stack, 2 = done
+        var state = new int[nodes.Count];
         var backEdges = new List<LayoutEdge>();
 
-        // Prefer starting DFS from zero-in-degree & high-priority semantic roots
         var startOrder = nodes
             .OrderBy(n => n.InEdges.Count == 0 ? 0 : 1)
             .ThenBy(n => GetNodeSemanticPriority(n.GraphNode))
@@ -751,12 +2346,9 @@ public static class WwiseGraphLayout
         }
 
         foreach (var n in startOrder)
-        {
             if (state[n.Id] == 0)
                 Dfs(n);
-        }
 
-        // Reverse back-edges (drop if reversed edge already exists)
         var existingPairs = new HashSet<(int, int)>(edges.Select(e => (e.From.Id, e.To.Id)));
         foreach (var e in backEdges)
         {
@@ -779,11 +2371,7 @@ public static class WwiseGraphLayout
         }
     }
 
-    #endregion
-
-    #region Phase 2: Minimum-Span Rank Assignment
-
-    private static int AssignRanks(List<LayoutNode> nodes, List<LayoutEdge> edges)
+    private static int AssignRanks(List<LayoutNode> nodes)
     {
         int nCount = nodes.Count;
         var inDeg = new int[nCount];
@@ -793,7 +2381,6 @@ public static class WwiseGraphLayout
             inDeg[n.Id] = n.InEdges.Count;
         }
 
-        // 1. Initial longest-path topological layering
         var topo = new List<LayoutNode>(nCount);
         var ready = new Queue<LayoutNode>();
         foreach (var n in nodes)
@@ -812,15 +2399,10 @@ public static class WwiseGraphLayout
             }
         }
 
-        // 2. Iterative edge-span tightening:
-        //    Alternate single-node greedy shifts and tight-block shifts so chains like
-        //    (UE Event -> Event -> Action -> deep Sound) or (leaf Bus -> Master Bus)
-        //    slide cleanly next to their targets/sources instead of stretching across columns.
         for (int iter = 0; iter < 16; iter++)
         {
             bool changed = false;
 
-            // 2a. Single-node shifts (reverse topo pulls sources rightward; forward topo pulls sinks leftward)
             for (int i = topo.Count - 1; i >= 0; i--)
             {
                 var u = topo[i];
@@ -855,14 +2437,12 @@ public static class WwiseGraphLayout
                 }
             }
 
-            // 2b. Connected tight-block shifts (moves entire rigid chains in one step)
             if (TryShiftTightBlocks(nodes))
                 changed = true;
 
             if (!changed) break;
         }
 
-        // Normalize ranks so minimum rank is 0
         int minRank = nodes.Min(n => n.Rank);
         int maxRank = 0;
         foreach (var n in nodes)
@@ -875,7 +2455,6 @@ public static class WwiseGraphLayout
 
     private static bool TryShiftTightBlocks(List<LayoutNode> nodes)
     {
-        // Build connected components of tight edges (rank[to] == rank[from] + 1)
         var blockId = new int[nodes.Count];
         Array.Fill(blockId, -1);
         var blocks = new List<List<LayoutNode>>();
@@ -961,23 +2540,13 @@ public static class WwiseGraphLayout
         return s;
     }
 
-    #endregion
-
-    #region Phase 3: Virtual (Dummy) Nodes for Long Edges
-
-    private static List<LayoutEdge> InsertDummyNodes(List<LayoutNode> allNodes, List<LayoutEdge> edges)
+    private static void InsertDummyNodes(List<LayoutNode> allNodes, List<LayoutEdge> edges)
     {
-        var resultEdges = new List<LayoutEdge>(edges.Count);
         foreach (var e in edges)
         {
             int span = e.To.Rank - e.From.Rank;
-            if (span <= 1)
-            {
-                resultEdges.Add(e);
-                continue;
-            }
+            if (span <= 1) continue;
 
-            // Detach original long edge and replace with chain of span-1 edges through dummy nodes
             e.From.OutEdges.Remove(e);
             e.To.InEdges.Remove(e);
 
@@ -1011,7 +2580,6 @@ public static class WwiseGraphLayout
                 };
                 prev.OutEdges.Add(seg);
                 dummy.InEdges.Add(seg);
-                resultEdges.Add(seg);
 
                 prev = dummy;
                 prevPinOff = dummyH * 0.5;
@@ -1028,20 +2596,11 @@ public static class WwiseGraphLayout
             };
             prev.OutEdges.Add(lastSeg);
             e.To.InEdges.Add(lastSeg);
-            resultEdges.Add(lastSeg);
         }
-        return resultEdges;
     }
-
-    #endregion
-
-    #region Phase 4: Crossing Minimization
 
     private static void BuildInitialLayerOrder(List<LayoutNode> allNodes, List<LayoutNode>[] layers)
     {
-        // Try both forward DFS (great for Events -> Actions -> Sounds trees)
-        // and backward DFS (great for ChildBus -> ParentBus -> MasterBus trees),
-        // keeping whichever produces fewer initial crossings.
         var fwdLayers = BuildDfsLayers(allNodes, layers.Length, forward: true);
         var bwdLayers = BuildDfsLayers(allNodes, layers.Length, forward: false);
 
@@ -1066,8 +2625,6 @@ public static class WwiseGraphLayout
         for (int r = 0; r < numLayers; r++) result[r] = [];
 
         var visited = new bool[allNodes.Count];
-
-        // Start from sources (if forward) or sinks (if backward), preferring higher-degree structural roots first
         var starts = allNodes
             .Where(n => !n.IsDummy)
             .OrderBy(n => (forward ? n.InEdges.Count : n.OutEdges.Count) == 0 ? 0 : 1)
@@ -1085,23 +2642,17 @@ public static class WwiseGraphLayout
             var primary = forward
                 ? u.OutEdges.OrderBy(e => e.IsLowPriority ? 1 : 0).Select(e => e.To)
                 : u.InEdges.OrderBy(e => e.IsLowPriority ? 1 : 0).Select(e => e.From);
-            foreach (var next in primary)
-                Visit(next);
+            foreach (var next in primary) Visit(next);
 
             var secondary = forward
                 ? u.InEdges.OrderBy(e => e.IsLowPriority ? 1 : 0).Select(e => e.From)
                 : u.OutEdges.OrderBy(e => e.IsLowPriority ? 1 : 0).Select(e => e.To);
-            foreach (var next in secondary)
-                Visit(next);
+            foreach (var next in secondary) Visit(next);
         }
 
-        foreach (var s in starts)
-            Visit(s);
-
-        // Any remaining dummy/unvisited nodes
+        foreach (var s in starts) Visit(s);
         foreach (var n in allNodes)
-            if (!visited[n.Id])
-                Visit(n);
+            if (!visited[n.Id]) Visit(n);
 
         return result;
     }
@@ -1141,10 +2692,9 @@ public static class WwiseGraphLayout
                 staleIterations = 0;
                 if (bestCrossings == 0) break;
             }
-            else
+            else if (++staleIterations >= 6)
             {
-                staleIterations++;
-                if (staleIterations >= 6) break;
+                break;
             }
         }
 
@@ -1165,7 +2715,6 @@ public static class WwiseGraphLayout
             foreach (var e in edges)
             {
                 var nb = useIncoming ? e.From : e.To;
-                // Add subtle fractional pin bias so edges from upper pins sort above lower pins
                 double pinFrac = nb.Height > 1 ? ((useIncoming ? e.FromPinOffsetY : e.ToPinOffsetY) / nb.Height - 0.5) * 0.2 : 0;
                 double w = e.Weight;
                 sum += (nb.Order + pinFrac) * w;
@@ -1219,24 +2768,14 @@ public static class WwiseGraphLayout
     private static double PairCrossings(LayoutNode upper, LayoutNode lower)
     {
         double c = 0;
-        // Incoming edges from layer r - 1
         foreach (var eu in upper.InEdges)
-        {
             foreach (var el in lower.InEdges)
-            {
                 if (eu.From.Order > el.From.Order)
                     c += eu.Weight * el.Weight;
-            }
-        }
-        // Outgoing edges to layer r + 1
         foreach (var eu in upper.OutEdges)
-        {
             foreach (var el in lower.OutEdges)
-            {
                 if (eu.To.Order > el.To.Order)
                     c += eu.Weight * el.Weight;
-            }
-        }
         return c;
     }
 
@@ -1253,20 +2792,14 @@ public static class WwiseGraphLayout
         int rightCount = right.Count;
         if (left.Count <= 1 || rightCount <= 1) return 0;
 
-        // Collect all edges sorted by (left.Order, right.Order) and count inversions in right.Order using a Fenwick tree
         var edgeTargets = new List<int>();
         foreach (var u in left)
         {
             if (u.OutEdges.Count == 0) continue;
             if (u.OutEdges.Count == 1)
-            {
                 edgeTargets.Add(u.OutEdges[0].To.Order);
-            }
             else
-            {
-                var sorted = u.OutEdges.Select(e => e.To.Order).OrderBy(x => x);
-                edgeTargets.AddRange(sorted);
-            }
+                edgeTargets.AddRange(u.OutEdges.Select(e => e.To.Order).OrderBy(x => x));
         }
 
         if (edgeTargets.Count <= 1) return 0;
@@ -1276,11 +2809,10 @@ public static class WwiseGraphLayout
         int seen = 0;
         foreach (int target in edgeTargets)
         {
-            int idx = target + 1; // 1-based for Fenwick tree
+            int idx = target + 1;
             int leq = 0;
             for (int i = idx; i > 0; i -= i & -i) leq += bit[i];
             inversions += seen - leq;
-
             for (int i = idx; i < bit.Length; i += i & -i) bit[i]++;
             seen++;
         }
@@ -1290,18 +2822,14 @@ public static class WwiseGraphLayout
     private static void AssignOrderIndices(List<LayoutNode>[] layers)
     {
         for (int r = 0; r < layers.Length; r++)
-        {
-            var layer = layers[r];
-            for (int i = 0; i < layer.Count; i++)
-                layer[i].Order = i;
-        }
+            for (int i = 0; i < layers[r].Count; i++)
+                layers[r][i].Order = i;
     }
 
     private static LayoutNode[][] SnapshotLayers(List<LayoutNode>[] layers)
     {
         var snap = new LayoutNode[layers.Length][];
-        for (int r = 0; r < layers.Length; r++)
-            snap[r] = layers[r].ToArray();
+        for (int r = 0; r < layers.Length; r++) snap[r] = layers[r].ToArray();
         return snap;
     }
 
@@ -1314,16 +2842,11 @@ public static class WwiseGraphLayout
         }
     }
 
-    #endregion
-
-    #region Phase 5: Exact Constrained Quadratic Vertical Alignment (PAV)
-
     private static void AssignVerticalCoordinates(List<LayoutNode>[] layers)
     {
         int numLayers = layers.Length;
         if (numLayers == 0) return;
 
-        // Pick the tallest layer as the initial anchor so branches align naturally to the densest column
         int anchor = 0;
         double maxLayerHeight = -1;
         for (int r = 0; r < numLayers; r++)
@@ -1337,17 +2860,14 @@ public static class WwiseGraphLayout
             }
         }
 
-        // Initialize all layers with non-overlapping Y values before outward propagation
         for (int r = 0; r < numLayers; r++)
             StackLayerTightly(layers[r], 0);
 
-        // Initial outward propagation from anchor layer (one-sided PAV)
         for (int r = anchor - 1; r >= 0; r--)
             RelaxLayerPav(layers[r], useIncoming: false, useOutgoing: true);
         for (int r = anchor + 1; r < numLayers; r++)
             RelaxLayerPav(layers[r], useIncoming: true, useOutgoing: false);
 
-        // Full two-sided Gauss-Seidel PAV sweeps until convergence
         for (int iter = 0; iter < 60; iter++)
         {
             double maxDelta = 0;
@@ -1376,12 +2896,6 @@ public static class WwiseGraphLayout
         }
     }
 
-    /// <summary>
-    /// Solves the exact 1D constrained quadratic optimization problem for a single layer:
-    ///   min sum_i W_i * (y_i - t_i)^2
-    ///   s.t. y_{i+1} - y_i >= Height_i + GapAfter_i
-    /// in O(m) time via Pool-Adjacent-Violators (PAV) isotonic regression.
-    /// </summary>
     private static double RelaxLayerPav(List<LayoutNode> layer, bool useIncoming, bool useOutgoing)
     {
         int m = layer.Count;
@@ -1404,9 +2918,6 @@ public static class WwiseGraphLayout
             {
                 foreach (var e in n.InEdges)
                 {
-                    // Attenuate pull from high-fanout hubs (e.g. an Actor-Mixer with 30 children) so
-                    // dedicated 1:1/2:1 edges (like Action -> Sound) keep each node aligned with its
-                    // immediate partners rather than compressing everything toward the hub's center.
                     int hubFanout = Math.Max(1, e.From.OutEdges.Count);
                     double w = e.Weight * ((n.IsDummy || e.From.IsDummy) ? 2.0 : 1.0) / hubFanout;
                     double desiredTop = e.From.Y + e.FromPinOffsetY - e.ToPinOffsetY;
@@ -1439,7 +2950,6 @@ public static class WwiseGraphLayout
             }
         }
 
-        // PAV isotonic regression on u[i] = targets[i] - cumMin[i]
         var blocks = new List<(int Start, int End, double SumWU, double SumW)>(m);
         for (int i = 0; i < m; i++)
         {
@@ -1475,25 +2985,35 @@ public static class WwiseGraphLayout
                 layer[i].Y = newY;
             }
         }
-
         return maxDelta;
     }
 
     #endregion
 
-    #region Phase 6: Component Packing & Loose Nodes
+    #region Phase 5: Component Packing & Loose Nodes
 
-    private static double PackComponents(List<ComponentLayout> layouts)
+    private static double PackComponentsByCategory(List<ComponentLayout> layouts)
     {
         if (layouts.Count == 0) return CanvasMargin;
+
+        double curY = CanvasMargin;
+        foreach (var group in layouts.GroupBy(l => l.CategoryPriority).OrderBy(g => g.Key))
+        {
+            curY = PackComponentSection(group.ToList(), curY);
+        }
+        return curY;
+    }
+
+    private static double PackComponentSection(List<ComponentLayout> layouts, double startY)
+    {
+        if (layouts.Count == 0) return startY;
 
         double totalStackedHeight = layouts.Sum(l => l.Height) + Math.Max(0, layouts.Count - 1) * ComponentRowGap;
         double maxWidth = layouts.Max(l => l.Width);
 
-        // If the stacked layout already has a comfortable aspect ratio, stack vertically in one clean column.
         if (layouts.Count <= 10 || totalStackedHeight <= Math.Max(2600, maxWidth * 2.2))
         {
-            double curY = CanvasMargin;
+            double curY = startY;
             foreach (var comp in layouts)
             {
                 PlaceComponent(comp, CanvasMargin, curY);
@@ -1502,10 +3022,7 @@ public static class WwiseGraphLayout
             return curY;
         }
 
-        // For banks with many independent components (e.g. 30-100 SFX/VO Event chains),
-        // place large/wide hero components full-width at the top, and pack compact components
-        // into balanced masonry columns below so the whole bank stays readable at a glance.
-        double curTopY = CanvasMargin;
+        double curTopY = startY;
         var heroComps = new List<ComponentLayout>();
         var compactComps = new List<ComponentLayout>();
 
@@ -1528,11 +3045,9 @@ public static class WwiseGraphLayout
 
         double compactHeightSum = compactComps.Sum(c => c.Height + ComponentRowGap);
         double avgCompactWidth = compactComps.Average(c => c.Width);
-        // Target a ~1.4:1 width:height aspect ratio for the compact grid, clamped to 2..4 columns
         int numCols = Math.Clamp((int)Math.Round(Math.Sqrt(compactHeightSum / Math.Max(300, avgCompactWidth * 0.75))), 2, 4);
         numCols = Math.Min(numCols, compactComps.Count);
 
-        // Assign each compact component to the currently shortest column (masonry)
         var colItems = new List<ComponentLayout>[numCols];
         var colHeights = new double[numCols];
         var colWidths = new double[numCols];
@@ -1569,18 +3084,16 @@ public static class WwiseGraphLayout
     private static void PlaceComponent(ComponentLayout comp, double originX, double originY)
     {
         foreach (var (node, rel) in comp.RelativePositions)
-        {
             node.Location = new Point(originX + rel.X, originY + rel.Y);
-        }
     }
 
     private static void LayoutLooseNodes(List<WwiseGraphNode> looseNodes, Dictionary<WwiseGraphNode, Size> nodeSizes, double startY)
     {
-        // Group loose nodes neatly by HIRC type then title
         var ordered = looseNodes
             .OrderBy(GetNodeSemanticPriority)
             .ThenBy(n => n.TypeLabel, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(n => n.Title, NaturalStringComparer.Instance)
+            .ThenBy(n => n.Id)
             .ToList();
 
         int cols = Math.Clamp((int)Math.Ceiling(Math.Sqrt(ordered.Count * 1.4)), 3, 6);
@@ -1608,10 +3121,50 @@ public static class WwiseGraphLayout
             rowY[r] = rowY[r - 1] + rowHeights[r - 1] + RowGap;
 
         for (int i = 0; i < ordered.Count; i++)
-        {
             ordered[i].Location = new Point(Math.Round(colX[i % cols]), Math.Round(rowY[i / cols]));
-        }
     }
 
     #endregion
+
+    private sealed class NaturalStringComparer : IComparer<string>
+    {
+        public static readonly NaturalStringComparer Instance = new();
+
+        public int Compare(string x, string y)
+        {
+            x ??= "";
+            y ??= "";
+            int ix = 0, iy = 0;
+            while (ix < x.Length && iy < y.Length)
+            {
+                if (char.IsDigit(x[ix]) && char.IsDigit(y[iy]))
+                {
+                    int sx = ix, sy = iy;
+                    while (ix < x.Length && char.IsDigit(x[ix])) ix++;
+                    while (iy < y.Length && char.IsDigit(y[iy])) iy++;
+
+                    int nzX = sx;
+                    while (nzX < ix - 1 && x[nzX] == '0') nzX++;
+                    int nzY = sy;
+                    while (nzY < iy - 1 && y[nzY] == '0') nzY++;
+
+                    int lenCmp = (ix - nzX).CompareTo(iy - nzY);
+                    if (lenCmp != 0) return lenCmp;
+
+                    int numCmp = string.CompareOrdinal(x, nzX, y, nzY, ix - nzX);
+                    if (numCmp != 0) return numCmp;
+
+                    int rawLenCmp = (ix - sx).CompareTo(iy - sy);
+                    if (rawLenCmp != 0) return rawLenCmp;
+                }
+                else
+                {
+                    char cx = char.ToUpperInvariant(x[ix++]);
+                    char cy = char.ToUpperInvariant(y[iy++]);
+                    if (cx != cy) return cx.CompareTo(cy);
+                }
+            }
+            return x.Length.CompareTo(y.Length);
+        }
+    }
 }
