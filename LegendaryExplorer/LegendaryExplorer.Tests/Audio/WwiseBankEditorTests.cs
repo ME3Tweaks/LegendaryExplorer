@@ -1917,6 +1917,240 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    [DataRow(MEGame.LE2, 539942571u)]
+    [DataRow(MEGame.LE3, 765808416u)]
+    public void NewDialogueBank_AmbientShepardOnlyPreparesBothVoices(MEGame game, uint root)
+    {
+        var setup = new WwiseDialogueBankSetup(game, "ambient", conversation: false, ambient: true,
+            npcs: false, shepard: true, npcTags: ["ignored_npc"]);
+        Assert.AreEqual(root, setup.Roots.Single());
+        CollectionAssert.AreEquivalent(new[] { "player_m", "player_f" }, setup.Speakers.Select(s => s.Tag).ToArray());
+        Assert.IsTrue(setup.Speakers.All(s => !s.IsCustom && s.RootId == root));
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public async Task DisplayLabels_AreUndoableBankLocalAndPreserveBinary(MEGame game)
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Labels.pcc", game);
+            var bank = WwisePackageSync.CreateNewBankExport(pkg, "One");
+            var other = WwisePackageSync.CreateNewBankExport(pkg, "Two");
+            const uint id = 0xF1234567;
+            var key = new WwiseHircKey(id, WwiseHircNamespace.AudioNode);
+            foreach (var export in new[] { bank, other })
+            {
+                var binary = export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+                binary.Bank.HIRC.Items.AddRange([WwiseBankFactory.CreateActorMixer(id, 0), WwiseBankFactory.CreateBus(id, 0)]);
+                export.WriteBinary(binary);
+            }
+            byte[] original = bank.GetBinaryData();
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                await window.LoadSelectedBankAsync(bank, initialScope: WwiseGraphScopeMode.FullBank);
+                const string label = "Ambient · Shepard root";
+                window.SetUserLabel(key, label);
+                Assert.AreEqual(label, window.GraphNodes.Single(n => n.HircKey == key).Title);
+                Assert.AreNotEqual(label, window.GraphNodes.Single(n => n.HircKey.Namespace == WwiseHircNamespace.Bus).Title);
+                Assert.IsTrue(state.Undo());
+                Assert.IsFalse(state.Labels.ContainsKey(key));
+                Assert.IsTrue(state.Redo());
+                Assert.AreEqual(0, WwiseNodeLabels.Read(bank).Count);
+                Assert.AreEqual(0, state.ApplyToPackage().Count);
+                CollectionAssert.AreEqual(original, bank.GetBinaryData());
+                using var saved = pkg.SaveToStream(false);
+                saved.Position = 0;
+                using var reopened = MEPackageHandler.OpenMEPackageFromStream(saved, "Labels.pcc");
+                Assert.AreEqual(label, WwiseNodeLabels.Read(reopened.FindExport("One.One"))[key]);
+
+                await window.LoadSelectedBankAsync(other, initialScope: WwiseGraphScopeMode.FullBank);
+                Assert.AreNotEqual(label, window.GraphNodes.Single(n => n.HircKey == key).Title);
+                await window.LoadSelectedBankAsync(bank, initialScope: WwiseGraphScopeMode.FullBank);
+                Assert.AreEqual(label, window.GraphNodes.Single(n => n.HircKey == key).Title);
+                window.SetUserLabel(key, "");
+                state.ApplyToPackage();
+                Assert.IsNull(bank.GetProperty<ArrayProperty<StructProperty>>(WwiseNodeLabels.PropertyName));
+                CollectionAssert.AreEqual(original, bank.GetBinaryData());
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task NewBanks_ShowFullGraphAndToolbarTracksLanguageHash()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Test_LOC_INT.pcc", MEGame.LE3);
+            var dialogue = WwisePackageSync.CreateNewBankExport(pkg, "voice", dialogue: true);
+            var binary = dialogue.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+            binary.Bank.HIRC.Items.AddRange([WwiseBankFactory.CreateActorMixer(100, 0), WwiseBankFactory.CreateActorMixer(200, 0)]);
+            dialogue.WriteBinary(binary);
+            var music = WwisePackageSync.CreateNewBankExport(pkg, "music");
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                void CheckToolbar(bool english)
+                {
+                    Assert.AreEqual(english ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed,
+                        window.AddDialogueButton.Visibility);
+                    Assert.AreEqual(english ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible,
+                        window.ImportAudioEventButton.Visibility);
+                }
+
+                await window.LoadSelectedBankAsync(dialogue, initialScope: WwiseGraphScopeMode.FullBank);
+                Assert.IsTrue(window.ScopeFullBankBtn.IsChecked == true);
+                Assert.IsFalse(window.IsScopedGraphMode);
+                CollectionAssert.AreEquivalent(new uint[] { 100, 200 }, window.GraphNodes.Select(n => n.Id).ToArray());
+                CheckToolbar(true);
+
+                state.PerformEdit("Change language", b => b.BKHD.LanguageIdStringHash = WwiseBankFactory.DefaultLanguageHash);
+                CheckToolbar(false);
+                Assert.IsTrue(state.Undo());
+                CheckToolbar(true);
+
+                await window.LoadSelectedBankAsync(music, initialScope: WwiseGraphScopeMode.FullBank);
+                Assert.IsTrue(window.ScopeFullBankBtn.IsChecked == true);
+                Assert.IsFalse(window.IsScopedGraphMode);
+                CheckToolbar(false);
+
+                await window.LoadSelectedBankAsync(dialogue);
+                Assert.IsTrue(window.ScopeSelectedBtn.IsChecked == true);
+                Assert.IsTrue(window.IsScopedGraphMode);
+                CheckToolbar(true);
+            }
+            finally
+            {
+                state.Unload();
+                window.Close();
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task NewDialogueBankDialog_PreviewsAndValidatesRoutes()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(() =>
+        {
+            var dialog = new WwiseNewDialogueBankDialog(MEGame.LE3, path => path == "taken_D.Audio.taken");
+            try
+            {
+                Assert.AreEqual(2, dialog.Setup.Roots.Count);
+                Assert.AreEqual(2, dialog.Setup.Speakers.Count);
+                dialog.ConversationBox.IsChecked = false;
+                Assert.IsFalse(dialog.CreateButton.IsEnabled);
+                dialog.AmbientBox.IsChecked = true;
+                dialog.ShepardBox.IsChecked = false;
+                Assert.AreEqual(30405860u, dialog.Setup.Roots.Single());
+                Assert.AreEqual(0, dialog.Setup.Speakers.Count);
+                dialog.NpcBox.IsChecked = false;
+                Assert.IsFalse(dialog.CreateButton.IsEnabled);
+                dialog.NpcBox.IsChecked = true;
+                dialog.ConversationBox.IsChecked = true;
+                dialog.TagsBox.Text = "player_f";
+                Assert.IsFalse(dialog.CreateButton.IsEnabled);
+                dialog.TagsBox.Text = "hench_tali, HENCH_TALI, custom_npc";
+                Assert.AreEqual(4, dialog.Setup.Speakers.Count);
+                dialog.NameBox.Text = "taken";
+                Assert.IsFalse(dialog.CreateButton.IsEnabled);
+                dialog.NameBox.Text = "new_d";
+                Assert.IsTrue(dialog.CreateButton.IsEnabled);
+                Assert.AreEqual("new_d_D.Audio.new_d", dialog.PathPreview.Text);
+            }
+            finally { dialog.Close(); }
+        });
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2, 2)]
+    [DataRow(MEGame.LE3, 4)]
+    public void NewDialogueBank_BothDeliveriesReopenWithLinkedMixers(MEGame game, int rootCount)
+    {
+        if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(game)))
+            Assert.Inconclusive($"Requires {game} dialogue donors.");
+        var setup = new WwiseDialogueBankSetup(game, "test_d", true, true, true, true, ["hench_tali", "HENCH_TALI"]);
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Test_LOC_INT.pcc", game);
+        WwisePackageSync.CreateDialogueBankExport(pkg, setup, setup.Build());
+        using var saved = pkg.SaveToStream(false);
+        saved.Position = 0;
+        using var reopened = MEPackageHandler.OpenMEPackageFromStream(saved, "Test_LOC_INT.pcc");
+        var export = reopened.FindExport(setup.ExportPath);
+        Assert.IsTrue(export.GetProperty<BoolProperty>("IsLocalised").Value);
+        var bank = export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>().Bank;
+        Assert.AreEqual(7572u, bank.BKHD.ProjectId);
+        Assert.AreEqual(684519430u, bank.BKHD.LanguageIdStringHash);
+        var items = bank.HIRC.Items.Select(i => i.Item).ToList();
+        Assert.IsTrue(items.Any(i => i is Attenuation));
+        Assert.IsTrue(items.Any(i => i is FxShareSet));
+        Assert.IsFalse(items.Any(i => i is Sound or Action or Event));
+        var mixers = items.OfType<ActorMixer>().ToDictionary(m => m.Id);
+        Assert.AreEqual(rootCount + 12, mixers.Count);
+        var labels = WwiseNodeLabels.Read(export);
+        Assert.AreEqual(mixers.Count, labels.Count);
+        foreach (var rootId in setup.Roots)
+            Assert.AreEqual(WwiseDialogueRoute.RootLabel(rootId), labels[new(rootId, WwiseHircNamespace.AudioNode)]);
+        Assert.AreEqual(rootCount, mixers.Values.Count(m => m.NodeBaseParameters.DirectParentId == 0));
+        Assert.AreEqual(6, setup.Speakers.Count);
+        foreach (var route in setup.Speakers)
+        {
+            var root = mixers[route.RootId];
+            var speaker = mixers[route.SpeakerId];
+            Assert.AreEqual(root.Id, speaker.NodeBaseParameters.DirectParentId);
+            CollectionAssert.Contains(root.Children.ChildrenValues, speaker.Id);
+            var leaf = mixers[speaker.Children.ChildrenValues.Single()];
+            Assert.AreEqual(speaker.Id, leaf.NodeBaseParameters.DirectParentId);
+            Assert.AreEqual(0, leaf.Children.ChildrenValues.Count);
+        }
+
+        var ambient = new WwiseDialogueBankSetup(game, "ambient", false, true, true, false, []);
+        var onlyRoot = ambient.Build().HIRC.Items.Select(i => i.Item).OfType<ActorMixer>().Single();
+        Assert.AreEqual(WwiseDialogueRoute.Root(game, true, false), onlyRoot.Id);
+        Assert.AreEqual(0, onlyRoot.Children.ChildrenValues.Count);
+    }
+
+    [TestMethod]
+    public async Task DialogueDialog_UsesGameDefaultsAndSwitchesPaths()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(() =>
+        {
+            var dialog = new WwiseAddDialogueLineDialog("Test", [], [], MEGame.LE2, ambient: true, defaultTag: "hench_tali");
+            try
+            {
+                Assert.AreEqual(-6f, dialog.VolumeDb);
+                Assert.AreEqual(44100, dialog.SampleRate);
+                Assert.IsTrue(dialog.Ambient);
+                Assert.AreEqual("hench_tali", dialog.SpeakerTag);
+                Assert.AreEqual(DialogueTakes.Shared, dialog.Takes);
+                dialog.TlkIdBox.Text = "123";
+                dialog.ShepardRadio.IsChecked = true;
+                Assert.AreEqual(DialogueTakes.Both, dialog.Takes);
+                Assert.IsNull(dialog.SpeakerTag);
+                dialog.TakesBox.SelectedValue = DialogueTakes.Female;
+                StringAssert.Contains(dialog.EventPreviewText.Text, "VO_123_f_Play");
+                Assert.IsFalse(dialog.EventPreviewText.Text.Contains("VO_123_m_Play"));
+                Assert.AreEqual(System.Windows.Visibility.Collapsed, dialog.MaleFilePanel.Visibility);
+                dialog.NpcRadio.IsChecked = true;
+                dialog.DeliveryBox.SelectedIndex = 0;
+                Assert.AreEqual("hench_tali", dialog.SpeakerTag);
+                dialog.VolumeDbBox.Text = "0";
+                Assert.AreEqual(0f, dialog.VolumeDb);
+                dialog.VolumeDbBox.Clear();
+                Assert.IsNull(dialog.VolumeDb);
+            }
+            finally { dialog.Close(); }
+        });
+    }
+
+    [TestMethod]
     public async Task DialoguePreviews_PauseSeekAndStopOnSwitchOrClose()
     {
         await SharedStaDispatcher.Value.InvokeAsync(async () =>
@@ -2748,6 +2982,119 @@ public class WwiseBankEditorTests
                 window.Close();
             }
         });
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2, false, 269564642u, 269564642u, 999367376u)]
+    [DataRow(MEGame.LE2, true, 539942571u, 539942571u, 558955544u)]
+    [DataRow(MEGame.LE3, false, 1024529440u, 841563079u, 301674290u)]
+    [DataRow(MEGame.LE3, true, 30405860u, 765808416u, 1778000592u)]
+    public async Task DialogueRoutes_ImportAndReopen(MEGame game, bool ambient, uint npcRoot, uint playerRoot, uint npcBus)
+    {
+        if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(game)))
+            Assert.Inconclusive($"Requires {game} dialogue donors.");
+        var folder = Directory.CreateTempSubdirectory("LEX_Dialogue_");
+        try
+        {
+            string wav = Path.Combine(folder.FullName, "test.wav");
+            using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+            var wem = await WwiseConversion.EncodeAsync(game, wav, 44100);
+            uint prefix = WwiseMedia.DialogueMediaSize(wem);
+            Assert.IsTrue(prefix > 94 && prefix < wem.Length);
+            string file = Path.Combine(folder.FullName, "Test_LOC_INT.pcc");
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage(file, game);
+            var setup = new WwiseDialogueBankSetup(game, "test_d", !ambient, ambient, true, true, ["hench_tali"]);
+            var bank = ambient
+                ? WwisePackageSync.CreateDialogueBankExport(pkg, setup, setup.Build())
+                : WwisePackageSync.CreateNewBankExport(pkg, "test_d", dialogue: true);
+            var state = new WwiseBankEditorState();
+            state.Load(bank);
+            string afc = Path.Combine(folder.FullName, "TestDialogue_Int.afc");
+            WwiseDialogueEdit Add(int tlk, string tag, DialogueTakes takes)
+            {
+                var exports = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges);
+                var edit = new WwiseDialogueEdit(state.Draft, exports, game, "test_d", tlk, tag, ambient, takes,
+                    wem, wem, afc);
+                Assert.IsTrue(state.PerformEdit(edit.Change.Description, edit.Apply, edit.Change));
+                return edit;
+            }
+
+            var npc = Add(123, "hench_tali", DialogueTakes.Shared);
+            Assert.IsTrue(state.Undo());
+            Assert.IsFalse(File.Exists(afc));
+            Assert.IsFalse(pkg.Exports.Any(e => e.ClassName is "WwiseEvent" or "WwiseStream"));
+            Assert.IsTrue(state.Redo());
+            Assert.Throws<InvalidOperationException>(() => Add(123, "hench_tali", DialogueTakes.Shared));
+            var first = state.ApplyToPackage();
+            Assert.IsFalse(first.Any(i => i.Severity == WwiseValidationSeverity.Error), string.Join(", ", first));
+            var player = Add(124, null, DialogueTakes.Both);
+            Add(125, "hench_tali", DialogueTakes.Shared);
+            Add(126, null, DialogueTakes.Female);
+            var issues = state.ApplyToPackage();
+            Assert.IsFalse(issues.Any(i => i.Severity == WwiseValidationSeverity.Error), string.Join(", ", issues));
+            using var saved = pkg.SaveToStream(false);
+            saved.Position = 0;
+            using var reopened = MEPackageHandler.OpenMEPackageFromStream(saved, file);
+            bool le2 = game == MEGame.LE2;
+            string parent = le2 ? "test_d_S" : "test_d_D.Audio";
+            var export = reopened.FindExport(parent + ".test_d");
+            Assert.IsTrue(export.GetProperty<BoolProperty>("IsLocalised").Value);
+            var parsed = export.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>().Bank;
+            Assert.AreEqual(684519430u, parsed.BKHD.LanguageIdStringHash);
+            Assert.AreEqual(7572u, parsed.BKHD.ProjectId);
+            Assert.AreEqual(4, parsed.BKHD.Padding.Padding.Length);
+            var mixers = parsed.HIRC.Items.Select(i => i.Item).OfType<ActorMixer>().ToDictionary(a => a.Id);
+            Assert.AreEqual(le2 ? 7 : 8, mixers.Count);
+            Assert.AreEqual(npcBus, mixers[npcRoot].NodeBaseParameters.OverrideBusId);
+            Assert.IsTrue(mixers[npcRoot].NodeBaseParameters.Rtpc.Rtpcs.Count > 0);
+            Assert.IsTrue(parsed.HIRC.Items.Any(i => i.Item is Attenuation));
+            Assert.IsTrue(parsed.HIRC.Items.Any(i => i.Item is FxShareSet));
+            var sounds = parsed.HIRC.Items.Select(i => i.Item).OfType<Sound>().ToList();
+            Assert.AreEqual(7, sounds.Count);
+            var labels = WwiseNodeLabels.Read(export);
+            Assert.IsTrue(sounds.All(s => labels.ContainsKey(new(s.Id, WwiseHircNamespace.AudioNode))));
+            Assert.AreEqual(7, labels.Keys.Count(k => k.Namespace == WwiseHircNamespace.Action));
+            Assert.AreEqual(2, sounds.Count(s => s.BankSourceData.MediaInformation.SourceId == npc.Change.Streams.Single().Id));
+            foreach (var sound in sounds)
+            {
+                var media = sound.BankSourceData.MediaInformation;
+                Assert.AreEqual(prefix, media.InMemoryMediaSize);
+                Assert.AreEqual(MediaInformation.MediaInformationFlags.IsLanguageSpecific, media.Flags);
+                Assert.AreEqual(le2 ? -6f : -12f, sound.NodeBaseParameters.InitialParams62.ParameterValues.Single().Float);
+                var leaf = mixers[sound.NodeBaseParameters.DirectParentId];
+                var middle = mixers[leaf.NodeBaseParameters.DirectParentId];
+                var root = mixers[middle.NodeBaseParameters.DirectParentId];
+                CollectionAssert.Contains(root.Children.ChildrenValues, middle.Id);
+                CollectionAssert.Contains(middle.Children.ChildrenValues, leaf.Id);
+                CollectionAssert.Contains(leaf.Children.ChildrenValues, sound.Id);
+                bool isPlayer = player.Change.Streams.Any(s => s.Id == media.SourceId);
+                if (isPlayer) Assert.AreEqual(playerRoot, root.Id);
+                if (media.SourceId == npc.Change.Streams.Single().Id)
+                {
+                    Assert.AreEqual(npcRoot, root.Id);
+                    Assert.AreEqual(new WwiseDialogueRoute(game, ambient, "hench_tali").SpeakerId, middle.Id);
+                    Assert.AreEqual(4, leaf.Children.ChildrenValues.Count);
+                }
+            }
+            var streams = reopened.Exports.Where(e => e.ClassName == "WwiseStream").ToList();
+            Assert.AreEqual(5, streams.Count);
+            Assert.IsTrue(streams.All(s => s.Parent.InstancedFullPath == (le2 ? parent : parent + ".Int")));
+            Assert.IsTrue(streams.Any(s => s.ObjectNameString == (le2
+                ? "en_us_player_f_test_d_00000124_f_wav" : "en-us,player_f,test_d,00000124_f_wav")));
+            var events = reopened.Exports.Where(e => e.ClassName == "WwiseEvent").ToList();
+            Assert.AreEqual(7, events.Count);
+            foreach (var ev in events)
+            {
+                Assert.AreEqual(export.UIndex, WwisePackageSync.GetEventBankIndex(ev));
+                Assert.IsTrue(ev.GetProperty<BoolProperty>("IsLocalised").Value);
+                var links = le2 ? ev.GetProperty<ArrayProperty<StructProperty>>("References").Single()
+                    .GetProp<StructProperty>("Relationships").GetProp<ArrayProperty<ObjectProperty>>("Streams").Select(s => s.Value)
+                    : ev.GetBinaryData<WwiseEvent>().Links.Single().WwiseStreams;
+                CollectionAssert.AreEqual(streams.Select(s => s.UIndex).ToArray(), links.ToArray());
+                if (!le2) Assert.IsTrue(ev.GetProperty<FloatProperty>("DurationSeconds").Value > 0);
+            }
+        }
+        finally { folder.Delete(true); }
     }
 
     [TestMethod]
@@ -4090,7 +4437,7 @@ public class WwiseBankEditorTests
         public void CreateEventForNode(uint targetId, ActionTypeValue actionType) { }
         public void CloneHirc(uint hircId, bool deepSubtree) { }
         public void DeleteHirc(uint hircId) { }
-        public void SetUserLabel(uint id, string label) { }
+        public void SetUserLabel(WwiseHircKey key, string label, bool hashName = false) { }
         public void SelectExport(WwiseExportReference export) { }
         public void OpenExportInPackageEditor(ExportEntry export) { }
         public void FocusInFlowGraph(uint hircId) { }

@@ -5,6 +5,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using LegendaryExplorer.UnrealExtensions;
+using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using Microsoft.Win32;
 
@@ -15,24 +16,36 @@ public sealed record WwiseTemplateSoundOption(uint Id, string Display);
 public partial class WwiseAddDialogueLineDialog : Window
 {
     public int TlkStringRef => int.TryParse(TlkIdBox.Text?.Trim(), out int id) ? id : 0;
-    public string SpeakerTag => string.IsNullOrWhiteSpace(SpeakerTagBox.Text) ? "npc" : SpeakerTagBox.Text.Trim().Replace(' ', '_');
+    private readonly MEGame game;
+    private readonly ISet<uint> eventIds;
+    private string npcTag;
+    public string SpeakerTag => IsShepardLine ? null : SpeakerTagBox.Text.Trim().Replace(' ', '_');
+    public bool Ambient => DeliveryBox.SelectedIndex == 1;
+    public DialogueTakes Takes => TakesBox.SelectedValue is DialogueTakes takes ? takes : DialogueTakes.Shared;
+    public uint FemaleTemplateId => Takes != DialogueTakes.Male && FemaleTemplateBox.SelectedValue is uint id ? id : 0;
     public bool IsShepardLine => ShepardRadio.IsChecked == true;
     public string MaleFilePath => MaleFileBox.Text;
     public string FemaleFilePath => FemaleFileBox.Text;
-    public uint TemplateSoundId => TemplateSoundBox.SelectedValue is uint id ? id : 0;
+    public uint TemplateSoundId => Takes != DialogueTakes.Female && TemplateSoundBox.SelectedValue is uint id ? id : 0;
     public uint OverrideBusId => BusComboBox.SelectedValue is uint id ? id : 0;
-    public float VolumeDb => float.TryParse(VolumeDbBox.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : 0f;
+    public float? VolumeDb => float.TryParse(VolumeDbBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : null;
     public bool UseExternalAfc => ((ComboBoxItem)StorageModeBox.SelectedItem)?.Tag as string == "AfcStream";
-    public int SampleRate => int.TryParse(((ComboBoxItem)SampleRateBox.SelectedItem)?.Tag as string, out int sr) ? sr : 24000;
+    public int SampleRate => int.TryParse(((ComboBoxItem)SampleRateBox.SelectedItem)?.Tag as string, out int sr) ? sr : 44100;
     public string AfcName => AfcNameBox.Text?.Trim();
-    public bool CreateUeExports => CreateUeExportsCheckBox.IsChecked == true;
 
     public WwiseAddDialogueLineDialog(
         string defaultAfcName,
         IReadOnlyList<WwiseTemplateSoundOption> templateSounds,
-        IReadOnlyList<WwiseBusOption> busOptions)
+        IReadOnlyList<WwiseBusOption> busOptions, MEGame game = MEGame.LE3, ISet<uint> eventIds = null, bool ambient = false,
+        string defaultTag = null)
     {
+        this.game = game;
+        npcTag = defaultTag ?? "npc";
+        this.eventIds = eventIds;
         InitializeComponent();
+        Title = $"Add Dialogue Line · {game}";
+        DeliveryBox.SelectedIndex = ambient ? 1 : 0;
+        VolumeDbBox.Text = game == MEGame.LE2 ? "-6" : "-12";
         MalePreview.Starting += FemalePreview.Stop;
         FemalePreview.Starting += MalePreview.Stop;
         Closed += (_, _) =>
@@ -43,30 +56,70 @@ public partial class WwiseAddDialogueLineDialog : Window
 
         AfcNameBox.Text = string.IsNullOrWhiteSpace(defaultAfcName) ? "CustomDialogue_Int" : defaultAfcName;
 
-        var templates = new List<WwiseTemplateSoundOption> { new(0, "(None — create a fresh Sound with selected Output Bus)") };
+        var templates = new List<WwiseTemplateSoundOption> { new(0, "Game default") };
         if (templateSounds != null) templates.AddRange(templateSounds);
         TemplateSoundBox.ItemsSource = templates;
-        TemplateSoundBox.SelectedIndex = templates.Count > 1 ? 1 : 0;
+        FemaleTemplateBox.ItemsSource = templates;
+        TemplateSoundBox.SelectedIndex = FemaleTemplateBox.SelectedIndex = 0;
 
         var buses = new List<WwiseBusOption> { new(0, "(Keep template / Inherit parent bus)") };
         if (busOptions != null) buses.AddRange(busOptions);
         BusComboBox.ItemsSource = buses;
         BusComboBox.SelectedIndex = 0;
 
+        SpeakerMode_Changed(null, null);
+        TlkIdBox.Focus();
+    }
+
+    private void Delivery_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (SpeakerTagBox == null || IsShepardLine) return;
+        string tag = SpeakerTagBox.Text;
+        SpeakerTagBox.ItemsSource = WwiseDialogueRoute.NpcTags(game, Ambient);
+        SpeakerTagBox.Text = tag;
         UpdateEventPreview();
     }
 
     private void SpeakerMode_Changed(object sender, RoutedEventArgs e)
     {
-        if (FemaleFilePanel == null || MaleFileLabel == null) return;
-        bool shep = IsShepardLine;
-        if (!shep) FemalePreview.Stop();
-        FemaleFilePanel.Visibility = shep ? Visibility.Visible : Visibility.Collapsed;
-        MaleFileLabel.Text = shep ? "Male Shepard audio or WEM file" : "Dialogue audio or WEM file";
-        if (shep && SpeakerTagBox.Text.Equals("npc", StringComparison.OrdinalIgnoreCase))
-            SpeakerTagBox.Text = "player";
-        else if (!shep && SpeakerTagBox.Text.Equals("player", StringComparison.OrdinalIgnoreCase))
-            SpeakerTagBox.Text = "npc";
+        if (FemaleTemplateBox == null) return;
+        if (IsShepardLine)
+        {
+            npcTag = SpeakerTagBox.Text;
+            SpeakerTagBox.ItemsSource = null;
+            SpeakerTagBox.Text = "player_m / player_f";
+        }
+        else
+        {
+            SpeakerTagBox.Text = npcTag;
+            Delivery_Changed(null, null);
+        }
+        SpeakerTagBox.IsEnabled = !IsShepardLine;
+        var options = new Dictionary<DialogueTakes, string>();
+        if (!IsShepardLine) options.Add(DialogueTakes.Shared, "Shared take · both paths");
+        options.Add(DialogueTakes.Both, "Separate male and female takes");
+        options.Add(DialogueTakes.Male, "Male path only");
+        options.Add(DialogueTakes.Female, "Female path only");
+        TakesBox.DisplayMemberPath = "Value";
+        TakesBox.SelectedValuePath = "Key";
+        TakesBox.ItemsSource = options;
+        TakesBox.SelectedIndex = 0;
+    }
+
+    private void Takes_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (FemaleTemplateBox == null) return;
+        bool male = Takes != DialogueTakes.Female;
+        bool female = Takes is DialogueTakes.Both or DialogueTakes.Female;
+        if (!male) MalePreview.Stop();
+        if (!female) FemalePreview.Stop();
+        MaleFilePanel.Visibility = MaleTemplateLabel.Visibility = TemplateSoundBox.Visibility =
+            male ? Visibility.Visible : Visibility.Collapsed;
+        FemaleFilePanel.Visibility = female ? Visibility.Visible : Visibility.Collapsed;
+        FemaleTemplateLabel.Visibility = FemaleTemplateBox.Visibility =
+            Takes != DialogueTakes.Male ? Visibility.Visible : Visibility.Collapsed;
+        MaleFileLabel.Text = Takes == DialogueTakes.Shared ? "Shared audio or WEM file" : "Male path audio or WEM file";
+        UpdateEventPreview();
     }
 
     private async void BrowseMale_Click(object sender, RoutedEventArgs e)
@@ -79,7 +132,7 @@ public partial class WwiseAddDialogueLineDialog : Window
 
     private async void BrowseFemale_Click(object sender, RoutedEventArgs e)
     {
-        var path = PickAudioFile("Select Female Shepard audio or WEM");
+        var path = PickAudioFile("Select female path audio or WEM");
         if (path == null) return;
         FemaleFileBox.Text = path;
         await FemalePreview.LoadAsync(path);
@@ -95,10 +148,7 @@ public partial class WwiseAddDialogueLineDialog : Window
         return dlg.ShowDialog(this) == true ? dlg.FileName : null;
     }
 
-    private void TemplateSoundBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        // Keep bus override optional regardless of template choice
-    }
+    private void SpeakerTag_Changed(object sender, TextChangedEventArgs e) => UpdateEventPreview();
 
     private void StorageMode_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -110,16 +160,30 @@ public partial class WwiseAddDialogueLineDialog : Window
 
     private void UpdateEventPreview()
     {
-        if (EventPreviewText == null) return;
+        if (FemaleTemplateBox == null) return;
+        try
+        {
+            var route = new WwiseDialogueRoute(game, Ambient, SpeakerTag ?? (Takes == DialogueTakes.Female ? "player_f" : "player_m"));
+            string speaker = route.IsCustom ? "New speaker with inherited settings" : $"Speaker mixer {route.SpeakerId}";
+            if (IsShepardLine && Takes == DialogueTakes.Both)
+                speaker += $" / {new WwiseDialogueRoute(game, Ambient, "player_f").SpeakerId}";
+            RoutePreview.Text = $"Root {route.RootId}  →  {speaker}  →  Bank-local mixer";
+        }
+        catch (ArgumentException ex) { RoutePreview.Text = ex.Message; }
         int tlk = TlkStringRef;
         if (tlk <= 0)
         {
-            EventPreviewText.Text = "Enter a positive TLK StringRef (e.g. 12345678) to preview both event IDs.";
+            EventPreviewText.Text = "Enter a positive TLK StringRef to preview Event IDs.";
             return;
         }
-        string mEv = $"VO_{tlk}_m_Play";
-        string fEv = $"VO_{tlk}_f_Play";
-        EventPreviewText.Text = $"Events: {mEv} (0x{WwiseHelper.GetId(mEv):X8})  ·  {fEv} (0x{WwiseHelper.GetId(fEv):X8})";
+        var previews = new List<string>();
+        foreach (char sex in Takes.Sexes())
+        {
+            string name = $"VO_{tlk}_{sex}_Play";
+            uint id = WwiseHelper.GetId(name);
+            previews.Add($"{name} (0x{id:X8})" + (eventIds?.Contains(id) == true ? " already exists" : ""));
+        }
+        EventPreviewText.Text = string.Join("  ·  ", previews);
     }
 
     private void AddLine_Click(object sender, RoutedEventArgs e)
@@ -129,14 +193,31 @@ public partial class WwiseAddDialogueLineDialog : Window
             MessageBox.Show(this, "Enter a valid positive integer TLK StringRef ID.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (string.IsNullOrWhiteSpace(MaleFilePath) || !File.Exists(MaleFilePath))
+        try
+        {
+            if (SpeakerTag?.ToLowerInvariant() is "player" or "player_m" or "player_f")
+                throw new ArgumentException("Select Shepard for player dialogue.");
+            _ = new WwiseDialogueRoute(game, Ambient, SpeakerTag ?? "player_m");
+            foreach (char sex in Takes.Sexes())
+            {
+                string name = $"VO_{TlkStringRef}_{sex}_Play";
+                if (eventIds?.Contains(WwiseHelper.GetId(name)) == true)
+                    throw new ArgumentException($"{name} already exists. Choose another TLK ID.");
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (Takes != DialogueTakes.Female && !File.Exists(MaleFilePath))
         {
             MessageBox.Show(this, "Select an existing audio or WEM file for the dialogue line.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (IsShepardLine && (string.IsNullOrWhiteSpace(FemaleFilePath) || !File.Exists(FemaleFilePath)))
+        if ((Takes is DialogueTakes.Both or DialogueTakes.Female) && !File.Exists(FemaleFilePath))
         {
-            MessageBox.Show(this, "Select an existing audio or WEM file for the Female Shepard line.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Select an existing audio or WEM file for the female path.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (UseExternalAfc && string.IsNullOrWhiteSpace(AfcName))
@@ -144,9 +225,9 @@ public partial class WwiseAddDialogueLineDialog : Window
             MessageBox.Show(this, "Enter a destination AFC filename.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (!float.TryParse(VolumeDbBox.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+        if (!string.IsNullOrWhiteSpace(VolumeDbBox.Text) && (VolumeDb is not float gain || !float.IsFinite(gain)))
         {
-            MessageBox.Show(this, "Volume offset must be a valid number in dB.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Enter a finite volume in dB or leave it blank to inherit.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         DialogResult = true;

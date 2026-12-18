@@ -55,7 +55,7 @@ public interface IWwiseInspectorHost
     void CloneHirc(WwiseHircKey key, bool deepSubtree) => CloneHirc(key.Id, deepSubtree);
     void DeleteHirc(uint hircId);
     void DeleteHirc(WwiseHircKey key) => DeleteHirc(key.Id);
-    void SetUserLabel(uint id, string label);
+    void SetUserLabel(WwiseHircKey key, string label, bool hashName = false);
     void SelectExport(WwiseExportReference export);
     void OpenExportInPackageEditor(ExportEntry export);
 }
@@ -284,7 +284,7 @@ public static partial class WwiseInspectorBuilder
         panel.Children.Add(idRow);
 
         // Name / FNV-1 Hash helper
-        host.NameResolver.TryResolve(id, out string resolvedName);
+        host.NameResolver.TryResolve(key, out string resolvedName);
         var nameRow = new Grid { Margin = new Thickness(0, 0, 0, 2) };
         nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
         nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -296,7 +296,9 @@ public static partial class WwiseInspectorBuilder
 
         var hashBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
         var labelBtn = new Button { Content = "Set Display Label", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(0, 0, 6, 0) };
-        labelBtn.Click += (_, _) => host.SetUserLabel(id, nameBox.Text);
+        labelBtn.IsEnabled = !ro;
+        labelBtn.ToolTip = "Store this label on the bank export when you Apply. Leave blank to clear it. The Wwise ID stays unchanged.";
+        labelBtn.Click += (_, _) => host.SetUserLabel(key, nameBox.Text);
         hashBtns.Children.Add(labelBtn);
 
         if (!ro)
@@ -308,22 +310,7 @@ public static partial class WwiseInspectorBuilder
                 Padding = new Thickness(8, 3, 8, 3),
                 FontSize = 11
             };
-            hashBtn.Click += (_, _) =>
-            {
-                string n = nameBox.Text?.Trim();
-                if (string.IsNullOrEmpty(n)) return;
-                uint hashed = WwiseHelper.GetId(n);
-                host.SetUserLabel(hashed, n);
-                if (hashed != id)
-                {
-                    if (host.CommitEdit($"Hash '{n}' → ID {hashed}", b =>
-                    {
-                        var target = WwiseBankOperations.FindItem(b, key);
-                        if (target != null) target.Item.Id = hashed;
-                    }))
-                        host.SelectHirc(new WwiseHircKey(hashed, key.Namespace));
-                }
-            };
+            hashBtn.Click += (_, _) => host.SetUserLabel(key, nameBox.Text, hashName: true);
             hashBtns.Children.Add(hashBtn);
         }
         panel.Children.Add(hashBtns);
@@ -394,7 +381,7 @@ public static partial class WwiseInspectorBuilder
             string desc;
             if (actItem != null)
             {
-                string targetLabel = host.NameResolver.FormatId(actItem.TargetId);
+                string targetLabel = host.NameResolver.FormatId(actItem.TargetId, WwiseBankOperations.ActionTargetNamespace(actItem));
                 if (actItem.TargetId != 0 && WwiseBankOperations.FindItem(host.DraftBank, actItem.TargetId) == null)
                 {
                     var extRefs = host.CrossBankIndex?.FindOtherBanks(actItem.TargetId, host.BankExport);
@@ -529,8 +516,9 @@ public static partial class WwiseInspectorBuilder
         })));
 
         // TargetId: inline editable ID + searchable picker (Current Bank / Other Banks / Known Buses / Custom ID) + Jump
+        var targetNamespace = WwiseBankOperations.ActionTargetNamespace(act);
         var targetContainer = act.TargetId != 0
-            ? (WwiseBankOperations.FindItem(host.DraftBank, act.TargetId, act.IsBus ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode)
+            ? (WwiseBankOperations.FindItem(host.DraftBank, act.TargetId, targetNamespace)
                ?? WwiseBankOperations.FindItem(host.DraftBank, act.TargetId))
             : null;
         bool targetInBank = targetContainer != null;
@@ -540,7 +528,7 @@ public static partial class WwiseInspectorBuilder
         panel.Children.Add(MakeIdPickerRow(
             label: "Target",
             currentId: act.TargetId,
-            resolvedSummary: DescribeHircOrBusId(host, act.TargetId, act.IsBus),
+            resolvedSummary: DescribeHircOrBusId(host, act.TargetId, targetNamespace),
             pickerTitle: "Select Action Target (Current Bank, Other Banks, Buses, or Custom ID)",
             buildItems: () => BuildActionTargetPickerItems(host),
             defaultCategory: act.IsBus ? "Known Buses" : "Current Bank",
@@ -965,7 +953,7 @@ public static partial class WwiseInspectorBuilder
         routePanel.Children.Add(MakeIdPickerRow(
             label: "Direct Parent",
             currentId: nbp.DirectParentId,
-            resolvedSummary: DescribeHircOrBusId(host, nbp.DirectParentId, isBusHint: false),
+            resolvedSummary: DescribeHircOrBusId(host, nbp.DirectParentId, WwiseHircNamespace.AudioNode),
             pickerTitle: "Select Direct Parent Container (or Custom ID)",
             buildItems: () => BuildDirectParentPickerItems(host, hircId, self),
             defaultCategory: "Current Bank",
@@ -984,7 +972,7 @@ public static partial class WwiseInspectorBuilder
         routePanel.Children.Add(MakeIdPickerRow(
             label: "Override Bus",
             currentId: nbp.OverrideBusId,
-            resolvedSummary: DescribeHircOrBusId(host, nbp.OverrideBusId, isBusHint: true, zeroLabel: "(None / Inherit)"),
+            resolvedSummary: DescribeHircOrBusId(host, nbp.OverrideBusId, WwiseHircNamespace.Bus, zeroLabel: "(None / Inherit)"),
             pickerTitle: "Select Override Bus (Bank Buses, Known Init Buses, or Custom ID)",
             buildItems: () => BuildBusPickerItems(host),
             defaultCategory: null,
@@ -1295,7 +1283,7 @@ public static partial class WwiseInspectorBuilder
 
             row.Children.Add(new TextBlock
             {
-                Text = $"{idx + 1}. {host.NameResolver.FormatId(item.Id)}",
+                Text = $"{idx + 1}. {host.NameResolver.FormatId(item.Id, WwiseHircNamespace.AudioNode)}",
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = $"Child ID {item.Id}"
@@ -1428,7 +1416,7 @@ public static partial class WwiseInspectorBuilder
                     }
                     iRow.Children.Add(new TextBlock
                     {
-                        Text = $"→ {host.NameResolver.FormatId(cid)}",
+                        Text = $"→ {host.NameResolver.FormatId(cid, WwiseHircNamespace.AudioNode)}",
                         VerticalAlignment = VerticalAlignment.Center,
                         TextTrimming = TextTrimming.CharacterEllipsis
                     });
@@ -1500,7 +1488,7 @@ public static partial class WwiseInspectorBuilder
                 }
                 hdr.Children.Add(new TextBlock
                 {
-                    Text = $"Child: {host.NameResolver.FormatId(sp.Id)}",
+                    Text = $"Child: {host.NameResolver.FormatId(sp.Id, WwiseHircNamespace.AudioNode)}",
                     FontWeight = FontWeights.SemiBold,
                     FontSize = 11.5,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1634,7 +1622,7 @@ public static partial class WwiseInspectorBuilder
                 }
                 aHdr.Children.Add(new TextBlock
                 {
-                    Text = $"Child: {host.NameResolver.FormatId(assoc.Id)} ({assoc.Curves.Count} pts)",
+                    Text = $"Child: {host.NameResolver.FormatId(assoc.Id, WwiseHircNamespace.AudioNode)} ({assoc.Curves.Count} pts)",
                     FontWeight = FontWeights.SemiBold,
                     FontSize = 11.5,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1746,7 +1734,7 @@ public static partial class WwiseInspectorBuilder
             }
             row.Children.Add(new TextBlock
             {
-                Text = host.NameResolver.FormatId(childId),
+                Text = host.NameResolver.FormatId(childId, WwiseHircNamespace.AudioNode),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
@@ -1806,7 +1794,7 @@ public static partial class WwiseInspectorBuilder
         panel.Children.Add(MakeIdPickerRow(
             label: "Parent Bus",
             currentId: bus.OverrideBusId,
-            resolvedSummary: DescribeHircOrBusId(host, bus.OverrideBusId, isBusHint: true, zeroLabel: "(None / Master)"),
+            resolvedSummary: DescribeHircOrBusId(host, bus.OverrideBusId, WwiseHircNamespace.Bus, zeroLabel: "(None / Master)"),
             pickerTitle: "Select Parent Bus (Bank Buses, Known Init Buses, or Custom ID)",
             buildItems: () => BuildBusPickerItems(host, excludeId: id),
             defaultCategory: null,
@@ -2715,10 +2703,10 @@ public static partial class WwiseInspectorBuilder
     private static WwisePickerItem MakePickerItemFromHirc(IWwiseInspectorHost host, HircItemContainer c, string category)
     {
         var (typeLabel, brush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
-        string name = host.NameResolver.TryResolve(c.Item.Id, out string rn) ? rn : $"{typeLabel} {c.Item.Id}";
+        string name = host.NameResolver.TryResolve(WwiseBankOperations.GetHircKey(c), out string rn) ? rn : $"{typeLabel} {c.Item.Id}";
         string subtitle = category;
         if (c.Item is Action a)
-            subtitle = $"{a.Type.Value} → {host.NameResolver.FormatId(a.TargetId)}";
+            subtitle = $"{a.Type.Value} → {host.NameResolver.FormatId(a.TargetId, WwiseBankOperations.ActionTargetNamespace(a))}";
         else if (c.Item is Sound s && WwiseBankOperations.IsSourcePlugin(s.BankSourceData))
             subtitle = WwiseBankOperations.GetKnownPluginName(s.BankSourceData.Plugin) ?? "Source Plugin";
         else if (c.Item is FxBase fx)
@@ -2873,15 +2861,15 @@ public static partial class WwiseInspectorBuilder
         return list;
     }
 
-    private static string DescribeHircOrBusId(IWwiseInspectorHost host, uint id, bool isBusHint, string zeroLabel = "(None / 0)")
+    private static string DescribeHircOrBusId(IWwiseInspectorHost host, uint id, WwiseHircNamespace ns, string zeroLabel = "(None / 0)")
     {
         if (id == 0) return zeroLabel;
-        var local = WwiseBankOperations.FindItem(host.DraftBank, id, isBusHint ? WwiseHircNamespace.Bus : WwiseHircNamespace.AudioNode)
+        var local = WwiseBankOperations.FindItem(host.DraftBank, id, ns)
                     ?? WwiseBankOperations.FindItem(host.DraftBank, id);
         if (local != null)
         {
             var (lbl, _, _) = WwiseGraphNode.GetPresentation(local.Type.Value);
-            return host.NameResolver.TryResolve(id, out string rn)
+            return host.NameResolver.TryResolve(WwiseBankOperations.GetHircKey(local), out string rn)
                 ? $"{rn} [{lbl}]"
                 : $"{lbl} {id} (in this bank)";
         }
@@ -2891,7 +2879,7 @@ public static partial class WwiseInspectorBuilder
             return extSummary;
 
         if (host.NameResolver.TryResolve(id, out string resolved))
-            return isBusHint ? $"{resolved} (Known Bus)" : $"{resolved} (External)";
+            return ns == WwiseHircNamespace.Bus ? $"{resolved} (Known Bus)" : $"{resolved} (External)";
 
         return $"External / Custom ID (0x{id:X8})";
     }

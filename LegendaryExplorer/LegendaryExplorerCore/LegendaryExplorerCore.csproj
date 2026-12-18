@@ -82,6 +82,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Embedded\**\*.*" />
+    <EmbeddedResource Include="..\..\Documentation\WwiseDialogue\SpeakerRoutes.csv" LogicalName="Wwise.SpeakerRoutes.csv" />
   </ItemGroup>
 
   <ItemGroup>

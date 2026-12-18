@@ -140,7 +140,15 @@ public static class WwiseMedia
         return size;
     }
 
-    private static int InspectPrefetch(byte[] bytes, int target, out long size)
+    /// <summary>v134 streamed VO declares the end of the packet covering 100 ms, without embedding a prefix.</summary>
+    public static uint DialogueMediaSize(byte[] wem)
+    {
+        int end = InspectPrefetch(wem, 0, out long size, dialogue: true);
+        if (size != wem.Length) throw new InvalidDataException("Dialogue requires a complete WEM.");
+        return (uint)end;
+    }
+
+    private static int InspectPrefetch(byte[] bytes, int target, out long size, bool dialogue = false)
     {
         using var input = new MemoryStream(bytes, false);
         var info = ReadHeader(input, out long start, out size, out long formatStart);
@@ -163,11 +171,24 @@ public static class WwiseMedia
         int pos = (int)first;
         int cut = 0;
         int packets = 0;
+        int samples = 0, previous = 0;
         while (pos < limit)
         {
+            int packet = pos;
             pos = PacketEnd(pos);
             packets++;
-            if (packets >= 2 && pos >= target && cut == 0) cut = pos;
+            if (cut != 0) continue;
+            if (dialogue)
+            {
+                // As in WwiseVorbisEncoder.WritePacket, the first block primes the overlap window.
+                int exponent = bytes[fmt + 64 + (bytes[packet + 2] & 1)];
+                if (exponent is < 6 or > 13) throw new InvalidDataException("Invalid Vorbis block size.");
+                int block = 1 << exponent;
+                if (previous != 0) samples += (previous + block) / 4;
+                previous = block;
+                if (samples * 10L >= info.SampleRate) cut = pos;
+            }
+            else if (packets >= 2 && pos >= target) cut = pos;
         }
         if (packets < 2 || (bytes.Length != size && bytes.Length != limit))
             throw new InvalidDataException("Incomplete Vorbis prefetch.");

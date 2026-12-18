@@ -850,7 +850,7 @@ public sealed class WwiseGraphNode : NotifyPropertyChangedBase
     {
         HircContainer = container;
         Id = container.Item.Id;
-        Title = names.TryResolve(Id, out string resolved) ? resolved : $"{TypeLabel} {Id}";
+        Title = names.TryResolve(WwiseBankOperations.GetHircKey(container), out string resolved) ? resolved : $"{TypeLabel} {Id}";
 
         uint playableSid = 0;
         bool canPlay = false;
@@ -1600,7 +1600,7 @@ public static class WwiseGraphAndTreeBuilder
             if (c.Item.Id.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
             if ($"0x{c.Item.Id:X8}".Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
             if (c.Type.Value.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-            if (names.TryResolve(c.Item.Id, out string n) && n.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+            if (names.TryResolve(WwiseBankOperations.GetHircKey(c), out string n) && n.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
             if (c.Item is Sound s && ($"{s.BankSourceData.MediaInformation.SourceId}".Contains(query, StringComparison.OrdinalIgnoreCase)
                 || $"0x{s.BankSourceData.MediaInformation.SourceId:X8}".Contains(query, StringComparison.OrdinalIgnoreCase)))
                 return true;
@@ -1610,7 +1610,7 @@ public static class WwiseGraphAndTreeBuilder
         WwiseTreeItem MakeNodeItem(HircItemContainer c, string extraDetail = null)
         {
             var (label, brush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
-            string name = names.TryResolve(c.Item.Id, out string r) ? r : $"{label} {c.Item.Id}";
+            string name = names.TryResolve(WwiseBankOperations.GetHircKey(c), out string r) ? r : $"{label} {c.Item.Id}";
             string detail = extraDetail;
             if (detail == null)
             {
@@ -1881,7 +1881,7 @@ public static class WwiseGraphAndTreeBuilder
             primaryFocus = focusHircKey.Value;
             seeds.Add(focusHircKey.Value);
             var (typeLbl, _, _) = WwiseGraphNode.GetPresentation(focusContainer.Type.Value);
-            title = names != null && names.TryResolve(focusHircKey.Value.Id, out string resolved)
+            title = names != null && names.TryResolve(focusHircKey.Value, out string resolved)
                 ? resolved
                 : $"{typeLbl} {focusHircKey.Value.Id}";
         }
@@ -1908,7 +1908,7 @@ public static class WwiseGraphAndTreeBuilder
             {
                 seeds.Add(primaryFocus.Value);
                 var (typeLbl, _, _) = WwiseGraphNode.GetPresentation(defContainer.Type.Value);
-                title = names != null && names.TryResolve(primaryFocus.Value.Id, out string resolved)
+                title = names != null && names.TryResolve(primaryFocus.Value, out string resolved)
                     ? resolved
                     : $"{typeLbl} {primaryFocus.Value.Id}";
             }

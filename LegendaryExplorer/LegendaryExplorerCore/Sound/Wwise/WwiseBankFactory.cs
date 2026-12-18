@@ -39,6 +39,7 @@ public enum WwiseActionScope
 public static class WwiseBankFactory
 {
     public const uint LEWwiseVersion = 134;
+    public const uint LEProjectId = 7572;
     public const uint VorbisPluginId = 0x00040001; // Company=0, Type=1 (Codec), Id=4 (Vorbis)
     public const uint MasterAudioBusId = 3803692087; // FNV-1("master audio bus")
     public const uint DefaultLanguageHash = 393239870; // FNV-1("sfx")
@@ -53,7 +54,7 @@ public static class WwiseBankFactory
                 BankGeneratorVersion = version,
                 SoundBankId = bankId,
                 LanguageIdStringHash = languageHash,
-                ProjectId = 0
+                ProjectId = version == LEWwiseVersion ? LEProjectId : 0
             },
             HIRC = new HierarchyChunk { Items = [] },
             EmbeddedFiles = []

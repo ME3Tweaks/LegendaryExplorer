@@ -74,7 +74,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         public WwiseBusRouting Routing { get; init; }
         public WwiseBankGraphIndex GraphIndex { get; init; }
         public WwiseScopedGraphSelection ScopeSelection { get; init; }
-        public WwiseHircKey? InitialFocusKey { get; init; }
         public List<WwiseValidationIssue> Issues { get; init; }
         public List<WwiseTreeItem> Tree { get; init; }
         public List<WwiseHircListRow> FlatHirc { get; init; }
@@ -217,6 +216,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public bool IsBankLoaded => editorState.IsLoaded;
     public bool CanEditCurrentBank => editorState.IsLoaded && !editorState.IsReadOnly;
+    public bool IsEnglishDialogueBank => editorState.Draft?.BKHD?.LanguageIdStringHash == WwiseDialogueRoute.English;
     public bool IsBankDirty => editorState.IsDirty;
     public bool ShowReadOnlyBanner => editorState.BankExport != null && editorState.IsReadOnly;
     public string ReadOnlyBannerText => editorState.ReadOnlyReason ?? "Read-only bank.";
@@ -525,10 +525,25 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
-    public void SetUserLabel(uint id, string label)
+    public void SetUserLabel(WwiseHircKey key, string label, bool hashName = false)
     {
-        nameResolver.SetUserLabel(id, label);
-        RefreshAllViews(preserveGraphPositions: true);
+        if (!CanEditCurrentBank || WwiseBankOperations.FindItem(editorState.Draft, key) == null) return;
+        label = label?.Trim();
+        if (hashName && string.IsNullOrEmpty(label)) return;
+        var target = hashName ? key with { Id = WwiseHelper.GetId(label) } : key;
+        if (target == key && (editorState.Labels.GetValueOrDefault(key) ?? "") == (label ?? "")) return;
+        string description = target != key ? $"Hash '{label}' → ID {target.Id}"
+            : string.IsNullOrEmpty(label) ? $"Clear label for {key.Id}" : $"Label {key.Id} as '{label}'";
+        var change = new PendingPackageChange(description) { LabelsOnly = target == key };
+        change.NewNodeLabels[target] = label;
+        if (CommitEdit(description, bank =>
+        {
+            if (target == key) return;
+            if (WwiseBankOperations.FindItem(bank, target) != null)
+                throw new InvalidOperationException($"ID {target.Id} is already in use.");
+            WwiseBankOperations.FindItem(bank, key).Item.Id = target.Id;
+        }, change) && target != key)
+            SelectHirc(target);
     }
 
     public void SelectExport(WwiseExportReference export)
@@ -896,6 +911,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                     prepared = WwiseBankEditorState.PrepareBank(toSelect.Export);
                     if (prepared.Draft != null)
                     {
+                        resolver.BankLabels = prepared.Labels;
                         if (prepared.Draft.STID?.BankIdToFilename != null)
                             resolver.AddSupplementalNames(prepared.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
@@ -962,7 +978,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             }
 
             if (allBanks.Count == 0)
-                StatusText = $"Loaded {fileName} (no WwiseBanks yet — click Bank → New WwiseBank to create one).";
+                StatusText = $"Loaded {fileName} (no WwiseBanks yet — choose New to create a sound/music or dialogue bank).";
             else
                 StatusText = $"Loaded {fileName} ({allBanks.Count} WwiseBank{(allBanks.Count == 1 ? "" : "s")}).";
         }
@@ -1016,7 +1032,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void BankSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyBankFilter();
 
-    private async Task LoadSelectedBankAsync(ExportEntry export, uint? initialSelectHircId = null)
+    internal async Task LoadSelectedBankAsync(ExportEntry export, uint? initialSelectHircId = null,
+        WwiseGraphScopeMode initialScope = WwiseGraphScopeMode.SelectedFlow)
     {
         int gen = ++loadGeneration;
         StopAudioPlayback();
@@ -1047,10 +1064,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 BankViewSnapshot snap = null;
                 if (prep.Draft != null)
                 {
+                    resolver.BankLabels = prep.Labels;
                     if (prep.Draft.STID?.BankIdToFilename != null)
                         resolver.AddSupplementalNames(prep.Draft.STID.BankIdToFilename.Select(x => x.FileName));
 
-                    snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index, search, cat, initialSelectHircId);
+                    snap = BuildBankViewSnapshot(prep.Draft, export, pkg, resolver, index, search, cat, initialSelectHircId, initialScope);
                 }
                 return (prep, snap);
             });
@@ -1088,8 +1106,10 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void NotifyEditorStateProperties()
     {
+        nameResolver.BankLabels = editorState.Labels;
         OnPropertyChanged(nameof(IsBankLoaded));
         OnPropertyChanged(nameof(CanEditCurrentBank));
+        OnPropertyChanged(nameof(IsEnglishDialogueBank));
         OnPropertyChanged(nameof(IsBankDirty));
         OnPropertyChanged(nameof(ShowReadOnlyBanner));
         OnPropertyChanged(nameof(ReadOnlyBannerText));
@@ -1263,7 +1283,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         PackageWwiseIndex pkgIndex,
         string treeSearch,
         string treeCategory,
-        uint? focusHircId = null)
+        uint? focusHircId = null,
+        WwiseGraphScopeMode initialScope = WwiseGraphScopeMode.SelectedFlow)
     {
         var routing = WwiseBusRouting.FromBank(bank);
         var gIndex = WwiseBankGraphIndex.Build(bank);
@@ -1289,7 +1310,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 Index = i,
                 Id = c.Item.Id,
                 Type = c.Type.Value,
-                DisplayName = resolver.TryResolve(c.Item.Id, out string n) ? n : $"{label} {c.Item.Id}",
+                DisplayName = resolver.TryResolve(WwiseBankOperations.GetHircKey(c), out string n) ? n : $"{label} {c.Item.Id}",
                 Summary = $"{label} · ID {c.Item.Id}",
                 AccentBrush = brush,
                 Icon = icon,
@@ -1313,12 +1334,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             });
         }
 
-        var scopeSelection = WwiseGraphAndTreeBuilder.CollectScopedHircIds(gIndex, resolver, focusHircId, null);
+        var scopeSelection = initialScope == WwiseGraphScopeMode.FullBank
+            ? null
+            : WwiseGraphAndTreeBuilder.CollectScopedHircIds(gIndex, resolver, focusHircId, null);
         var (graphNodes, graphConns) = WwiseGraphAndTreeBuilder.BuildGraph(
             bank, package, resolver, routing, showPackageExports: true,
             savedLocations: null, issues, exports,
             allowedHircIds: null, pkgIndex.CrossBankIndex, bankExport,
-            allowedHircKeys: scopeSelection.HircKeys);
+            allowedHircKeys: scopeSelection?.HircKeys);
 
         return new BankViewSnapshot
         {
@@ -1326,7 +1349,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             Routing = routing,
             GraphIndex = gIndex,
             ScopeSelection = scopeSelection,
-            InitialFocusKey = scopeSelection.FocusHircKey,
             Issues = issues,
             Tree = tree,
             FlatHirc = flat,
@@ -1384,14 +1406,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         SetDraftExports(snap.Exports);
         busRouting = snap.Routing;
         graphIndex = snap.GraphIndex ?? WwiseBankGraphIndex.Build(bank);
-        graphScopeMode = WwiseGraphScopeMode.SelectedFlow;
-        if (ScopeSelectedBtn != null) ScopeSelectedBtn.IsChecked = true;
+        graphScopeMode = snap.ScopeSelection == null ? WwiseGraphScopeMode.FullBank : WwiseGraphScopeMode.SelectedFlow;
+        (IsScopedGraphMode ? ScopeSelectedBtn : ScopeFullBankBtn).IsChecked = true;
         scopeBackStack.Clear();
         ClearScopeAdditions();
         lastPastePosition = null;
-        graphScopeFocusKey = snap.InitialFocusKey;
+        graphScopeFocusKey = snap.ScopeSelection?.FocusHircKey;
         graphScopeFocusExport = null;
-        selectedHircKey = snap.InitialFocusKey;
+        selectedHircKey = graphScopeFocusKey;
         selectedExportNode = null;
 
         UpdateValidationDisplay(snap.Issues);
@@ -1675,7 +1697,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 Index = i,
                 Id = c.Item.Id,
                 Type = c.Type.Value,
-                DisplayName = nameResolver.TryResolve(c.Item.Id, out string n) ? n : $"{label} {c.Item.Id}",
+                DisplayName = nameResolver.TryResolve(WwiseBankOperations.GetHircKey(c), out string n) ? n : $"{label} {c.Item.Id}",
                 Summary = $"{label} · ID {c.Item.Id}",
                 AccentBrush = brush,
                 Icon = icon,
@@ -3000,7 +3022,17 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
-    private void NewBank_Click(object sender, RoutedEventArgs e)
+    private void NewBankMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        button.ContextMenu.PlacementTarget = button;
+        button.ContextMenu.IsOpen = true;
+    }
+
+    private void NewBank_Click(object sender, RoutedEventArgs e) => NewBank(false);
+    private void NewDialogueBank_Click(object sender, RoutedEventArgs e) => NewBank(true);
+
+    private void NewBank(bool dialogue)
     {
         if (Pcc == null || !WwisePackageSync.IsSupportedGame(Pcc.Game))
         {
@@ -3009,23 +3041,41 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
         if (!ConfirmDiscardOrApplyDirtyBank()) return;
 
-        var dlg = new PromptDialog("Enter a name for the new LE2/LE3 WwiseBank export:", "New WwiseBank", "Wwise_Custom_Bank")
-        { Owner = this };
-        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ResponseText)) return;
-
+        var package = Pcc;
         try
         {
-            var exp = WwisePackageSync.CreateNewBankExport(Pcc, dlg.ResponseText.Trim());
+            Func<ExportEntry> create;
+            if (dialogue)
+            {
+                var dialog = new WwiseNewDialogueBankDialog(package.Game, path => package.FindEntry(path) != null)
+                    { Owner = this };
+                if (dialog.ShowDialog() != true) return;
+                create = () => WwisePackageSync.CreateDialogueBankExport(package, dialog.Setup, dialog.PreparedBank);
+            }
+            else
+            {
+                var dialog = new PromptDialog("Enter a name for the new sound/music bank.",
+                    "New Sound/Music bank", "Wwise_Custom_Bank") { Owner = this };
+                if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(dialog.ResponseText)) return;
+                create = () => WwisePackageSync.CreateNewBankExport(package, dialog.ResponseText.Trim());
+            }
+
+            if (Pcc != package) return;
+            using var scope = PackageEditScope.Begin(package);
+            var exp = create();
+            scope.Complete();
             suppressingBankSwitch = true;
             try
             {
+                BankSearchBox.Text = "";
                 RebuildBankList();
+                SelectedBankItem = allBanks.FirstOrDefault(b => b.UIndex == exp.UIndex);
             }
             finally
             {
                 suppressingBankSwitch = false;
             }
-            SelectedBankItem = allBanks.FirstOrDefault(b => b.UIndex == exp.UIndex);
+            _ = LoadSelectedBankAsync(exp, initialScope: WwiseGraphScopeMode.FullBank);
             StatusText = $"Created new WwiseBank #{exp.UIndex} ({exp.ObjectName.Instanced}).";
         }
         catch (Exception ex)
@@ -3157,115 +3207,65 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     {
         if (!CanEditCurrentBank || Pcc == null || editorState.BankExport == null) return;
 
-        // Gather existing Sound nodes in this bank so the user can clone a template line's ActorMixer/Bus/FX filters
-        var templateSounds = new List<WwiseTemplateSoundOption>();
-        foreach (var c in editorState.Draft.HIRC?.Items ?? [])
-        {
-            if (c.Item is not Sound snd) continue;
-            string label = nameResolver.TryResolve(snd.Id, out string n) ? n : $"Sound {snd.Id}";
-            uint pid = snd.NodeBaseParameters.DirectParentId;
-            int fxCount = snd.NodeBaseParameters.FxParams?.FxChunks?.Count ?? 0;
-            string extra = fxCount > 0 ? $" · {fxCount} FX" : "";
-            string parentInfo = pid != 0 ? $" · Parent {pid}" : "";
-            templateSounds.Add(new WwiseTemplateSoundOption(snd.Id, $"{label}{parentInfo}{extra}"));
-        }
-
-        // Detect default AFC name from existing streams referenced by this bank, falling back to <BankName>_Int
+        var draft = editorState.Draft;
+        var bankExport = editorState.BankExport;
+        var game = WwisePackageSync.MediaGame(Pcc.Game);
+        var templates = new List<WwiseTemplateSoundOption>();
+        var eventIds = new HashSet<uint>(draftExports.EventIds);
+        var mixers = new HashSet<uint>();
         string defaultAfc = null;
-        foreach (var c in editorState.Draft.HIRC?.Items ?? [])
+        foreach (var c in draft.HIRC?.Items ?? [])
         {
-            foreach (var src in WwiseBankOperations.GetMediaSources(c.Item))
+            if (c.Item is Event) eventIds.Add(c.Item.Id);
+            if (c.Item is ActorMixer mixer) mixers.Add(mixer.Id);
+            if (c.Item is not Sound sound) continue;
+            string label = nameResolver.TryResolve(WwiseBankOperations.GetHircKey(c), out string n) ? n : $"Sound {sound.Id}";
+            if (draftExports.Streams.TryGetValue(sound.BankSourceData.MediaInformation.SourceId, out var stream))
             {
-                if (src.StreamType.Value != StreamType.StreamTypeInner.DataBnk &&
-                    draftExports.Streams.TryGetValue(src.MediaInformation.SourceId, out var stExp))
-                {
-                    string fn = stExp.PendingStream?.AfcName ?? stExp.Export?.GetProperty<NameProperty>("Filename")?.Value.Instanced;
-                    if (!string.IsNullOrWhiteSpace(fn)) { defaultAfc = fn; break; }
-                }
+                label = stream.Name;
+                string afc = stream.PendingStream?.AfcName ?? stream.Export?.GetProperty<NameProperty>("Filename")?.Value.Instanced;
+                if (!string.IsNullOrWhiteSpace(afc)) defaultAfc ??= afc;
             }
-            if (defaultAfc != null) break;
+            templates.Add(new(sound.Id, $"{label} · Sound {sound.Id} · Parent {sound.NodeBaseParameters.DirectParentId}"));
         }
-        defaultAfc ??= $"{DraftBankName}_Int";
-
-        var dlg = new WwiseAddDialogueLineDialog(defaultAfc, templateSounds, GetBusOptions()) { Owner = this };
+        string bankName = DraftBankName;
+        defaultAfc ??= bankName + (game == MEGame.LE2 ? "_S_Int" : "_D_Int");
+        bool HasRoot(bool ambient) => mixers.Contains(WwiseDialogueRoute.Root(game, ambient, false))
+            || mixers.Contains(WwiseDialogueRoute.Root(game, ambient, true));
+        bool defaultAmbient = HasRoot(true) && !HasRoot(false);
+        var dlg = new WwiseAddDialogueLineDialog(defaultAfc, templates, GetBusOptions(), game, eventIds, defaultAmbient,
+            WwiseDialogueRoute.SingleNpcTag(game, defaultAmbient, mixers))
+            { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
-        int tlkId = dlg.TlkStringRef;
-        string speakerTag = dlg.SpeakerTag;
-        bool isShepard = dlg.IsShepardLine;
-        string malePath = dlg.MaleFilePath;
-        string femalePath = dlg.FemaleFilePath;
-        uint templateSoundId = dlg.TemplateSoundId;
-        uint busId = dlg.OverrideBusId;
-        float volumeDb = dlg.VolumeDb;
-        int sampleRate = dlg.SampleRate;
+        int tlk = dlg.TlkStringRef;
+        var takes = dlg.Takes;
+        string tag = dlg.SpeakerTag;
+        bool ambient = dlg.Ambient;
+        int rate = dlg.SampleRate;
         string afcName = dlg.UseExternalAfc ? dlg.AfcName : null;
-        bool createUeExports = dlg.CreateUeExports;
-
+        float? gain = dlg.VolumeDb;
+        uint bus = dlg.OverrideBusId, maleTemplate = dlg.TemplateSoundId, femaleTemplate = dlg.FemaleTemplateId;
+        var exports = draftExports;
         try
         {
             IsBusy = true;
-            BusyText = $"Preparing dialogue audio for TLK {tlkId} ({sampleRate} Hz)…";
+            BusyText = $"Preparing dialogue audio for TLK {tlk}…";
+            var male = takes == DialogueTakes.Female ? null : await AudioImport.LoadWemAsync(game, dlg.MaleFilePath, rate);
+            var female = takes is DialogueTakes.Female or DialogueTakes.Both
+                ? await AudioImport.LoadWemAsync(game, dlg.FemaleFilePath, rate) : null;
 
-            byte[] maleWem = await AudioImport.LoadWemAsync(Pcc.Game, malePath, sampleRate);
-
-            byte[] femaleWem = null;
-            if (isShepard)
-            {
-                BusyText = $"Preparing Female Shepard audio for TLK {tlkId} ({sampleRate} Hz)…";
-                femaleWem = await AudioImport.LoadWemAsync(Pcc.Game, femalePath, sampleRate);
-            }
-
-            var usedIds = new HashSet<uint>(draftExports.StreamIds);
-            foreach (var item in editorState.Draft.HIRC?.Items ?? []) usedIds.Add(item.Item.Id);
-            uint maleSourceId = WwiseBankFactory.GenerateUniqueId(usedIds);
-            uint femaleSourceId = isShepard ? WwiseBankFactory.GenerateUniqueId(usedIds) : 0u;
-
-            string bankName = DraftBankName;
-            string tlkPadded = tlkId.ToString("D8", CultureInfo.InvariantCulture);
-            string maleStreamName = Pcc.Game.IsGame3()
-                ? $"en-us,{speakerTag},{bankName},{tlkPadded}_m_wav"
-                : $"en_us_{speakerTag}_{bankName}_{tlkPadded}_m_wav";
-            string femaleStreamName = Pcc.Game.IsGame3()
-                ? $"en-us,{speakerTag},{bankName},{tlkPadded}_f_wav"
-                : $"en_us_{speakerTag}_{bankName}_{tlkPadded}_f_wav";
-
-            string maleEventName = $"VO_{tlkId}_m_Play";
-            string femaleEventName = $"VO_{tlkId}_f_Play";
-            uint maleEventId = WwiseHelper.GetId(maleEventName);
-            uint femaleEventId = WwiseHelper.GetId(femaleEventName);
-
-            float? maleDur = WwiseMedia.GetAudioInfo(maleWem) is { } mi ? (float)mi.GetLength().TotalSeconds : null;
-            float? femaleDur = femaleWem != null && WwiseMedia.GetAudioInfo(femaleWem) is { } fi
-                ? (float)fi.GetLength().TotalSeconds : maleDur;
-
-            PendingPackageChange packageChange = null;
-            if (createUeExports)
-            {
-                var male = new PendingWwiseStream(maleSourceId, maleStreamName, maleWem, afcName, Dialogue: true);
-                var female = femaleWem == null ? null : new PendingWwiseStream(femaleSourceId, femaleStreamName, femaleWem, afcName, Dialogue: true);
-                packageChange = new PendingPackageChange($"Create dialogue exports for TLK {tlkId}")
-                {
-                    Streams = female == null ? [male] : [male, female],
-                    Events = [new(maleEventId, maleEventName, maleDur, Localised: true),
-                              new(femaleEventId, femaleEventName, femaleDur, Localised: true)]
-                };
-            }
-
-            nameResolver.SetUserLabel(maleEventId, maleEventName);
-            nameResolver.SetUserLabel(femaleEventId, femaleEventName);
-
-            WwiseDialogueLineResult lineResult = null;
-            bool committed = CommitEdit($"Add Dialogue Line TLK {tlkId}", b =>
-            {
-                lineResult = WwiseBankOperations.AddDialogueLinePair(
-                    b, tlkId, maleSourceId, femaleSourceId, templateSoundId, busId, parentId: 0, volumeDb: volumeDb);
-            }, packageChange);
-            if (!committed || lineResult == null) return;
-
-            SelectHircById(maleEventId);
-            FocusNodeInGraph(maleEventId);
-            StatusText = $"Added dialogue line TLK {tlkId} ({maleEventName} / {femaleEventName}). Apply the bank to write paired WwiseStream & WwiseEvent exports.";
+            BusyText = "Preparing speaker mixers and effects…";
+            var edit = await Task.Run(() => new WwiseDialogueEdit(draft, exports, game, bankName, tlk, tag, ambient,
+                takes, male, female, afcName, gain, bus, maleTemplate, femaleTemplate));
+            if (editorState.BankExport != bankExport || editorState.Draft != draft || draftExports != exports)
+                throw new InvalidOperationException("The bank changed during import. Please add the line again.");
+            if (!CommitEdit(edit.Change.Description, edit.Apply, edit.Change)) return;
+            foreach (var ev in edit.Change.Events) nameResolver.SetUserLabel(ev.Id, ev.Name);
+            uint first = edit.Change.Events[0].Id;
+            SelectHircById(first);
+            FocusNodeInGraph(first);
+            StatusText = $"Added TLK {tlk}. Apply to create the localized WwiseEvent and WwiseStream exports.";
         }
         catch (Exception ex)
         {

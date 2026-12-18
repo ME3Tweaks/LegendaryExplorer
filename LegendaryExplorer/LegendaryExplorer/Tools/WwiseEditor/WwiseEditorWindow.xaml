@@ -365,13 +365,14 @@
                 </MenuItem>
 
                 <MenuItem Header="_Bank" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
-                    <MenuItem Header="New WwiseBank in Package…" Click="NewBank_Click" />
+                    <MenuItem Header="New Sound/Music bank…" Click="NewBank_Click" />
+                    <MenuItem Header="New English Dialogue Bank…" Click="NewDialogueBank_Click" />
                     <MenuItem Header="Clone Bank…" Click="ReIdBank_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
                     <MenuItem Header="Import Audio as New Sound Event…" Click="QuickImportSoundEvent_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
-                    <MenuItem Header="Add Conversation Dialogue Line (M/F)…" Click="AddDialogueLine_Click"
+                    <MenuItem Header="Add Dialogue Line…" Click="AddDialogueLine_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
                     <MenuItem Header="Sync Paired UE WwiseEvent Exports" Click="SyncAllPackageEvents_Click"
@@ -464,11 +465,17 @@
                 <!-- Far-Left Pane: SoundBanks in Package -->
                 <DockPanel Grid.Column="0" Background="{StaticResource EditorPanel}" Margin="4,4,0,4">
                     <DockPanel DockPanel.Dock="Top" Margin="8,7,8,4">
-                        <Button DockPanel.Dock="Right" Click="NewBank_Click" Padding="6,2" FontSize="11"
-                                ToolTip="Create a new empty LE2/LE3 WwiseBank export in this package">
+                        <Button DockPanel.Dock="Right" Click="NewBankMenu_Click" Padding="6,2" FontSize="11"
+                                ToolTip="Create a sound/music or English dialogue bank">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="New Sound/Music bank…" Click="NewBank_Click" />
+                                    <MenuItem Header="New English Dialogue Bank…" Click="NewDialogueBank_Click" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <StackPanel Orientation="Horizontal">
                                 <fa:ImageAwesome Icon="Solid_Plus" Width="9" Margin="0,0,4,0" Foreground="{StaticResource EditorText}" />
-                                <TextBlock Text="New" />
+                                <TextBlock Text="New ▾" />
                             </StackPanel>
                         </Button>
                         <TextBlock Text="SoundBanks" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -522,12 +529,23 @@
 
                                 <Border Width="1" Background="{StaticResource EditorBorder}" Margin="6,2" />
 
-                                <Button Click="QuickImportSoundEvent_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                <Button x:Name="ImportAudioEventButton" Click="QuickImportSoundEvent_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Visibility="{Binding IsEnglishDialogueBank, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Not}"
                                         Background="{StaticResource EditorRaised}" Padding="8,4" Margin="0,0,4,0"
                                         ToolTip="Encode audio to LE2/LE3 Vorbis and create Sound + Action + Event (+ UE WwiseEvent)">
                                     <StackPanel Orientation="Horizontal">
                                         <fa:ImageAwesome Icon="Solid_FileImport" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}" />
                                         <TextBlock Text="Import Audio → Event" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="AddDialogueButton" Click="AddDialogueLine_Click" IsEnabled="{Binding CanEditCurrentBank}"
+                                        Visibility="{Binding IsEnglishDialogueBank, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Background="{StaticResource EditorRaised}" Padding="8,4" Margin="0,0,4,0"
+                                        ToolTip="Add an English dialogue line for Shepard or an NPC">
+                                    <StackPanel Orientation="Horizontal">
+                                        <fa:ImageAwesome Icon="Solid_Comments" Width="12" Margin="0,0,6,0" Foreground="{StaticResource EditorText}" />
+                                        <TextBlock Text="Add Dialogue" FontSize="12" />
                                     </StackPanel>
                                 </Button>
 

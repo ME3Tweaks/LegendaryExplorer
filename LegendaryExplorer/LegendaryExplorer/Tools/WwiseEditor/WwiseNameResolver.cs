@@ -14,12 +14,13 @@ namespace LegendaryExplorer.Tools.WwiseEditor
         private readonly Dictionary<uint, HashSet<string>> packageNames = new();
         private readonly Dictionary<uint, HashSet<string>> supplementalNames = new();
         private readonly Dictionary<uint, string> userLabels = new();
+        public IReadOnlyDictionary<WwiseHircKey, string> BankLabels { get; set; } = new Dictionary<WwiseHircKey, string>();
         private IReadOnlyDictionary<uint, string> busNames = new Dictionary<uint, string>();
 
         /// <summary>An independent copy, for adding names off the UI thread while this one stays in use.</summary>
         public WwiseNameResolver Clone()
         {
-            var copy = new WwiseNameResolver { busNames = busNames };
+            var copy = new WwiseNameResolver { busNames = busNames, BankLabels = BankLabels };
             foreach (var (id, names) in packageNames) copy.packageNames[id] = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
             foreach (var (id, names) in supplementalNames) copy.supplementalNames[id] = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
             foreach (var (id, label) in userLabels) copy.userLabels[id] = label;
@@ -47,6 +48,9 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             else
                 userLabels[id] = name.Trim();
         }
+
+        public bool TryResolve(WwiseHircKey key, out string name) =>
+            BankLabels.TryGetValue(key, out name) || TryResolve(key.Id, out name);
 
         public bool TryResolve(uint id, out string name)
         {
@@ -81,6 +85,11 @@ namespace LegendaryExplorer.Tools.WwiseEditor
             name = null;
             return false;
         }
+
+        public string FormatId(uint id, WwiseHircNamespace ns) =>
+            id != 0 && BankLabels.TryGetValue(new WwiseHircKey(id, ns), out string label)
+                ? $"{label} ({id})"
+                : FormatId(id);
 
         public string FormatId(uint id, string fallbackPrefix = null)
         {

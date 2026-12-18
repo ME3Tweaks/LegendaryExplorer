@@ -541,7 +541,7 @@ public static class WwiseBankOperations
         public uint? PluginId(WwiseHircKey key) => plugins.TryGetValue(key, out uint id) ? id : null;
     }
 
-    internal static WwiseHircNamespace ActionTargetNamespace(Action act)
+    public static WwiseHircNamespace ActionTargetNamespace(Action act)
     {
         if (act.Type.Value is ActionTypeValue.PlayEvent or ActionTypeValue.PlayEventUnknown
             or ActionTypeValue.Event1 or ActionTypeValue.Event2 or ActionTypeValue.Event3)
@@ -1046,57 +1046,74 @@ public static class WwiseBankOperations
         uint templateSoundId = 0,
         uint overrideBusId = 0,
         uint parentId = 0,
-        float volumeDb = 0f)
+        float? volumeDb = null)
     {
-        if (tlkStringRef <= 0)
-            throw new ArgumentOutOfRangeException(nameof(tlkStringRef), "TLK StringRef must be a positive integer.");
+        if (tlkStringRef <= 0) throw new ArgumentOutOfRangeException(nameof(tlkStringRef));
+        if (maleSourceId == 0) throw new ArgumentOutOfRangeException(nameof(maleSourceId));
+        var used = ReservedDialogueIds(bank);
+        used.Add(RequireFreeDialogueEvent(bank, tlkStringRef, 'm'));
+        used.Add(RequireFreeDialogueEvent(bank, tlkStringRef, 'f'));
+        used.Add(maleSourceId);
+        used.Add(femaleSourceId);
+        var m = AddDialoguePath(bank, used, tlkStringRef, 'm', maleSourceId, 0, parentId, templateSoundId, overrideBusId, volumeDb);
+        var f = AddDialoguePath(bank, used, tlkStringRef, 'f', femaleSourceId == 0 ? maleSourceId : femaleSourceId,
+            0, parentId, templateSoundId, overrideBusId, volumeDb);
+        return new(m.Event, f.Event, m.Action, f.Action, m.Sound, f.Sound);
+    }
 
-        bank.HIRC ??= new HierarchyChunk { Items = [] };
-        uint version = bank.BKHD.BankGeneratorVersion;
-        bool useFeedback = bank.BKHD.FeedbackInBank;
-        var templateContainer = templateSoundId != 0 ? FindItem(bank, templateSoundId, WwiseHircNamespace.AudioNode) : null;
-        if (templateContainer?.Item is not WwiserSound) templateContainer = null;
-
-        HircItemContainer CreateDialogueSound(uint sourceId)
+    public static HashSet<uint> ReservedDialogueIds(ME3Tweaks.Wwiser.WwiseBank bank)
+    {
+        var used = new HashSet<uint> { bank.BKHD.SoundBankId };
+        foreach (var item in bank.HIRC?.Items ?? [])
         {
-            uint sid = WwiseBankFactory.GenerateUniqueId(bank);
-            HircItemContainer sndContainer;
-            if (templateContainer != null)
-            {
-                sndContainer = WwiseBankFactory.DeepCloneHircItem(templateContainer, version, useFeedback);
-                var snd = (WwiserSound)sndContainer.Item;
-                snd.Id = sid;
-                snd.BankSourceData.StreamType.Value = StreamType.StreamTypeInner.Streaming;
-                snd.BankSourceData.MediaInformation.SourceId = sourceId;
-                snd.BankSourceData.MediaInformation.InMemoryMediaSize = 0;
-                if (overrideBusId != 0) snd.NodeBaseParameters.OverrideBusId = overrideBusId;
-                if (parentId != 0) snd.NodeBaseParameters.DirectParentId = parentId;
-                if (Math.Abs(volumeDb) > 0.001f) SetNodeVolumeAndLoop(snd, volumeDb: volumeDb);
-            }
-            else
-            {
-                sndContainer = WwiseBankFactory.CreateSound(sid, sourceId, StreamType.StreamTypeInner.Streaming, 0, parentId, overrideBusId);
-                if (Math.Abs(volumeDb) > 0.001f) SetNodeVolumeAndLoop((WwiserSound)sndContainer.Item, volumeDb: volumeDb);
-            }
-
-            bank.HIRC.Items.Add(sndContainer);
-            uint effectiveParent = ((WwiserSound)sndContainer.Item).NodeBaseParameters.DirectParentId;
-            if (effectiveParent != 0)
-                AddChildToContainer(FindItem(bank, effectiveParent, WwiseHircNamespace.AudioNode)?.Item, sid);
-            return sndContainer;
+            used.Add(item.Item.Id);
+            foreach (var source in GetMediaSources(item.Item)) used.Add(source.MediaInformation.SourceId);
         }
+        foreach (var file in bank.EmbeddedFiles) used.Add(file.Id);
+        return used;
+    }
 
-        bool hasSeparateFemale = femaleSourceId != 0 && femaleSourceId != maleSourceId;
-        var maleSound = CreateDialogueSound(maleSourceId);
-        var femaleSound = hasSeparateFemale ? CreateDialogueSound(femaleSourceId) : maleSound;
+    private static uint RequireFreeDialogueEvent(ME3Tweaks.Wwiser.WwiseBank bank, int tlk, char sex)
+    {
+        string name = $"VO_{tlk}_{sex}_Play";
+        uint id = WwiseHelper.GetId(name);
+        if (FindItem(bank, id, HircType.Event) != null)
+            throw new InvalidOperationException($"{name} already exists in this bank.");
+        return id;
+    }
 
-        string maleEventName = $"VO_{tlkStringRef}_m_Play";
-        string femaleEventName = $"VO_{tlkStringRef}_f_Play";
-
-        var (maleEv, maleAct) = CreateEventForTarget(bank, maleSound.Item.Id, ActionTypeValue.Play, maleEventName);
-        var (femaleEv, femaleAct) = CreateEventForTarget(bank, femaleSound.Item.Id, ActionTypeValue.Play, femaleEventName);
-
-        return new WwiseDialogueLineResult(maleEv, femaleEv, maleAct, femaleAct, maleSound, hasSeparateFemale ? femaleSound : null);
+    /// <summary>Even when the recording is shared each sex has its own playable Sound and Play.</summary>
+    public static (HircItemContainer Event, HircItemContainer Action, HircItemContainer Sound) AddDialoguePath(
+        ME3Tweaks.Wwiser.WwiseBank bank, ISet<uint> used, int tlk, char sex, uint sourceId, uint mediaSize,
+        uint parentId, uint templateSoundId, uint overrideBusId, float? volumeDb)
+    {
+        if (tlk <= 0 || sex is not ('m' or 'f') || sourceId == 0)
+            throw new ArgumentException("A dialogue path requires a TLK ID, sex and media ID.");
+        uint eventId = RequireFreeDialogueEvent(bank, tlk, sex);
+        used.Add(eventId);
+        used.Add(sourceId);
+        bank.HIRC ??= new HierarchyChunk { Items = [] };
+        var soundItem = WwiseBankFactory.CreateSound(WwiseBankFactory.GenerateUniqueId(used), sourceId,
+            StreamType.StreamTypeInner.Streaming, mediaSize);
+        var sound = (WwiserSound)soundItem.Item;
+        sound.BankSourceData.MediaInformation.Flags = MediaInformation.MediaInformationFlags.IsLanguageSpecific;
+        if (templateSoundId != 0)
+        {
+            var template = FindItem(bank, templateSoundId, HircType.Sound);
+            if (template?.Item is not WwiserSound) throw new InvalidOperationException("Missing template Sound.");
+            var clone = WwiseBankFactory.DeepCloneHircItem(template, bank.BKHD.BankGeneratorVersion, bank.BKHD.FeedbackInBank);
+            sound.NodeBaseParameters = ((WwiserSound)clone.Item).NodeBaseParameters;
+        }
+        var node = sound.NodeBaseParameters;
+        if (parentId != 0) node.DirectParentId = parentId;
+        if (overrideBusId != 0) node.OverrideBusId = overrideBusId;
+        SetNodeVolumeAndLoop(sound, volumeDb, loopIndefinitely: false);
+        AddChildToContainer(FindItem(bank, node.DirectParentId, WwiseHircNamespace.AudioNode)?.Item, sound.Id);
+        var action = WwiseBankFactory.CreateAction(WwiseBankFactory.GenerateUniqueId(used), ActionTypeValue.Play,
+            sound.Id, bankId: bank.BKHD.SoundBankId);
+        var ev = WwiseBankFactory.CreateEvent(eventId, action.Item.Id);
+        bank.HIRC.Items.AddRange([soundItem, action, ev]);
+        return (ev, action, soundItem);
     }
 
     /// <summary>

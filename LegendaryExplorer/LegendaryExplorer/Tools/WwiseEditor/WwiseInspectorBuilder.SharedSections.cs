@@ -929,7 +929,7 @@ public static partial class WwiseInspectorBuilder
                 panel.Children.Add(MakeIdPickerRow(
                     label: $"Aux Bus {slot}",
                     currentId: auxId,
-                    resolvedSummary: DescribeHircOrBusId(host, auxId, isBusHint: true, zeroLabel: "(None / 0)"),
+                    resolvedSummary: DescribeHircOrBusId(host, auxId, WwiseHircNamespace.Bus, zeroLabel: "(None / 0)"),
                     pickerTitle: $"Select Aux Bus {slot}",
                     buildItems: () => BuildBusPickerItems(host, excludeId: excludeBusId),
                     defaultCategory: null,

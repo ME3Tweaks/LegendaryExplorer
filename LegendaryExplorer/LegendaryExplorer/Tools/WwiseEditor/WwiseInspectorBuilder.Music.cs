@@ -359,7 +359,7 @@ public static partial class WwiseInspectorBuilder
 
                 string label = item.SegmentId == 0
                     ? $"#{i} Group (Item {item.PlaylistItemId}, {item.NumChildren} child(ren))"
-                    : $"#{i} {host.NameResolver.FormatId(item.SegmentId)}";
+                    : $"#{i} {host.NameResolver.FormatId(item.SegmentId, WwiseHircNamespace.AudioNode)}";
 
                 var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
                 if (!ro)
@@ -630,7 +630,7 @@ public static partial class WwiseInspectorBuilder
                     hdr.Children.Add(go);
                 }
                 string nodeDesc = isLeafTarget
-                    ? $"Node #{i} · Key {(node.Key == 0 ? "*" : host.NameResolver.FormatId(node.Key))} → {host.NameResolver.FormatId(node.AudioNodeIdOrChildren)}"
+                    ? $"Node #{i} · Key {(node.Key == 0 ? "*" : host.NameResolver.FormatId(node.Key))} → {host.NameResolver.FormatId(node.AudioNodeIdOrChildren, WwiseHircNamespace.AudioNode)}"
                     : $"Node #{i} · Key {(node.Key == 0 ? "*" : host.NameResolver.FormatId(node.Key))} · Branch [{node.ChildrenIdx}..+{node.ChildrenCount}]";
                 hdr.Children.Add(new TextBlock
                 {

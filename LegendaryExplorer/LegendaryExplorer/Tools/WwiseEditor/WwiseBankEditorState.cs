@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
@@ -23,7 +24,7 @@ public sealed record PendingWwiseStream(uint Id, string Name, byte[] Wem, string
 
     internal ExportEntry CreateExport(ExportEntry bank, WwiseBankWriteBatch batch = null) =>
         WwisePackageSync.CreateWwiseStreamExport(bank.FileRef, bank, Name, Id, Wem, AfcName,
-            Dialogue ? WwisePackageSync.FindDialogueStreamParent(bank.FileRef, bank) : null, batch);
+            Dialogue ? WwisePackageSync.GetOrCreateDialogueStreamParent(bank) : null, batch);
 }
 
 public sealed record PendingWwiseEvent(uint Id, string Name, float? DurationSeconds = null,
@@ -65,6 +66,8 @@ public sealed class PendingPackageChange(string description, Action<ExportEntry>
     internal IReadOnlyList<PendingEventLink> EventLinks { get; init; } = [];
     public PendingBankReId ReId { get; internal set; }
     internal bool SyncAllEvents { get; init; }
+    internal Dictionary<WwiseHircKey, string> NewNodeLabels { get; } = [];
+    internal bool LabelsOnly { get; init; }
 }
 
 /// <summary>Describes what caused <see cref="WwiseBankEditorState.StateChanged"/> to fire.</summary>
@@ -94,7 +97,9 @@ public sealed class WwiseBankEditorState
         List<EmbeddedFile> BeforeMedia,
         byte[] AfterStructure,
         List<EmbeddedFile> AfterMedia,
-        PendingPackageChange PackageChange);
+        PendingPackageChange PackageChange,
+        ImmutableDictionary<WwiseHircKey, string> BeforeLabels,
+        ImmutableDictionary<WwiseHircKey, string> AfterLabels);
 
     public sealed record PreparedBankLoad(
         ExportEntry Export,
@@ -102,7 +107,10 @@ public sealed class WwiseBankEditorState
         WwiserBank Draft,
         bool IsReadOnly,
         string ReadOnlyReason,
-        byte[] ExportData = null);
+        byte[] ExportData = null)
+    {
+        public ImmutableDictionary<WwiseHircKey, string> Labels { get; init; } = ImmutableDictionary<WwiseHircKey, string>.Empty;
+    }
 
     private readonly Stack<EditStep> undoStack = new();
     private readonly Stack<EditStep> redoStack = new();
@@ -116,6 +124,7 @@ public sealed class WwiseBankEditorState
     public ExportEntry BankExport { get; private set; }
     public WwiseBank UnrealBank { get; private set; }
     public WwiserBank Draft { get; private set; }
+    public ImmutableDictionary<WwiseHircKey, string> Labels { get; private set; } = ImmutableDictionary<WwiseHircKey, string>.Empty;
     public bool IsLoaded => BankExport != null && Draft != null;
     public bool IsReadOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }
@@ -145,7 +154,7 @@ public sealed class WwiseBankEditorState
     public IEnumerable<string> RedoDescriptions => redoStack.Select(s => s.Description);
 
     /// <summary>Whether applying will create or change package exports beside the bank.</summary>
-    public bool HasPendingPackageChanges => undoStack.Any(s => s.PackageChange != null);
+    public bool HasPendingPackageChanges => undoStack.Any(s => s.PackageChange is { LabelsOnly: false });
 
     // Replay the same edits in order for the preview and for Apply, including successive bank re-IDs.
     public IEnumerable<PendingPackageChange> PendingChanges => undoStack.Reverse()
@@ -169,6 +178,7 @@ public sealed class WwiseBankEditorState
         BankExport = null;
         UnrealBank = null;
         Draft = null;
+        Labels = Labels.Clear();
         IsReadOnly = false;
         ReadOnlyReason = null;
         currentStructureBytes = null;
@@ -223,7 +233,10 @@ public sealed class WwiseBankEditorState
 
         // GetBinaryData<WwiseBank>() already deserialized a fresh isolated WwiserBank from export.DataReadOnly,
         // so Draft can use it directly without a redundant serialize + deserialize DeepCloneBank pass.
-        return new PreparedBankLoad(export, unrealBank, unrealBank.Bank, isReadOnly, reason, exportData);
+        return new PreparedBankLoad(export, unrealBank, unrealBank.Bank, isReadOnly, reason, exportData)
+        {
+            Labels = WwiseNodeLabels.Read(export)
+        };
     }
 
     public void ApplyPrepared(PreparedBankLoad prepared, bool raiseStateChanged = true)
@@ -231,6 +244,7 @@ public sealed class WwiseBankEditorState
         BankExport = prepared?.Export;
         UnrealBank = prepared?.UnrealBank;
         Draft = prepared?.Draft;
+        Labels = prepared?.Labels ?? Labels.Clear();
         IsReadOnly = prepared?.IsReadOnly ?? false;
         ReadOnlyReason = prepared?.ReadOnlyReason;
         currentStructureBytes = null;
@@ -259,6 +273,11 @@ public sealed class WwiseBankEditorState
         // (and never deserialize eagerly just to push an undo entry).
         byte[] beforeStructure = currentStructureBytes ?? SerializeStructure(Draft);
         var beforeMedia = CopyMediaList(Draft.EmbeddedFiles);
+        // Follow the actual objects through ID edits, including a whole-bank re-ID. Deleted objects lose their labels.
+        var labeled = Labels.Count == 0 ? null : Draft.HIRC?.Items
+            .Where(item => Labels.ContainsKey(WwiseBankOperations.GetHircKey(item)))
+            .Select(item => (Item: item, Key: WwiseBankOperations.GetHircKey(item))).ToList();
+        var nextLabels = Labels;
         byte[] afterStructure;
         try
         {
@@ -269,6 +288,19 @@ public sealed class WwiseBankEditorState
                 return false;
             }
             afterStructure = SerializeStructure(Draft);
+            if (labeled != null)
+            {
+                var remaining = (Draft.HIRC?.Items ?? []).ToHashSet(ReferenceEqualityComparer.Instance);
+                foreach (var (item, key) in labeled)
+                    if (!remaining.Contains(item) || WwiseBankOperations.GetHircKey(item) != key)
+                        nextLabels = nextLabels.Remove(key);
+                foreach (var (item, key) in labeled)
+                    if (remaining.Contains(item) && WwiseBankOperations.GetHircKey(item) != key)
+                        nextLabels = nextLabels.SetItem(WwiseBankOperations.GetHircKey(item), Labels[key]);
+            }
+            if (packageChange != null)
+                foreach (var (key, label) in packageChange.NewNodeLabels)
+                    nextLabels = string.IsNullOrWhiteSpace(label) ? nextLabels.Remove(key) : nextLabels.SetItem(key, label);
         }
         catch
         {
@@ -293,7 +325,8 @@ public sealed class WwiseBankEditorState
             beforeMedia,
             afterStructure,
             CopyMediaList(Draft.EmbeddedFiles),
-            packageChange));
+            packageChange, Labels, nextLabels));
+        Labels = nextLabels;
         redoStack.Clear();
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Edited));
         return true;
@@ -321,6 +354,7 @@ public sealed class WwiseBankEditorState
 
         Draft = Restore(last.BeforeStructure, last.BeforeMedia);
         currentStructureBytes = last.BeforeStructure;
+        Labels = last.BeforeLabels;
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.UndoRedo));
         return true;
     }
@@ -338,6 +372,7 @@ public sealed class WwiseBankEditorState
 
         Draft = Restore(last.AfterStructure, last.AfterMedia);
         currentStructureBytes = last.AfterStructure;
+        Labels = last.AfterLabels;
         StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.UndoRedo));
         return true;
     }
@@ -378,6 +413,19 @@ public sealed class WwiseBankEditorState
         if (!IsLoaded || IsReadOnly) return [];
 
         var changes = PendingChanges.ToList();
+        if (undoStack.Count > 0 && undoStack.All(step => step.PackageChange?.LabelsOnly == true))
+        {
+            // Preserve the original binary byte-for-byte for metadata-only edits.
+            using var scope = PackageEditScope.Begin(BankExport.FileRef);
+            var properties = BankExport.GetProperties();
+            WwiseNodeLabels.Set(properties, Labels);
+            BankExport.WriteProperties(properties);
+            scope.Complete();
+            knownExportData = BankExport.Data;
+            ClearHistory();
+            StateChanged?.Invoke(this, new WwiseBankStateChangedEventArgs(WwiseBankStateChangeKind.Applied));
+            return [];
+        }
         var live = WwiseExportIndex.Build(BankExport.FileRef);
         var projected = live.WithChanges(BankExport, changes);
         var issues = WwiseBankOperations.Validate(Draft, projected.StreamIds, checkPrefetchStream: projected.CheckPrefetch);
@@ -410,7 +458,11 @@ public sealed class WwiseBankEditorState
         // Reject predictable conflicts before touching an AFC. Recheck pairings during replay in case a
         // preceding rename or link changed the target.
         foreach (var ev in changes.SelectMany(c => c.Events))
-            WwisePackageSync.ResolveEventExport(BankExport.FileRef, BankExport, ev.Name, ev.Id);
+        {
+            var existing = WwisePackageSync.ResolveEventExport(BankExport.FileRef, BankExport, ev.Name, ev.Id);
+            if (ev.Localised && existing != null)
+                throw new InvalidOperationException($"Dialogue Event {ev.Name} already exists.");
+        }
         foreach (var link in changes.SelectMany(c => c.EventLinks))
             if (link.Source.PendingEvent == null) ResolveLinkSource(link);
         affected.UnionWith(pendingStreams.Select(s => WwiseBankReIdResult.MapStreamSourceId(s.Id, reIds)));
@@ -434,7 +486,19 @@ public sealed class WwiseBankEditorState
             else if (before != null)
                 WwisePackageSync.SyncChangedEventAudio(BankExport, before, Draft, affected);
 
-            BankExport.WriteBinary(output);
+            if (pendingStreams.Any(s => s.Dialogue))
+            {
+                BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.BoolProperty(true, "IsLocalised"));
+                var added = changes.SelectMany(c => c.Events).Where(e => e.Localised).Select(e => e.WrittenExport).ToHashSet();
+                WwisePackageSync.SyncDialogueStreams(BankExport, Draft, added);
+            }
+            if (first != null && first.BeforeLabels != Labels)
+            {
+                var properties = BankExport.GetProperties();
+                WwiseNodeLabels.Set(properties, Labels);
+                BankExport.WritePropertiesAndBinary(properties, output);
+            }
+            else BankExport.WriteBinary(output);
             if (BankExport.GetProperty<LegendaryExplorerCore.Unreal.IntProperty>("Id") != null)
                 BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.IntProperty(unchecked((int)Draft.BKHD.SoundBankId), "Id"));
 

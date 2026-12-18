@@ -27,6 +27,20 @@ public class WwiseBankAuthoringTests
     public static void Initialize(TestContext _) => GlobalTest.Init();
 
     [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public void NewSoundMusicBank_UsesGameProjectAndSfxLanguage(MEGame game)
+    {
+        using var package = MEPackageHandler.CreateMemoryEmptyPackage("Test.pcc", game);
+        var export = WwisePackageSync.CreateNewBankExport(package, "TestMusic");
+        var bank = export.GetBinaryData<UnrealWwiseBank>().Bank;
+        Assert.AreEqual(7572u, bank.BKHD.ProjectId);
+        Assert.AreEqual(393239870u, bank.BKHD.LanguageIdStringHash);
+        Assert.IsNull(export.GetProperty<BoolProperty>("IsLocalised"));
+        Assert.AreEqual(0, bank.HIRC.Items.Count);
+    }
+
+    [TestMethod]
     public void CreateAllSupportedHircTypes_RoundTripsCleanlyInV134Bank()
     {
         var bank = WwiseBankFactory.CreateEmptyBank("TestAllTypes");
@@ -725,6 +739,36 @@ public class WwiseBankAuthoringTests
     }
 
     [TestMethod]
+    [DataRow(MEGame.LE2, 269564642u, 854066963u)]
+    [DataRow(MEGame.LE3, 1024529440u, 684592653u)]
+    public void DialogueRoutes_ReuseLocalBranchesWithoutGameFiles(MEGame game, uint root, uint tali)
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("test");
+        bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(root));
+        var used = WwiseBankOperations.ReservedDialogueIds(bank);
+        var route = new WwiseDialogueRoute(game, false, "custom_voice");
+        Assert.IsNull(route.LoadDonor(used));
+        uint leaf = route.EnsureLeaf(bank, null, used);
+        var again = new WwiseDialogueRoute(game, false, "CUSTOM_VOICE");
+        Assert.AreEqual(leaf, again.EnsureLeaf(bank, null, used));
+        Assert.AreEqual(3, bank.HIRC.Items.Count);
+        var squad = new WwiseDialogueRoute(game, false, "Hench_Tali");
+        Assert.AreEqual(tali, squad.SpeakerId);
+        Assert.AreEqual(root, squad.RootId);
+        Assert.AreEqual("hench_tali", WwiseDialogueRoute.SingleNpcTag(game, false, new HashSet<uint> { tali }));
+        bank.HIRC.Items.Add(WwiseBankFactory.CreateActorMixer(tali, 1234));
+        Assert.Throws<InvalidOperationException>(() => squad.EnsureLeaf(bank, null, used));
+
+        var pair = WwiseBankOperations.AddDialogueLinePair(bank, 123, 456, parentId: leaf, volumeDb: -6);
+        int count = bank.HIRC.Items.Count;
+        Assert.Throws<InvalidOperationException>(() => WwiseBankOperations.AddDialogueLinePair(bank, 123, 457));
+        Assert.AreEqual(count, bank.HIRC.Items.Count);
+        var zero = WwiseBankOperations.AddDialogueLinePair(bank, 124, 458, templateSoundId: pair.MaleSound.Item.Id, volumeDb: 0);
+        Assert.IsEmpty(((WwiserSound)zero.MaleSound.Item).NodeBaseParameters.InitialParams62.ParameterIds);
+        Assert.AreEqual(-6f, ((WwiserSound)pair.MaleSound.Item).NodeBaseParameters.InitialParams62.ParameterValues.Single().Float);
+    }
+
+    [TestMethod]
     public void AddDialogueLinePair_NpcAndShepard_InheritsTemplateHierarchyAndFx()
     {
         var bank = WwiseBankFactory.CreateEmptyBank("conv_test_bank");
@@ -744,13 +788,15 @@ public class WwiseBankAuthoringTests
         ((ActorMixer)mixer.Item).Children.ChildrenValues.Add(200);
         bank.HIRC.Items.AddRange([mixer, fx, templateSndItem]);
 
-        // 1. Non-Shepard (NPC) line: 1 shared Sound + 2 M/F Events
+        // 1. Non-Shepard (NPC) line: 1 shared source and 2 independent M/F paths
         var npc = WwiseBankOperations.AddDialogueLinePair(
             bank, tlkStringRef: 12345678, maleSourceId: 0xAA000001, femaleSourceId: 0, templateSoundId: 200);
         Assert.AreEqual(WwiseHelper.GetId("VO_12345678_m_Play"), npc.MaleEvent.Item.Id);
         Assert.AreEqual(WwiseHelper.GetId("VO_12345678_f_Play"), npc.FemaleEvent.Item.Id);
-        Assert.IsNull(npc.FemaleSound, "NPC lines should share a single Sound node.");
-        Assert.AreEqual(npc.MaleSound.Item.Id, ((Action)npc.FemaleAction.Item).TargetId, "Female event action should target the shared NPC Sound.");
+        Assert.AreNotEqual(npc.MaleSound.Item.Id, npc.FemaleSound.Item.Id);
+        Assert.AreEqual(npc.FemaleSound.Item.Id, ((Action)npc.FemaleAction.Item).TargetId);
+        Assert.AreEqual(0xAA000001u, ((WwiserSound)npc.FemaleSound.Item).BankSourceData.MediaInformation.SourceId);
+        CollectionAssert.Contains(((ActorMixer)mixer.Item).Children.ChildrenValues, npc.FemaleSound.Item.Id);
         var npcSnd = (WwiserSound)npc.MaleSound.Item;
         Assert.AreEqual(0xAA000001u, npcSnd.BankSourceData.MediaInformation.SourceId);
         Assert.AreEqual(100u, npcSnd.NodeBaseParameters.DirectParentId, "Should inherit template ActorMixer.");

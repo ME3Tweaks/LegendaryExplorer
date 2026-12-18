@@ -135,7 +135,7 @@ public static class WwiseContentsViewBuilder
         uint id = container.Item.Id;
         var key = WwiseBankOperations.GetHircKey(container);
         var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(container.Type.Value);
-        string title = host.NameResolver.TryResolve(id, out string resolved) ? resolved : $"{typeLabel} {id}";
+        string title = host.NameResolver.TryResolve(key, out string resolved) ? resolved : $"{typeLabel} {id}";
 
         var stack = new StackPanel();
 
@@ -149,7 +149,7 @@ public static class WwiseContentsViewBuilder
                 var step = chain[i];
                 var stepKey = WwiseBankOperations.GetHircKey(step);
                 var (stLabel, stBrush, _) = WwiseGraphNode.GetPresentation(step.Type.Value);
-                string stepName = host.NameResolver.TryResolve(step.Item.Id, out string rn) ? rn : $"{stLabel} {step.Item.Id}";
+                string stepName = host.NameResolver.TryResolve(WwiseBankOperations.GetHircKey(step), out string rn) ? rn : $"{stLabel} {step.Item.Id}";
                 bool isCurrent = i == chain.Count - 1;
 
                 if (isCurrent)
@@ -338,7 +338,7 @@ public static class WwiseContentsViewBuilder
                             RoleBrush = WwisePalette.ActionBrush,
                             Icon = EFontAwesomeIcon.Solid_PlayCircle,
                             AccentBrush = WwisePalette.ActionBrush,
-                            Name = host.NameResolver.TryResolve(aid, out string an) ? an : $"Action {aid}",
+                            Name = host.NameResolver.TryResolve(new WwiseHircKey(aid, WwiseHircNamespace.Action), out string an) ? an : $"Action {aid}",
                             TypeLabel = scope.ToString(),
                             Detail = $"Target → {targetStr}",
                             CanPlay = targetPlaySid != 0 && IsPlayable(host, targetPlaySid),
@@ -905,7 +905,7 @@ public static class WwiseContentsViewBuilder
         uint id = c.Item.Id;
         var key = WwiseBankOperations.GetHircKey(c);
         var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(c.Type.Value);
-        string name = host.NameResolver.TryResolve(id, out string resolved) ? resolved : $"{typeLabel} {id}";
+        string name = host.NameResolver.TryResolve(key, out string resolved) ? resolved : $"{typeLabel} {id}";
 
         var detailParts = new List<string> { $"ID {id}" };
         if (!string.IsNullOrEmpty(extraDetail))

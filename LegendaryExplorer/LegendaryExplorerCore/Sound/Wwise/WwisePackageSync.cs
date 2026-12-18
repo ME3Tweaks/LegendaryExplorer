@@ -32,7 +32,22 @@ public static class WwisePackageSync
     /// <summary>
     /// Creates a brand new empty LE2/LE3 v134 WwiseBank export inside the package, linked to SFXWwise_Init.Init.
     /// </summary>
-    public static ExportEntry CreateNewBankExport(IMEPackage package, string bankName, string parentPackageName = null)
+    public static ExportEntry CreateNewBankExport(IMEPackage package, string bankName, string parentPackageName = null, bool dialogue = false)
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank(bankName);
+        if (dialogue) WwiseDialogueRoute.ConfigureEmptyBank(bank);
+        return CreateBankExport(package, bankName, parentPackageName, dialogue, bank);
+    }
+
+    public static ExportEntry CreateDialogueBankExport(IMEPackage package, WwiseDialogueBankSetup setup, ME3Tweaks.Wwiser.WwiseBank bank)
+    {
+        if (setup.Game != MediaGame(package.Game) || bank.BKHD.SoundBankId != WwiseHelper.GetId(setup.Name))
+            throw new ArgumentException("The prepared dialogue bank does not match this package or bank name.");
+        return CreateBankExport(package, setup.Name, null, true, bank, setup.MixerLabels(bank));
+    }
+
+    private static ExportEntry CreateBankExport(IMEPackage package, string bankName, string parentPackageName,
+        bool dialogue, ME3Tweaks.Wwiser.WwiseBank wwiserBank, IReadOnlyDictionary<WwiseHircKey, string> labels = null)
     {
         if (!IsSupportedGame(package.Game))
             throw new NotSupportedException($"Creating WwiseBank exports is only supported for LE2/LE3 (got {package.Game}).");
@@ -40,16 +55,30 @@ public static class WwisePackageSync
             throw new ArgumentException("Bank name cannot be empty.", nameof(bankName));
 
         string containerName = string.IsNullOrWhiteSpace(parentPackageName) ? bankName : parentPackageName;
+        if (dialogue)
+        {
+            if (bankName.IndexOfAny([',', '.', '/', '\\', ':']) >= 0 || bankName.Any(char.IsWhiteSpace))
+                throw new ArgumentException("Use a dialogue bank name without spaces, commas or path separators.");
+            containerName = bankName + (package.Game.IsGame3() ? "_D" : "_S");
+        }
         IEntry parent = package.FindEntry(containerName) ?? ExportCreator.CreatePackageExport(package, containerName);
 
+        if (dialogue && (parent is not ExportEntry || parent.ClassName != "Package"))
+            throw new InvalidOperationException($"{containerName} must be a local package.");
+        if (dialogue && package.Game.IsGame3())
+            parent = ExportCreator.CreatePackageExport(package, "Audio", parent);
+        if (dialogue && package.FindEntry($"{parent.InstancedFullPath}.{bankName}") != null)
+            throw new InvalidOperationException("A bank with this name already exists.");
         var bankExport = ExportCreator.CreateExport(package, bankName, "WwiseBank", parent, indexed: false);
-        var wwiserBank = WwiseBankFactory.CreateEmptyBank(bankName);
 
         var props = new PropertyCollection
         {
             new ObjectProperty(GetOrCreateInitBankReference(package), "Parent"),
             new IntProperty(unchecked((int)wwiserBank.BKHD.SoundBankId), "Id")
         };
+
+        if (dialogue) props.Add(new BoolProperty(true, "IsLocalised"));
+        if (labels != null) WwiseNodeLabels.Set(props, labels);
 
         var bin = new WwiseBank
         {
@@ -301,6 +330,84 @@ public static class WwisePackageSync
                 return intPkg;
         }
         return parent;
+    }
+
+    /// <summary>Create the LE3 language package only when applying the pending changes.</summary>
+    public static IEntry GetOrCreateDialogueStreamParent(ExportEntry bank)
+    {
+        if (!bank.Game.IsGame3()) return bank.Parent;
+        var package = bank.FileRef;
+        if (bank.Parent == null) throw new InvalidOperationException("The dialogue bank needs a parent package.");
+        var entry = package.FindEntry($"{bank.Parent.InstancedFullPath}.Int");
+        if (entry != null && (entry is not ExportEntry || entry.ClassName != "Package"))
+            throw new InvalidOperationException($"Cannot create the language package at {entry.InstancedFullPath}.");
+        return entry ?? ExportCreator.CreatePackageExport(package, "Int", bank.Parent);
+    }
+
+    private static bool IsDialogueEvent(ExportEntry export) =>
+        export.ObjectNameString.StartsWith("VO_", StringComparison.OrdinalIgnoreCase) &&
+        (export.ObjectNameString.EndsWith("_m_Play", StringComparison.OrdinalIgnoreCase) ||
+         export.ObjectNameString.EndsWith("_f_Play", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Extend VO relationship arrays in place. Duration stays specific to the Event's own Play target.</summary>
+    public static void SyncDialogueStreams(ExportEntry bank, ME3Tweaks.Wwiser.WwiseBank draft, ISet<ExportEntry> added)
+    {
+        var package = bank.FileRef;
+        var events = draft.HIRC.Items.Where(i => i.Item is Event).Select(i => i.Item.Id).ToHashSet();
+        var ids = StreamIds(draft.HIRC.Items.Select(i => i.Item));
+        var parent = FindDialogueStreamParent(package, bank);
+        var streams = package.Exports.Where(e => e.ClassName == "WwiseStream" && !e.IsDefaultObject)
+            .Select(e => (Export: e, Id: unchecked((uint)(e.GetProperty<IntProperty>("Id")?.Value ?? 0))))
+            .Where(s => ids.Contains(s.Id)).GroupBy(s => s.Id)
+            .Select(g => g.FirstOrDefault(s => s.Export.Parent == parent).Export ?? (g.Count() == 1 ? g.First().Export : null))
+            .Where(e => e != null).Select(e => e.UIndex).ToList();
+
+        var voiceEvents = package.Exports.Where(e => e.ClassName == "WwiseEvent" && !e.IsDefaultObject &&
+            IsDialogueEvent(e) && CanPairEvent(e, bank, allowUnpaired: false) && events.Contains(GetEventId(e))).ToList();
+        // Preserve the original order on existing Events and give each new Event the same complete list.
+        var example = voiceEvents.FirstOrDefault(e => !added.Contains(e));
+        if (example != null)
+            streams = GetLinkedStreams(example).Select(e => e.UIndex).Intersect(streams).Union(streams).ToList();
+
+        foreach (var ev in voiceEvents)
+        {
+            if (added.Contains(ev))
+            {
+                WriteWwiseEventExport(ev, bank, GetEventId(ev), streams.Select(package.GetEntry), null);
+            }
+            else if (package.Game.IsGame3())
+            {
+                var binary = ev.GetBinaryData<WwiseEvent>();
+                var links = binary.Links[0].WwiseStreams;
+                var additions = streams.Except(links).ToList();
+                if (additions.Count == 0) continue;
+                links.AddRange(additions);
+                ev.WriteBinary(binary);
+            }
+            else
+            {
+                var refs = ev.GetProperty<ArrayProperty<StructProperty>>("References");
+                bool changed = false;
+                foreach (var reference in refs)
+                {
+                    var rel = reference.GetProp<StructProperty>("Relationships");
+                    if (rel?.GetProp<ObjectProperty>("Bank")?.Value != bank.UIndex ||
+                        reference.GetProp<IntProperty>("Platform")?.Value != 1) continue;
+                    var links = rel.GetProp<ArrayProperty<ObjectProperty>>("Streams");
+                    if (links == null)
+                    {
+                        links = new ArrayProperty<ObjectProperty>("Streams");
+                        rel.Properties.Add(links);
+                    }
+                    foreach (int index in streams.Except(links.Select(s => s.Value)).ToList())
+                    {
+                        links.Add(new ObjectProperty(index));
+                        changed = true;
+                    }
+                }
+                if (changed) ev.WriteProperty(refs);
+            }
+        }
     }
 
     /// <summary>The export name a stream gets: dots and spaces aren't usable in an object path.</summary>
@@ -771,7 +878,7 @@ public static class WwisePackageSync
             foreach (var evExp in eventExports)
             {
                 var links = streamExports;
-                if (affectedStreamIds != null)
+                if (affectedStreamIds != null || IsDialogueEvent(evExp))
                 {
                     links = GetLinkedStreams(evExp);
                     // LE2 events have no duration to update.
