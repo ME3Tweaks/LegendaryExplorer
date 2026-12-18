@@ -1,10 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.Sound.Wwise;
 using ME3Tweaks.Wwiser.Model.Plugins;
 
-namespace LegendaryExplorer.Tools.WwiseEditor
+namespace LegendaryExplorerCore.Sound.Wwise
 {
     /// <summary>
     /// The source and effect plugins each game's sound engine registers, from the plugin tables in MassEffect2.exe

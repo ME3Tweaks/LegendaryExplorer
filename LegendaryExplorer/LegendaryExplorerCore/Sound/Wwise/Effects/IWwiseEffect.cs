@@ -23,6 +23,7 @@ public interface IWwiseEffect
             MatrixReverbPluginParams p => new MatrixReverbEffect(p, sampleRate, channelCount),
             ParametricEqPluginParams p => new ParametricEqEffect(p, sampleRate, channelCount),
             CompressorPluginParams p => new CompressorEffect(p, sampleRate, channelCount),
+            PeakLimiterPluginParams p => new PeakLimiterEffect(p, sampleRate, channelCount),
             _ => throw new NotSupportedException($"{settings.GetType().Name} has no port.")
         };
     }

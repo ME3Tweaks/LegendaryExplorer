@@ -44,8 +44,8 @@ internal sealed class WwiseDialogueEdit
             throw new ArgumentException("Select separate Shepard takes or a single sex.");
         if (npcTag?.ToLowerInvariant() is "player_m" or "player_f" or "player")
             throw new ArgumentException("Select Shepard for player dialogue.");
-        if (effect != null && effect.Game != game)
-            throw new ArgumentException("Choose a dialogue effect for this game.");
+        if (effect != null && !effect.IsSupportedBy(game))
+            throw new ArgumentException($"{game} does not support all plugins in {effect.Name}.");
         this.tlk = tlk;
         this.bus = bus;
         if (volume.HasValue && !float.IsFinite(volume.Value)) throw new ArgumentOutOfRangeException(nameof(volume));

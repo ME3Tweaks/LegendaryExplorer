@@ -972,15 +972,14 @@ public static partial class WwiseInspectorBuilder
         var card = MakeSectionCard("Voice effect", WwisePalette.FxBrush, EFontAwesomeIcon.Solid_Magic);
         var panel = (StackPanel)card.Child;
         var node = ((IHasNode)container.Item).NodeBaseParameters;
-        var presets = WwiseDialogueEffect.ForGame(host.BankExport.Game).ToList();
+        var game = host.BankExport.Game;
         var fx = node.FxParams;
-        var current = presets.FirstOrDefault(p => p.Matches(fx));
         var picker = new ComboBox { IsEnabled = !host.IsReadOnly, Margin = new Thickness(0, 0, 6, 0) };
         picker.Items.Add("Inherit parent FX");
         picker.Items.Add("Dry · No insert FX");
-        foreach (var preset in presets) picker.Items.Add(preset.Name);
-        int original = current != null ? presets.IndexOf(current) + 2 :
-            fx.FxChunks.Count == 0 ? (fx.IsOverrideParentFx ? 1 : 0) : -1;
+        int original = WwiseDialogueEffectPicker.AddPresets(picker, game, fx);
+        if (fx.FxChunks.Count == 0)
+            original = fx.IsOverrideParentFx ? 1 : 0;
         if (original < 0)
             original = picker.Items.Add(new ComboBoxItem { Content = "Custom FX", IsEnabled = false });
 
@@ -996,7 +995,7 @@ public static partial class WwiseInspectorBuilder
         panel.Children.Add(row);
         var hint = MutedText("");
         panel.Children.Add(hint);
-        WwiseDialogueEffect Selected() => picker.SelectedIndex >= 2 ? presets.ElementAtOrDefault(picker.SelectedIndex - 2) : null;
+        WwiseDialogueEffect Selected() => WwiseDialogueEffectPicker.Selected(picker);
         var key = WwiseBankOperations.GetHircKey(container);
         // Previews play this Sound, or a mixer's first Sound
         uint PreviewSource()
@@ -1024,13 +1023,13 @@ public static partial class WwiseInspectorBuilder
             bool sound = PreviewSource() != 0;
             preview.IsEnabled = preset != null && sound;
             preview.ToolTip = preset == null ? "Choose an effect preset to preview."
-                : sound ? $"Play {(container.Item is Sound ? "this Sound" : "this mixer’s first Sound")} through {preset.Name}."
+                : sound ? $"Play {(container.Item is Sound ? "this Sound" : "this mixer’s first Sound")} through {preset.DisplayName(game)}."
                 : container.Item is Sound ? "This Sound has no audio." : "No Sound with audio under this mixer.";
         }
         picker.SelectionChanged += (_, _) =>
         {
             previewGeneration++;
-            bool changed = picker.SelectedIndex >= 0 && picker.SelectedIndex != original;
+            bool changed = picker.SelectedIndex != original && (picker.SelectedIndex is 0 or 1 || Selected() != null);
             apply.IsEnabled = changed && !host.IsReadOnly;
             UpdatePreview();
             string description = Selected()?.Chain ?? picker.SelectedIndex switch
@@ -1061,7 +1060,7 @@ public static partial class WwiseInspectorBuilder
             {
                 var chain = await VoiceEffectSamples.LoadAsync(preset);
                 if (card.IsLoaded && draft == host.DraftBank && generation == previewGeneration && Selected() == preset)
-                    host.PlayMediaSource(source, $"{host.NameResolver.FormatId(key.Id)} · {preset.Name}", chain);
+                    host.PlayMediaSource(source, $"{host.NameResolver.FormatId(key.Id)} · {preset.DisplayName(game)}", chain);
             }
             catch (Exception ex)
             {
@@ -1085,7 +1084,7 @@ public static partial class WwiseInspectorBuilder
             {
                 var install = preset == null ? null : await Task.Run(preset.Prepare);
                 if (!card.IsLoaded || draft != host.DraftBank || host.IsReadOnly) return;
-                string label = preset?.Name ?? (dry ? "Dry" : "Inherit parent FX");
+                string label = preset?.DisplayName(game) ?? (dry ? "Dry" : "Inherit parent FX");
                 host.CommitEdit($"Set voice effect on {key.Id} to {label}", bank =>
                 {
                     var target = (IHasNode)WwiseBankOperations.FindItem(bank, key).Item;

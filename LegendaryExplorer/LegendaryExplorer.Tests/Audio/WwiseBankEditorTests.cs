@@ -1923,7 +1923,7 @@ public class WwiseBankEditorTests
         if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(MEGame.LE3)) ||
             !Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(MEGame.LE2)))
             Assert.Inconclusive("Requires LE2 and LE3 dialogue donors.");
-        var presets = WwiseDialogueEffect.ForGame(MEGame.LE3).Concat(WwiseDialogueEffect.ForGame(MEGame.LE2)).ToList();
+        var presets = WwiseDialogueEffect.ForGame(MEGame.LE3).Concat(WwiseDialogueEffect.ForGame(MEGame.LE2)).Distinct().ToList();
         foreach (var preset in presets)
         {
             var chain = preset.LoadPreviewSettings();
@@ -2007,7 +2007,7 @@ public class WwiseBankEditorTests
                 Assert.IsFalse(preview.IsEnabled);
                 // A two-slot chain: FutzBox into Matrix Reverb
                 var preset = WwiseDialogueEffect.ForGame(MEGame.LE3).Single(p => p.Name == "Public address · Reverb");
-                picker.SelectedItem = preset.Name;
+                picker.SelectedItem = picker.Items.OfType<System.Windows.Controls.ComboBoxItem>().Single(i => i.Tag == preset);
                 Assert.IsTrue(preview.IsEnabled);
                 Click(preview);
                 for (int i = 0; i < 500 && host.Played.Count == 0; i++) await Task.Delay(10);
@@ -2225,15 +2225,33 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    public void DialogueEffects_FilterWholeChainsByDestinationPluginSupport()
+    {
+        var le2 = WwiseDialogueEffect.ForGame(MEGame.LE2).ToList();
+        var le3 = WwiseDialogueEffect.ForGame(MEGame.LE3).ToList();
+        Assert.AreEqual(30, le2.Count);
+        Assert.AreEqual(41, le3.Count);
+        Assert.AreEqual(29, le3.Count(p => p.Game == MEGame.LE2));
+        Assert.AreEqual("[LE3] Radio · Krogan", le2.Single(p => p.Game == MEGame.LE3).DisplayName(MEGame.LE2));
+        Assert.IsFalse(le2.Any(p => p.Chain.Contains("FutzBox") || p.Chain.Contains("Flanger")));
+        CollectionAssert.AreEquivalent(le3, WwiseDialogueEffect.ForGame(MEGame.LMP).ToList());
+        Assert.IsFalse(WwiseDialogueEffect.ForGame(MEGame.ME3).Any());
+        Assert.AreEqual(7, le3.Select(p => p.Purpose).Distinct().Count());
+        Assert.AreEqual("[LE2] Toggleable Helmet Effect · Parametric EQ", WwiseDialogueEffect.ShareSetNames(MEGame.LE3)[3062306406]);
+        Assert.IsFalse(WwiseDialogueEffect.ShareSetNames(MEGame.LE2).ContainsKey(125287176));
+    }
+
+    [TestMethod]
     [DataRow(MEGame.LE2)]
     [DataRow(MEGame.LE3)]
     public void DialogueEffects_ReuseLiveShareSetsAndPreserveRouting(MEGame game)
     {
-        if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(game)))
-            Assert.Inconclusive($"Requires {game} dialogue donors.");
+        var effects = WwiseDialogueEffect.ForGame(game).ToList();
+        foreach (var source in effects.Select(p => p.Game).Distinct())
+            if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(source)))
+                Assert.Inconclusive($"Requires {source} dialogue donors.");
         var names = new WwiseNameResolver();
         names.SetDialogueFxNames(WwiseDialogueEffect.ShareSetNames(game));
-        var effects = WwiseDialogueEffect.ForGame(game).ToList();
         Assert.IsTrue(effects.Any(p => p.Name.StartsWith("QEC")));
         foreach (var preset in effects)
         {
@@ -2250,20 +2268,15 @@ public class WwiseBankEditorTests
             Assert.AreEqual(101u, restored.DirectParentId);
             Assert.AreEqual(102u, restored.OverrideBusId);
             var shares = copy.HIRC.Items.Select(c => c.Item).OfType<FxShareSet>().ToDictionary(f => f.Id);
-            Assert.AreEqual(restored.FxParams.FxChunks.Count, shares.Count);
+            Assert.AreEqual(restored.FxParams.FxChunks.Select(s => s.Id).Distinct().Count(), shares.Count);
             foreach (var slot in restored.FxParams.FxChunks)
             {
                 Assert.IsTrue(shares.ContainsKey(slot.Id));
                 Assert.IsTrue(names.TryResolve(new WwiseHircKey(slot.Id, WwiseHircNamespace.FxShareSet), out var name));
-                // A ShareSet used by several presets has one name throughout the bank.
-                string expected = slot.Id switch
-                {
-                    1399409845 => "Radio and VI alerts",
-                    1840375123 => "Intercom and rogue VI",
-                    149416932 => "Ship-to-ground and PA",
-                    _ => preset.Name
-                };
-                Assert.AreEqual($"{expected} · {preset.Chain.Split(" → ")[slot.FxIndex]}", name);
+                Assert.IsTrue(WwiseGamePlugins.IsRegistered(game, shares[slot.Id].Plugin.PluginId));
+                StringAssert.EndsWith(name, $" · {preset.Chain.Split(" → ")[slot.FxIndex]}");
+                var nativeName = WwiseDialogueEffect.ShareSetNames(preset.Game)[slot.Id];
+                Assert.AreEqual(preset.Game == game ? nativeName : $"[{preset.Game}] {nativeName}", name);
             }
         }
     }
@@ -2278,7 +2291,11 @@ public class WwiseBankEditorTests
             {
                 Assert.AreEqual(-6f, dialog.VolumeDb);
                 Assert.IsNull(dialog.DialogueEffect);
-                dialog.EffectBox.SelectedIndex = 1;
+                var options = dialog.EffectBox.Items.Cast<System.Windows.Controls.ComboBoxItem>().Skip(1).ToList();
+                Assert.AreEqual(7, options.Count(i => !i.IsEnabled && i.Tag == null));
+                Assert.AreEqual(30, options.Count(i => i.Tag is WwiseDialogueEffect));
+                dialog.EffectBox.SelectedItem = options.Single(i => i.Tag is WwiseDialogueEffect { Game: MEGame.LE3 });
+                Assert.AreEqual("[LE3] Radio · Krogan", ((System.Windows.Controls.ComboBoxItem)dialog.EffectBox.SelectedItem).Content);
                 StringAssert.Contains(dialog.DialogueEffect.Name, "Radio");
                 StringAssert.Contains(dialog.EffectPreview.Text, "Parametric EQ");
                 Assert.AreEqual(44100, dialog.SampleRate);

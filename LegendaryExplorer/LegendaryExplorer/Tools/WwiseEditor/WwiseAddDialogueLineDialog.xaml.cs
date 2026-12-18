@@ -20,7 +20,7 @@ public partial class WwiseAddDialogueLineDialog : Window
     private readonly ISet<uint> eventIds;
     private string npcTag;
     public string SpeakerTag => IsShepardLine ? null : SpeakerTagBox.Text.Trim().Replace(' ', '_');
-    public WwiseDialogueEffect DialogueEffect => (EffectBox.SelectedItem as ComboBoxItem)?.Tag as WwiseDialogueEffect;
+    public WwiseDialogueEffect DialogueEffect => WwiseDialogueEffectPicker.Selected(EffectBox);
     public bool Ambient => DeliveryBox.SelectedIndex == 1;
     public DialogueTakes Takes => TakesBox.SelectedValue is DialogueTakes takes ? takes : DialogueTakes.Shared;
     public uint FemaleTemplateId => Takes != DialogueTakes.Male && FemaleTemplateBox.SelectedValue is uint id ? id : 0;
@@ -46,8 +46,7 @@ public partial class WwiseAddDialogueLineDialog : Window
         InitializeComponent();
         Title = $"Add Dialogue Line · {game}";
         EffectBox.Items.Add(new ComboBoxItem { Content = "Keep mixer or template effects" });
-        foreach (var effect in WwiseDialogueEffect.ForGame(game))
-            EffectBox.Items.Add(new ComboBoxItem { Content = effect.Name, Tag = effect });
+        WwiseDialogueEffectPicker.AddPresets(EffectBox, game);
         EffectBox.SelectedIndex = 0;
         DeliveryBox.SelectedIndex = ambient ? 1 : 0;
         VolumeDbBox.Text = game == MEGame.LE2 ? "-6" : "-12";
