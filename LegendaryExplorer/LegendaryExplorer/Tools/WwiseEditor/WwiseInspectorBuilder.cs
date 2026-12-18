@@ -891,7 +891,7 @@ public static partial class WwiseInspectorBuilder
             commit("Set InMemoryMediaSize", s => s.MediaInformation.InMemoryMediaSize = val))));
 
         uint bankVersion = GetBankVersion(host);
-        panel.Children.Add(LabeledRow("Plugin / Codec", MakePluginIdPicker(src.Plugin.PluginId, PluginParamRegistry.KnownSourcePlugins, !ro && !paired, val =>
+        panel.Children.Add(LabeledRow("Plugin / Codec", MakePluginIdPicker(src.Plugin.PluginId, PluginParamRegistry.KnownSourcePlugins, host.BankExport?.Game ?? MEGame.Unknown, !ro && !paired, val =>
             commit($"Change Source Plugin to {PluginParamRegistry.GetKnownPluginName(val) ?? $"0x{val:X8}"}", s =>
             {
                 s.Plugin.PluginId = val;
@@ -2406,7 +2406,7 @@ public static partial class WwiseInspectorBuilder
         var card = MakeSectionCard(fx.HircType.ToString(), WwisePalette.FxBrush, EFontAwesomeIcon.Solid_Magic);
         var panel = (StackPanel)card.Child;
 
-        panel.Children.Add(LabeledRow("Plugin", MakePluginIdPicker(fx.Plugin.PluginId, PluginParamRegistry.KnownEffectPlugins, !ro, v =>
+        panel.Children.Add(LabeledRow("Plugin", MakePluginIdPicker(fx.Plugin.PluginId, PluginParamRegistry.KnownEffectPlugins, host.BankExport?.Game ?? MEGame.Unknown, !ro, v =>
             CommitFx($"Change FX Plugin to {PluginParamRegistry.GetKnownPluginName(v) ?? $"0x{v:X8}"}", f =>
             {
                 f.Plugin.PluginId = v;
@@ -3166,9 +3166,12 @@ public static partial class WwiseInspectorBuilder
     private static ComboBox MakePluginIdPicker(
         uint currentPluginId,
         IReadOnlyList<PluginDescriptor> knownPlugins,
+        MEGame game,
         bool enabled,
         Action<uint> onCommit)
     {
+        // Offer only what the game's sound engine can create; a plugin it lacks stays listed while in use
+        knownPlugins = WwiseGamePlugins.ForGame(game, knownPlugins);
         var items = new List<PluginChoiceItem>(knownPlugins.Count + 1);
         PluginChoiceItem selected = null;
 
@@ -3182,8 +3185,9 @@ public static partial class WwiseInspectorBuilder
 
         if (selected == null)
         {
-            string fallbackName = PluginParamRegistry.GetKnownPluginName(currentPluginId)
-                                  ?? $"Unknown Plugin (0x{currentPluginId:X8})";
+            string fallbackName = PluginParamRegistry.GetKnownPluginName(currentPluginId) is { } known
+                ? WwiseGamePlugins.IsRegistered(game, currentPluginId) ? known : $"{known} (not in {game})"
+                : $"Unknown Plugin (0x{currentPluginId:X8})";
             selected = new PluginChoiceItem(currentPluginId, fallbackName);
             items.Insert(0, selected);
         }
