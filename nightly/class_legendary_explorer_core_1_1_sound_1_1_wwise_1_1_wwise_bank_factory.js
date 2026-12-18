@@ -29,6 +29,7 @@ var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory =
     [ "DeepCloneHircItem", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#a4c186d784056c4648d5bd6278a5d4481", null ],
     [ "DeepCloneBank", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#afec0d10829cba2e251c56fab125978e3", null ],
     [ "LEWwiseVersion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#ad29f89a0e7704b15eb5470140bdb228c", null ],
+    [ "LEProjectId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#a73fe53350bdef9cdc17ac634a11891ad", null ],
     [ "VorbisPluginId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#a7b649a49847a94f46b639587c039400a", null ],
     [ "MasterAudioBusId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#aee1b78f7ca265c9d0bd49b9fe49b1828", null ],
     [ "DefaultLanguageHash", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#afede38f3cde36676217d06119bef3e35", null ]

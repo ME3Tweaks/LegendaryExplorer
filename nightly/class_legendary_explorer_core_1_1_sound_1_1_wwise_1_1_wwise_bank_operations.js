@@ -23,6 +23,7 @@ var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations 
     [ "UnlinkEventFromAction", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#ae37689d59d7ef8bf4111a980e6e66b75", null ],
     [ "CloneItems", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a57e775d48f76973ef478bf2fcd0dee5c", null ],
     [ "CloneItems", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a4030fb7a6ad0313e3927547faea35ea3", null ],
+    [ "ActionTargetNamespace", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a20305246d34d6232cb83dd1d676b4bc9", null ],
     [ "DeleteItems", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a1a8033d5b99970259b61c74b818db99d", null ],
     [ "DeleteItems", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a1f0b50d57717980c1c378eee68c94bd9", null ],
     [ "AddOrReplaceEmbeddedWem", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#afea8bb8496d219de346d161e91c36c26", null ],
@@ -35,12 +36,16 @@ var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations 
     [ "CreateEventForTarget", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a24de9302563a4afcb77545b9f676a3f3", null ],
     [ "SetNodeVolumeAndLoop", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a3e60896e837632215d0d719c6678f087", null ],
     [ "IsLoopingIndefinitely", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a7cf47bace86532b288be93b44bea7c64", null ],
-    [ "AddDialogueLinePair", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#ac59b0e2e72f2c9012fcaca88efa501cc", null ],
+    [ "AddDialogueLinePair", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a90034b609772882ef356f523d9aec81b", null ],
+    [ "ReservedDialogueIds", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a8f84f189aa1e5916e5abc60621abfc52", null ],
+    [ "AddDialoguePath", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a19d356877ba56b1b1d4a744c1566ce83", null ],
     [ "ReIdBank", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a5b18a715abd3d96747866e761d23e325", null ],
     [ "FixHierarchySymmetry", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a9fda09a6a4683e306d8bccc5dd8752c8", null ],
     [ "FixAllEmbeddedMediaSizes", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a7b9afa9fd2da31dbdecef63d3e5c0d89", null ],
     [ "PrefetchIds", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a2c6ce30ea3164d458ed5ccc726bba178", null ],
     [ "Validate", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a7deee70cae259631990bb830725a80da", null ],
     [ "EventItem", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#ab5c877e73cfaa8d96c5971265d9d059f", null ],
-    [ "ActionItem", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a4569bbc7ca998a6d5d53d5e49b3d1928", null ]
+    [ "ActionItem", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#a4569bbc7ca998a6d5d53d5e49b3d1928", null ],
+    [ "Event", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#acdab507431fa2d06f1d017817d86b1cc", null ],
+    [ "Action", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#adbb64f8b064e9d96a36ff8dbef16d44b", null ]
 ];

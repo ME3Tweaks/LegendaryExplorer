@@ -1,5 +1,6 @@
 var namespace_legendary_explorer_core_1_1_sound_1_1_wwise =
 [
+    [ "Effects", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects.html", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects" ],
     [ "WwiseAfc", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_afc" ],
     [ "WwiseAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_audio" ],
     [ "WwiseBankFactory", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory" ],
@@ -8,11 +9,16 @@ var namespace_legendary_explorer_core_1_1_sound_1_1_wwise =
     [ "WwiseBankReIdResult", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result" ],
     [ "WwiseBankWriteBatch", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch" ],
     [ "WwiseConversion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion" ],
+    [ "WwiseDialogueBankSetup", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup" ],
+    [ "WwiseDialogueEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_effect.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_effect" ],
+    [ "WwiseDialogueRoute", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route" ],
+    [ "WwiseGamePlugins", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_game_plugins.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_game_plugins" ],
     [ "WwiseHelper", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_helper" ],
     [ "WwiseHircKey", "struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html", "struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key" ],
     [ "WwiseHircSelection", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection" ],
     [ "WwiseLocalization", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_localization" ],
     [ "WwiseMedia", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_media" ],
+    [ "WwiseNodeLabels", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_node_labels.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_node_labels" ],
     [ "WwisePackageSync", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync" ],
     [ "WwiseActionScope", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a206c826b27c2f547b107b02121ceda2b", [
       [ "GameObject", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a206c826b27c2f547b107b02121ceda2ba3d164a4fbbdd103bddb596268f741bae", null ],

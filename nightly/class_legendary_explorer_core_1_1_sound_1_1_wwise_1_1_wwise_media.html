@@ -130,6 +130,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:ae522105fe171d3ede30e954ec1635e2b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the original media for complete files and a size-corrected copy for a bank's partial clip.  <br /></td></tr>
 <tr class="memitem:a093c75569ab94af7b7aa869f36643b50" id="r_a093c75569ab94af7b7aa869f36643b50"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#a093c75569ab94af7b7aa869f36643b50">CreatePrefetch</a> (byte[] wem, int targetBytes)</td></tr>
 <tr class="memdesc:a093c75569ab94af7b7aa869f36643b50"><td class="mdescLeft">&#160;</td><td class="mdescRight">LE v134 banks store a literal prefix, including the original full RIFF and data lengths. Round the byte target up to a packet boundary. Include the seek table, setup, overlap primer and first playable packet even for a tiny target. Short clips can fit in full.  <br /></td></tr>
+<tr class="memitem:a85914a290e1be5ddd99fcf37b54c4730" id="r_a85914a290e1be5ddd99fcf37b54c4730"><td class="memItemLeft">static uint&#160;</td><td class="memItemRight"><a class="el" href="#a85914a290e1be5ddd99fcf37b54c4730">DialogueMediaSize</a> (byte[] wem)</td></tr>
+<tr class="memdesc:a85914a290e1be5ddd99fcf37b54c4730"><td class="mdescLeft">&#160;</td><td class="mdescRight">v134 streamed VO declares the end of the packet covering 100 ms, without embedding a prefix.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p><a class="el" href="_texture_metadata_reader_8cs.html#a69a028c0670a559359b601c019602446">Metadata</a> and playback preparation for RIFF/RIFX <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> media, including bank prefetches. </p>
@@ -291,6 +293,33 @@ Static Public Member Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>LE v134 banks store a literal prefix, including the original full RIFF and data lengths. Round the byte target up to a packet boundary. Include the seek table, setup, overlap primer and first playable packet even for a tiny target. Short clips can fit in full. </p>
+
+</div>
+</div>
+<a id="a85914a290e1be5ddd99fcf37b54c4730" name="a85914a290e1be5ddd99fcf37b54c4730"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a85914a290e1be5ddd99fcf37b54c4730">&#9670;&#160;</a></span>DialogueMediaSize()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint LegendaryExplorerCore.Sound.Wwise.WwiseMedia.DialogueMediaSize </td>
+          <td>(</td>
+          <td class="paramtype">byte[]</td>          <td class="paramname"><span class="paramname"><em>wem</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>v134 streamed VO declares the end of the packet covering 100 ms, without embedding a prefix. </p>
 
 </div>
 </div>

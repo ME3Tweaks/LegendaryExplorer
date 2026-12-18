@@ -231,6 +231,7 @@ var NAVTREEINDEX0 =
 "_compressonator_x_codec_8h.html#acdc23a4e02390c62d6819c805af28585":[3,0,0,0,25,0,5,1],
 "_compressonator_x_codec_8h.html#ad24d3bf6f805b90aa738da588b0d1a74":[3,0,0,0,25,0,5,3],
 "_compressonator_x_codec_8h_source.html":[3,0,0,0,25,0,5],
+"_compressor_effect_8cs.html":[3,0,0,0,24,1,0,0],
 "_conditional_expression_8cs.html":[3,0,0,0,29,4,1,13],
 "_conduit_path_8cs.html":[3,0,0,0,8,6,11],
 "_config_asset_bundle_8cs.html":[3,0,0,0,2,0,0],
@@ -248,6 +249,5 @@ var NAVTREEINDEX0 =
 "_d_l_c_package2_8cs.html":[3,0,0,0,28,13],
 "_d_l_c_package_8cs.html":[3,0,0,0,28,12],
 "_data_reader_8cs.html":[3,0,0,0,8,6,12],
-"_data_writer_8cs.html":[3,0,0,0,8,6,13],
-"_debug_stop_watch_8cs.html":[3,0,0,0,4,0]
+"_data_writer_8cs.html":[3,0,0,0,8,6,13]
 };

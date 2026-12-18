@@ -65,5 +65,6 @@ var searchData=
   ['ivaluevalidator_2ecs_62',['IValueValidator.cs',['../_i_value_validator_8cs.html',1,'']]],
   ['ivariabledirectorypath_2ecs_63',['IVariableDirectoryPath.cs',['../_i_variable_directory_path_8cs.html',1,'']]],
   ['ivariablefilepath_2ecs_64',['IVariableFilePath.cs',['../_i_variable_file_path_8cs.html',1,'']]],
-  ['ivariablepath_2ecs_65',['IVariablePath.cs',['../_i_variable_path_8cs.html',1,'']]]
+  ['ivariablepath_2ecs_65',['IVariablePath.cs',['../_i_variable_path_8cs.html',1,'']]],
+  ['iwwiseeffect_2ecs_66',['IWwiseEffect.cs',['../_i_wwise_effect_8cs.html',1,'']]]
 ];

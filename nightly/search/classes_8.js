@@ -88,5 +88,6 @@ var searchData=
   ['ivariablepath_85',['IVariablePath',['../interface_legendary_explorer_core_1_1_gammtek_1_1_paths_1_1_i_variable_path.html',1,'LegendaryExplorerCore::Gammtek::Paths']]],
   ['ivertexparameterstype_86',['IVertexParametersType',['../interface_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_i_vertex_parameters_type.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
   ['ivertexshaderparameterstype_87',['IVertexShaderParametersType',['../interface_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_i_vertex_shader_parameters_type.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
-  ['iweakpackageuser_88',['IWeakPackageUser',['../interface_legendary_explorer_core_1_1_packages_1_1_i_weak_package_user.html',1,'LegendaryExplorerCore::Packages']]]
+  ['iweakpackageuser_88',['IWeakPackageUser',['../interface_legendary_explorer_core_1_1_packages_1_1_i_weak_package_user.html',1,'LegendaryExplorerCore::Packages']]],
+  ['iwwiseeffect_89',['IWwiseEffect',['../interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect.html',1,'LegendaryExplorerCore::Sound::Wwise::Effects']]]
 ];

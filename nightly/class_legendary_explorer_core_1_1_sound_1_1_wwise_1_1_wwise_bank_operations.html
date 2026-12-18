@@ -156,6 +156,7 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a57e775d48f76973ef478bf2fcd0dee5c" id="r_a57e775d48f76973ef478bf2fcd0dee5c"><td class="memItemLeft">static List&lt; HircItemContainer &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a57e775d48f76973ef478bf2fcd0dee5c">CloneItems</a> (ME3Tweaks.Wwiser.WwiseBank bank, uint rootId, bool deepCloneSubtree)</td></tr>
 <tr class="memdesc:a57e775d48f76973ef478bf2fcd0dee5c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clones a single HIRC item or an entire reachable subtree with freshly generated unique IDs and all internal references remapped.  <br /></td></tr>
 <tr class="memitem:a4030fb7a6ad0313e3927547faea35ea3" id="r_a4030fb7a6ad0313e3927547faea35ea3"><td class="memItemLeft">static List&lt; HircItemContainer &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a4030fb7a6ad0313e3927547faea35ea3">CloneItems</a> (ME3Tweaks.Wwiser.WwiseBank bank, <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a> rootKey, bool deepCloneSubtree)</td></tr>
+<tr class="memitem:a20305246d34d6232cb83dd1d676b4bc9" id="r_a20305246d34d6232cb83dd1d676b4bc9"><td class="memItemLeft">static <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716">WwiseHircNamespace</a>&#160;</td><td class="memItemRight"><a class="el" href="#a20305246d34d6232cb83dd1d676b4bc9">ActionTargetNamespace</a> (<a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a> act)</td></tr>
 <tr class="memitem:a1a8033d5b99970259b61c74b818db99d" id="r_a1a8033d5b99970259b61c74b818db99d"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a1a8033d5b99970259b61c74b818db99d">DeleteItems</a> (ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable&lt; uint &gt; ids, bool cleanReferences=true)</td></tr>
 <tr class="memdesc:a1a8033d5b99970259b61c74b818db99d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deletes the specified HIRC items and optionally cleans up all references pointing to them.  <br /></td></tr>
 <tr class="memitem:a1f0b50d57717980c1c378eee68c94bd9" id="r_a1f0b50d57717980c1c378eee68c94bd9"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a1f0b50d57717980c1c378eee68c94bd9">DeleteItems</a> (ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable&lt; <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a> &gt; keys, bool cleanReferences=true)</td></tr>
@@ -173,8 +174,10 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a3e60896e837632215d0d719c6678f087" id="r_a3e60896e837632215d0d719c6678f087"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a3e60896e837632215d0d719c6678f087">SetNodeVolumeAndLoop</a> (IHasNode node, float? volumeDb=null, bool? loopIndefinitely=null)</td></tr>
 <tr class="memdesc:a3e60896e837632215d0d719c6678f087"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets or removes Volume (dB) and infinite Loop (PropId.Loop = 0) on a node's InitialParamsV62.  <br /></td></tr>
 <tr class="memitem:a7cf47bace86532b288be93b44bea7c64" id="r_a7cf47bace86532b288be93b44bea7c64"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a7cf47bace86532b288be93b44bea7c64">IsLoopingIndefinitely</a> (IHasNode node)</td></tr>
-<tr class="memitem:ac59b0e2e72f2c9012fcaca88efa501cc" id="r_ac59b0e2e72f2c9012fcaca88efa501cc"><td class="memItemLeft">static <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a9d7a172f28afd41d78fe74cd004ed478">WwiseDialogueLineResult</a>&#160;</td><td class="memItemRight"><a class="el" href="#ac59b0e2e72f2c9012fcaca88efa501cc">AddDialogueLinePair</a> (ME3Tweaks.Wwiser.WwiseBank bank, int tlkStringRef, uint maleSourceId, uint femaleSourceId=0, uint templateSoundId=0, uint overrideBusId=0, uint parentId=0, float volumeDb=0f)</td></tr>
-<tr class="memdesc:ac59b0e2e72f2c9012fcaca88efa501cc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds a complete LE2/LE3 conversation dialogue line pair (VO_&lt;tlk&gt;<em>m_Play and VO</em>&lt;tlk&gt;_f_Play) directly into the bank. When <em>templateSoundId</em>  points to an existing <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> in the bank, the new <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound(s)</a> are cloned from it so Actor-Mixer parenting, output bus, volume, RTPCs, and FX (such as helmet or holocomm filters) are inherited automatically.  <br /></td></tr>
+<tr class="memitem:a90034b609772882ef356f523d9aec81b" id="r_a90034b609772882ef356f523d9aec81b"><td class="memItemLeft">static <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a9d7a172f28afd41d78fe74cd004ed478">WwiseDialogueLineResult</a>&#160;</td><td class="memItemRight"><a class="el" href="#a90034b609772882ef356f523d9aec81b">AddDialogueLinePair</a> (ME3Tweaks.Wwiser.WwiseBank bank, int tlkStringRef, uint maleSourceId, uint femaleSourceId=0, uint templateSoundId=0, uint overrideBusId=0, uint parentId=0, float? volumeDb=null)</td></tr>
+<tr class="memdesc:a90034b609772882ef356f523d9aec81b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds a complete LE2/LE3 conversation dialogue line pair (VO_&lt;tlk&gt;<em>m_Play and VO</em>&lt;tlk&gt;_f_Play) directly into the bank. When <em>templateSoundId</em>  points to an existing <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> in the bank, the new <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound(s)</a> are cloned from it so Actor-Mixer parenting, output bus, volume, RTPCs, and FX (such as helmet or holocomm filters) are inherited automatically.  <br /></td></tr>
+<tr class="memitem:a8f84f189aa1e5916e5abc60621abfc52" id="r_a8f84f189aa1e5916e5abc60621abfc52"><td class="memItemLeft">static HashSet&lt; uint &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a8f84f189aa1e5916e5abc60621abfc52">ReservedDialogueIds</a> (ME3Tweaks.Wwiser.WwiseBank bank)</td></tr>
+<tr class="memitem:a19d356877ba56b1b1d4a744c1566ce83" id="r_a19d356877ba56b1b1d4a744c1566ce83"><td class="memItemLeft">static HircItemContainer HircItemContainer HircItemContainer <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a>&#160;</td><td class="memItemRight"><a class="el" href="#a19d356877ba56b1b1d4a744c1566ce83">AddDialoguePath</a> (ME3Tweaks.Wwiser.WwiseBank bank, ISet&lt; uint &gt; used, int tlk, char sex, uint sourceId, uint mediaSize, uint parentId, uint templateSoundId, uint overrideBusId, float? volumeDb)</td></tr>
 <tr class="memitem:a5b18a715abd3d96747866e761d23e325" id="r_a5b18a715abd3d96747866e761d23e325"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html">WwiseBankReIdResult</a>&#160;</td><td class="memItemRight"><a class="el" href="#a5b18a715abd3d96747866e761d23e325">ReIdBank</a> (ME3Tweaks.Wwiser.WwiseBank bank, <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html">WwiseBankReIdOptions</a> options)</td></tr>
 <tr class="memdesc:a5b18a715abd3d96747866e761d23e325"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fully renames and re-IDs a WwiseBank so a cloned vanilla bank can be safely reused without colliding with any vanilla Bank ID, HIRC IDs, embedded WEM IDs, or streaming Source IDs, while preserving all external references (such as Init.bnk <a class="el" href="namespace_legendary_explorer_core_1_1_audio.html" title="Tools for working with the proprietary audio systems used in Mass Effect games.">Audio</a> Buses, RTPC GameParameters, and Switch/State groups).  <br /></td></tr>
 <tr class="memitem:a9fda09a6a4683e306d8bccc5dd8752c8" id="r_a9fda09a6a4683e306d8bccc5dd8752c8"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a9fda09a6a4683e306d8bccc5dd8752c8">FixHierarchySymmetry</a> (ME3Tweaks.Wwiser.WwiseBank bank)</td></tr>
@@ -190,6 +193,9 @@ Static Public Attributes</h2></td></tr>
 <tr class="memitem:ab5c877e73cfaa8d96c5971265d9d059f" id="r_ab5c877e73cfaa8d96c5971265d9d059f"><td class="memItemLeft">static HircItemContainer&#160;</td><td class="memItemRight"><a class="el" href="#ab5c877e73cfaa8d96c5971265d9d059f">EventItem</a></td></tr>
 <tr class="memdesc:ab5c877e73cfaa8d96c5971265d9d059f"><td class="mdescLeft">&#160;</td><td class="mdescRight">One-click creation of a <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> + Play <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a> + Event chain in the bank. Returns (eventItem, actionItem, soundItem).  <br /></td></tr>
 <tr class="memitem:a4569bbc7ca998a6d5d53d5e49b3d1928" id="r_a4569bbc7ca998a6d5d53d5e49b3d1928"><td class="memItemLeft">static HircItemContainer HircItemContainer&#160;</td><td class="memItemRight"><a class="el" href="#a4569bbc7ca998a6d5d53d5e49b3d1928">ActionItem</a></td></tr>
+<tr class="memitem:acdab507431fa2d06f1d017817d86b1cc" id="r_acdab507431fa2d06f1d017817d86b1cc"><td class="memItemLeft">static HircItemContainer&#160;</td><td class="memItemRight"><a class="el" href="#acdab507431fa2d06f1d017817d86b1cc">Event</a></td></tr>
+<tr class="memdesc:acdab507431fa2d06f1d017817d86b1cc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Even when the recording is shared each sex has its own playable <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> and Play.  <br /></td></tr>
+<tr class="memitem:adbb64f8b064e9d96a36ff8dbef16d44b" id="r_adbb64f8b064e9d96a36ff8dbef16d44b"><td class="memItemLeft">static HircItemContainer HircItemContainer&#160;</td><td class="memItemRight"><a class="el" href="#adbb64f8b064e9d96a36ff8dbef16d44b">Action</a></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Structural editing, cloning, media sync, and validation operations on a <a class="el" href="_wwise_bank_8cs.html#a3ae08dd8e07daf4dd3e2ea06ddc6bca5">Wwiser</a> WwiseBank. </p>
@@ -881,6 +887,31 @@ Static Public Attributes</h2></td></tr>
 
 </div>
 </div>
+<a id="a20305246d34d6232cb83dd1d676b4bc9" name="a20305246d34d6232cb83dd1d676b4bc9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a20305246d34d6232cb83dd1d676b4bc9">&#9670;&#160;</a></span>ActionTargetNamespace()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716">WwiseHircNamespace</a> LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.ActionTargetNamespace </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a></td>          <td class="paramname"><span class="paramname"><em>act</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="a1a8033d5b99970259b61c74b818db99d" name="a1a8033d5b99970259b61c74b818db99d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a1a8033d5b99970259b61c74b818db99d">&#9670;&#160;</a></span>DeleteItems() <span class="overload">[1/2]</span></h2>
 
@@ -1310,8 +1341,8 @@ Static Public Attributes</h2></td></tr>
 
 </div>
 </div>
-<a id="ac59b0e2e72f2c9012fcaca88efa501cc" name="ac59b0e2e72f2c9012fcaca88efa501cc"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ac59b0e2e72f2c9012fcaca88efa501cc">&#9670;&#160;</a></span>AddDialogueLinePair()</h2>
+<a id="a90034b609772882ef356f523d9aec81b" name="a90034b609772882ef356f523d9aec81b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a90034b609772882ef356f523d9aec81b">&#9670;&#160;</a></span>AddDialogueLinePair()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1357,7 +1388,7 @@ Static Public Attributes</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">float</td>          <td class="paramname"><span class="paramname"><em>volumeDb</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0f</span>&#160;)</td>
+          <td class="paramtype">float?</td>          <td class="paramname"><span class="paramname"><em>volumeDb</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -1368,6 +1399,100 @@ Static Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Adds a complete LE2/LE3 conversation dialogue line pair (VO_&lt;tlk&gt;<em>m_Play and VO</em>&lt;tlk&gt;_f_Play) directly into the bank. When <em>templateSoundId</em>  points to an existing <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> in the bank, the new <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound(s)</a> are cloned from it so Actor-Mixer parenting, output bus, volume, RTPCs, and FX (such as helmet or holocomm filters) are inherited automatically. </p>
+
+</div>
+</div>
+<a id="a8f84f189aa1e5916e5abc60621abfc52" name="a8f84f189aa1e5916e5abc60621abfc52"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8f84f189aa1e5916e5abc60621abfc52">&#9670;&#160;</a></span>ReservedDialogueIds()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">HashSet&lt; uint &gt; LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.ReservedDialogueIds </td>
+          <td>(</td>
+          <td class="paramtype">ME3Tweaks.Wwiser.WwiseBank</td>          <td class="paramname"><span class="paramname"><em>bank</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a19d356877ba56b1b1d4a744c1566ce83" name="a19d356877ba56b1b1d4a744c1566ce83"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a19d356877ba56b1b1d4a744c1566ce83">&#9670;&#160;</a></span>AddDialoguePath()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">HircItemContainer HircItemContainer HircItemContainer <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.AddDialoguePath </td>
+          <td>(</td>
+          <td class="paramtype">ME3Tweaks.Wwiser.WwiseBank</td>          <td class="paramname"><span class="paramname"><em>bank</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">ISet&lt; uint &gt;</td>          <td class="paramname"><span class="paramname"><em>used</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>tlk</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">char</td>          <td class="paramname"><span class="paramname"><em>sex</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>sourceId</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>mediaSize</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>parentId</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>templateSoundId</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>overrideBusId</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">float?</td>          <td class="paramname"><span class="paramname"><em>volumeDb</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
 
 </div>
 </div>
@@ -1569,6 +1694,52 @@ Static Public Attributes</h2></td></tr>
       <table class="memname">
         <tr>
           <td class="memname">HircItemContainer HircItemContainer LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.ActionItem</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="acdab507431fa2d06f1d017817d86b1cc" name="acdab507431fa2d06f1d017817d86b1cc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acdab507431fa2d06f1d017817d86b1cc">&#9670;&#160;</a></span>Event</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">HircItemContainer LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.Event</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Even when the recording is shared each sex has its own playable <a class="el" href="namespace_legendary_explorer_core_1_1_sound.html">Sound</a> and Play. </p>
+
+</div>
+</div>
+<a id="adbb64f8b064e9d96a36ff8dbef16d44b" name="adbb64f8b064e9d96a36ff8dbef16d44b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adbb64f8b064e9d96a36ff8dbef16d44b">&#9670;&#160;</a></span>Action</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">HircItemContainer HircItemContainer LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.Action</td>
         </tr>
       </table>
   </td>

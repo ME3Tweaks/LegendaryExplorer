@@ -126,8 +126,9 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a1adc8848997829ec8e484794e6ced9f1"><td class="mdescLeft">&#160;</td><td class="mdescRight">The game whose media format a package uses: LMP packages carry LE3 media.  <br /></td></tr>
 <tr class="memitem:a923e305dc12691719de48e4c7a5fea17" id="r_a923e305dc12691719de48e4c7a5fea17"><td class="memItemLeft">static byte[]&#160;</td><td class="memItemRight"><a class="el" href="#a923e305dc12691719de48e4c7a5fea17">PrepareMedia</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, byte[] encodedWem)</td></tr>
 <tr class="memdesc:a923e305dc12691719de48e4c7a5fea17"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks that WEM bytes are a complete recording in the package's media format and returns them ready to store.  <br /></td></tr>
-<tr class="memitem:ac94d0eea1aa8086580949fd06a764e4d" id="r_ac94d0eea1aa8086580949fd06a764e4d"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#ac94d0eea1aa8086580949fd06a764e4d">CreateNewBankExport</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, string bankName, string parentPackageName=null)</td></tr>
-<tr class="memdesc:ac94d0eea1aa8086580949fd06a764e4d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a brand new empty LE2/LE3 v134 <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a> export inside the package, linked to SFXWwise_Init.Init.  <br /></td></tr>
+<tr class="memitem:afad6197dec07a7f94d6693a0dd96e5d0" id="r_afad6197dec07a7f94d6693a0dd96e5d0"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#afad6197dec07a7f94d6693a0dd96e5d0">CreateNewBankExport</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, string bankName, string parentPackageName=null, bool dialogue=false)</td></tr>
+<tr class="memdesc:afad6197dec07a7f94d6693a0dd96e5d0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a brand new empty LE2/LE3 v134 <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a> export inside the package, linked to SFXWwise_Init.Init.  <br /></td></tr>
+<tr class="memitem:a0bca0770953e0c04689026bf8f0afcc5" id="r_a0bca0770953e0c04689026bf8f0afcc5"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#a0bca0770953e0c04689026bf8f0afcc5">CreateDialogueBankExport</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup.html">WwiseDialogueBankSetup</a> setup, ME3Tweaks.Wwiser.WwiseBank bank)</td></tr>
 <tr class="memitem:a311a3bba82eeba428cf552286ecc760d" id="r_a311a3bba82eeba428cf552286ecc760d"><td class="memItemLeft">static uint&#160;</td><td class="memItemRight"><a class="el" href="#a311a3bba82eeba428cf552286ecc760d">GetEventId</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> entry)</td></tr>
 <tr class="memdesc:a311a3bba82eeba428cf552286ecc760d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Use the serialized pairing when present. An explicit zero unlinks the export, even if its original name still hashes to an event in the bank. Older exports may only have a name.  <br /></td></tr>
 <tr class="memitem:a07a939e561cdaf0601cee06fa4974d24" id="r_a07a939e561cdaf0601cee06fa4974d24"><td class="memItemLeft">static List&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a07a939e561cdaf0601cee06fa4974d24">FindWwiseEventExports</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, uint eventId)</td></tr>
@@ -147,6 +148,10 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:aa50524a3e7b22a1034e64b4a70056b5b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Update a specific export, even when several exports share a name or event ID.  <br /></td></tr>
 <tr class="memitem:aa7d89453f3360d0e570e757211b71bd9" id="r_aa7d89453f3360d0e570e757211b71bd9"><td class="memItemLeft">static <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa7d89453f3360d0e570e757211b71bd9">FindDialogueStreamParent</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bankExport)</td></tr>
 <tr class="memdesc:aa7d89453f3360d0e570e757211b71bd9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the preferred parent package for localized dialogue WwiseStreams under <em>bankExport</em> : uses an existing "&amp;lt;BankParent&amp;gt;.Int" sub-package in LE3 conversation files, otherwise falls back to <em>bankExport</em> 's parent.  <br /></td></tr>
+<tr class="memitem:a32f4878c09b3b322d2377a5cf9b7e795" id="r_a32f4878c09b3b322d2377a5cf9b7e795"><td class="memItemLeft">static <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#a32f4878c09b3b322d2377a5cf9b7e795">GetOrCreateDialogueStreamParent</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bank)</td></tr>
+<tr class="memdesc:a32f4878c09b3b322d2377a5cf9b7e795"><td class="mdescLeft">&#160;</td><td class="mdescRight">Create the LE3 language package only when applying the pending changes.  <br /></td></tr>
+<tr class="memitem:a125cd69a9cab0690c76a070f5dc2cb46" id="r_a125cd69a9cab0690c76a070f5dc2cb46"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a125cd69a9cab0690c76a070f5dc2cb46">SyncDialogueStreams</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bank, ME3Tweaks.Wwiser.WwiseBank draft, ISet&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; added)</td></tr>
+<tr class="memdesc:a125cd69a9cab0690c76a070f5dc2cb46"><td class="mdescLeft">&#160;</td><td class="mdescRight">Extend VO relationship arrays in place. Duration stays specific to the Event's own Play target.  <br /></td></tr>
 <tr class="memitem:a9f7b373a0d99388ce9effb1a71935739" id="r_a9f7b373a0d99388ce9effb1a71935739"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#a9f7b373a0d99388ce9effb1a71935739">GetStreamExportName</a> (string streamName, uint sourceId)</td></tr>
 <tr class="memdesc:a9f7b373a0d99388ce9effb1a71935739"><td class="mdescLeft">&#160;</td><td class="mdescRight">The export name a stream gets: dots and spaces aren't usable in an object path.  <br /></td></tr>
 <tr class="memitem:a6a65851c93a87a5cbbfd60691f1fc789" id="r_a6a65851c93a87a5cbbfd60691f1fc789"><td class="memItemLeft">static <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a24e80e0f85fb6d5f92bd840e9dc3868a">WwiseValidationIssue</a>&#160;</td><td class="memItemRight"><a class="el" href="#a6a65851c93a87a5cbbfd60691f1fc789">CheckPrefetchStream</a> (uint id, byte[] prefix, long size, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> export, byte[] pending=null)</td></tr>
@@ -257,8 +262,8 @@ Static Public Attributes</h2></td></tr>
 
 </div>
 </div>
-<a id="ac94d0eea1aa8086580949fd06a764e4d" name="ac94d0eea1aa8086580949fd06a764e4d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ac94d0eea1aa8086580949fd06a764e4d">&#9670;&#160;</a></span>CreateNewBankExport()</h2>
+<a id="afad6197dec07a7f94d6693a0dd96e5d0" name="afad6197dec07a7f94d6693a0dd96e5d0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afad6197dec07a7f94d6693a0dd96e5d0">&#9670;&#160;</a></span>CreateNewBankExport()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -279,7 +284,12 @@ Static Public Attributes</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>parentPackageName</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>parentPackageName</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>dialogue</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -290,6 +300,40 @@ Static Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Creates a brand new empty LE2/LE3 v134 <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_bank.html">WwiseBank</a> export inside the package, linked to SFXWwise_Init.Init. </p>
+
+</div>
+</div>
+<a id="a0bca0770953e0c04689026bf8f0afcc5" name="a0bca0770953e0c04689026bf8f0afcc5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0bca0770953e0c04689026bf8f0afcc5">&#9670;&#160;</a></span>CreateDialogueBankExport()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> LegendaryExplorerCore.Sound.Wwise.WwisePackageSync.CreateDialogueBankExport </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a></td>          <td class="paramname"><span class="paramname"><em>package</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup.html">WwiseDialogueBankSetup</a></td>          <td class="paramname"><span class="paramname"><em>setup</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">ME3Tweaks.Wwiser.WwiseBank</td>          <td class="paramname"><span class="paramname"><em>bank</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
 
 </div>
 </div>
@@ -656,6 +700,69 @@ Static Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Returns the preferred parent package for localized dialogue WwiseStreams under <em>bankExport</em> : uses an existing "&amp;lt;BankParent&amp;gt;.Int" sub-package in LE3 conversation files, otherwise falls back to <em>bankExport</em> 's parent. </p>
+
+</div>
+</div>
+<a id="a32f4878c09b3b322d2377a5cf9b7e795" name="a32f4878c09b3b322d2377a5cf9b7e795"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a32f4878c09b3b322d2377a5cf9b7e795">&#9670;&#160;</a></span>GetOrCreateDialogueStreamParent()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> LegendaryExplorerCore.Sound.Wwise.WwisePackageSync.GetOrCreateDialogueStreamParent </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>bank</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Create the LE3 language package only when applying the pending changes. </p>
+
+</div>
+</div>
+<a id="a125cd69a9cab0690c76a070f5dc2cb46" name="a125cd69a9cab0690c76a070f5dc2cb46"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a125cd69a9cab0690c76a070f5dc2cb46">&#9670;&#160;</a></span>SyncDialogueStreams()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Sound.Wwise.WwisePackageSync.SyncDialogueStreams </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>bank</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">ME3Tweaks.Wwiser.WwiseBank</td>          <td class="paramname"><span class="paramname"><em>draft</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">ISet&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>added</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Extend VO relationship arrays in place. Duration stays specific to the Event's own Play target. </p>
 
 </div>
 </div>

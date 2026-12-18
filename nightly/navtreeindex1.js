@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"_debug_stop_watch_8cs.html":[3,0,0,0,4,0],
 "_debug_utilities_8cs.html":[3,0,0,0,4,1],
 "_decal_component_8cs.html":[3,0,0,0,28,1,22],
 "_decoder_8cs.html":[3,0,0,0,2,1,0],
@@ -74,6 +75,7 @@ var NAVTREEINDEX1 =
 "_file_size_8cs.html":[3,0,0,0,9,5],
 "_file_system_extensions_8cs.html":[3,0,0,0,8,6,17],
 "_flag_set_8cs.html":[3,0,0,0,14,0,0,1],
+"_flanger_effect_8cs.html":[3,0,0,0,24,1,0,1],
 "_float_literal_8cs.html":[3,0,0,0,29,4,1,32],
 "_fluid_surface_component_8cs.html":[3,0,0,0,28,1,27],
 "_for_each_loop_8cs.html":[3,0,0,0,29,4,1,33],
@@ -84,6 +86,9 @@ var NAVTREEINDEX1 =
 "_fractured_static_mesh_8cs.html":[3,0,0,0,28,1,29],
 "_function_call_8cs.html":[3,0,0,0,29,4,1,36],
 "_function_parameter_8cs.html":[3,0,0,0,29,4,1,37],
+"_futz_box_effect_8_designs_8cs.html":[3,0,0,0,24,1,0,3],
+"_futz_box_effect_8_sim_models_8cs.html":[3,0,0,0,24,1,0,4],
+"_futz_box_effect_8cs.html":[3,0,0,0,24,1,0,2],
 "_g_l_t_f_8cs.html":[3,0,0,0,28,14],
 "_g_x2_tiling_8cs.html":[3,0,0,0,25,3],
 "_game_file_filters_8cs.html":[3,0,0,0,9,6],
@@ -145,6 +150,7 @@ var NAVTREEINDEX1 =
 "_i_variable_directory_path_8cs.html":[3,0,0,0,8,7,19],
 "_i_variable_file_path_8cs.html":[3,0,0,0,8,7,20],
 "_i_variable_path_8cs.html":[3,0,0,0,8,7,21],
+"_i_wwise_effect_8cs.html":[3,0,0,0,24,1,0,5],
 "_if_statement_8cs.html":[3,0,0,0,29,4,1,39],
 "_image_8_load_overrides_8cs.html":[3,0,0,0,25,5],
 "_image_8cs.html":[3,0,0,0,25,4],
@@ -243,11 +249,5 @@ var NAVTREEINDEX1 =
 "_legendary_explorer_core_8_unreal_8_binary_converters_8_static_receiver_data_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,42],
 "_legendary_explorer_core_8_unreal_8_binary_converters_8_terrain_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,43],
 "_legendary_explorer_core_8_unreal_8_binary_converters_8_terrain_component_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,44],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_terrain_material_resource_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,45],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_u_array_property_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,46],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_u_byte_property_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,47],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_u_class_8_implemented_interface_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,48],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_u_class_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,49],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_u_class_property_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,50],
-"_legendary_explorer_core_8_unreal_8_binary_converters_8_u_delegate_property_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,51]
+"_legendary_explorer_core_8_unreal_8_binary_converters_8_terrain_material_resource_8_u_index_refs_8g_8cs.html":[3,0,0,0,17,0,0,0,45]
 };
