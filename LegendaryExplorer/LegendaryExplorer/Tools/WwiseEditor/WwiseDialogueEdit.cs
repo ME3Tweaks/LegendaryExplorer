@@ -30,11 +30,13 @@ internal sealed class WwiseDialogueEdit
     private readonly HashSet<uint> used;
     private readonly int tlk;
     private readonly uint bus;
+    private readonly System.Action<WwiseBank, ME3Tweaks.Wwiser.Model.ParameterNode.NodeBaseParameters> applyEffect;
     private sealed record Path(char Sex, WwiseDialogueRoute Route, WwiseBank Donor, uint Template, uint Source, uint Size, float? Gain);
 
     public WwiseDialogueEdit(WwiseBank draft, WwiseExportIndex exports, MEGame game, string bankName,
         int tlk, string npcTag, bool ambient, DialogueTakes takes, byte[] male, byte[] female,
-        string afc, float? volume = null, uint bus = 0, uint maleTemplate = 0, uint femaleTemplate = 0)
+        string afc, float? volume = null, uint bus = 0, uint maleTemplate = 0, uint femaleTemplate = 0,
+        WwiseDialogueEffect effect = null)
     {
         if (draft.BKHD.BankGeneratorVersion != 134 || tlk <= 0)
             throw new ArgumentException("Dialogue requires a v134 bank and a positive TLK ID.");
@@ -42,6 +44,8 @@ internal sealed class WwiseDialogueEdit
             throw new ArgumentException("Select separate Shepard takes or a single sex.");
         if (npcTag?.ToLowerInvariant() is "player_m" or "player_f" or "player")
             throw new ArgumentException("Select Shepard for player dialogue.");
+        if (effect != null && effect.Game != game)
+            throw new ArgumentException("Choose a dialogue effect for this game.");
         this.tlk = tlk;
         this.bus = bus;
         if (volume.HasValue && !float.IsFinite(volume.Value)) throw new ArgumentOutOfRangeException(nameof(volume));
@@ -80,6 +84,7 @@ internal sealed class WwiseDialogueEdit
             float? duration = game == MEGame.LE3 ? (float)WwiseMedia.GetAudioInfo(stream.Wem).GetLength().TotalSeconds : null;
             events.Add(new(id, name, duration, Localised: true));
         }
+        applyEffect = effect?.Prepare();
         Change = new PendingPackageChange($"Add dialogue line {tlk}") { Streams = streams, Events = events };
     }
 
@@ -94,6 +99,8 @@ internal sealed class WwiseDialogueEdit
             path.Route.LabelMixers(Change.NewNodeLabels, parent);
             var nodes = WwiseBankOperations.AddDialoguePath(bank, used, tlk, path.Sex, path.Source, path.Size, parent,
                 path.Template, bus, path.Gain);
+            // Apply on each Sound, so an existing speaker's other lines keep their own treatment.
+            applyEffect?.Invoke(bank, ((Sound)nodes.Sound.Item).NodeBaseParameters);
             string line = $"{path.Route.Voice} · {tlk}_{path.Sex}";
             Change.NewNodeLabels[WwiseBankOperations.GetHircKey(nodes.Action)] = $"Play · {line}";
             Change.NewNodeLabels[WwiseBankOperations.GetHircKey(nodes.Sound)] = line;

@@ -885,7 +885,8 @@ public static class WwiseContentsViewBuilder
     private static WwiseContentsRow MakeExternalHircRow(IWwiseContentsHost host, WwiseExternalHircRef ext, string badge)
     {
         var (typeLabel, accentBrush, icon) = WwiseGraphNode.GetPresentation(ext.Type);
-        string name = host.NameResolver.TryResolve(ext.HircId, out string resolved) ? resolved : $"{typeLabel} {ext.HircId}";
+        var key = new WwiseHircKey(ext.HircId, WwiseBankOperations.GetHircNamespace(ext.Type));
+        string name = host.NameResolver.TryResolveSharedName(key, out string resolved) ? resolved : $"{typeLabel} {ext.HircId}";
         return new WwiseContentsRow
         {
             HircId = ext.HircId,

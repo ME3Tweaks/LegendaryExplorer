@@ -1141,6 +1141,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     private void EditorState_StateChanged(object sender, WwiseBankStateChangedEventArgs e)
     {
+        if (e.Kind == WwiseBankStateChangeKind.Loaded && editorState.BankExport != null)
+            nameResolver.SetDialogueFxNames(WwiseDialogueEffect.ShareSetNames(editorState.BankExport.Game));
         NotifyEditorStateProperties();
         if (suppressingStateRefresh) return;
         if (!editorState.IsLoaded)
@@ -1286,6 +1288,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         uint? focusHircId = null,
         WwiseGraphScopeMode initialScope = WwiseGraphScopeMode.SelectedFlow)
     {
+        resolver.SetDialogueFxNames(WwiseDialogueEffect.ShareSetNames(bankExport.Game));
         var routing = WwiseBusRouting.FromBank(bank);
         var gIndex = WwiseBankGraphIndex.Build(bank);
         var exports = pkgIndex.Exports.WithChanges(bankExport, []);
@@ -3240,6 +3243,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
         int tlk = dlg.TlkStringRef;
         var takes = dlg.Takes;
+        var effect = dlg.DialogueEffect;
         string tag = dlg.SpeakerTag;
         bool ambient = dlg.Ambient;
         int rate = dlg.SampleRate;
@@ -3257,7 +3261,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
             BusyText = "Preparing speaker mixers and effects…";
             var edit = await Task.Run(() => new WwiseDialogueEdit(draft, exports, game, bankName, tlk, tag, ambient,
-                takes, male, female, afcName, gain, bus, maleTemplate, femaleTemplate));
+                takes, male, female, afcName, gain, bus, maleTemplate, femaleTemplate, effect));
             if (editorState.BankExport != bankExport || editorState.Draft != draft || draftExports != exports)
                 throw new InvalidOperationException("The bank changed during import. Please add the line again.");
             if (!CommitEdit(edit.Change.Description, edit.Apply, edit.Change)) return;

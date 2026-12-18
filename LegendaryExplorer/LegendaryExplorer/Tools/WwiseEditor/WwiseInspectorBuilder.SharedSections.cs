@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -966,6 +967,83 @@ public static partial class WwiseInspectorBuilder
         return wrap;
     }
 
+    private static Border BuildDialogueEffectCard(IWwiseInspectorHost host, HircItemContainer container)
+    {
+        var card = MakeSectionCard("Voice effect", WwisePalette.FxBrush, EFontAwesomeIcon.Solid_Magic);
+        var panel = (StackPanel)card.Child;
+        var node = ((IHasNode)container.Item).NodeBaseParameters;
+        var presets = WwiseDialogueEffect.ForGame(host.BankExport.Game).ToList();
+        var fx = node.FxParams;
+        var current = presets.FirstOrDefault(p => p.Matches(fx));
+        var picker = new ComboBox { IsEnabled = !host.IsReadOnly, Margin = new Thickness(0, 0, 6, 0) };
+        picker.Items.Add("Inherit parent FX");
+        picker.Items.Add("Dry · No insert FX");
+        foreach (var preset in presets) picker.Items.Add(preset.Name);
+        int original = current != null ? presets.IndexOf(current) + 2 :
+            fx.FxChunks.Count == 0 ? (fx.IsOverrideParentFx ? 1 : 0) : -1;
+        if (original < 0)
+            original = picker.Items.Add(new ComboBoxItem { Content = "Custom FX", IsEnabled = false });
+
+        var row = new DockPanel();
+        var apply = new Button { Content = "Apply FX", Padding = new Thickness(9, 4, 9, 4) };
+        DockPanel.SetDock(apply, Dock.Right);
+        row.Children.Add(apply);
+        row.Children.Add(picker);
+        panel.Children.Add(row);
+        var hint = MutedText("");
+        panel.Children.Add(hint);
+        WwiseDialogueEffect Selected() => picker.SelectedIndex >= 2 ? presets.ElementAtOrDefault(picker.SelectedIndex - 2) : null;
+        picker.SelectionChanged += (_, _) =>
+        {
+            bool changed = picker.SelectedIndex >= 0 && picker.SelectedIndex != original;
+            apply.IsEnabled = changed && !host.IsReadOnly;
+            string description = Selected()?.Chain ?? picker.SelectedIndex switch
+            {
+                0 => "Use the parent’s insert effects.",
+                1 => "Suppress inherited insert effects.",
+                _ => "Edit individual slots under Insert Effects."
+            };
+            hint.Text = changed ? $"{description} · Replaces local slots and bypass flags. Keeps bus and gain." : description;
+        };
+        picker.SelectedIndex = original;
+        if (container.Item is ActorMixer)
+            panel.Children.Add(MutedText("Affects all voices inheriting from this mixer. Use a local mixer for changes specific to this bank."));
+        if (node.Rtpc.Rtpcs.Any(r => r.ParamId.ParamId is ParameterId.RtpcParameterId.BypassFX0 or
+                ParameterId.RtpcParameterId.BypassFX1 or ParameterId.RtpcParameterId.BypassFX2 or
+                ParameterId.RtpcParameterId.BypassFX3 or ParameterId.RtpcParameterId.BypassAllFX))
+            panel.Children.Add(InfoBanner("Existing RTPCs can bypass slots during playback. They will be kept."));
+
+        apply.Click += async (_, _) =>
+        {
+            var draft = host.DraftBank;
+            var preset = Selected();
+            bool dry = picker.SelectedIndex == 1;
+            var key = WwiseBankOperations.GetHircKey(container);
+            apply.IsEnabled = picker.IsEnabled = false;
+            try
+            {
+                var install = preset == null ? null : await Task.Run(preset.Prepare);
+                if (!card.IsLoaded || draft != host.DraftBank || host.IsReadOnly) return;
+                string label = preset?.Name ?? (dry ? "Dry" : "Inherit parent FX");
+                host.CommitEdit($"Set voice effect on {key.Id} to {label}", bank =>
+                {
+                    var target = (IHasNode)WwiseBankOperations.FindItem(bank, key).Item;
+                    if (install != null) install(bank, target.NodeBaseParameters);
+                    else target.NodeBaseParameters.FxParams = new InitialFxParams { IsOverrideParentFx = dry };
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not load the voice effect.\n{ex.Message}", "Voice effect", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                apply.IsEnabled = picker.IsEnabled = true;
+            }
+        };
+        return card;
+    }
+
     private static void BuildFxChunksEditor(
         StackPanel panel,
         IWwiseInspectorHost host,
@@ -989,6 +1067,8 @@ public static partial class WwiseInspectorBuilder
                 ? (WwiseBankOperations.GetKnownPluginName(fxObj.Plugin) is { } kn ? $" · {kn}" : "")
                 : "";
 
+            if (fxKey.HasValue && host.NameResolver.TryResolve(fxKey.Value, out string effectName))
+                pluginLabel = $" · {effectName}";
             var slotCard = MakeSubCard(out var slotStack);
             var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
             if (!ro)
@@ -1000,6 +1080,7 @@ public static partial class WwiseInspectorBuilder
             hdr.Children.Add(new TextBlock
             {
                 Text = $"FX Slot {fx.FxIndex}{pluginLabel}",
+                TextWrapping = TextWrapping.Wrap,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11.5,
                 VerticalAlignment = VerticalAlignment.Center

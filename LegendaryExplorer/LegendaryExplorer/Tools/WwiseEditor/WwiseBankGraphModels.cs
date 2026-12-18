@@ -155,7 +155,8 @@ public sealed class WwisePackageCrossBankIndex
 
         var first = matches[0];
         var (typeLabel, _, _) = WwiseGraphNode.GetPresentation(first.Type);
-        string objName = names != null && names.TryResolve(hircId, out string rn)
+        var key = new WwiseHircKey(hircId, WwiseBankOperations.GetHircNamespace(first.Type));
+        string objName = names != null && names.TryResolveSharedName(key, out string rn)
             ? $"{rn} ({typeLabel} {hircId})"
             : $"{typeLabel} {hircId}";
 

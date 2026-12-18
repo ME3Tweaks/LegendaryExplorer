@@ -140,7 +140,7 @@ public sealed class WwiseDialogueRoute
         return LoadBank(game, file, name);
     }
 
-    private static WwiseBank LoadBank(MEGame game, string file, string name)
+    internal static WwiseBank LoadBank(MEGame game, string file, string name)
     {
         string bioGame = MEDirectories.GetBioGamePath(game);
         if (string.IsNullOrEmpty(bioGame) || !File.Exists(Path.Combine(bioGame, file)))
@@ -178,6 +178,17 @@ public sealed class WwiseDialogueRoute
         return leaf.Id;
     }
 
+    internal static bool SameDefinition(WwiseBank bank, HircItemContainer left, HircItemContainer right)
+    {
+        byte[] Serialized(HircItemContainer item)
+        {
+            using var bytes = new MemoryStream();
+            new BinarySerializer().Serialize(bytes, item, BankSerializationContext.FromBank(bank));
+            return bytes.ToArray();
+        }
+        return Serialized(left).AsSpan().SequenceEqual(Serialized(right));
+    }
+
     internal static ActorMixer EnsureRoot(WwiseBank bank, WwiseBank donor, ISet<uint> used, uint rootId) =>
         EnsureMixer(bank, donor, used, rootId, 0, true);
 
@@ -209,13 +220,6 @@ public sealed class WwiseDialogueRoute
         bank.HIRC.Items.Add(copy);
         return mixer;
 
-        byte[] Serialized(HircItemContainer item)
-        {
-            using var bytes = new MemoryStream();
-            new BinarySerializer().Serialize(bytes, item, BankSerializationContext.FromBank(bank));
-            return bytes.ToArray();
-        }
-
         uint? Import(WwiseHircKey key)
         {
             if (key.Namespace is WwiseHircNamespace.AudioNode or WwiseHircNamespace.Bus) return key.Id;
@@ -223,7 +227,7 @@ public sealed class WwiseDialogueRoute
             if (FindItem(bank, key) is { } local)
             {
                 // In particular, LE2 attenuation 313937001 has three distinct shipped definitions.
-                if (!Serialized(local).AsSpan().SequenceEqual(Serialized(originalDependency)))
+                if (!SameDefinition(bank, local, originalDependency))
                     throw new InvalidOperationException($"The bank already has different settings for {key.Namespace} {key.Id}. Resolve the conflict before importing mixer {id}.");
                 return key.Id;
             }

@@ -93,6 +93,11 @@ public static partial class WwiseInspectorBuilder
 
         // 1. Header Card + Identity / FNV-1 Hash Helper
         root.Children.Add(BuildHeaderCard(host, container));
+        if (container.Item is ActorMixer or Sound && host.BankExport != null &&
+            host.DraftBank.BKHD?.LanguageIdStringHash == WwiseDialogueRoute.English &&
+            host.DraftBank.BKHD.BankGeneratorVersion == WwiseBankFactory.LEWwiseVersion &&
+            WwisePackageSync.IsSupportedGame(host.BankExport.Game))
+            root.Children.Add(BuildDialogueEffectCard(host, container));
 
         // 2. Type-specific sections
         switch (container.Item)
@@ -2717,7 +2722,8 @@ public static partial class WwiseInspectorBuilder
     private static WwisePickerItem MakePickerItemFromExternal(IWwiseInspectorHost host, WwiseExternalHircRef ext)
     {
         var (typeLabel, brush, icon) = WwiseGraphNode.GetPresentation(ext.Type);
-        string name = host.NameResolver.TryResolve(ext.HircId, out string rn) ? rn : $"{typeLabel} {ext.HircId}";
+        var key = new WwiseHircKey(ext.HircId, WwiseBankOperations.GetHircNamespace(ext.Type));
+        string name = host.NameResolver.TryResolveSharedName(key, out string rn) ? rn : $"{typeLabel} {ext.HircId}";
         string subtitle = $"Bank: {ext.BankExport.ObjectName.Instanced} (#{ext.BankExport.UIndex})";
         return WwisePickerItem.Create(ext.HircId, name, "Other Banks", typeLabel, subtitle, icon, brush);
     }

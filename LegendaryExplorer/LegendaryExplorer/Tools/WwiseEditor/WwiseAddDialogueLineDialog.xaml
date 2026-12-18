@@ -84,6 +84,11 @@
             </StackPanel>
         </Border>
 
+        <TextBlock Text="Voice effect" FontWeight="SemiBold" Margin="0,0,0,4"/>
+        <ComboBox x:Name="EffectBox" SelectionChanged="Effect_Changed" />
+        <TextBlock x:Name="EffectPreview" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}"
+                   FontSize="12" Margin="0,4,0,12"/>
+
         <!-- Template & Routing -->
         <Expander Header="Advanced Sound settings" Margin="0,0,0,12">
             <StackPanel Margin="4,8">

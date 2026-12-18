@@ -20,6 +20,7 @@ public partial class WwiseAddDialogueLineDialog : Window
     private readonly ISet<uint> eventIds;
     private string npcTag;
     public string SpeakerTag => IsShepardLine ? null : SpeakerTagBox.Text.Trim().Replace(' ', '_');
+    public WwiseDialogueEffect DialogueEffect => (EffectBox.SelectedItem as ComboBoxItem)?.Tag as WwiseDialogueEffect;
     public bool Ambient => DeliveryBox.SelectedIndex == 1;
     public DialogueTakes Takes => TakesBox.SelectedValue is DialogueTakes takes ? takes : DialogueTakes.Shared;
     public uint FemaleTemplateId => Takes != DialogueTakes.Male && FemaleTemplateBox.SelectedValue is uint id ? id : 0;
@@ -44,6 +45,10 @@ public partial class WwiseAddDialogueLineDialog : Window
         this.eventIds = eventIds;
         InitializeComponent();
         Title = $"Add Dialogue Line · {game}";
+        EffectBox.Items.Add(new ComboBoxItem { Content = "Keep mixer or template effects" });
+        foreach (var effect in WwiseDialogueEffect.ForGame(game))
+            EffectBox.Items.Add(new ComboBoxItem { Content = effect.Name, Tag = effect });
+        EffectBox.SelectedIndex = 0;
         DeliveryBox.SelectedIndex = ambient ? 1 : 0;
         VolumeDbBox.Text = game == MEGame.LE2 ? "-6" : "-12";
         MalePreview.Starting += FemalePreview.Stop;
@@ -69,6 +74,13 @@ public partial class WwiseAddDialogueLineDialog : Window
 
         SpeakerMode_Changed(null, null);
         TlkIdBox.Focus();
+    }
+
+    private void Effect_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        EffectPreview.Text = DialogueEffect is { } effect
+            ? $"{effect.Chain} · Replaces insert effects on this line’s Sounds only. Routing and gain are unchanged."
+            : "Use the speaker’s effects unless a Sound template overrides them.";
     }
 
     private void Delivery_Changed(object sender, SelectionChangedEventArgs e)

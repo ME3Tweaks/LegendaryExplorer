@@ -2118,6 +2118,50 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public void DialogueEffects_ReuseLiveShareSetsAndPreserveRouting(MEGame game)
+    {
+        if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(game)))
+            Assert.Inconclusive($"Requires {game} dialogue donors.");
+        var names = new WwiseNameResolver();
+        names.SetDialogueFxNames(WwiseDialogueEffect.ShareSetNames(game));
+        var effects = WwiseDialogueEffect.ForGame(game).ToList();
+        Assert.IsTrue(effects.Any(p => p.Name.StartsWith("QEC")));
+        foreach (var preset in effects)
+        {
+            var install = preset.Prepare();
+            var bank = WwiseBankFactory.CreateEmptyBank("voice");
+            var mixer = WwiseBankFactory.CreateActorMixer(100, 101, 102);
+            bank.HIRC.Items.Add(mixer);
+            var node = ((ActorMixer)mixer.Item).NodeBaseParameters;
+            install(bank, node);
+            install(bank, node);
+            var copy = WwiseBankFactory.DeepCloneBank(bank);
+            var restored = copy.HIRC.Items.Select(c => c.Item).OfType<ActorMixer>().Single().NodeBaseParameters;
+            Assert.IsTrue(preset.Matches(restored.FxParams));
+            Assert.AreEqual(101u, restored.DirectParentId);
+            Assert.AreEqual(102u, restored.OverrideBusId);
+            var shares = copy.HIRC.Items.Select(c => c.Item).OfType<FxShareSet>().ToDictionary(f => f.Id);
+            Assert.AreEqual(restored.FxParams.FxChunks.Count, shares.Count);
+            foreach (var slot in restored.FxParams.FxChunks)
+            {
+                Assert.IsTrue(shares.ContainsKey(slot.Id));
+                Assert.IsTrue(names.TryResolve(new WwiseHircKey(slot.Id, WwiseHircNamespace.FxShareSet), out var name));
+                // A ShareSet used by several presets has one name throughout the bank.
+                string expected = slot.Id switch
+                {
+                    1399409845 => "Radio and VI alerts",
+                    1840375123 => "Intercom and rogue VI",
+                    149416932 => "Ship-to-ground and PA",
+                    _ => preset.Name
+                };
+                Assert.AreEqual($"{expected} · {preset.Chain.Split(" → ")[slot.FxIndex]}", name);
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task DialogueDialog_UsesGameDefaultsAndSwitchesPaths()
     {
         await SharedStaDispatcher.Value.InvokeAsync(() =>
@@ -2126,6 +2170,10 @@ public class WwiseBankEditorTests
             try
             {
                 Assert.AreEqual(-6f, dialog.VolumeDb);
+                Assert.IsNull(dialog.DialogueEffect);
+                dialog.EffectBox.SelectedIndex = 1;
+                StringAssert.Contains(dialog.DialogueEffect.Name, "Radio");
+                StringAssert.Contains(dialog.EffectPreview.Text, "Parametric EQ");
                 Assert.AreEqual(44100, dialog.SampleRate);
                 Assert.IsTrue(dialog.Ambient);
                 Assert.AreEqual("hench_tali", dialog.SpeakerTag);
@@ -3010,11 +3058,12 @@ public class WwiseBankEditorTests
             var state = new WwiseBankEditorState();
             state.Load(bank);
             string afc = Path.Combine(folder.FullName, "TestDialogue_Int.afc");
+            var radio = WwiseDialogueEffect.ForGame(game).First(p => p.Name.StartsWith("Radio"));
             WwiseDialogueEdit Add(int tlk, string tag, DialogueTakes takes)
             {
                 var exports = WwiseExportIndex.Build(pkg).WithChanges(bank, state.PendingChanges);
                 var edit = new WwiseDialogueEdit(state.Draft, exports, game, "test_d", tlk, tag, ambient, takes,
-                    wem, wem, afc);
+                    wem, wem, afc, effect: tlk == 123 ? radio : null);
                 Assert.IsTrue(state.PerformEdit(edit.Change.Description, edit.Apply, edit.Change));
                 return edit;
             }
@@ -3058,6 +3107,7 @@ public class WwiseBankEditorTests
             foreach (var sound in sounds)
             {
                 var media = sound.BankSourceData.MediaInformation;
+                Assert.AreEqual(media.SourceId == npc.Change.Streams.Single().Id, radio.Matches(sound.NodeBaseParameters.FxParams));
                 Assert.AreEqual(prefix, media.InMemoryMediaSize);
                 Assert.AreEqual(MediaInformation.MediaInformationFlags.IsLanguageSpecific, media.Flags);
                 Assert.AreEqual(le2 ? -6f : -12f, sound.NodeBaseParameters.InitialParams62.ParameterValues.Single().Float);
