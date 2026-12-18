@@ -31,7 +31,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
         {
         }
 
-        internal SoundpanelAudioPlayer(Stream audioBuffer, IWavePlayer output)
+        internal SoundpanelAudioPlayer(Stream audioBuffer, IWavePlayer output, Func<ISampleProvider, ISampleProvider> effect = null)
         {
             _output = output;
             _output.PlaybackStopped += _output_PlaybackStopped;
@@ -39,14 +39,16 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel
             {
                 if (audioBuffer is RawSourceWaveStream rwss)
                 {
-                    _output.Init(rwss);
+                    if (effect == null) _output.Init(rwss);
+                    else _output.Init(effect(rwss.ToPlaybackSamples()));
                 }
                 else
                 {
                     _audioFileReader = audioBuffer is OggWaveStream
                         ? new VorbisWaveReader(audioBuffer)
                         : new WaveFileReader(audioBuffer);
-                    samples = new VolumeSampleProvider(_audioFileReader.ToPlaybackSamples());
+                    var playback = _audioFileReader.ToPlaybackSamples();
+                    samples = new VolumeSampleProvider(effect == null ? playback : effect(playback));
                     _output.Init(samples);
                 }
             }

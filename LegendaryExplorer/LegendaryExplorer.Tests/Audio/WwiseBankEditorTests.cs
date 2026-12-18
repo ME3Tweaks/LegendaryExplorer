@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -1912,6 +1913,112 @@ public class WwiseBankEditorTests
                 dialog.Close();
                 window.Close();
                 folder.Delete(true);
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task VoiceEffectPreviews_PlayShippedChainsWithTheirTails()
+    {
+        if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(MEGame.LE3)) ||
+            !Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(MEGame.LE2)))
+            Assert.Inconclusive("Requires LE2 and LE3 dialogue donors.");
+        var presets = WwiseDialogueEffect.ForGame(MEGame.LE3).Concat(WwiseDialogueEffect.ForGame(MEGame.LE2)).ToList();
+        foreach (var preset in presets)
+        {
+            var chain = preset.LoadPreviewSettings();
+            Assert.IsTrue(chain.Count > 0);
+
+            // Played through in uneven reads, then rung out in the game's 1024-frame buffers
+            var input = new float[20000];
+            for (int i = 0; i < input.Length; i++) input[i] = MathF.Sin(i * 0.05f) * (i % 997 < 500 ? 0.8f : 0.1f);
+            var bytes = new byte[input.Length * 4];
+            Buffer.BlockCopy(input, 0, bytes, 0, bytes.Length);
+            var source = new RawSourceWaveStream(new MemoryStream(bytes), WaveFormat.CreateIeeeFloatWaveFormat(48000, 1));
+            var played = new List<float>();
+            // Read as a float output device does: SampleToWaveProvider hands the effect a byte[] typed as float[]
+            var effected = source.ToSampleProvider().WithVoiceEffect(chain).ToWaveProvider();
+            var buffer = new byte[777 * 4];
+            for (int n; (n = effected.Read(buffer, 0, buffer.Length)) > 0;)
+                played.AddRange(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(buffer.AsSpan(0, n)).ToArray());
+
+            var effects = chain.Select(p => LegendaryExplorerCore.Sound.Wwise.Effects.IWwiseEffect.Create(p, 48000, 1)).ToList();
+            int buffers = (input.Length + 1023) / 1024;
+            for (int left = effects.Sum(e => e.TailFrames) - (buffers * 1024 - input.Length); left > 0; left -= 1024) buffers++;
+            var expected = new float[buffers * 1024];
+            input.CopyTo(expected, 0);
+            for (int b = 0; b < buffers; b++)
+                foreach (var effect in effects) effect.Process(expected.AsSpan(b * 1024, 1024));
+            CollectionAssert.AreEqual(expected, played, preset.Name);
+        }
+
+        // Other rates play at the game's pipeline rate
+        var low = new RawSourceWaveStream(new MemoryStream(new byte[4000]), WaveFormat.CreateIeeeFloatWaveFormat(24000, 1));
+        Assert.AreEqual(48000, low.ToSampleProvider().WithVoiceEffect(presets[0].LoadPreviewSettings()).WaveFormat.SampleRate);
+
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            foreach (var game in new[] { MEGame.LE3, MEGame.LE2 })
+            {
+                var dialog = new WwiseAddDialogueLineDialog("Test", [], [], game);
+                try
+                {
+                    var items = dialog.EffectBox.Items.Cast<System.Windows.Controls.ComboBoxItem>().ToList();
+                    dialog.EffectBox.SelectedItem = items.First(i => i.Tag is WwiseDialogueEffect);
+                    for (int i = 0; i < 500 && dialog.MalePreview.Effect == null; i++) await Task.Delay(10);
+                    Assert.IsNotNull(dialog.MalePreview.Effect, dialog.EffectPreview.Text);
+                    Assert.AreSame(dialog.MalePreview.Effect, dialog.FemalePreview.Effect);
+                }
+                finally
+                {
+                    dialog.Close();
+                }
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public async Task VoiceEffectCard_PreviewsAMixersFirstSoundThroughThePreset()
+    {
+        if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(MEGame.LE3)))
+            Assert.Inconclusive("Requires LE3 dialogue donors.");
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var bank = WwiseBankFactory.CreateEmptyBank("voice", languageHash: WwiseDialogueRoute.English);
+            var mixer = WwiseBankFactory.CreateActorMixer(100);
+            bank.HIRC.Items.Add(mixer);
+            bank.HIRC.Items.Add(WwiseBankFactory.CreateSound(200, 300, StreamType.StreamTypeInner.DataBnk, 0, parentId: 100));
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Test_LOC_INT.pcc", MEGame.LE3);
+            var host = new FakeVisualContentsHost(bank) { BankExport = WwisePackageSync.CreateNewBankExport(pkg, "voice", dialogue: true) };
+            var window = new System.Windows.Window
+            {
+                Content = WwiseInspectorBuilder.BuildInspector(host, mixer), ShowActivated = false, ShowInTaskbar = false,
+                Left = -10000, Width = 400, Height = 400
+            };
+            window.Show();
+            try
+            {
+                static System.Collections.Generic.IEnumerable<object> All(object root) =>
+                    root is System.Windows.DependencyObject d
+                        ? new[] { root }.Concat(System.Windows.LogicalTreeHelper.GetChildren(d).Cast<object>().SelectMany(All))
+                        : [root];
+                var preview = All(window).OfType<System.Windows.Controls.Button>().Single(b => "Preview".Equals(b.Content));
+                var picker = ((System.Windows.Controls.Panel)preview.Parent).Children.OfType<System.Windows.Controls.ComboBox>().Single();
+                Assert.IsFalse(preview.IsEnabled);
+                // A two-slot chain: FutzBox into Matrix Reverb
+                var preset = WwiseDialogueEffect.ForGame(MEGame.LE3).Single(p => p.Name == "Public address · Reverb");
+                picker.SelectedItem = preset.Name;
+                Assert.IsTrue(preview.IsEnabled);
+                Click(preview);
+                for (int i = 0; i < 500 && host.Played.Count == 0; i++) await Task.Delay(10);
+                Assert.AreEqual(300u, host.Played.Single().Source);
+                CollectionAssert.AreEqual(new[] { typeof(McDspFutzBoxPluginParams), typeof(MatrixReverbPluginParams) },
+                    host.Played.Single().Effect.Select(e => e.GetType()).ToArray());
+                Assert.IsTrue(preview.IsEnabled);
+            }
+            finally
+            {
+                window.Close();
             }
         }).Task.Unwrap();
     }
@@ -4452,8 +4559,9 @@ public class WwiseBankEditorTests
         private readonly bool executeAndRoundTripEdits;
         public ME3Tweaks.Wwiser.WwiseBank DraftBank { get; }
         public IMEPackage Package => null;
-        public ExportEntry BankExport => null;
+        public ExportEntry BankExport { get; init; }
         public WwiseNameResolver NameResolver { get; } = new();
+        public List<(uint Source, IReadOnlyList<IPluginParams> Effect)> Played { get; } = [];
         public WwiseBusRouting BusRouting { get; }
         public WwisePackageCrossBankIndex CrossBankIndex { get; } = WwisePackageCrossBankIndex.Empty;
         public bool IsReadOnly => false;
@@ -4480,7 +4588,8 @@ public class WwiseBankEditorTests
         }
         public void SelectHircById(uint id) { }
         public void OpenExternalHirc(ExportEntry bankExport, uint hircId) { }
-        public void PlayMediaSource(uint sourceId, string label) { }
+        public void PlayMediaSource(uint sourceId, string label, IReadOnlyList<IPluginParams> effect = null) =>
+            Played.Add((sourceId, effect));
         public void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1) { }
         public void CreateOrSyncUeEvent(uint eventId, string suggestedName) { }
         public void CreateActionForEvent(uint eventId) { }

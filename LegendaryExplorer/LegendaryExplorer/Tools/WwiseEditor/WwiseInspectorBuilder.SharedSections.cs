@@ -986,17 +986,53 @@ public static partial class WwiseInspectorBuilder
 
         var row = new DockPanel();
         var apply = new Button { Content = "Apply FX", Padding = new Thickness(9, 4, 9, 4) };
+        var preview = new Button { Content = "Preview", Padding = new Thickness(9, 4, 9, 4), Margin = new Thickness(0, 0, 6, 0) };
+        ToolTipService.SetShowOnDisabled(preview, true);
         DockPanel.SetDock(apply, Dock.Right);
+        DockPanel.SetDock(preview, Dock.Right);
         row.Children.Add(apply);
+        row.Children.Add(preview);
         row.Children.Add(picker);
         panel.Children.Add(row);
         var hint = MutedText("");
         panel.Children.Add(hint);
         WwiseDialogueEffect Selected() => picker.SelectedIndex >= 2 ? presets.ElementAtOrDefault(picker.SelectedIndex - 2) : null;
+        var key = WwiseBankOperations.GetHircKey(container);
+        // Previews play this Sound, or a mixer's first Sound
+        uint PreviewSource()
+        {
+            if (host.DraftBank == null) return 0;
+            var nodes = host.DraftBank.HIRC.Items.Select(c => c.Item).OfType<IHasNode>()
+                .GroupBy(n => ((HircItem)n).Id).ToDictionary(g => g.Key, g => g.First());
+            bool Under(IHasNode n)
+            {
+                for (int depth = 0; n != null && depth < 64; depth++)
+                {
+                    if (((HircItem)n).Id == key.Id) return true;
+                    n = nodes.GetValueOrDefault(n.NodeBaseParameters.DirectParentId);
+                }
+                return false;
+            }
+            return host.DraftBank.HIRC.Items.Select(c => c.Item).OfType<Sound>()
+                .FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s.BankSourceData) &&
+                    s.BankSourceData.MediaInformation.SourceId != 0 && Under(s))?.BankSourceData.MediaInformation.SourceId ?? 0;
+        }
+        int previewGeneration = 0;
+        void UpdatePreview()
+        {
+            var preset = Selected();
+            bool sound = PreviewSource() != 0;
+            preview.IsEnabled = preset != null && sound;
+            preview.ToolTip = preset == null ? "Choose an effect preset to preview."
+                : sound ? $"Play {(container.Item is Sound ? "this Sound" : "this mixer’s first Sound")} through {preset.Name}."
+                : container.Item is Sound ? "This Sound has no audio." : "No Sound with audio under this mixer.";
+        }
         picker.SelectionChanged += (_, _) =>
         {
+            previewGeneration++;
             bool changed = picker.SelectedIndex >= 0 && picker.SelectedIndex != original;
             apply.IsEnabled = changed && !host.IsReadOnly;
+            UpdatePreview();
             string description = Selected()?.Chain ?? picker.SelectedIndex switch
             {
                 0 => "Use the parent’s insert effects.",
@@ -1013,12 +1049,37 @@ public static partial class WwiseInspectorBuilder
                 ParameterId.RtpcParameterId.BypassFX3 or ParameterId.RtpcParameterId.BypassAllFX))
             panel.Children.Add(InfoBanner("Existing RTPCs can bypass slots during playback. They will be kept."));
 
+        preview.Click += async (_, _) =>
+        {
+            var draft = host.DraftBank;
+            var preset = Selected();
+            uint source = PreviewSource();
+            if (preset == null || source == 0) return;
+            int generation = ++previewGeneration;
+            preview.IsEnabled = false;
+            try
+            {
+                var chain = await VoiceEffectSamples.LoadAsync(preset);
+                if (card.IsLoaded && draft == host.DraftBank && generation == previewGeneration && Selected() == preset)
+                    host.PlayMediaSource(source, $"{host.NameResolver.FormatId(key.Id)} · {preset.Name}", chain);
+            }
+            catch (Exception ex)
+            {
+                if (card.IsLoaded && draft == host.DraftBank && generation == previewGeneration && Selected() == preset)
+                    MessageBox.Show($"Could not load the voice effect.\n{ex.Message}", "Voice effect", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (card.IsLoaded && host.DraftBank != null && generation == previewGeneration)
+                    UpdatePreview();
+            }
+        };
+
         apply.Click += async (_, _) =>
         {
             var draft = host.DraftBank;
             var preset = Selected();
             bool dry = picker.SelectedIndex == 1;
-            var key = WwiseBankOperations.GetHircKey(container);
             apply.IsEnabled = picker.IsEnabled = false;
             try
             {

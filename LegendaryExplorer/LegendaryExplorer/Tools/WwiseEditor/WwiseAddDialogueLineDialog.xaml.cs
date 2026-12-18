@@ -76,11 +76,27 @@ public partial class WwiseAddDialogueLineDialog : Window
         TlkIdBox.Focus();
     }
 
-    private void Effect_Changed(object sender, SelectionChangedEventArgs e)
+    private async void Effect_Changed(object sender, SelectionChangedEventArgs e)
     {
-        EffectPreview.Text = DialogueEffect is { } effect
+        var effect = DialogueEffect;
+        string description = effect != null
             ? $"{effect.Chain} · Replaces insert effects on this line’s Sounds only. Routing and gain are unchanged."
             : "Use the speaker’s effects unless a Sound template overrides them.";
+        EffectPreview.Text = description;
+        MalePreview.Effect = FemalePreview.Effect = null;
+        if (effect == null) return;
+        try
+        {
+            var chain = await VoiceEffectSamples.LoadAsync(effect);
+            if (DialogueEffect != effect) return;
+            MalePreview.Effect = FemalePreview.Effect = chain;
+            EffectPreview.Text = $"{description}\nPreviews play through it.";
+        }
+        catch (Exception ex)
+        {
+            if (DialogueEffect == effect)
+                EffectPreview.Text = $"{description}\nPreviews play without it. {ex.Message}";
+        }
     }
 
     private void Delivery_Changed(object sender, SelectionChangedEventArgs e)

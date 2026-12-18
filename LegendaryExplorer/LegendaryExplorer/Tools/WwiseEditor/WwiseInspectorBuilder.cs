@@ -46,7 +46,7 @@ public interface IWwiseInspectorHost
     void SelectHircById(uint id);
     void SelectHirc(WwiseHircKey key) => SelectHircById(key.Id);
     void OpenExternalHirc(ExportEntry bankExport, uint hircId);
-    void PlayMediaSource(uint sourceId, string label);
+    void PlayMediaSource(uint sourceId, string label, IReadOnlyList<IPluginParams> effect = null);
     void ImportWavForHirc(uint hircId, int musicTrackSourceIndex = -1);
     void CreateOrSyncUeEvent(uint eventId, string suggestedName);
     void CreateActionForEvent(uint eventId);

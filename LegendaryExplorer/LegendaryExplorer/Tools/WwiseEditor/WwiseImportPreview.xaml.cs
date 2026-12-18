@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -6,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using FontAwesome5;
 using LegendaryExplorer.UnrealExtensions;
+using ME3Tweaks.Wwiser.Model.Plugins;
 using NAudio;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -18,9 +20,26 @@ public partial class WwiseImportPreview : UserControl
     private CancellationTokenSource loading;
     private AudioImport import;
     private WaveStream reader;
-    private VolumeSampleProvider samples;
     private IWavePlayer output;
     private bool updatingPosition;
+    private IReadOnlyList<IPluginParams> effect;
+
+    /// <summary>The voice effect chain playback runs through, or null for none. A change stops playback.</summary>
+    internal IReadOnlyList<IPluginParams> Effect
+    {
+        get => effect;
+        set
+        {
+            if (effect == value) return;
+            effect = value;
+            Stop();
+            if (reader != null)
+            {
+                Status.Visibility = Visibility.Collapsed;
+                Player.Visibility = Visibility.Visible;
+            }
+        }
+    }
 
     internal Func<IWavePlayer> CreateAudioOutput { get; set; } = () => new WaveOutEvent();
     internal event Action Starting;
@@ -53,7 +72,6 @@ public partial class WwiseImportPreview : UserControl
             var wave = await Task.Run(() => pending.OpenPreview(path, request.Token));
             if (request.IsCancellationRequested) return;
 
-            samples = new VolumeSampleProvider(wave.ToPlaybackSamples());
             reader = wave;
             Seek.Maximum = wave.TotalTime.TotalSeconds;
             UpdateTime();
@@ -79,7 +97,6 @@ public partial class WwiseImportPreview : UserControl
         loading?.Cancel();
         Stop();
         reader = null;
-        samples = null;
         import?.Dispose();
         import = null;
         Visibility = Visibility.Collapsed;
@@ -112,6 +129,8 @@ public partial class WwiseImportPreview : UserControl
             if (output == null)
             {
                 if (reader.Position >= reader.Length) reader.Position = 0;
+                var playback = reader.ToPlaybackSamples();
+                var samples = new VolumeSampleProvider(effect == null ? playback : playback.WithVoiceEffect(effect));
                 samples.Volume = editor?.AudioVolume ?? 0.7f;
                 output = CreateAudioOutput();
                 output.Init(samples.ToWaveProvider16());

@@ -7,6 +7,7 @@ using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
 using ME3Tweaks.Wwiser.Model.ParameterNode;
+using ME3Tweaks.Wwiser.Model.Plugins;
 
 namespace LegendaryExplorerCore.Sound.Wwise;
 
@@ -100,8 +101,8 @@ public sealed class WwiseDialogueEffect
                 names[3659146420] = "Conversation · Parametric EQ";
                 names[3322826795] = "Ambient · Parametric EQ";
                 names[2974942658] = "Ambient squad · Parametric EQ";
-                names[3062306406] = "Dialogue · Switched comms · Parametric EQ";
-                names[2205280003] = "Dialogue · Switched comms · Compressor";
+                names[3062306406] = "Toggleable Helmet Effect · Parametric EQ";
+                names[2205280003] = "Toggleable Helmet Effect · Compressor";
                 names[1399409845] = "Radio and VI alerts · Compressor";
                 names[1840375123] = "Intercom and rogue VI · Compressor";
                 names[361809433] = "Shepard store endorsement · Parametric EQ";
@@ -148,24 +149,17 @@ public sealed class WwiseDialogueEffect
         return true;
     }
 
+    /// <summary>Read the chain's settings from the installed game off the UI thread, in slot order, for previews.</summary>
+    public IReadOnlyList<IPluginParams> LoadPreviewSettings()
+    {
+        return LoadDefinitions().Select((c, i) => PluginParamRegistry.Deserialize(slots[i].Plugin,
+            ((FxShareSet)c.Item).PluginParameters.GetRawBytes(WwiseBankFactory.LEWwiseVersion))).ToList();
+    }
+
     /// <summary>Read and verify the installed donor off the UI thread. Retain only its standalone ShareSets.</summary>
     public Action<WwiseBank, NodeBaseParameters> Prepare()
     {
-        var donor = WwiseDialogueRoute.LoadBank(Game, $"CookedPCConsole/{package}_LOC_INT.pcc", bankName);
-        if (WwiseBankOperations.FindItem(donor, mixerId, HircType.ActorMixer)?.Item is not ActorMixer mixer ||
-            !Matches(mixer.NodeBaseParameters.FxParams))
-            throw new InvalidDataException($"The {Name} mixer in {bankName} does not match the shipped effect chain.");
-
-        var definitions = new List<HircItemContainer>();
-        foreach (var (id, plugin) in slots)
-        {
-            var source = WwiseBankOperations.FindItem(donor, id, HircType.FxShareSet);
-            if (source?.Item is not FxShareSet fx || fx.Plugin.PluginId != plugin ||
-                fx.Media.Count != 0 || fx.StateChunk.GroupChunks.Count != 0 || fx.RtpcParameterNodeBase.Rtpcs.Count != 0)
-                throw new InvalidDataException($"Expected a standalone {PluginName(plugin)} ShareSet {id} in {bankName}.");
-            definitions.Add(source);
-        }
-
+        var definitions = LoadDefinitions();
         return (bank, node) =>
         {
             if (bank.BKHD.BankGeneratorVersion != WwiseBankFactory.LEWwiseVersion)
@@ -190,5 +184,25 @@ public sealed class WwiseDialogueEffect
                 FxChunks = slots.Select((s, i) => new FxChunk { Id = s.Id, FxIndex = (byte)i, IsShareSet = true }).ToList()
             };
         };
+    }
+
+    // The installed donor's ShareSets, in slot order, after checking its mixer still has this chain
+    private List<HircItemContainer> LoadDefinitions()
+    {
+        var donor = WwiseDialogueRoute.LoadBank(Game, $"CookedPCConsole/{package}_LOC_INT.pcc", bankName);
+        if (WwiseBankOperations.FindItem(donor, mixerId, HircType.ActorMixer)?.Item is not ActorMixer mixer ||
+            !Matches(mixer.NodeBaseParameters.FxParams))
+            throw new InvalidDataException($"The {Name} mixer in {bankName} does not match the shipped effect chain.");
+
+        var definitions = new List<HircItemContainer>();
+        foreach (var (id, plugin) in slots)
+        {
+            var source = WwiseBankOperations.FindItem(donor, id, HircType.FxShareSet);
+            if (source?.Item is not FxShareSet fx || fx.Plugin.PluginId != plugin ||
+                fx.Media.Count != 0 || fx.StateChunk.GroupChunks.Count != 0 || fx.RtpcParameterNodeBase.Rtpcs.Count != 0)
+                throw new InvalidDataException($"Expected a standalone {PluginName(plugin)} ShareSet {id} in {bankName}.");
+            definitions.Add(source);
+        }
+        return definitions;
     }
 }
