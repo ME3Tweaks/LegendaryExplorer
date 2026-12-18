@@ -304,6 +304,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         neededBy = null;
         propertiesBeforeCommit = null;
         _cleanSnapshot = SnapshotTransform();
+        committedHiddenInGame = hiddenInGame;
         IsDirty = false;
         if (Materialized)
         {
@@ -521,7 +522,10 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// Whether it has uncommitted changes besides to its attachment (<see cref="IsAttachmentDirty"/>), which is written by itself
     /// (<see cref="AttachmentCommit"/>), and which a bake doesn't read
     /// </summary>
-    protected virtual bool HasUncommittedChanges() => IsDraft || IsTransformDirty || IsShapeDirty
+    protected virtual bool HasUncommittedChanges() => IsHiddenDirty || HasUncommittedValueChanges;
+
+    /// <summary>Whether it has uncommitted changes besides to its attachment and its bHidden, which is also written by itself (<see cref="WriteHiddenInGame"/>)</summary>
+    private protected bool HasUncommittedValueChanges => IsDraft || IsTransformDirty || IsShapeDirty
         || Components.OfType<MeshComponentProxy>().Any(mesh => mesh.ExistingLighting?.HasChanges == true) || ChosenMeshes.Any()
         || Components.OfType<MeshComponentProxy>().Any(m => m.HasChosenMaterials);
 
@@ -769,9 +773,74 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         }
     }
     /// <summary>
-    /// The actor's bHidden is set, so none of its components are rendered in game. (Individual components can also be hidden, see <see cref="PrimitiveComponentProxy.HiddenGame"/>)
+    /// Its components aren't rendered in game: its bHidden is set (<see cref="HiddenInGame"/>). (Individual components can also be hidden, see <see cref="PrimitiveComponentProxy.HiddenGame"/>)
     /// </summary>
-    public bool IsHidden { get; protected set; }
+    public virtual bool IsHidden => hiddenInGame;
+
+    private bool hiddenInGame, committedHiddenInGame;
+
+    /// <summary>Its bHidden (its class default's if it has none), with any uncommitted edit, which a commit writes (<see cref="WriteHiddenInGame"/>)</summary>
+    public bool HiddenInGame
+    {
+        get => hiddenInGame;
+        set
+        {
+            if (IsReadOnly || !HasHiddenInGame || value == hiddenInGame) return;
+            bool before = hiddenInGame;
+            SetHiddenInGame(value);
+            Editor?.OnActorHiddenEdited(new ActorHiddenAction(this, before, value));
+        }
+    }
+
+    /// <summary>Whether it has a bHidden to edit: a collection's member is a component, with no actor's values</summary>
+    public virtual bool HasHiddenInGame => MemberCollection is null;
+
+    /// <summary>Whether its bHidden differs from the committed one</summary>
+    internal bool IsHiddenDirty => hiddenInGame != committedHiddenInGame;
+
+    /// <summary>
+    /// Takes its committed bHidden from <paramref name="props"/>, its saved values, or its class's default if they have none (classes such as Trigger are
+    /// hidden by default). A pending edit is kept
+    /// </summary>
+    private protected void ReadCommittedHiddenInGame(PropertyCollection props, PackageCache cache)
+    {
+        bool edited = IsHiddenDirty;
+        committedHiddenInGame = (props.GetProp<BoolProperty>("bHidden")
+            ?? EffectiveLightingProperties.ClassDefaultProperty<BoolProperty>(actorClass ?? Export?.Class, Export, "bHidden", cache))?.Value ?? false;
+        if (edited || hiddenInGame == committedHiddenInGame) return;
+        hiddenInGame = committedHiddenInGame;
+        OnPropertyChanged(nameof(HiddenInGame));
+        OnPropertyChanged(nameof(IsHidden));
+    }
+
+    /// <summary>Sets its bHidden without recording an undo step (which undo itself uses)</summary>
+    internal void SetHiddenInGame(bool value)
+    {
+        if (value == hiddenInGame) return;
+        hiddenInGame = value;
+        OnPropertyChanged(nameof(HiddenInGame));
+        OnPropertyChanged(nameof(IsHidden));
+        UpdateDirty();
+        Editor?.OnActorHiddenChanged(this);
+    }
+
+    /// <summary>For a copy, whose saved values are its source's (<see cref="ActorCloning"/>): takes on its source's bHidden, as it's shown</summary>
+    internal void SeedHiddenInGame(ActorProxy source)
+    {
+        if (HasHiddenInGame && source.HasHiddenInGame) hiddenInGame = source.hiddenInGame;
+    }
+
+    /// <summary>For a commit, once its other values are written (they may be written whole, with the committed bHidden): writes its edited bHidden to its export</summary>
+    internal void WriteHiddenInGame()
+    {
+        if (!IsHiddenDirty) return;
+        var hidden = new BoolProperty(hiddenInGame, "bHidden");
+        var props = Export.GetProperties();
+        props.AddOrReplaceProp(hidden);
+        Export.WriteProperties(props);
+        //(its values are written whole by later commits: CommitChanges. Replaced, not edited, so AbandonCommit restores them)
+        Properties.AddOrReplaceProp(hidden);
+    }
 
     public TransformSnapshot SnapshotTransform() => new(location, rotation, drawScale, drawScale3D);
 
@@ -804,9 +873,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         var cache = context.RenderContext.PackageCache;
 
         props.ReadProp(ref Tag);
-        //classes such as Trigger are hidden by default
-        IsHidden = (props.GetProp<BoolProperty>("bHidden")
-                    ?? EffectiveLightingProperties.ClassDefaultProperty<BoolProperty>(actorClass, actorExport, "bHidden", cache))?.Value ?? false;
+        ReadCommittedHiddenInGame(props, cache);
 
         DisplayText = Label(name);
 

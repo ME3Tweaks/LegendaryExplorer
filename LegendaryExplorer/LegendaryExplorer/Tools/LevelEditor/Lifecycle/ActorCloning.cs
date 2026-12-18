@@ -502,6 +502,7 @@ public static class ActorCloning
     {
         copy.OwningFile = destination;
         copy.RestoreTransform(source.SnapshotTransform());
+        copy.SeedHiddenInGame(source);
         if (copy is LightActorProxy light && source is LightActorProxy { Light.HasChanges: true } sourceLight) light.Light.Seed(sourceLight.Light);
         if (copy is DecalActorProxy { Decal: { } decal } && source is DecalActorProxy { Decal: { HasChanges: true } sourceDecal })
         {

@@ -112,6 +112,14 @@ public partial class LevelEditor
     public ObservableCollectionExtended<EditableActorLighting> SelectedActorLighting { get; } = [];
     private readonly HashSet<EditableActorLighting> PendingActorLightingEdits = [];
 
+    void IActorEditorContext.OnActorHiddenEdited(IUndoAction action)
+    {
+        if (!_isApplyingUndoRedo) UndoHistory.Push(action);
+    }
+
+    //what lights a mesh, and what shadows it, depend on whether it's hidden in game
+    void IActorEditorContext.OnActorHiddenChanged(ActorProxy actor) => LightDiagnosticsStale = true;
+
     public void OnActorLightingEdited(MeshComponentProxy mesh, ActorLightingSettings before, ActorLightingSettings after)
     {
         if (!_isApplyingUndoRedo) UndoHistory.Push(new ActorLightingAction(mesh.Lighting, before, after));

@@ -85,6 +85,19 @@ public class TransformAction : IUndoAction
     public IReadOnlyCollection<ActorId> Subjects => [_actor.Id];
 }
 
+/// <summary>An edit of an actor's bHidden (<see cref="ActorProxy.HiddenInGame"/>)</summary>
+public sealed class ActorHiddenAction(ActorProxy actor, bool before, bool after) : IUndoAction
+{
+    private readonly ActorRef subject = new(actor);
+
+    public string Description { get; } = $"{(after ? "Check" : "Uncheck")} “Hidden in game” on {actor.HistoryName}";
+    public bool IsOrphaned => subject.IsOrphaned;
+    public IReadOnlyCollection<ActorId> Subjects => [subject.Id];
+    public IEnumerable<AssetReference> Assets => [];
+    public void Undo() => subject.View.SetHiddenInGame(before);
+    public void Redo() => subject.View.SetHiddenInGame(after);
+}
+
 /// <summary>An atomic transform step affecting multiple actors (e.g. a multi-select widget drag)</summary>
 public class MultiTransformAction : IUndoAction
 {

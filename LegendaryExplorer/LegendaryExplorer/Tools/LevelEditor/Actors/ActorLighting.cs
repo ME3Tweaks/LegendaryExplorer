@@ -10,8 +10,9 @@ using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
 
+/// <summary>A primitive's editable settings: its lighting, and whether it's hidden in game (HiddenGame), which the same commits and undo steps write</summary>
 public readonly record struct ActorLightingSettings(int? LightEnvironment, uint Channels, bool AcceptsLights,
-    bool AcceptsDynamicLights, bool CastShadow, bool CastDynamicShadow, bool UsePrecomputedShadows);
+    bool AcceptsDynamicLights, bool CastShadow, bool CastDynamicShadow, bool UsePrecomputedShadows, bool HiddenGame);
 
 public sealed record LightEnvironmentOption(int? UIndex, string Name, bool IsSelectable = true);
 
@@ -30,7 +31,7 @@ public sealed class ActorLightingChannel : NotifyPropertyChangedBase
     internal void Refresh() => OnPropertyChanged(nameof(IsChecked));
 }
 
-/// <summary>Pending primitive lighting edits. The package is only changed by Commit; mesh reloads overlay these edits.</summary>
+/// <summary>Pending primitive lighting and HiddenGame edits. The package is only changed by Commit; mesh reloads overlay these edits.</summary>
 public sealed class EditableActorLighting : NotifyPropertyChangedBase
 {
     internal MeshComponentProxy Mesh { get; private set; }
@@ -132,7 +133,8 @@ public sealed class EditableActorLighting : NotifyPropertyChangedBase
             LightAssignment.AcceptsLights(props),
             props.GetProp<BoolProperty>("bAcceptsDynamicLights") is not { Value: false },
             props.GetProp<BoolProperty>("CastShadow") is not { Value: false },
-            props.GetProp<BoolProperty>("bCastDynamicShadow") is not { Value: false }, precomputed);
+            props.GetProp<BoolProperty>("bCastDynamicShadow") is not { Value: false }, precomputed,
+            props.GetProp<BoolProperty>("HiddenGame") is { Value: true });
     }
 
     private bool HasBakedLighting()
@@ -231,6 +233,7 @@ public sealed class EditableActorLighting : NotifyPropertyChangedBase
     public bool CastShadow { get => settings.CastShadow; set => Apply(settings with { CastShadow = value }); }
     public bool CastDynamicShadow { get => settings.CastDynamicShadow; set => Apply(settings with { CastDynamicShadow = value }); }
     public bool UsePrecomputedShadows { get => settings.UsePrecomputedShadows; set => Apply(settings with { UsePrecomputedShadows = value }); }
+    public bool HiddenGame { get => settings.HiddenGame; set => Apply(settings with { HiddenGame = value }); }
 
     public void Apply(ActorLightingSettings value)
     {
@@ -276,6 +279,7 @@ public sealed class EditableActorLighting : NotifyPropertyChangedBase
         if (s.CastShadow != c.CastShadow) result.Add(new BoolProperty(s.CastShadow, "CastShadow"));
         if (s.CastDynamicShadow != c.CastDynamicShadow) result.Add(new BoolProperty(s.CastDynamicShadow, "bCastDynamicShadow"));
         if (s.UsePrecomputedShadows != c.UsePrecomputedShadows) result.Add(new BoolProperty(s.UsePrecomputedShadows, "bUsePrecomputedShadows"));
+        if (s.HiddenGame != c.HiddenGame) result.Add(new BoolProperty(s.HiddenGame, "HiddenGame"));
         return result;
     }
 
@@ -424,6 +428,7 @@ public sealed class ActorLightingAction(EditableActorLighting lighting, ActorLig
         if (before.CastShadow != after.CastShadow) return Toggle("Cast shadows", after.CastShadow);
         if (before.CastDynamicShadow != after.CastDynamicShadow) return Toggle("Cast dynamic shadows", after.CastDynamicShadow);
         if (before.UsePrecomputedShadows != after.UsePrecomputedShadows) return Toggle("Use precomputed shadows", after.UsePrecomputedShadows);
+        if (before.HiddenGame != after.HiddenGame) return Toggle("Hidden in game", after.HiddenGame);
         return $"Edit lighting on {target}";
 
         string Toggle(string setting, bool enabled) => $"{(enabled ? "Check" : "Uncheck")} “{setting}” on {target}";

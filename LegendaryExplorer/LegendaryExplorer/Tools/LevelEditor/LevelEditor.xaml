@@ -455,6 +455,7 @@
                                     <TextBlock Text="{Binding SelectionNonTransformableNote}" Foreground="{StaticResource EditorMuted}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="{Binding SelectionNonTransformableNote, Converter={StaticResource NullVisibilityConverter}}"/>
                                 </StackPanel>
                                 <local:TransformPanel/>
+                                <local:VisibilityPanel/>
                                 <local:MeshPanel/>
                                 <local:AttachmentPanel/>
                                 <local:DecalPanel/>

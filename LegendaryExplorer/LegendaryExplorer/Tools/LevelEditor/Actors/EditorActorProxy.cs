@@ -31,6 +31,8 @@ public class EditorActorProxy : ActorProxy
     public override int HitPriority => IHitProxy.WireFramePriority;
     public override ExportEntry CollectionOwner => failedCollectionOwner;
     private protected override bool WritesAllValuesWhenCreated => true;
+    //(a data-only actor's values aren't read, and a failed one's couldn't be)
+    public override bool HasHiddenInGame => base.HasHiddenInGame && info is { DataOnly: false };
 
     internal EditorActorProxy(IActorEditorContext context, ExportEntry export, ActorClassInfo info)
         : base(export, context)
@@ -76,6 +78,7 @@ public class EditorActorProxy : ActorProxy
         // Do not inherit a CDO's arbitrary default Location as evidence that metadata has a useful position.
         Properties = export.GetCondensedProperties(context.PackageCache, resolveImports: true, mergeStructs: true);
         Tag = Properties.GetProp<NameProperty>("Tag")?.Value ?? default;
+        ReadCommittedHiddenInGame(Properties, context.PackageCache);
         for (var ancestor = EffectiveLightingProperties.Resolve(export.Archetype, context.PackageCache);
             ancestor is not null && dependencies.Add(ancestor);
             ancestor = EffectiveLightingProperties.Resolve(ancestor.Archetype, context.PackageCache)) { }
