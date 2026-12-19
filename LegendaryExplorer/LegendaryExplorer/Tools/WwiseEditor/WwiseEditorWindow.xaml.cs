@@ -335,7 +335,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         PlayNodeCommand = new RelayCommand(p =>
         {
             if (p is WwiseGraphNode n && n.CanPlayAudio)
-                PlayMediaSource(n.PlayableSourceId, n.Title);
+                this.PlayNode(!n.IsExportNode && n.HircNamespace == WwiseHircNamespace.AudioNode ? n.Id : 0, n.PlayableSourceId, n.Title);
         });
         FocusScopeNodeCommand = new RelayCommand(p =>
         {
@@ -2908,7 +2908,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             MusicTrack mt => mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId ?? 0,
             _ => 0
         };
-        if (sid != 0) PlayMediaSource(sid, nameResolver.FormatId(selectedHircKey.Value.Id));
+        if (sid != 0) this.PlayNode(selectedHircKey.Value.Id, sid, nameResolver.FormatId(selectedHircKey.Value.Id));
     }
 
     private void LayoutMode_Click(object sender, RoutedEventArgs e)
@@ -3826,7 +3826,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 return;
             }
             bool prefetchFallback = resolvedLabel?.StartsWith("Prefetch only ", StringComparison.Ordinal) == true;
-            string displayLabel = string.IsNullOrEmpty(label) || (effect == null && WwiseBankOperations.IsPrefetch(editorState.Draft, sourceId))
+            bool annotated = effect != null || label?.Contains(" · Not previewed: ", StringComparison.Ordinal) == true;
+            string displayLabel = string.IsNullOrEmpty(label) || (!annotated && WwiseBankOperations.IsPrefetch(editorState.Draft, sourceId))
                 ? resolvedLabel
                 : prefetchFallback && !label.EndsWith(" (Prefetch only)", StringComparison.Ordinal) ? $"{label} (Prefetch only)" : label;
             _ = PlayAudioAsync(sourceId, displayLabel, () => WwiseAudio.DecodeWave(rawMedia), effect);
@@ -3904,7 +3905,14 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         {
             stream.Position = 0;
             var effect = currentAudioEffect;
-            player = new SoundpanelAudioPlayer(stream, CreateAudioOutput(), effect == null ? null : s => s.WithVoiceEffect(effect));
+            List<string> skipped = null;
+            player = new SoundpanelAudioPlayer(stream, CreateAudioOutput(), effect == null ? null : s => s.WithVoiceEffect(effect, (_, ex) =>
+            {
+                skipped ??= [];
+                skipped.Add(ex.Message);
+            }));
+            if (skipped != null)
+                StatusText = $"Effect not previewed: {string.Join("; ", skipped)}";
             player.PlaybackStopped += () =>
             {
                 if (Dispatcher.CheckAccess()) AudioPlayerStopped(player, stream);

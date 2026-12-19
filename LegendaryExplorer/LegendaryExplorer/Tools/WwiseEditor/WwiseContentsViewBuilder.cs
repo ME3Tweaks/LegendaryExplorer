@@ -44,6 +44,13 @@ public sealed class WwiseContentsRow
     public string Detail { get; init; }
     public bool CanPlay { get; init; }
     public uint PlaySourceId { get; init; }
+    private readonly uint? playNodeId;
+    /// <summary>The node whose insert effects <see cref="PlaySourceId"/> plays through: the row's own, or an action's target.</summary>
+    public uint PlayNodeId
+    {
+        get => playNodeId ?? (HircKey is { Namespace: WwiseHircNamespace.AudioNode } k ? k.Id : 0);
+        init => playNodeId = value;
+    }
     public bool CanDetach { get; init; }
     public bool CanRemoveAction { get; init; }
     public uint OwnerEventId { get; init; }
@@ -201,7 +208,7 @@ public static class WwiseContentsViewBuilder
         if (playSid != 0 && IsPlayable(host, playSid))
         {
             var playBtn = MakeActionButton("Play", EFontAwesomeIcon.Solid_Play, AccentBg);
-            playBtn.Click += (_, _) => host.PlayMediaSource(playSid, title);
+            playBtn.Click += (_, _) => host.PlayNode(container.Item.Id, playSid, title);
             actions.Children.Add(playBtn);
         }
 
@@ -343,6 +350,7 @@ public static class WwiseContentsViewBuilder
                             Detail = $"Target → {targetStr}",
                             CanPlay = targetPlaySid != 0 && IsPlayable(host, targetPlaySid),
                             PlaySourceId = targetPlaySid,
+                            PlayNodeId = act.TargetId,
                             CanRemoveAction = !host.IsReadOnly,
                             OwnerEventId = id
                         });
@@ -1069,7 +1077,7 @@ public static class WwiseContentsViewBuilder
             playBtn.Click += (_, _) =>
             {
                 if (DataContext is WwiseContentsRow r && r.CanPlay)
-                    r.Host?.PlayMediaSource(r.PlaySourceId, r.Name);
+                    r.Host?.PlayNode(r.PlayNodeId, r.PlaySourceId, r.Name);
             };
 
             openBtn = new Button

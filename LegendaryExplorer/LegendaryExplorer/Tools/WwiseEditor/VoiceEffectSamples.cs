@@ -35,11 +35,27 @@ internal static class VoiceEffectSamples
         }
     }
 
-    internal static ISampleProvider WithVoiceEffect(this ISampleProvider source, IReadOnlyList<IPluginParams> chain)
+    internal static ISampleProvider WithVoiceEffect(this ISampleProvider source, IReadOnlyList<IPluginParams> chain,
+        Action<IPluginParams, Exception> onUnsupported = null)
     {
+        int channels = source.WaveFormat.Channels;
+        var effects = new List<IWwiseEffect>(chain.Count);
+        foreach (var p in chain)
+        {
+            try
+            {
+                effects.Add(IWwiseEffect.Create(p, PipelineRate, channels));
+            }
+            catch (Exception ex) when (onUnsupported != null && ex is NotSupportedException or ArgumentOutOfRangeException)
+            {
+                onUnsupported(p, ex);
+            }
+        }
+        if (effects.Count == 0)
+            return source;
         if (source.WaveFormat.SampleRate != PipelineRate)
             source = new WdlResamplingSampleProvider(source, PipelineRate);
-        return new Effected(source, chain);
+        return new Effected(source, effects.ToArray());
     }
 
     private sealed class Effected : ISampleProvider
@@ -54,13 +70,12 @@ internal static class VoiceEffectSamples
 
         public WaveFormat WaveFormat => source.WaveFormat;
 
-        public Effected(ISampleProvider source, IReadOnlyList<IPluginParams> chain)
+        public Effected(ISampleProvider source, IWwiseEffect[] effects)
         {
             this.source = source;
-            int channels = source.WaveFormat.Channels;
-            effects = chain.Select(p => IWwiseEffect.Create(p, PipelineRate, channels)).ToArray();
+            this.effects = effects;
             tailFrames = effects.Sum(e => e.TailFrames);
-            block = new float[BufferFrames * channels];
+            block = new float[BufferFrames * source.WaveFormat.Channels];
             blockPos = block.Length;
         }
 
