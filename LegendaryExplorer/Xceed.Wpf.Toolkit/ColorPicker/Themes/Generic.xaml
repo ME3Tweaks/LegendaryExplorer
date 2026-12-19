@@ -145,7 +145,9 @@
     </Setter>
   </Style>
 
-  <!-- Swatch preview box (shows checkerboard, normalized color fill, and HDR pill when overbright) -->
+  <!-- Swatch preview box (shows checkerboard, normalized color fill, and HDR pill when overbright).
+       The left half shows the color without alpha so a low or zero alpha color is still identifiable; the full-width
+       translucent fill sits underneath it so an opaque color shows as one seamless swatch. -->
   <Style x:Key="ColorDisplayStyle" TargetType="ContentControl">
     <Setter Property="Focusable" Value="False" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -161,8 +163,14 @@
                   CornerRadius="2"
                   ClipToBounds="True">
             <Grid>
-              <Rectangle Fill="{Binding PreviewColorBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
-              <Border Background="#B8000000"
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Rectangle Grid.ColumnSpan="2" Fill="{Binding PreviewColorBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+              <Rectangle Grid.Column="0" Fill="{Binding OpaquePreviewColorBrush, RelativeSource={RelativeSource AncestorType=local:ColorPicker}}" />
+              <Border Grid.ColumnSpan="2"
+                      Background="#B8000000"
                       CornerRadius="2"
                       Padding="3,0"
                       HorizontalAlignment="Right"
