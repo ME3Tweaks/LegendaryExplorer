@@ -1,4 +1,4 @@
-﻿using LegendaryExplorerCore.Gammtek.Extensions.Collections.Generic;
+using LegendaryExplorerCore.Gammtek.Extensions.Collections.Generic;
 using LegendaryExplorerCore.Gammtek.Paths;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
@@ -165,6 +165,51 @@ namespace LegendaryExplorerCore.Unreal
 
             var gltf = scene.ToGltf2();
             gltf.Asset.Generator = versionInfo ?? "Legendary Explorer Core";
+            gltf.Save(filePath);
+        }
+
+        // export a single AnimSequence as a glTF animation with the source skeletal mesh included (top LOD
+        // only, no textures) skinned to the skeleton, so it imports into Blender as a real armature + action
+        // instead of empty nodes; the skeleton-only MeshBone[] overload remains for identically-rigged meshes
+        public static void ExportAnimSequenceToGltf(AnimSequence animSeq, SkeletalMesh skMesh, string filePath, string versionInfo = null)
+        {
+            ArgumentNullException.ThrowIfNull(animSeq);
+            ExportAnimSetToGltf([animSeq], skMesh, filePath, versionInfo);
+        }
+
+        /// <summary>
+        /// Exports an entire AnimSet — every AnimSequence sharing one skeleton — as a single glTF file with one
+        /// named animation per sequence, including the source SkeletalMesh (top LOD only, no textures) skinned
+        /// to the skeleton. The mesh makes the file import into Blender as a real armature with actions that can
+        /// be applied to existing meshes; use the MeshBone[] overload for a skeleton-only export instead.
+        /// </summary>
+        public static void ExportAnimSetToGltf(List<AnimSequence> animSeqs, SkeletalMesh skMesh, string filePath, string versionInfo = null)
+        {
+            ArgumentNullException.ThrowIfNull(animSeqs);
+            ArgumentNullException.ThrowIfNull(skMesh);
+            if (animSeqs.Count == 0)
+            {
+                throw new ArgumentException("No AnimSequences!", nameof(animSeqs));
+            }
+
+            // NameOnly keeps textures out of the file; the animation rig doesn't need them
+            var intermediate = ToIntermediateMesh(skMesh, MaterialExportLevel.NameOnly);
+            // top LOD only — lower LODs would just bloat the file and confuse Blender's importer
+            intermediate.LODs.RemoveAll(lod => lod.Index != 0);
+
+            var gltf = ToGltf([intermediate], versionInfo, (skeletonNodes, mesh) =>
+            {
+                // attach every sequence as its own named animation on the mesh's skeleton nodes
+                foreach (var animSeq in animSeqs)
+                {
+                    ArgumentNullException.ThrowIfNull(animSeq);
+                    ApplyAnimationToSkeleton(skeletonNodes, mesh.Skeleton, animSeq, animSeq.Name.Instanced);
+                }
+            });
+            if (gltf is null)
+            {
+                throw new InvalidOperationException("glTF export produced no output.");
+            }
             gltf.Save(filePath);
         }
 
@@ -1043,7 +1088,7 @@ namespace LegendaryExplorerCore.Unreal
             return intermediateLod;
         }
 
-        private static ModelRoot ToGltf(IEnumerable<IntermediateMesh> meshes, string versionInfo = null)
+        private static ModelRoot ToGltf(IEnumerable<IntermediateMesh> meshes, string versionInfo = null, Action<NodeBuilder[], IntermediateMesh> afterSkeleton = null)
         {
             if (!meshes.Any())
             {
@@ -1391,6 +1436,9 @@ namespace LegendaryExplorerCore.Unreal
                         }
                     }
                     skeletonMap.Add(mesh, skeletonNodes);
+                    // animation exports hook in here to attach animation channels to the skeleton nodes
+                    // before the scene is built; plain mesh exports pass no hook
+                    afterSkeleton?.Invoke(skeletonNodes, mesh);
                 }
             }
             
@@ -1540,6 +1588,237 @@ namespace LegendaryExplorerCore.Unreal
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Loads a glTF/glb file and converts each animation it contains into an AnimSequence,
+        /// Linear/step channels sample between keys with hold-at-endpoints; cubic-spline channels evaluate
+        /// the glTF curve directly. Tracks are sampled at ImportFrameRate; bone names are the targeted
+        /// glTF node names.
+        /// </summary>
+        public static List<AnimSequence> ImportAnimSequencesFromGltfFile(string filePath)
+        {
+            var gltf = ModelRoot.Load(filePath, SharpGLTF.Validation.ValidationMode.Skip);
+            return ImportAnimSequencesFromGltf(gltf);
+        }
+
+        /// <summary>
+        /// Converts every animation in the given glTF into an AnimSequence. Animations without any usable
+        /// bone tracks are skipped; the list is empty when the file has none.
+        /// </summary>
+        public static List<AnimSequence> ImportAnimSequencesFromGltf(ModelRoot gltf)
+        {
+            ArgumentNullException.ThrowIfNull(gltf);
+            var sequences = new List<AnimSequence>();
+            foreach (var anim in gltf.LogicalAnimations)
+            {
+                var seq = ConvertGltfAnimation(anim, gltf);
+                if (seq != null)
+                {
+                    sequences.Add(seq);
+                }
+            }
+            return sequences;
+        }
+
+        // glTF animations are sampled at this rate when converting back to UE sequences
+        private const float ImportFrameRate = 30f;
+
+        private static AnimSequence ConvertGltfAnimation(SharpGLTF.Schema2.Animation anim, ModelRoot gltf)
+        {
+            // Per-node-name evaluators; scale, morph-weight and pointer channels have no UE3 track equivalent.
+            var positionEvaluators = new Dictionary<string, Func<float, Vector3>>();
+            var rotationEvaluators = new Dictionary<string, Func<float, Quaternion>>();
+            float duration = 0f;
+            foreach (var channel in anim.Channels)
+            {
+                var node = channel.TargetNode;
+                if (node == null)
+                {
+                    continue;
+                }
+                var posSampler = channel.GetTranslationSampler();
+                var rotSampler = channel.GetRotationSampler();
+                if (posSampler != null)
+                {
+                    var eval = BuildPositionEvaluator(posSampler);
+                    if (eval != null)
+                    {
+                        positionEvaluators[node.Name] = eval;
+                    }
+                }
+                if (rotSampler != null)
+                {
+                    var eval = BuildRotationEvaluator(rotSampler);
+                    if (eval != null)
+                    {
+                        rotationEvaluators[node.Name] = eval;
+                    }
+                }
+                // Prefer the file's own duration, but guard against files that omit it by scanning keys.
+                if (duration <= 0f)
+                {
+                    if (posSampler != null && posSampler.InterpolationMode != AnimationInterpolationMode.CUBICSPLINE)
+                    {
+                        foreach (var key in posSampler.GetLinearKeys())
+                        {
+                            duration = Math.Max(duration, key.Item1);
+                        }
+                    }
+                    if (rotSampler != null && rotSampler.InterpolationMode != AnimationInterpolationMode.CUBICSPLINE)
+                    {
+                        foreach (var key in rotSampler.GetLinearKeys())
+                        {
+                            duration = Math.Max(duration, key.Item1);
+                        }
+                    }
+                }
+            }
+
+            if (positionEvaluators.Count == 0 && rotationEvaluators.Count == 0)
+            {
+                return null;
+            }
+
+            int numFrames = Math.Max(1, (int)Math.Round(duration * ImportFrameRate));
+            float sequenceLength = duration > 0f ? duration : 1f / ImportFrameRate;
+            var seq = new AnimSequence
+            {
+                Name = NameReference.FromInstancedString(anim.Name),
+                NumFrames = numFrames,
+                SequenceLength = sequenceLength,
+                RateScale = 1,
+                Bones = [.. positionEvaluators.Keys.Concat(rotationEvaluators.Keys).Distinct()],
+                RawAnimationData = []
+            };
+            foreach (string boneName in seq.Bones)
+            {
+                var node = gltf.LogicalNodes.First(n => n.Name == boneName);
+                // A bone is a root only when no other animated bone is its ancestor — exported files nest the
+                // root bone under the mesh's container node, so VisualParent alone is never null there and
+                // every bone would wrongly take the non-root transform. Same ancestor-walk semantics as the
+                // mesh import path.
+                bool isRoot = true;
+                for (Node? ancestor = node.VisualParent; ancestor != null; ancestor = ancestor.VisualParent)
+                {
+                    if (seq.Bones.Contains(ancestor.Name))
+                    {
+                        isRoot = false;
+                        break;
+                    }
+                }
+                var track = new AnimTrack();
+                if (positionEvaluators.TryGetValue(boneName, out var posEval))
+                {
+                    track.Positions = [];
+                    for (int f = 0; f < numFrames; f++)
+                    {
+                        var position = posEval(NumFramesToTime(f, numFrames, duration));
+                        track.Positions.Add(isRoot ? TransformRootBonePositionFromGltf(position) : TransformBonePositionFromGltf(position));
+                    }
+                }
+                else
+                {
+                    track.Positions = [];
+                }
+                if (rotationEvaluators.TryGetValue(boneName, out var rotEval))
+                {
+                    track.Rotations = [];
+                    for (int f = 0; f < numFrames; f++)
+                    {
+                        var rotation = rotEval(NumFramesToTime(f, numFrames, duration));
+                        var q = isRoot ? TransformRootBoneRotationFromGltf(rotation) : TransformBoneRotationFromGltf(rotation);
+                        // undo the export's conjugation (see ApplyAnimationToSkeleton): UE stores track
+                        // rotations conjugated relative to the ref pose, so re-apply it to match what the
+                        // game and AnimSequencePlayer expect
+                        track.Rotations.Add(-Quaternion.Conjugate(q));
+                    }
+                }
+                else
+                {
+                    track.Rotations = [];
+                }
+                seq.RawAnimationData.Add(track);
+            }
+            return seq;
+        }
+
+        private static float NumFramesToTime(int frame, int numFrames, float duration)
+        {
+            return numFrames > 1 ? frame * duration / (numFrames - 1) : 0f;
+        }
+
+        // Linear/step channels become key lists sampled between keys with hold-at-endpoints (step channels
+        // hold the earlier key's value); cubic-spline channels evaluate the glTF curve directly. Returns
+        // null when a channel carries no usable data.
+        private static Func<float, Vector3> BuildPositionEvaluator(IAnimationSampler<Vector3> sampler)
+        {
+            if (sampler.InterpolationMode == AnimationInterpolationMode.CUBICSPLINE)
+            {
+                var curve = sampler.CreateCurveSampler(false);
+                return t => curve.GetPoint(t);
+            }
+            var keys = sampler.GetLinearKeys().OrderBy(key => key.Item1).ToList();
+            if (keys.Count == 0)
+            {
+                return null;
+            }
+            if (keys.Count == 1)
+            {
+                var only = keys[0].Item2;
+                return _ => only;
+            }
+            bool isStep = sampler.InterpolationMode == AnimationInterpolationMode.STEP;
+            return t =>
+            {
+                if (t <= keys[0].Item1)
+                {
+                    return keys[0].Item2;
+                }
+                for (int i = 1; i < keys.Count; i++)
+                {
+                    if (t <= keys[i].Item1)
+                    {
+                        return isStep ? keys[i - 1].Item2 : Vector3.Lerp(keys[i - 1].Item2, keys[i].Item2, (t - keys[i - 1].Item1) / (keys[i].Item1 - keys[i - 1].Item1));
+                    }
+                }
+                return keys[^1].Item2;
+            };
+        }
+
+        private static Func<float, Quaternion> BuildRotationEvaluator(IAnimationSampler<Quaternion> sampler)
+        {
+            if (sampler.InterpolationMode == AnimationInterpolationMode.CUBICSPLINE)
+            {
+                var curve = sampler.CreateCurveSampler(false);
+                return t => curve.GetPoint(t);
+            }
+            var keys = sampler.GetLinearKeys().OrderBy(key => key.Item1).ToList();
+            if (keys.Count == 0)
+            {
+                return null;
+            }
+            if (keys.Count == 1)
+            {
+                var only = keys[0].Item2;
+                return _ => only;
+            }
+            bool isStep = sampler.InterpolationMode == AnimationInterpolationMode.STEP;
+            return t =>
+            {
+                if (t <= keys[0].Item1)
+                {
+                    return keys[0].Item2;
+                }
+                for (int i = 1; i < keys.Count; i++)
+                {
+                    if (t <= keys[i].Item1)
+                    {
+                        return isStep ? keys[i - 1].Item2 : Quaternion.Slerp(keys[i - 1].Item2, keys[i].Item2, (t - keys[i - 1].Item1) / (keys[i].Item1 - keys[i - 1].Item1));
+                    }
+                }
+                return keys[^1].Item2;
+            };
         }
 
         static Quaternion FromYawPitchRoll(float yaw, float pitch, float roll)

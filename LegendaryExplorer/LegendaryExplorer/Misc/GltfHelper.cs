@@ -161,8 +161,8 @@ namespace LegendaryExplorer.Misc
         #region glTF support registry
 
         // The export types that support glTF operations. Extend these lists to add support; matching uses
-        // IsA so subclasses are covered too. Animation exports need a reference skeleton, which the UI picks
-        // from the asset database (see TryGetRefSkeletonFromDB); programmatic callers pass their own to the
+        // IsA so subclasses are covered too. Animation exports need a skeletal mesh (geometry + skeleton),
+        // which the UI picks from the asset database; programmatic callers pass their own to the
         // GLTF.ExportAnimSequenceToGltf / GLTF.ExportAnimSetToGltf methods directly.
         public static readonly string[] MeshExportTypes = ["SkeletalMesh", "StaticMesh", "SkeletalMeshComponent", "BioPawn", "SFXStuntActor", "SkeletalMeshActor", "MorphTargetSet", "BioMorphFace"];
         
@@ -175,42 +175,51 @@ namespace LegendaryExplorer.Misc
         public static bool CanReplaceMesh(IEntry entry) => entry != null && SupportsAny(entry, ReplaceMeshTypes);
 
         /// <summary>
-        /// Exports resolved anim sequences as a skeleton-only glTF/glb to filePath. The user picks the
-        /// reference skeleton from the asset database; programmatic callers should use the GLTF export
-        /// methods directly with their own skeleton. Callers validate support and resolve the sequences.
+        /// Exports resolved anim sequences as a glTF/glb to filePath, including the SkeletalMesh picked from
+        /// the asset database (top LOD only, no textures) skinned to the skeleton, so the file imports into
+        /// Blender as a real armature with actions. Programmatic callers should use the GLTF export methods
+        /// directly with their own mesh/skeleton. Callers validate support and resolve the sequences.
         /// </summary>
         public static async void ExportAnimSequencesToGltfFile(WPFBase window, MeshRenderer busyFallback, ExportEntry export, List<AnimSequence> animSequences, string filePath)
         {
-            // An AnimSet names a preview mesh we can offer as the skeleton picker's default
+            // An AnimSet names a preview mesh we can offer as the picker's default
             string previewMeshName = export.IsA("AnimSet") ? export.GetProperty<NameProperty>("PreviewSkelMeshName")?.Value.Instanced : null;
 
-            var refSkeleton = await TryGetRefSkeletonFromDB(window, export.Game, previewMeshName);
-            if (refSkeleton is null)
+            var (pkg, meshExport) = await TryGetSkeletalMeshExportFromDB(window, export.Game, previewMeshName);
+            if (pkg is null || meshExport is null)
             {
                 return;
             }
+            using (pkg)
+            {
+                if (ObjectBinary.From(meshExport) is not SkeletalMesh skMesh)
+                {
+                    ShowError($"Could not load '{meshExport.ObjectNameString}' as a SkeletalMesh.");
+                    return;
+                }
 
-            SetBusy(window, busyFallback, "Exporting to glTF…");
-            try
-            {
-                string version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
-                if (export.IsA("AnimSequence"))
+                SetBusy(window, busyFallback, "Exporting to glTF…");
+                try
                 {
-                    GLTF.ExportAnimSequenceToGltf(animSequences[0], refSkeleton, filePath, version);
+                    string version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
+                    if (export.IsA("AnimSequence"))
+                    {
+                        GLTF.ExportAnimSequenceToGltf(animSequences[0], skMesh, filePath, version);
+                    }
+                    else
+                    {
+                        GLTF.ExportAnimSetToGltf(animSequences, skMesh, filePath, version);
+                    }
+                    MessageBox.Show("Done!", "glTF Export", MessageBoxButton.OK);
                 }
-                else
+                catch (Exception ex)
                 {
-                    GLTF.ExportAnimSetToGltf(animSequences, refSkeleton, filePath, version);
+                    ShowError(ex.FlattenException());
                 }
-                MessageBox.Show("Done!", "glTF Export", MessageBoxButton.OK);
-            }
-            catch (Exception ex)
-            {
-                ShowError(ex.FlattenException());
-            }
-            finally
-            {
-                ClearBusy(window, busyFallback);
+                finally
+                {
+                    ClearBusy(window, busyFallback);
+                }
             }
         }
 

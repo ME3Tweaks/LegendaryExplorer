@@ -243,11 +243,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
         public ICommand ImportEmbeddedFileCommand { get; set; }
         public ICommand ExportMeshCommand { get; set; }
         public ICommand ReplaceMeshFromFileCommand { get; set; }
-        public ICommand ImportNewMeshCommand { get; set; }
+        public ICommand ImportMeshCommand { get; set; }
         public ICommand ExportMaterialTexturesCommand { get; set; }
         public ICommand ExportMeshMaterialTexturesCommand { get; set; }
         public ICommand ExportAnimationCommand { get; set; }
         public ICommand ImportAnimationCommand { get; set; }
+        public ICommand ReplaceAnimationCommand { get; set; }
         public ICommand ReindexCommand { get; set; }
         public ICommand TrashCommand { get; set; }
         public ICommand SetIndicesInTreeToZeroCommand { get; set; }
@@ -325,9 +326,18 @@ namespace LegendaryExplorer.Tools.PackageEditor
             ImportEmbeddedFileCommand = new GenericCommand(ImportEmbeddedFile, DoesSelectedItemHaveEmbeddedFile);
             ExportMeshCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) MeshImportExportHelper.ExportMeshToFile(this, null, Pcc, export); }, CanExportSelectedMesh);
             ExportAnimationCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) AnimationImportExportHelper.ExportAnimationToFile(this, null, Pcc, export); }, CanExportSelectedAnimation);
-            ImportAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ImportAnimationFromFile(this, null, Pcc, SelectedItem?.Entry), PackageIsLoaded);
+            ImportAnimationCommand = new GenericCommand(() =>
+            {
+                var imported = AnimationImportExportHelper.ImportAnimationFromFile(this, null, Pcc, SelectedItem?.Entry);
+                if (imported != null)
+                {
+                    // Same queued-selection pattern as the mesh import: survives HandleUpdate's RefreshView.
+                    GoToNumber(imported.UIndex);
+                }
+            }, CanImportNewAnimation);
+            ReplaceAnimationCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) AnimationImportExportHelper.ReplaceAnimationFromFile(this, null, Pcc, export); }, CanReplaceSelectedAnimation);
             ReplaceMeshFromFileCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) MeshImportExportHelper.ReplaceMeshFromFile(this, null, Pcc, export); }, CanReplaceSelectedMesh);
-            ImportNewMeshCommand = new GenericCommand(() =>
+            ImportMeshCommand = new GenericCommand(() =>
             {
                 var newMesh = MeshImportExportHelper.ImportNewMeshToFile(this, null, Pcc, SelectedItem?.Entry);
                 if (newMesh != null)
@@ -3084,6 +3094,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private bool CanExportSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanExportAnimation(export);
 
+        private bool CanReplaceSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanReplaceAnimation(export);
+
         private bool CanReplaceSelectedMesh() => TryGetSelectedExport(out var export) && GltfHelper.CanReplaceMesh(export);
 
         private bool CanExportMaterialTextures() => TryGetSelectedExport(out var export) && TextureImportExportHelper.CanExportMaterialTextures(export);
@@ -3091,6 +3103,18 @@ namespace LegendaryExplorer.Tools.PackageEditor
         private bool CanExportMeshMaterialTextures() => TryGetSelectedExport(out var export) && TextureImportExportHelper.CanExportMeshMaterialTextures(export);
 
         private bool CanImportNewMesh()
+        {
+            if (Pcc is null || Pcc.Game == MEGame.UDK || SelectedItem is null)
+            {
+                return false;
+            }
+            // A new mesh can only be parented under the package root (root node selected) or a Package export
+            // (used purely to organize things), not under an arbitrary export.
+            return SelectedItem.Entry is ExportEntry { ClassName: "Package" }
+                || (SelectedItem.Entry == null && SelectedItem.PackageRef != null);
+        }
+
+        private bool CanImportNewAnimation()
         {
             if (Pcc is null || Pcc.Game == MEGame.UDK || SelectedItem is null)
             {
@@ -3785,7 +3809,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 && (GltfHelper.CanExportToGltf(exportHelperTarget)
                     || TextureImportExportHelper.CanExportMaterialTextures(exportHelperTarget)
                     || TextureImportExportHelper.CanExportMeshMaterialTextures(exportHelperTarget));
-            ImportHelpersApplicable = CanReplaceSelectedMesh() || CanImportNewMesh();
+            ImportHelpersApplicable = CanReplaceSelectedMesh() || CanImportNewMesh() || CanReplaceSelectedAnimation() || CanImportNewAnimation();
 
             if (!TryGetSelectedEntry(out IEntry selectedEntry))
             {

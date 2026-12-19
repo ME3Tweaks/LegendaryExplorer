@@ -53,8 +53,10 @@
                 </MenuItem>
 
                 <MenuItem Header="Tools" Padding="4">
-                    <MenuItem Header="Import New AnimSequence(s) from PSA" Command="{Binding ImportFromPSACommand}" />
-                    <MenuItem Header="Replace AnimSequence from PSA" Command="{Binding ReplaceFromPSACommand}" />
+                    <MenuItem Header="Import Animation(s) from File" Command="{Binding ImportAnimationCommand}"
+                              ToolTip="Import a PSA or glTF (.glb/.gltf) file as a new BioAnimSetData with one AnimSequence per animation" />
+                    <MenuItem Header="Replace Animation from File" Command="{Binding ReplaceAnimationCommand}"
+                              ToolTip="Replace the selected AnimSequence from a PSA or glTF (.glb/.gltf) file" />
                     <MenuItem Header="Import AnimSequence from BVH" Command="{Binding ImportFromBVHCommand}"
                               ToolTip="Import a BVH motion-capture file as a new AnimSequence" />
                     <MenuItem Header="Replace AnimSequence from BVH" Command="{Binding ReplaceFromBVHCommand}" />
@@ -62,10 +64,9 @@
                               sharedUi:Bindings.VisibilityToEnabled="True" />
                     <MenuItem Header="Replace AnimSequence from UDK" Command="{Binding ReplaceFromUDKCommand}"
                               sharedUi:Bindings.VisibilityToEnabled="True" />
-                    <MenuItem Header="Export AnimSequence to PSA" Command="{Binding ExportAnimSeqToPSACommand}" />
                     <MenuItem Header="Export AnimSequence to BVH" Command="{Binding ExportAnimSeqToBVHCommand}" />
-                    <MenuItem Header="Export AnimSequence to glTF" Command="{Binding ExportAnimSeqToGLTFCommand}"
-                              ToolTip="Export the skeletal mesh, skin, and animation to a single glTF/glb file" />
+                    <MenuItem Header="Export AnimSequence to File" Command="{Binding ExportAnimSeqCommand}"
+                              ToolTip="Export the selected animation to a file: skeleton-only glTF (.glb/.gltf) or PSA" />
                 </MenuItem>
             </Menu>
             <StatusBar Height="23" DockPanel.Dock="Bottom">
@@ -150,8 +151,8 @@
                             <ContextMenu x:Key="MyMenu">
                                 <MenuItem Header="Open in Package Editor" Click="OpenInPackageEditor_Clicked">
                                 </MenuItem>
-                                <MenuItem Header="Replace AnimSequence from PSA"
-                                          Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ReplaceFromPSACommand}"
+                                <MenuItem Header="Replace Animation from File"
+                                          Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ReplaceAnimationCommand}"
                                           sharedUi:Bindings.VisibilityToEnabled="True" />
                                 <MenuItem Header="Replace AnimSequence from BVH"
                                           Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ReplaceFromBVHCommand}"
@@ -159,14 +160,11 @@
                                 <MenuItem Header="Replace AnimSequence from UDK"
                                           Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ReplaceFromUDKCommand}"
                                           sharedUi:Bindings.VisibilityToEnabled="True" />
-                                <MenuItem Header="Export AnimSequence to PSA"
-                                          Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSeqToPSACommand}"
-                                          sharedUi:Bindings.VisibilityToEnabled="True" />
                                 <MenuItem Header="Export AnimSequence to BVH"
                                           Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSeqToBVHCommand}"
                                           sharedUi:Bindings.VisibilityToEnabled="True" />
-                                <MenuItem Header="Export AnimSequence to glTF"
-                                          Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSeqToGLTFCommand}"
+                                <MenuItem Header="Export AnimSequence to File"
+                                          Command="{Binding Source={StaticResource bindingProxy}, Path=Data.ExportAnimSeqCommand}"
                                           sharedUi:Bindings.VisibilityToEnabled="True" />
                             </ContextMenu>
                             <Style TargetType="{x:Type ListBoxItem}">

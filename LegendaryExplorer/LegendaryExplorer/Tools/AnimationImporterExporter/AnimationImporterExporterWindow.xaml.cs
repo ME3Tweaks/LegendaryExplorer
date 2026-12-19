@@ -111,9 +111,8 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         public ICommand SaveAsCommand { get; set; }
         public ICommand ImportFromUDKCommand { get; set; }
         public ICommand ReplaceFromUDKCommand { get; set; }
-        public ICommand ImportFromPSACommand { get; set; }
-        public ICommand ReplaceFromPSACommand { get; set; }
-        public ICommand ExportAnimSeqToPSACommand { get; set; }
+        public ICommand ImportAnimationCommand { get; set; }
+        public ICommand ReplaceAnimationCommand { get; set; }
         public ICommand ExportAnimSeqToBVHCommand { get; set; }
         public ICommand ImportFromBVHCommand { get; set; }
         public ICommand ReplaceFromBVHCommand { get; set; }
@@ -127,9 +126,9 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
 
             ImportFromUDKCommand = new GenericCommand(ImportFromUDK, IsPackageLoaded);
             ReplaceFromUDKCommand = new GenericCommand(ReplaceFromUDK, IsAnimSequenceSelected);
-            ImportFromPSACommand = new GenericCommand(ImportFromPSA, IsPackageLoaded);
-            ReplaceFromPSACommand = new GenericCommand(ReplaceFromPSA, IsAnimSequenceSelected);
-            ExportAnimSeqToPSACommand = new GenericCommand(ExportAnimSeqToPSA, IsAnimSequenceSelected);
+            // Unified pipeline: the helper routes PSA/glTF by file type, like the mesh import/export.
+            ImportAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ImportAnimationFromFile(this, null, Pcc, null), IsPackageLoaded);
+            ReplaceAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ReplaceAnimationFromFile(this, null, Pcc, CurrentExport), IsAnimSequenceSelected);
             ExportAnimSeqToBVHCommand = new GenericCommand(ExportAnimSeqToBVH, IsAnimSequenceSelected);
             ImportFromBVHCommand = new GenericCommand(ImportFromBVH, IsPackageLoaded);
             ReplaceFromBVHCommand = new GenericCommand(ReplaceFromBVH, IsAnimSequenceSelected);
@@ -139,25 +138,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         #endregion
 
         #region Import/Export functionality
-
-        private void ExportAnimSeqToPSA()
-        {
-            if (ObjectBinary.From(CurrentExport) is AnimSequence animSequence)
-            {
-                string sequenceName = CurrentExport.GetProperty<NameProperty>("SequenceName")?.Value.Instanced ?? CurrentExport.ObjectName.Instanced;
-                var dlg = new SaveFileDialog
-                {
-                    Filter = PSAFilter,
-                    FileName = $"{sequenceName}.psa",
-                    AddExtension = true,
-                };
-                if (dlg.ShowDialog(this) == true)
-                {
-                    PSA.CreateFrom(animSequence).ToFile(dlg.FileName);
-                    MessageBox.Show("Done!", "PSA Export", MessageBoxButton.OK);
-                }
-            }
-        }
 
         private void ImportFromBVH()
         {
@@ -180,7 +160,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             BVHCoordinateSystem cs = CoordSystemOptions.First(o => o.Label == chosenCoord).Value;
 
             AnimationCompressionFormat rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-            if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat)) return;
+            if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat)) return;
 
             AnimSequence animSeq = BVH.ImportFromBVH(dlg.FileName, cs);
             string defaultName = Path.GetFileNameWithoutExtension(dlg.FileName);
@@ -253,7 +233,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
             }
 
-            if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat)) return;
+            if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat)) return;
 
             var originalSeqName = props.GetProp<NameProperty>("SequenceName");
             bvhSeq.UpdateProps(props, CurrentExport.Game, rotationCompressionFormat, forceUpdate: true);
@@ -309,164 +289,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         {
             AnimationImportExportHelper.ExportAnimationToFile(this, null, Pcc, CurrentExport);
         }
-        private void ReplaceFromPSA()
-        {
-            if (CurrentExport.ClassName == "AnimSequence")
-            {
-                var dlg = new OpenFileDialog
-                {
-                    Filter = PSAFilter,
-                    CheckFileExists = true,
-                    Title = "Select PSA",
-                    Multiselect = false,
-                    CustomPlaces = AppDirectories.GameCustomPlaces
-                };
-                if (dlg.ShowDialog(this) == true)
-                {
-                    var props = CurrentExport.GetProperties();
-
-                    var psa = PSA.FromFile(dlg.FileName);
-                    var psaSeqs = psa.GetAnimSequences();
-                    if (psaSeqs.IsEmpty())
-                    {
-                        MessageBox.Show("This PSA is empty!", "", MessageBoxButton.OK, MessageBoxImage.Error); //can this happen?
-                        return;
-                    }
-
-                    if (props.GetProp<ObjectProperty>("m_pBioAnimSetData") is { Value: > 0 } bioAnimSetProp
-                        && Pcc.TryGetUExport(bioAnimSetProp.Value, out ExportEntry bioAnimSet)
-                        && bioAnimSet.GetProperty<ArrayProperty<NameProperty>>("TrackBoneNames") is {} trackNames)
-                    {
-                        List<string> existingBones = trackNames.Select(nameProp => nameProp.Value.Instanced).ToList();
-                        if (!existingBones.SequenceEqual(psaSeqs[0].Bones))
-                        {
-                            if (existingBones.Except(psaSeqs[0].Bones).ToList() is { Count: > 0 } missingBones)
-                            {
-                                MessageBox.Show($"This PSA is missing these bones:\n{string.Join(',', missingBones)}", "", MessageBoxButton.OK, MessageBoxImage.Error); //can this happen?
-                                return;
-                            }
-                            foreach (AnimSequence psaSeq in psaSeqs)
-                            {
-                                var fixedAnimTracks = new List<AnimTrack>();
-                                foreach (string bone in existingBones)
-                                {
-                                    fixedAnimTracks.Add(psaSeq.RawAnimationData[psaSeq.Bones.IndexOf(bone)]);
-                                }
-                                psaSeq.RawAnimationData = fixedAnimTracks;
-                                psaSeq.Bones = existingBones.Clone();
-                            }
-                        }
-                    }
-                    else
-                    {
-                        //No m_pBioAnimSetData specified. Import anyway I suppose, since we can't do any validation
-                    }
-
-                    AnimSequence selectedAnimSequence = psaSeqs[0];
-                    if (psaSeqs.Count > 1)
-                    {
-                        var seqName = InputComboBoxDialog.GetValue(this, "Select animation from PSA", "Animation Selector", psaSeqs.Select(s => s.Name.Instanced));
-                        if (seqName.IsEmpty())
-                        {
-                            return;
-                        }
-
-                        selectedAnimSequence = psaSeqs.First(s => s.Name.Instanced == seqName);
-                    }
-
-                    if (props.GetProp<EnumProperty>("RotationCompressionFormat") is not EnumProperty compressionFormatEnum ||
-                        !Enum.TryParse(compressionFormatEnum.Value, out AnimationCompressionFormat rotationCompressionFormat))
-                    {
-                        rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-                    }
-
-                    if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
-                    {
-                        return;
-                    }
-
-                    var originalSeqName = props.GetProp<NameProperty>("SequenceName");
-                    selectedAnimSequence.UpdateProps(props, CurrentExport.Game, rotationCompressionFormat, forceUpdate: true);
-                    if (originalSeqName != null)
-                    {
-                        props.AddOrReplaceProp(originalSeqName);
-                    }
-                    CurrentExport.WriteProperties(props);
-                    CurrentExport.WriteBinary(selectedAnimSequence);
-                    MessageBox.Show("Done!", "Replace From PSA", MessageBoxButton.OK);
-                }
-            }
-        }
-
-        private bool TryGetRotationCompressionFormat(ref AnimationCompressionFormat rotationCompressionFormat)
-        {
-            string compressionFormatString = InputComboBoxDialog.GetValue(this, "Select desired rotation compression format", "Rotation Compression Format Selector",
-                AnimSequence.ValidRotationCompressionFormats.Select(x => x.ToString()), rotationCompressionFormat.ToString());
-
-            return Enum.TryParse(compressionFormatString, out rotationCompressionFormat);
-        }
-
-        private void ImportFromPSA()
-        {
-            var dlg = new OpenFileDialog
-            {
-                Filter = PSAFilter,
-                CheckFileExists = true,
-                Title = "Select PSA",
-                Multiselect = false,
-                CustomPlaces = AppDirectories.GameCustomPlaces
-            };
-            if (dlg.ShowDialog(this) == true)
-            {
-                PSA psa = PSA.FromFile(dlg.FileName);
-                List<AnimSequence> psaSeqs = psa.GetAnimSequences();
-                if (psaSeqs.IsEmpty())
-                {
-                    MessageBox.Show("This PSA is empty!", "", MessageBoxButton.OK, MessageBoxImage.Error); //can this happen?
-                    return;
-                }
-
-                AnimationCompressionFormat rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-                if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
-                {
-                    return;
-                }
-
-                List<AnimSequence> seqsToImport;
-                if (psaSeqs.Count > 1)
-                {
-                    const string allOption = "(Import all)";
-                    var choices = psaSeqs.Select(s => s.Name.Instanced).Prepend(allOption);
-                    string chosen = InputComboBoxDialog.GetValue(this, "Select which animation(s) to import", "Animation Selector", choices, allOption);
-                    if (chosen.IsEmpty())
-                    {
-                        return;
-                    }
-                    seqsToImport = chosen == allOption ? psaSeqs : [psaSeqs.First(s => s.Name.Instanced == chosen)];
-                }
-                else
-                {
-                    seqsToImport = psaSeqs;
-                }
-
-                var pkg = ExportCreator.CreatePackageExport(Pcc, NameReference.FromInstancedString(Path.GetFileNameWithoutExtension(dlg.FileName)));
-
-                var bioAnimSetData = ExportCreator.CreateExport(Pcc, "BioAnimSetData", "BioAnimSetData", pkg);
-                bioAnimSetData.WriteProperty(new ArrayProperty<NameProperty>(seqsToImport[0].Bones.Select(b => new NameProperty(NameReference.FromInstancedString(b.Trim().Replace(' ', '-')))), "TrackBoneNames"));
-
-                foreach (AnimSequence seq in seqsToImport)
-                {
-                    var seqExp = ExportCreator.CreateExport(Pcc, NameReference.FromInstancedString(seq.Name), "AnimSequence", pkg);
-                    var props = seqExp.GetProperties();
-                    seq.UpdateProps(props, Pcc.Game, rotationCompressionFormat, forceUpdate: true);
-                    props.AddOrReplaceProp(new ObjectProperty(bioAnimSetData, "m_pBioAnimSetData"));
-                    seqExp.WriteProperties(props);
-                    seqExp.WriteBinary(seq);
-                }
-                MessageBox.Show("Done!", "Import From PSA", MessageBoxButton.OK);
-            }
-        }
-
         private void ReplaceFromUDK()
         {
             if (CurrentExport.ClassName == "AnimSequence")
@@ -510,7 +332,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                         rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
                     }
 
-                    if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
+                    if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat))
                     {
                         return;
                     }
@@ -578,7 +400,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 }
 
                 var rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-                if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
+                if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat))
                 {
                     return;
                 }
