@@ -3222,6 +3222,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         var templates = new List<WwiseTemplateSoundOption>();
         var eventIds = new HashSet<uint>(draftExports.EventIds);
         var mixers = new HashSet<uint>();
+        var streamTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string bankName = DraftBankName;
         string defaultAfc = null;
         foreach (var c in draft.HIRC?.Items ?? [])
         {
@@ -3232,18 +3234,20 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             if (draftExports.Streams.TryGetValue(sound.BankSourceData.MediaInformation.SourceId, out var stream))
             {
                 label = stream.Name;
+                if (WwiseDialogueRoute.TagFromStreamName(game, bankName, stream.Name) is string tagFromStream)
+                    streamTags.Add(tagFromStream);
                 string afc = stream.PendingStream?.AfcName ?? stream.Export?.GetProperty<NameProperty>("Filename")?.Value.Instanced;
                 if (!string.IsNullOrWhiteSpace(afc)) defaultAfc ??= afc;
             }
             templates.Add(new(sound.Id, $"{label} · Sound {sound.Id} · Parent {sound.NodeBaseParameters.DirectParentId}"));
         }
-        string bankName = DraftBankName;
         defaultAfc ??= bankName + (game == MEGame.LE2 ? "_S_Int" : "_D_Int");
         bool HasRoot(bool ambient) => mixers.Contains(WwiseDialogueRoute.Root(game, ambient, false))
             || mixers.Contains(WwiseDialogueRoute.Root(game, ambient, true));
         bool defaultAmbient = HasRoot(true) && !HasRoot(false);
         var dlg = new WwiseAddDialogueLineDialog(defaultAfc, templates, GetBusOptions(), game, eventIds, defaultAmbient,
-            WwiseDialogueRoute.SingleNpcTag(game, defaultAmbient, mixers))
+            conversationTags: WwiseDialogueRoute.BankNpcTags(game, false, mixers, editorState.Labels, streamTags),
+            ambientTags: WwiseDialogueRoute.BankNpcTags(game, true, mixers, editorState.Labels, streamTags))
             { Owner = this };
         if (dlg.ShowDialog() != true) return;
 

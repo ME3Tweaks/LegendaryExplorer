@@ -2382,6 +2382,105 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    public async Task NewDialogueBankDialog_AddsTypedAndSelectedTagsOnce()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(() =>
+        {
+            var dialog = new WwiseNewDialogueBankDialog(MEGame.LE3, _ => false);
+            try
+            {
+                dialog.ShepardBox.IsChecked = false;
+                dialog.PresetBox.SelectedItem = "hench_tali";
+                Click(dialog.AddTagButton);
+                dialog.PresetBox.Text = "  mod_voice  ";
+                Click(dialog.AddTagButton);
+                dialog.PresetBox.Text = "MOD_VOICE";
+                Click(dialog.AddTagButton);
+                Assert.AreEqual("hench_tali, mod_voice", dialog.TagsBox.Text);
+                Assert.AreEqual("mod_voice", dialog.Setup.Speakers.Single(s => s.IsCustom).Tag);
+                dialog.PresetBox.Text = "player_m";
+                Click(dialog.AddTagButton);
+                Assert.IsFalse(dialog.CreateButton.IsEnabled);
+            }
+            finally { dialog.Close(); }
+        });
+    }
+
+    [TestMethod]
+    public async Task DialogueDialog_SearchesInsideTagsWithoutCompletingTypedText()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(() =>
+        {
+            var dialog = new WwiseAddDialogueLineDialog("Test", [], [], conversationTags: ["hench_tali"]);
+            try
+            {
+                var box = dialog.SpeakerTagBox;
+                int total = box.Items.Count;
+                box.ApplyTemplate();
+                var editor = (System.Windows.Controls.TextBox)box.Template.FindName("PART_EditableTextBox", box);
+                System.Windows.Input.FocusManager.SetFocusedElement(dialog, editor);
+                editor.SelectAll();
+                editor.SelectedText = "GaRr";
+                Assert.AreEqual("GaRr", dialog.SpeakerTag);
+                Assert.IsTrue(box.Items.Contains("hench_garrus"));
+                Assert.IsFalse(box.Items.Contains("hench_tali"));
+                editor.Clear();
+                Assert.AreEqual(total, box.Items.Count);
+                editor.Text = "hench_tali_mod";
+                Assert.AreEqual("hench_tali_mod", dialog.SpeakerTag);
+                Assert.IsFalse(box.IsDropDownOpen);
+                Assert.AreEqual(total, box.Items.Count);
+            }
+            finally { dialog.Close(); }
+        });
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public async Task DialogueDialog_PrioritizesBankSpeakersAndKeepsCustomInput(MEGame game)
+    {
+        var custom = new WwiseDialogueRoute(game, false, "custom_voice");
+        var labels = new Dictionary<WwiseHircKey, string>();
+        custom.LabelMixers(labels, 123);
+        labels[new(456, WwiseHircNamespace.AudioNode)] = "Conversation · unrelated";
+        var mixers = new HashSet<uint>
+        {
+            custom.RootId, custom.SpeakerId, 123, 456,
+            new WwiseDialogueRoute(game, false, "player_m").SpeakerId,
+            new WwiseDialogueRoute(game, false, "hench_tali").SpeakerId,
+            new WwiseDialogueRoute(game, true, "hench_garrus").SpeakerId
+        };
+        var conversation = WwiseDialogueRoute.BankNpcTags(game, false, mixers, labels);
+        var ambient = WwiseDialogueRoute.BankNpcTags(game, true, mixers, labels);
+        CollectionAssert.AreEqual(new[] { "custom_voice", "hench_tali" }, conversation);
+        CollectionAssert.AreEqual(new[] { "hench_garrus" }, ambient);
+        await SharedStaDispatcher.Value.InvokeAsync(() =>
+        {
+            var dialog = new WwiseAddDialogueLineDialog("Test", [], [], game,
+                conversationTags: conversation, ambientTags: ambient);
+            try
+            {
+                var box = dialog.SpeakerTagBox;
+                var items = box.Items.Cast<string>().ToList();
+                CollectionAssert.AreEqual(new[] { "custom_voice", "hench_tali", "hench_garrus" }, items.Take(3).ToArray());
+                Assert.AreEqual(items.Count, items.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+                Assert.AreEqual(0, box.SelectedIndex);
+                Assert.AreEqual("custom_voice", dialog.SpeakerTag);
+                dialog.DeliveryBox.SelectedIndex = 1;
+                Assert.AreEqual("hench_garrus", dialog.SpeakerTag);
+                Assert.AreEqual(0, box.SelectedIndex);
+                box.Text = "new_mod_npc";
+                dialog.ShepardRadio.IsChecked = true;
+                dialog.DeliveryBox.SelectedIndex = 0;
+                dialog.NpcRadio.IsChecked = true;
+                Assert.AreEqual("new_mod_npc", dialog.SpeakerTag);
+            }
+            finally { dialog.Close(); }
+        });
+    }
+
+    [TestMethod]
     public async Task DialogueDialog_UsesGameDefaultsAndSwitchesPaths()
     {
         await SharedStaDispatcher.Value.InvokeAsync(() =>

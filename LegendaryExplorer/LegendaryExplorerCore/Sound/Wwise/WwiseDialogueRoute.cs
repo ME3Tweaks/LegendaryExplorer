@@ -80,12 +80,15 @@ public sealed class WwiseDialogueRoute
         _ => Tag
     };
 
+    private const string LocalSuffix = " · Local";
+    private static string SpeakerPrefix(bool ambient) => ambient ? "Ambient · " : "Conversation · ";
+
     public void LabelMixers(IDictionary<WwiseHircKey, string> labels, uint leaf)
     {
-        string delivery = RootId == Root(game, true, Tag is "player_m" or "player_f") ? "Ambient" : "Conversation";
+        string speaker = SpeakerPrefix(RootId == Root(game, true, Tag is "player_m" or "player_f")) + Voice;
         labels[new(RootId, WwiseHircNamespace.AudioNode)] = RootLabel(RootId);
-        labels[new(SpeakerId, WwiseHircNamespace.AudioNode)] = $"{delivery} · {Voice}";
-        labels[new(leaf, WwiseHircNamespace.AudioNode)] = $"{delivery} · {Voice} · Local";
+        labels[new(SpeakerId, WwiseHircNamespace.AudioNode)] = speaker;
+        labels[new(leaf, WwiseHircNamespace.AudioNode)] = speaker + LocalSuffix;
     }
 
     public static IEnumerable<string> NpcTags(MEGame game, bool ambient)
@@ -95,30 +98,77 @@ public sealed class WwiseDialogueRoute
             .Select(k => k.Tag).Order(StringComparer.Ordinal);
     }
 
-    public static string SingleNpcTag(MEGame game, bool ambient, ISet<uint> mixers)
+    public static string[] BankNpcTags(MEGame game, bool ambient, ISet<uint> mixers,
+        IReadOnlyDictionary<WwiseHircKey, string> labels = null, IEnumerable<string> streamTags = null)
     {
         uint root = Root(game, ambient, false);
         var tags = Presets.Value.Where(p => p.Key.Game == game && p.Key.Root == root &&
             p.Key.Tag is not ("player_m" or "player_f") && mixers.Contains(p.Value.Speaker))
-            .Select(p => p.Key.Tag).Take(2).ToList();
-        return tags.Count == 1 ? tags[0] : null;
+            .Select(p => p.Key.Tag).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // A renamed speaker can still be identified by its local mixer or a dialogue stream.
+        // Only accept a candidate if the bank contains its speaker ID for this delivery.
+        void AddCustomTag(string candidate, uint? speakerId = null)
+        {
+            string tag = candidate.ToLowerInvariant();
+            if (tag is "player" or "player_m" or "player_f" || !IsValidTag(tag) || tags.Contains(tag)) return;
+            uint id = CustomSpeakerId(game, root, tag);
+            if (speakerId.HasValue ? speakerId.Value == id : mixers.Contains(id)) tags.Add(tag);
+        }
+
+        if (labels != null)
+        {
+            string prefix = SpeakerPrefix(ambient);
+            foreach (uint id in mixers)
+            {
+                if (!labels.TryGetValue(new(id, WwiseHircNamespace.AudioNode), out string label) ||
+                    !label.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                string tag = label[prefix.Length..];
+                if (tag.EndsWith(LocalSuffix, StringComparison.Ordinal))
+                    AddCustomTag(tag[..^LocalSuffix.Length]);
+                else
+                    AddCustomTag(tag, id);
+            }
+        }
+        if (streamTags != null)
+            foreach (string tag in streamTags) AddCustomTag(tag);
+        return tags.Order(StringComparer.Ordinal).ToArray();
     }
+
+    public static string SingleNpcTag(MEGame game, bool ambient, ISet<uint> mixers) =>
+        BankNpcTags(game, ambient, mixers) is [var tag] ? tag : null;
+
+    private static bool IsValidTag(string tag) =>
+        tag.Length > 0 && tag.IndexOfAny([',', '.', '/', '\\', ':']) < 0 && !tag.Any(char.IsWhiteSpace);
+
+    private static uint CustomSpeakerId(MEGame game, uint root, string tag) => WwiseHelper.GetId($"lex_vo_{game}_{root}_{tag}");
 
     public WwiseDialogueRoute(MEGame game, bool ambient, string tag)
     {
         this.game = game;
         Tag = tag?.Trim().ToLowerInvariant() ?? "";
-        if (Tag.Length == 0 || Tag.IndexOfAny([',', '.', '/', '\\', ':']) >= 0 || Tag.Any(char.IsWhiteSpace))
+        if (!IsValidTag(Tag))
             throw new ArgumentException("Enter a speaker tag without spaces or path separators.");
         RootId = Root(game, ambient, Tag is "player_m" or "player_f");
         preset = Presets.Value.GetValueOrDefault((game, RootId, Tag));
         // A custom speaker must be discoverable again after closing the editor.
-        SpeakerId = preset?.Speaker ?? WwiseHelper.GetId($"lex_vo_{game}_{RootId}_{Tag}");
+        SpeakerId = preset?.Speaker ?? CustomSpeakerId(game, RootId, Tag);
     }
 
     public string StreamName(string bankName, int tlk, char sex) => game == MEGame.LE2
         ? $"en_us_{Tag}_{bankName}_{tlk:D8}_{sex}_wav"
         : $"en-us,{Tag},{bankName},{tlk:D8}_{sex}_wav";
+
+    public static string TagFromStreamName(MEGame game, string bankName, string streamName)
+    {
+        string prefix = game == MEGame.LE2 ? "en_us_" : "en-us,";
+        if (!streamName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        // LE2 uses underscores inside both the tag and bank name, as well as between them.
+        int end = game == MEGame.LE2
+            ? streamName.LastIndexOf($"_{bankName}_", StringComparison.OrdinalIgnoreCase)
+            : streamName.IndexOf(',', prefix.Length);
+        return end > prefix.Length ? streamName[prefix.Length..end] : null;
+    }
 
     /// <summary>Read just the needed bank from the installed game. No audio or package entries are retained.</summary>
     public WwiseBank LoadDonor(ISet<uint> existingMixers)

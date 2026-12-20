@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using ME3Tweaks.Wwiser;
@@ -23,18 +24,30 @@ public partial class WwiseNewDialogueBankDialog : Window
         Title += $" · {game}";
         PresetBox.ItemsSource = WwiseDialogueRoute.NpcTags(this.game, false)
             .Union(WwiseDialogueRoute.NpcTags(this.game, true)).Order(StringComparer.Ordinal).ToArray();
-        PresetBox.SelectedIndex = 0;
+        WwiseNpcTagPicker.EnableSearch(PresetBox);
         NameBox.Text = "custom_conversation_d";
         NameBox.SelectAll();
         NameBox.Focus();
     }
 
-    private string[] Tags => TagsBox.Text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    private static string[] SplitTags(string text) =>
+        text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     private void AddTag_Click(object sender, RoutedEventArgs e)
     {
-        if (PresetBox.SelectedItem is string tag)
-            TagsBox.Text = string.Join(", ", Tags.Append(tag).Distinct(StringComparer.OrdinalIgnoreCase));
+        var added = SplitTags(PresetBox.Text);
+        if (added.Length == 0) return;
+        var tags = SplitTags(TagsBox.Text).Concat(added.Select(tag => tag.Replace(' ', '_')));
+        TagsBox.Text = string.Join(", ", tags.Distinct(StringComparer.OrdinalIgnoreCase));
+        PresetBox.SelectedIndex = -1;
+        PresetBox.Text = "";
+    }
+
+    private void PresetBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || PresetBox.IsDropDownOpen) return;
+        e.Handled = true;
+        AddTag_Click(sender, e);
     }
 
     private void Inputs_Changed(object sender, RoutedEventArgs e)
@@ -43,7 +56,7 @@ public partial class WwiseNewDialogueBankDialog : Window
         try
         {
             Setup = new WwiseDialogueBankSetup(game, NameBox.Text, ConversationBox.IsChecked == true,
-                AmbientBox.IsChecked == true, NpcBox.IsChecked == true, ShepardBox.IsChecked == true, Tags);
+                AmbientBox.IsChecked == true, NpcBox.IsChecked == true, ShepardBox.IsChecked == true, SplitTags(TagsBox.Text));
             if (pathExists(Setup.ExportPath)) throw new ArgumentException("This bank already exists in the package.");
             PathPreview.Text = Setup.ExportPath;
             int roots = Setup.Roots.Count;

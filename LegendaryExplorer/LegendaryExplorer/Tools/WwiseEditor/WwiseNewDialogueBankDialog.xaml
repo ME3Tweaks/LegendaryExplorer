@@ -43,12 +43,13 @@
                     <TextBlock Text="NPC tags to prepare (optional)" FontWeight="SemiBold" Margin="0,0,0,5"/>
                     <TextBox x:Name="TagsBox" TextChanged="Inputs_Changed" TextWrapping="Wrap" MaxHeight="80"
                              VerticalScrollBarVisibility="Auto"/>
-                    <TextBlock Text="Separate tags with commas, or leave blank to add speakers with their first line."
+                    <TextBlock Text="Separate tags with commas, or search below and add a preset or custom tag."
                                TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource EditorMuted}" Margin="0,4,0,8"/>
                     <DockPanel>
-                        <Button Content="Add tag" DockPanel.Dock="Right" Click="AddTag_Click" Padding="12,4" Margin="8,0,0,0"/>
-                        <ComboBox x:Name="PresetBox" MaxDropDownHeight="240" IsTextSearchEnabled="True"
-                                  ToolTip="Choose a speaker tag from the game's English dialogue catalog."/>
+                        <Button x:Name="AddTagButton" Content="Add tag" DockPanel.Dock="Right" Click="AddTag_Click" Padding="12,4" Margin="8,0,0,0"/>
+                        <ComboBox x:Name="PresetBox" MaxDropDownHeight="240" IsEditable="True"
+                                  IsTextSearchEnabled="False" StaysOpenOnEdit="True" PreviewKeyDown="PresetBox_PreviewKeyDown"
+                                  ToolTip="Search or type a custom NPC tag."/>
                     </DockPanel>
                 </StackPanel>
             </StackPanel>

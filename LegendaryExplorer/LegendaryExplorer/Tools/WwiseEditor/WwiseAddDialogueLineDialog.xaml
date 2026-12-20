@@ -29,16 +29,16 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Margin="0,0,12,0">
                 <TextBlock Text="Delivery" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                <ComboBox x:Name="DeliveryBox" SelectedIndex="0" SelectionChanged="Delivery_Changed">
+                <ComboBox x:Name="DeliveryBox">
                     <ComboBoxItem Content="Conversation"/>
                     <ComboBoxItem Content="Ambient"/>
                 </ComboBox>
             </StackPanel>
             <StackPanel Grid.Column="2">
                 <TextBlock Text="Speaker tag" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                <ComboBox x:Name="SpeakerTagBox" IsEditable="True" IsTextSearchEnabled="True"
+                <ComboBox x:Name="SpeakerTagBox" IsEditable="True" IsTextSearchEnabled="False" StaysOpenOnEdit="True"
                           TextBoxBase.TextChanged="SpeakerTag_Changed" MaxDropDownHeight="260"
-                          ToolTip="Choose a shipped voice or type a new NPC tag." />
+                          ToolTip="Search or type a custom NPC tag. Speakers in this bank appear first." />
             </StackPanel>
         </Grid>
         <TextBlock x:Name="RoutePreview" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,0,0,6"/>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using LegendaryExplorer.UnrealExtensions;
@@ -18,7 +19,10 @@ public partial class WwiseAddDialogueLineDialog : Window
     public int TlkStringRef => int.TryParse(TlkIdBox.Text?.Trim(), out int id) ? id : 0;
     private readonly MEGame game;
     private readonly ISet<uint> eventIds;
+    private readonly IReadOnlyList<string> conversationTags;
+    private readonly IReadOnlyList<string> ambientTags;
     private string npcTag;
+    private bool useDefaultTag;
     public string SpeakerTag => IsShepardLine ? null : SpeakerTagBox.Text.Trim().Replace(' ', '_');
     public WwiseDialogueEffect DialogueEffect => WwiseDialogueEffectPicker.Selected(EffectBox);
     public bool Ambient => DeliveryBox.SelectedIndex == 1;
@@ -38,17 +42,22 @@ public partial class WwiseAddDialogueLineDialog : Window
         string defaultAfcName,
         IReadOnlyList<WwiseTemplateSoundOption> templateSounds,
         IReadOnlyList<WwiseBusOption> busOptions, MEGame game = MEGame.LE3, ISet<uint> eventIds = null, bool ambient = false,
-        string defaultTag = null)
+        string defaultTag = null, IReadOnlyList<string> conversationTags = null, IReadOnlyList<string> ambientTags = null)
     {
         this.game = game;
-        npcTag = defaultTag ?? "npc";
+        this.conversationTags = conversationTags ?? [];
+        this.ambientTags = ambientTags ?? [];
+        useDefaultTag = defaultTag == null;
+        npcTag = defaultTag ?? BankTags(ambient).FirstOrDefault() ?? "npc";
         this.eventIds = eventIds;
         InitializeComponent();
+        WwiseNpcTagPicker.EnableSearch(SpeakerTagBox);
         Title = $"Add Dialogue Line · {game}";
         EffectBox.Items.Add(new ComboBoxItem { Content = "Keep mixer or template effects" });
         WwiseDialogueEffectPicker.AddPresets(EffectBox, game);
         EffectBox.SelectedIndex = 0;
         DeliveryBox.SelectedIndex = ambient ? 1 : 0;
+        DeliveryBox.SelectionChanged += Delivery_Changed;
         VolumeDbBox.Text = game == MEGame.LE2 ? "-6" : "-12";
         MalePreview.Starting += FemalePreview.Stop;
         FemalePreview.Starting += MalePreview.Stop;
@@ -98,13 +107,29 @@ public partial class WwiseAddDialogueLineDialog : Window
         }
     }
 
+    private IEnumerable<string> BankTags(bool ambient) =>
+        ambient ? ambientTags.Concat(conversationTags) : conversationTags.Concat(ambientTags);
+
     private void Delivery_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (SpeakerTagBox == null || IsShepardLine) return;
-        string tag = SpeakerTagBox.Text;
-        SpeakerTagBox.ItemsSource = WwiseDialogueRoute.NpcTags(game, Ambient);
-        SpeakerTagBox.Text = tag;
+        if (!IsShepardLine) RememberNpcTag();
+        if (useDefaultTag) npcTag = BankTags(Ambient).FirstOrDefault() ?? "npc";
+        if (!IsShepardLine) SetNpcTags();
         UpdateEventPreview();
+    }
+
+    private void RememberNpcTag()
+    {
+        if (SpeakerTagBox.Text != npcTag) useDefaultTag = false;
+        npcTag = SpeakerTagBox.Text;
+    }
+
+    private void SetNpcTags()
+    {
+        SpeakerTagBox.ItemsSource = BankTags(Ambient).Union(WwiseDialogueRoute.NpcTags(game, Ambient),
+            StringComparer.OrdinalIgnoreCase).ToArray();
+        SpeakerTagBox.SelectedItem = npcTag;
+        SpeakerTagBox.Text = npcTag;
     }
 
     private void SpeakerMode_Changed(object sender, RoutedEventArgs e)
@@ -112,14 +137,13 @@ public partial class WwiseAddDialogueLineDialog : Window
         if (FemaleTemplateBox == null) return;
         if (IsShepardLine)
         {
-            npcTag = SpeakerTagBox.Text;
+            RememberNpcTag();
             SpeakerTagBox.ItemsSource = null;
             SpeakerTagBox.Text = "player_m / player_f";
         }
         else
         {
-            SpeakerTagBox.Text = npcTag;
-            Delivery_Changed(null, null);
+            SetNpcTags();
         }
         SpeakerTagBox.IsEnabled = !IsShepardLine;
         var options = new Dictionary<DialogueTakes, string>();
@@ -175,7 +199,12 @@ public partial class WwiseAddDialogueLineDialog : Window
         return dlg.ShowDialog(this) == true ? dlg.FileName : null;
     }
 
-    private void SpeakerTag_Changed(object sender, TextChangedEventArgs e) => UpdateEventPreview();
+    private void SpeakerTag_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (!IsShepardLine && (SpeakerTagBox.IsKeyboardFocusWithin || SpeakerTagBox.IsDropDownOpen))
+            useDefaultTag = false;
+        UpdateEventPreview();
+    }
 
     private void StorageMode_Changed(object sender, SelectionChangedEventArgs e)
     {
