@@ -1918,6 +1918,106 @@ public class WwiseBankEditorTests
     }
 
     [TestMethod]
+    public void SoundPlay_RunsThroughTheInsertEffectsItInherits()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("fx");
+        var mixer = WwiseBankFactory.CreateActorMixer(100);
+        var fx = ((ActorMixer)mixer.Item).NodeBaseParameters.FxParams;
+        fx.IsOverrideParentFx = true;
+        foreach (var (id, plugin) in new[] { (400u, 0x00690003u), (401u, 0x006E1003u) })
+        {
+            var shareSet = WwiseBankFactory.CreateItem(HircType.FxShareSet, id);
+            ((FxBase)shareSet.Item).Plugin.PluginId = plugin;
+            ((FxBase)shareSet.Item).PluginParameters.PluginParams = PluginParamRegistry.CreateDefault(plugin);
+            bank.HIRC.Items.Add(shareSet);
+            fx.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { Id = id, FxIndex = (byte)fx.FxChunks.Count, IsShareSet = true });
+        }
+        fx.NumFx = 2;
+        bank.HIRC.Items.Add(mixer);
+        var sound = WwiseBankFactory.CreateSound(200, 300, StreamType.StreamTypeInner.DataBnk, 0, parentId: 100);
+        bank.HIRC.Items.Add(sound);
+        foreach (var (game, expected) in new[] { (MEGame.LE2, new[] { typeof(ParametricEqPluginParams) }),
+                     (MEGame.LE3, new[] { typeof(ParametricEqPluginParams), typeof(McDspFutzBoxPluginParams) }) })
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage($"TestSoundFx{game}.pcc", game);
+            var export = WwisePackageSync.CreateNewBankExport(pkg, "fx");
+            FakeVisualContentsHost host = null;
+            RunOnSharedStaThread(() =>
+            {
+                host = new FakeVisualContentsHost(bank) { BankExport = export };
+                var play = FindDescendants<System.Windows.Controls.Button>(WwiseInspectorBuilder.BuildInspector(host, sound))
+                    .First(b => FindDescendants<System.Windows.Controls.TextBlock>(b).Any(t => t.Text == "Play"));
+                Click(play);
+            });
+            // LE2 has no FutzBox, so its slot is left out
+            Assert.AreEqual(300u, host.Played.Single().Source);
+            CollectionAssert.AreEqual(expected, host.Played.Single().Effect.Select(e => e.GetType()).ToArray(), game.ToString());
+        }
+    }
+
+    [TestMethod]
+    public async Task UnsupportedStereoEffect_StillPlaysDryAndReportsStatus()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var output = Substitute.For<IWavePlayer>();
+            var window = new WwiseEditorWindow { CreateAudioOutput = () => output };
+            try
+            {
+                var unsupported = new IPluginParams[]
+                {
+                    new TremoloPluginParams { ModPhaseMode = AkLfoPhaseMode.Random }
+                };
+                await window.PlayAudioAsync(1, "Stereo", () => SilentWave(2), unsupported);
+                output.Received().Play();
+                StringAssert.Contains(window.StatusText, "Effect not previewed:");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }).Task.Unwrap();
+    }
+
+    [TestMethod]
+    public void PrefetchSoundWithUnpreviewedEffect_KeepsNotPreviewedNote()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("PrefetchNotes.pcc", MEGame.LE3);
+            var export = WwisePackageSync.CreateNewBankExport(pkg, "fx");
+            var state = new WwiseBankEditorState();
+            var output = Substitute.For<IWavePlayer>();
+            var window = new WwiseEditorWindow(state) { CreateAudioOutput = () => output };
+            try
+            {
+                state.Load(export);
+                state.PerformEdit("Add prefetch sound with unpreviewed effect", bank =>
+                {
+                    var shareSet = WwiseBankFactory.CreateItem(HircType.FxShareSet, 400);
+                    ((FxBase)shareSet.Item).Plugin.PluginId = 0x007F0003u; // Convolution Reverb (unported)
+                    ((FxBase)shareSet.Item).PluginParameters.PluginParams = PluginParamRegistry.CreateDefault(0x007F0003u);
+                    bank.HIRC.Items.Add(shareSet);
+                    var sound = WwiseBankFactory.CreateSound(200, 300, StreamType.StreamTypeInner.PrefetchStreaming, 4);
+                    var fx = ((Sound)sound.Item).NodeBaseParameters.FxParams;
+                    fx.IsOverrideParentFx = true;
+                    fx.NumFx = 1;
+                    fx.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { Id = 400, FxIndex = 0, IsShareSet = true });
+                    bank.HIRC.Items.Add(sound);
+                    bank.EmbeddedFiles.Add(new ME3Tweaks.Wwiser.EmbeddedFile { Id = 300, Data = SilentWave(1).ToArray() });
+                });
+                window.PlayNode(200, 300, "Sound 200");
+                StringAssert.Contains(window.NowPlayingText, "Not previewed: Slot 0: Wwise Convolution Reverb has no preview");
+                StringAssert.Contains(window.NowPlayingText, "(Prefetch only)");
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task VoiceEffectPreviews_PlayShippedChainsWithTheirTails()
     {
         if (!Directory.Exists(LegendaryExplorerCore.GameFilesystem.MEDirectories.GetBioGamePath(MEGame.LE3)) ||

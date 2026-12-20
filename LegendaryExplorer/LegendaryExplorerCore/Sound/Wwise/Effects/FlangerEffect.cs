@@ -63,7 +63,6 @@ public sealed class FlangerEffect : IWwiseEffect
         waveform = p.LfoWaveform;
         pwm = p.LfoPwm * 0.01f;
         (smoothIn, smoothBack) = Smoothing(p.LfoFrequency, p.LfoSmooth * 0.01f, sampleRate);
-        float period = waveform == AkLfoWaveform.Sine ? TwoPi : 1f;
         increment = p.LfoFrequency < sampleRate ? p.LfoFrequency / sampleRate : 1f;
         if (waveform == AkLfoWaveform.Sine)
             increment *= TwoPi;
@@ -71,24 +70,28 @@ public sealed class FlangerEffect : IWwiseEffect
         if (!(increment > 1e-8f))
             increment = 1e-8f;
         for (int c = 0; c < channelCount; c++)
-        {
-            // RVA 0xD7BC80: the second channel is offset by the spread unless phases go front to rear
-            float degrees = c == 1 && p.PhaseMode != AkLfoPhaseMode.FrontRear ? p.PhaseSpread + p.PhaseOffset : p.PhaseOffset;
-            float phase = period * degrees * 0.0027777778f;
-            if (waveform == AkLfoWaveform.Triangle)
-                phase += 0.25f;
-            else if (waveform == AkLfoWaveform.SawUp)
-                phase += 0.5f;
-            if (!(phase >= 0))
-                phase += period;
-            if (phase >= period)
-                phase -= period;
-            channels[c].Phase = phase % period;
-        }
+            channels[c].Phase = StartPhase(waveform, p.PhaseMode, p.PhaseOffset, p.PhaseSpread, c);
     }
 
-    // RVA 0xD79790: a one-pole smoother on the LFO, off at 0
-    private static (float In, float Back) Smoothing(float frequency, float smooth, int sampleRate)
+    // RVA 0xD7BC80, shared with the Tremolo: the second channel is offset by the spread unless phases go front to rear
+    internal static float StartPhase(AkLfoWaveform waveform, AkLfoPhaseMode mode, float offset, float spread, int channel)
+    {
+        float period = waveform == AkLfoWaveform.Sine ? TwoPi : 1f;
+        float degrees = channel == 1 && mode != AkLfoPhaseMode.FrontRear ? spread + offset : offset;
+        float phase = period * degrees * 0.0027777778f;
+        if (waveform == AkLfoWaveform.Triangle)
+            phase += 0.25f;
+        else if (waveform == AkLfoWaveform.SawUp)
+            phase += 0.5f;
+        if (!(phase >= 0))
+            phase += period;
+        if (phase >= period)
+            phase -= period;
+        return phase % period;
+    }
+
+    // RVA 0xD79790, shared with the Tremolo: a one-pole smoother on the LFO, off at 0
+    internal static (float In, float Back) Smoothing(float frequency, float smooth, int sampleRate)
     {
         if (smooth == 0)
             return (1, 0);
@@ -308,7 +311,7 @@ public sealed class FlangerEffect : IWwiseEffect
     }
 
     // A segment's length: the game rounds up in float, then clamps to what is left of the buffer
-    private static int Count(float x, int left)
+    internal static int Count(float x, int left)
     {
         int t = Truncate(x);
         if (t != int.MinValue && t != x)

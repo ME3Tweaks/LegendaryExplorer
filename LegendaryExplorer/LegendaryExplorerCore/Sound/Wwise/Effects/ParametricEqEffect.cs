@@ -28,7 +28,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
         {
             if (!band.OnOff)
                 continue;
-            var (b0, b1, b2, a1, a2) = Design(band, sampleRate);
+            var (b0, b1, b2, a1, a2) = Design(band.FilterType, band.Frequency, band.Gain, band.QFactor, sampleRate);
             coefficients.Add(channelCount == 1 ? MonoCoefficients(b0, b1, b2, -a1, -a2) : StereoCoefficients(b0, b1, b2, -a1, -a2));
             states.Add(new float[4 * channelCount]);
         }
@@ -53,8 +53,9 @@ public sealed class ParametricEqEffect : IWwiseEffect
                 interleaved[i] *= outputGain;
     }
 
-    // Four outputs per step from four inputs and the state (x[-1], x[-2], y[-1], y[-2]); c holds eight 4-lane vectors
-    private static void RunMono(Span<float> x, float[] c, float[] s)
+    // Four outputs per step from four inputs and the state (x[-1], x[-2], y[-1], y[-2]); c holds eight 4-lane vectors.
+    // RoomVerb's tone filters run the same code.
+    internal static void RunMono(Span<float> x, float[] c, float[] s)
     {
         float s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3];
         Span<float> y = stackalloc float[4];
@@ -81,7 +82,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
     }
 
     // Each channel two outputs at a time; c holds six coefficient pairs, s each channel's (x[-1], x[-2], y[-1], y[-2])
-    private static void RunStereo(Span<float> x, float[] c, float[] s)
+    internal static void RunStereo(Span<float> x, float[] c, float[] s)
     {
         for (int ch = 0; ch < 2; ch++)
         {
@@ -101,7 +102,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
     }
 
     // Coefficient expansion, RVA 0xC1F280; A1 and A2 are the negated feedback coefficients
-    private static float[] MonoCoefficients(float b0, float b1, float b2, float A1, float A2)
+    internal static float[] MonoCoefficients(float b0, float b1, float b2, float A1, float A2)
     {
         float a1b0 = A1 * b0, a1a1 = A1 * A1, a1a2 = A1 * A2, a2b1 = A2 * b1, a2b2 = A2 * b2;
         float c1 = a1b0 + b1;
@@ -125,7 +126,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
         ];
     }
 
-    private static float[] StereoCoefficients(float b0, float b1, float b2, float A1, float A2) =>
+    internal static float[] StereoCoefficients(float b0, float b1, float b2, float A1, float A2) =>
     [
         0, b0, // x[n] of the pair
         b0, A1 * b0 + b1, // its first sample
@@ -135,14 +136,23 @@ public sealed class ParametricEqEffect : IWwiseEffect
         A2, A1 * A2 // y[-2]
     ];
 
+    // The filter design's own numbering of its filter types, which RoomVerb and Guitar Distortion pass straight through
+    internal static readonly AkParametricEqFilterType[] DesignTypes =
+    [
+        AkParametricEqFilterType.LowShelf, AkParametricEqFilterType.PeakingEQ, AkParametricEqFilterType.HighShelf,
+        AkParametricEqFilterType.LowPass, AkParametricEqFilterType.HighPass, AkParametricEqFilterType.BandPass, AkParametricEqFilterType.Notch
+    ];
+
     // Filter design, RVA 0xC1F6B0. Shelves and peaks get their gain from a fast 10^x approximation, and most designs use
-    // the sine and cosine of the statically linked vector sinf.
-    private static (float B0, float B1, float B2, float A1, float A2) Design(ParametricEqBandParams band, int sampleRate)
+    // the sine and cosine of the statically linked vector sinf. RoomVerb's tone filters share it.
+    internal static (float B0, float B1, float B2, float A1, float A2) Design(AkParametricEqFilterType type, float frequency,
+        float gain, float q, int sampleRate)
     {
-        float rate = sampleRate, limit = rate * 0.45f, q = band.QFactor;
-        float frequency = limit < band.Frequency ? limit : band.Frequency;
+        float rate = sampleRate, limit = rate * 0.45f;
+        if (limit < frequency)
+            frequency = limit;
         float a0 = 1f, b0, b1 = 0f, b2, a1, a2;
-        switch (band.FilterType)
+        switch (type)
         {
             case AkParametricEqFilterType.LowPass:
             {
@@ -189,7 +199,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
             }
             case AkParametricEqFilterType.LowShelf:
             {
-                float a = ShelfGain(band.Gain);
+                float a = ShelfGain(gain);
                 var (sin, cos) = SinCos(frequency * Tau / rate);
                 float s = MathF.Sqrt(a) * sin * Sqrt2;
                 float down = a + 1f - (a - 1f) * cos, up = (a - 1f) * cos + (a + 1f);
@@ -203,7 +213,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
             }
             case AkParametricEqFilterType.HighShelf:
             {
-                float a = ShelfGain(band.Gain);
+                float a = ShelfGain(gain);
                 var (sin, cos) = SinCos(frequency * Tau / rate);
                 float s = MathF.Sqrt(a) * sin * Sqrt2;
                 float up = (a - 1f) * cos + (a + 1f), down = a + 1f - (a - 1f) * cos, minus = a - 1f - (a + 1f) * cos;
@@ -217,7 +227,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
             }
             case AkParametricEqFilterType.PeakingEQ:
             {
-                float w = frequency * Tau / rate, cos = MathF.Cos(w), a = ShelfGain(band.Gain);
+                float w = frequency * Tau / rate, cos = MathF.Cos(w), a = ShelfGain(gain);
                 float alpha = MathF.Sin(w) * (0.5f / q), alphaA = alpha * a, alphaOverA = alpha / a;
                 b0 = alphaA + 1f;
                 b1 = cos * -2f;
@@ -228,7 +238,7 @@ public sealed class ParametricEqEffect : IWwiseEffect
                 break;
             }
             default:
-                throw new NotSupportedException($"Unknown Parametric EQ filter type {band.FilterType}.");
+                throw new NotSupportedException($"Unknown Parametric EQ filter type {type}.");
         }
         float inv = 1f / a0;
         return (inv * b0, inv * b1, inv * b2, inv * a1, inv * a2);
@@ -244,9 +254,12 @@ public sealed class ParametricEqEffect : IWwiseEffect
     }
 
     // 10^x from the float's bit pattern: 2^(x log2 10) split into exponent and a quadratic for the mantissa
-    internal static float FastPow10(float x)
+    internal static float FastPow10(float x) => FastExp2(x * 27866352f + 1065353216f);
+
+    // 2^y from y already scaled to a float's bit pattern (y * 2^23 + 127 * 2^23)
+    internal static float FastExp2(float bits)
     {
-        int i = (int)(long)(x * 27866352f + 1065353216f);
+        int i = (int)(long)bits;
         float m = BitConverter.Int32BitsToSingle((i & 0x7FFFFF) + 0x3F800000);
         return ((m * Bits(0x3EA67F46) + Bits(0x3CAA70DE)) * m + Bits(0x3F272DDB)) * BitConverter.Int32BitsToSingle(i & unchecked((int)0xFF800000));
     }

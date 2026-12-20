@@ -60,6 +60,20 @@ public interface IWwiseInspectorHost
     void OpenExportInPackageEditor(ExportEntry export);
 }
 
+public static class WwiseInspectorHostExtensions
+{
+    /// <summary>Plays a Sound's or Music Track's media through the insert effects it uses in the draft bank.</summary>
+    public static void PlayNode(this IWwiseInspectorHost host, uint nodeId, uint sourceId, string label)
+    {
+        var chain = WwiseFxChain.Resolve(host.DraftBank, nodeId, host.BankExport?.Game ?? MEGame.Unknown);
+        if (chain.Effects.Count > 0)
+            label += $" · {string.Join(" → ", chain.Names)}";
+        if (chain.Notes.Count > 0)
+            label += $" · Not previewed: {string.Join("; ", chain.Notes)}";
+        host.PlayMediaSource(sourceId, label, chain.Effects.Count > 0 ? chain.Effects : null);
+    }
+}
+
 /// <summary>
 /// Dynamically builds rich, dark-themed WPF property inspector views for every Wwise HIRC object type.
 /// All mutations flow through <see cref="IWwiseInspectorHost.CommitEdit"/> so every change is Undo/Redo-tracked.
@@ -233,12 +247,12 @@ public static partial class WwiseInspectorBuilder
         if (container.Item is Sound snd && !WwiseBankOperations.IsSourcePlugin(snd.BankSourceData) && snd.BankSourceData.MediaInformation.SourceId != 0)
         {
             btnBar.Children.Add(MakeActionButton("Play", EFontAwesomeIcon.Solid_Play, true,
-                () => host.PlayMediaSource(snd.BankSourceData.MediaInformation.SourceId, $"Sound {id}"), accent: true));
+                () => host.PlayNode(id, snd.BankSourceData.MediaInformation.SourceId, $"Sound {id}"), accent: true));
         }
         else if (container.Item is MusicTrack mt && mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId is uint msid and > 0)
         {
             btnBar.Children.Add(MakeActionButton("Play", EFontAwesomeIcon.Solid_Play, true,
-                () => host.PlayMediaSource(msid, $"MusicTrack {id}"), accent: true));
+                () => host.PlayNode(id, msid, $"MusicTrack {id}"), accent: true));
         }
 
         if (!ro)
@@ -825,7 +839,7 @@ public static partial class WwiseInspectorBuilder
         }
         if (embFile != null || stream != null)
         {
-            btns.Children.Add(MakeActionButton("Play Audio", EFontAwesomeIcon.Solid_Play, true,
+            btns.Children.Add(MakeActionButton("Play Raw Source", EFontAwesomeIcon.Solid_Play, true,
                 () => host.PlayMediaSource(sid, $"Source 0x{sid:X8}"), accent: true));
         }
         if (!ro)
