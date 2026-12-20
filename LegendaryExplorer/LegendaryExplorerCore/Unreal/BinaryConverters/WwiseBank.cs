@@ -2,6 +2,7 @@
 using System.IO;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Sound.Wwise;
 using ME3Tweaks.Wwiser;
 using Wwiser = ME3Tweaks.Wwiser.WwiseBank;
 
@@ -54,7 +55,7 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
             if (sc.IsSaving && bank != null && !IsLegacyLE2(sc.Game))
             {
                 using var stream = new MemoryStream();
-                WwiseBankParser.Serialize(bank, stream);
+                WwiseBankSerializer.Serialize(bank, stream);
                 BnkFile = stream.ToArray();
             }
             sc.SerializeBulkData(ref BnkFile);

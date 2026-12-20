@@ -504,9 +504,6 @@ public static class WwiseBankOperations
             clones.Add(clone);
         }
 
-        // Insert clones cleanly into HIRC (maintaining Wwise's bottom-up order: children before parents, actions before events).
-        // Reverse collected order so leaves come first.
-        clones.Reverse();
         var cloneIds = new HashSet<uint>(idMap.Values);
         foreach (var clone in clones)
         {
@@ -1591,7 +1588,7 @@ public static class WwiseBankOperations
             try
             {
                 using var ms = new MemoryStream();
-                WwiseBankParser.Serialize(bank, ms);
+                WwiseBankSerializer.Serialize(bank, ms);
             }
             catch (Exception ex)
             {

@@ -30,7 +30,6 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
-using ME3Tweaks.Wwiser;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
@@ -716,7 +715,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         bool cloned = CommitEdit(deepSubtree ? $"Clone Subtree ({key.Id})" : $"Clone HIRC {key.Id}", b =>
         {
             var clones = WwiseBankOperations.CloneItems(b, key, deepSubtree);
-            if (clones.Count > 0) focusKey = WwiseBankOperations.GetHircKey(clones.Last());
+            if (clones.Count > 0) focusKey = WwiseBankOperations.GetHircKey(clones[0]);
         });
         if (cloned && focusKey.HasValue) SelectHirc(focusKey.Value);
     }
@@ -3313,9 +3312,17 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             FileName = $"{DraftBankName}.bnk"
         };
         if (dlg.ShowDialog(this) != true) return;
-        using var fs = File.Create(dlg.FileName);
-        WwiseBankParser.Serialize(editorState.Draft, fs);
-        StatusText = $"Exported raw SoundBank to {Path.GetFileName(dlg.FileName)}.";
+        try
+        {
+            using var bytes = new MemoryStream();
+            WwiseBankSerializer.Serialize(editorState.Draft, bytes);
+            File.WriteAllBytes(dlg.FileName, bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
+            StatusText = $"Exported raw SoundBank to {Path.GetFileName(dlg.FileName)}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to export SoundBank:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void OpenBankInPackageEditor_Click(object sender, RoutedEventArgs e)
@@ -3415,22 +3422,6 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         {
             SelectHirc(row.HircKey);
         }
-    }
-
-    private void MoveHircUp_Click(object sender, RoutedEventArgs e) => MoveSelectedFlatHirc(-1);
-    private void MoveHircDown_Click(object sender, RoutedEventArgs e) => MoveSelectedFlatHirc(1);
-
-    private void MoveSelectedFlatHirc(int delta)
-    {
-        if (!CanEditCurrentBank || FlatHircListBox.SelectedItem is not WwiseHircListRow row) return;
-        int idx = row.Index;
-        int next = idx + delta;
-        if (next < 0 || next >= (editorState.Draft.HIRC?.Items.Count ?? 0)) return;
-        CommitEdit($"Reorder HIRC #{idx} → #{next}", b =>
-        {
-            var items = b.HIRC.Items;
-            (items[idx], items[next]) = (items[next], items[idx]);
-        });
     }
 
     private void ValidationListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

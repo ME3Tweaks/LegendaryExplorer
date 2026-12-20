@@ -41,6 +41,173 @@ public class WwiseBankAuthoringTests
     }
 
     [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    [DataRow(MEGame.LMP)]
+    public void NewSoundExports_InLocalizedPackageKeepSfxFlags(MEGame game)
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("Test_LOC_INT.pcc", game);
+        var bank = WwisePackageSync.CreateNewBankExport(pkg, "Sound");
+        var stream = WwisePackageSync.CreateWwiseStreamExport(pkg, bank, "Effect", 100, EncodeTestWem());
+        var ev = WwisePackageSync.CreateOrUpdateWwiseEventExport(pkg, bank, "Play_Effect", 200, [stream]);
+        const UnrealFlags.EObjectFlags visible = UnrealFlags.EObjectFlags.Public;
+        const UnrealFlags.EObjectFlags standalone = visible | UnrealFlags.EObjectFlags.Standalone;
+        const UnrealFlags.EObjectFlags mask = standalone | UnrealFlags.EObjectFlags.LocalizedResource;
+        Assert.AreEqual(game == MEGame.LE2 ? visible : standalone, bank.ObjectFlags & mask);
+        Assert.AreEqual(visible, stream.ObjectFlags & mask);
+        Assert.AreEqual(standalone, ev.ObjectFlags & mask);
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public void AddDialogueToExistingMixer_WritesChildrenBeforeParentsWithoutChangingDraft(MEGame game)
+    {
+        using var package = MEPackageHandler.CreateMemoryEmptyPackage("Voice_LOC_INT.pcc", game);
+        var export = WwisePackageSync.CreateNewBankExport(package, "Voice", dialogue: true);
+        var binary = export.GetBinaryData<UnrealWwiseBank>();
+        var bank = binary.Bank;
+        var root = WwiseBankFactory.CreateActorMixer(10);
+        var leaf = WwiseBankFactory.CreateActorMixer(20);
+        bank.HIRC.Items.AddRange([root, leaf]);
+        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 20, 10));
+        WwiseBankOperations.AddDialogueLinePair(bank, 123, 400, parentId: 20);
+        export.WriteBinary(binary);
+
+        binary = export.GetBinaryData<UnrealWwiseBank>();
+        bank = binary.Bank;
+        WwiseBankOperations.AddDialogueLinePair(bank, 124, 401, parentId: 20);
+        var original = bank.HIRC.Items.ToArray();
+        var children = ((ActorMixer)WwiseBankOperations.FindItem(bank, 20, HircType.ActorMixer).Item).Children.ChildrenValues.ToArray();
+        var raw = Serialize(bank);
+        export.WriteBinary(binary);
+        CollectionAssert.AreEqual(original, bank.HIRC.Items);
+        var saved = export.GetBinaryData<UnrealWwiseBank>();
+        CollectionAssert.AreEqual(raw, saved.BnkFile);
+        CollectionAssert.AreEqual(raw, Serialize(saved.Bank));
+        var items = saved.Bank.HIRC.Items;
+        int mixer = items.FindIndex(c => c.Item is ActorMixer { Id: 20 });
+        Assert.AreEqual(4, children.Length);
+        CollectionAssert.AreEqual(children, ((ActorMixer)items[mixer].Item).Children.ChildrenValues);
+        Assert.IsTrue(mixer < items.FindIndex(c => c.Item is ActorMixer { Id: 10 }));
+        foreach (uint id in children)
+            Assert.IsTrue(items.Take(mixer).Any(c => c.Item is WwiserSound && c.Item.Id == id));
+    }
+
+    [TestMethod]
+    public void Serialize_OrdersMusicBusesAndEventsByRegistryAndPreservesLists()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Music");
+        var segment = WwiseBankFactory.CreateMusicSegment(10, 2500);
+        ((MusicSegment)segment.Item).NodeBaseParameters.OverrideBusId = 11;
+        bank.HIRC.Items.AddRange([
+            WwiseBankFactory.CreateEvent(10, 10, 12),
+            WwiseBankFactory.CreateAction(12, ActionTypeValue.Play, 999), // external
+            WwiseBankFactory.CreateAction(10, ActionTypeValue.Play, 10),
+            segment, WwiseBankFactory.CreateMusicTrack(11, 500),
+            WwiseBankFactory.CreateBus(11, 10, isAux: true), WwiseBankFactory.CreateBus(10, 0)
+        ]);
+        Assert.IsTrue(WwiseBankOperations.SetDirectParent(bank, 11, 10));
+        var saved = Deserialize(Serialize(bank)).HIRC.Items;
+        int Index(HircType type) => saved.FindIndex(c => c.Item.HircType == type);
+        Assert.AreEqual(7, saved.Count);
+        Assert.IsTrue(Index(HircType.Bus) < Index(HircType.AuxiliaryBus));
+        Assert.IsTrue(Index(HircType.AuxiliaryBus) < Index(HircType.MusicSegment));
+        Assert.IsTrue(Index(HircType.MusicTrack) < Index(HircType.MusicSegment));
+        Assert.IsTrue(Index(HircType.MusicSegment) < saved.FindIndex(c => c.Item is Action { Id: 10 }));
+        Assert.IsTrue(saved.FindLastIndex(c => c.Item is Action) < Index(HircType.Event));
+        CollectionAssert.AreEqual(new uint[] { 10, 12 }, ((Event)saved[Index(HircType.Event)].Item).ActionIds);
+    }
+
+    [TestMethod]
+    public void Serialize_PreservesSiblingOrderAndOnlyMovesLocalDependencies()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Siblings");
+        var mixer = WwiseBankFactory.CreateActorMixer(100);
+        var first = WwiseBankFactory.CreateSound(1, 500, StreamType.StreamTypeInner.Streaming, 0, 100);
+        var second = WwiseBankFactory.CreateSound(2, 501, StreamType.StreamTypeInner.Streaming, 0, 100);
+        ((ActorMixer)mixer.Item).Children.ChildrenValues.AddRange([1, 2]);
+        var node = ((WwiserSound)second.Item).NodeBaseParameters;
+        node.InitialParams62.AddParameter(PropId.AttenuationID, InitialParamsV62.ParameterValue.FromRawUInt(20));
+        node.FxParams.FxChunks.Add(new() { Id = 500, IsShareSet = true });
+        bank.HIRC.Items.AddRange([mixer, first, second, WwiseBankFactory.CreateAttenuation(20),
+            WwiseBankFactory.CreateItem(HircType.FxShareSet, 500)]);
+        var result = Deserialize(Serialize(bank));
+        CollectionAssert.AreEqual(new uint[] { 1, 20, 2, 100, 500 }, result.HIRC.Items.Select(c => c.Item.Id).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Serialize_OrdersAttenuationBeforeBus(bool auxiliary)
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("BusAttenuation");
+        var bus = WwiseBankFactory.CreateBus(10, 0, isAux: auxiliary);
+        ((Bus)bus.Item).PropBundle.AddParameter(PropId.AttenuationID, InitialParamsV62.ParameterValue.FromRawUInt(20));
+        bank.HIRC.Items.AddRange([bus, WwiseBankFactory.CreateAttenuation(20)]);
+        var saved = Deserialize(Serialize(bank)).HIRC.Items;
+        Assert.IsInstanceOfType<Attenuation>(saved[0].Item);
+        Assert.AreEqual(20u, ((Bus)saved[1].Item).PropBundle.ParameterValues.Single().RawUInt);
+        Assert.AreSame(bus, bank.HIRC.Items[0]);
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public void ImportBank_MixedStreamsUseFileLanguageAndFallBackToBank(MEGame game)
+    {
+        var folder = Directory.CreateTempSubdirectory("LEX_MixedBank_");
+        try
+        {
+            var file = Path.Combine(folder.FullName, "Mixed_LOC_INT.pcc");
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage(file, game);
+            var bankPath = Path.Combine(folder.FullName, "Mixed.bnk");
+            File.WriteAllBytes(bankPath, Serialize(WwiseBankFactory.CreateEmptyBank("Mixed")));
+            var wem = EncodeTestWem();
+            foreach (var id in new[] { 1, 2, 3 })
+                File.WriteAllBytes(Path.Combine(folder.FullName, $"{id}.wem"), wem);
+            var info = System.Xml.Linq.XDocument.Parse("""
+                <SoundBanksInfo>
+                  <StreamedFiles>
+                    <File Id="1" Language="SFX"><ShortName>Effect</ShortName><Path>1.wem</Path></File>
+                    <File Id="2" Language="English(US)"><ShortName>Voice</ShortName><Path>2.wem</Path></File>
+                    <File Id="3"><ShortName>Default</ShortName><Path>3.wem</Path></File>
+                  </StreamedFiles>
+                  <SoundBanks>
+                    <SoundBank Id="100" Language="English(US)">
+                      <ShortName>Mixed</ShortName>
+                      <IncludedEvents/>
+                      <ReferencedStreamedFiles><File Id="1"/><File Id="2"/><File Id="3"/></ReferencedStreamedFiles>
+                    </SoundBank>
+                  </SoundBanks>
+                </SoundBanksInfo>
+                """);
+            Assert.IsNull(LegendaryExplorerCore.Audio.WwiseBankImport.ImportBank(bankPath, false, pkg, preloadedInfoDoc: info));
+            using var saved = pkg.SaveToStream(false);
+            saved.Position = 0;
+            using var reopened = MEPackageHandler.OpenMEPackageFromStream(saved, file);
+            bool Localised(uint id) => WwisePackageSync.FindWwiseStreamExport(reopened, id)
+                .ObjectFlags.HasFlag(UnrealFlags.EObjectFlags.LocalizedResource);
+            Assert.IsFalse(Localised(1));
+            Assert.IsTrue(Localised(2));
+            Assert.IsTrue(Localised(3));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    public void Serialize_CyclicHierarchyFailsValidationBeforeWriting()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("Cycle");
+        bank.HIRC.Items.AddRange([WwiseBankFactory.CreateBus(1, 2), WwiseBankFactory.CreateBus(2, 1)]);
+        using var stream = new MemoryStream();
+        Assert.Throws<InvalidDataException>(() => WwiseBankSerializer.Serialize(bank, stream));
+        Assert.AreEqual(0L, stream.Length);
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Error && i.Message.Contains("Cyclic HIRC")));
+    }
+
+    [TestMethod]
     public void CreateAllSupportedHircTypes_RoundTripsCleanlyInV134Bank()
     {
         var bank = WwiseBankFactory.CreateEmptyBank("TestAllTypes");
@@ -1252,7 +1419,7 @@ public class WwiseBankAuthoringTests
     private static byte[] Serialize(WwiserBank bank)
     {
         using var ms = new MemoryStream();
-        WwiseBankParser.Serialize(bank, ms);
+        WwiseBankSerializer.Serialize(bank, ms);
         return ms.ToArray();
     }
 

@@ -9,6 +9,7 @@ using LegendaryExplorerCore.Unreal.BinaryConverters;
 using ME3Tweaks.Wwiser.Model.Action;
 using ME3Tweaks.Wwiser.Model.Hierarchy;
 using ME3Tweaks.Wwiser.Model.Hierarchy.Enums;
+using EObjectFlags = LegendaryExplorerCore.Unreal.UnrealFlags.EObjectFlags;
 using Action = ME3Tweaks.Wwiser.Model.Hierarchy.Action;
 
 namespace LegendaryExplorerCore.Sound.Wwise;
@@ -22,6 +23,20 @@ public static class WwisePackageSync
 
     /// <summary>The game whose media format a package uses: LMP packages carry LE3 media.</summary>
     public static MEGame MediaGame(MEGame game) => game == MEGame.LMP ? MEGame.LE3 : game;
+
+    // ForcedExport follows the outer package. These are separate UObject flags used by the cooked games.
+    internal static ExportEntry CreateAudioExport(IMEPackage package, string name, string className, IEntry parent,
+        bool localised, bool indexed = false)
+    {
+        var export = ExportCreator.CreateExport(package, name, className, parent, indexed: indexed);
+        if (!IsSupportedGame(package.Game)) return export;
+
+        export.ObjectFlags |= EObjectFlags.Public;
+        if (localised) export.ObjectFlags |= EObjectFlags.LocalizedResource;
+        if (className == "WwiseEvent" || (className == "WwiseBank" && package.Game.IsGame3()))
+            export.ObjectFlags |= EObjectFlags.Standalone;
+        return export;
+    }
 
     /// <summary>
     /// Checks that WEM bytes are a complete recording in the package's media format and returns them ready to store.
@@ -69,7 +84,7 @@ public static class WwisePackageSync
             parent = ExportCreator.CreatePackageExport(package, "Audio", parent);
         if (dialogue && package.FindEntry($"{parent.InstancedFullPath}.{bankName}") != null)
             throw new InvalidOperationException("A bank with this name already exists.");
-        var bankExport = ExportCreator.CreateExport(package, bankName, "WwiseBank", parent, indexed: false);
+        var bankExport = CreateAudioExport(package, bankName, "WwiseBank", parent, dialogue);
 
         var props = new PropertyCollection
         {
@@ -210,7 +225,7 @@ public static class WwisePackageSync
             throw new ArgumentException("Event name cannot be empty.", nameof(eventName));
 
         var eventExport = ResolveEventExport(package, bankExport, eventName, eventId)
-                          ?? ExportCreator.CreateExport(package, eventName, "WwiseEvent", bankExport?.Parent, indexed: false);
+                          ?? CreateAudioExport(package, eventName, "WwiseEvent", bankExport?.Parent, isLocalised == true);
 
         WriteWwiseEventExport(eventExport, bankExport, eventId, linkedStreams, durationSeconds, isLocalised);
         return eventExport;
@@ -311,6 +326,8 @@ public static class WwisePackageSync
         if (isLocalised.HasValue)
         {
             props.AddOrReplaceProp(new BoolProperty(isLocalised.Value, "IsLocalised"));
+            if (isLocalised.Value) eventExport.ObjectFlags |= EObjectFlags.LocalizedResource;
+            else eventExport.ObjectFlags &= ~EObjectFlags.LocalizedResource;
         }
 
         eventExport.WritePropertiesAndBinary(props, bin);
@@ -352,6 +369,9 @@ public static class WwisePackageSync
     /// <summary>Extend VO relationship arrays in place. Duration stays specific to the Event's own Play target.</summary>
     public static void SyncDialogueStreams(ExportEntry bank, ME3Tweaks.Wwiser.WwiseBank draft, ISet<ExportEntry> added)
     {
+        // Add Dialogue can also turn an ordinary bank into a localized one.
+        bank.ObjectFlags |= EObjectFlags.LocalizedResource;
+        bank.WriteProperty(new BoolProperty(true, "IsLocalised"));
         var package = bank.FileRef;
         var events = draft.HIRC.Items.Where(i => i.Item is Event).Select(i => i.Item.Id).ToHashSet();
         var ids = StreamIds(draft.HIRC.Items.Select(i => i.Item));
@@ -489,6 +509,13 @@ public static class WwisePackageSync
         uint sourceId,
         byte[] encodedWem,
         string afcName = null,
+        IEntry parentOverride = null, WwiseBankWriteBatch batch = null) =>
+        CreateWwiseStreamExport(package, bankExport, streamName, sourceId, encodedWem,
+            bankExport?.GetProperty<BoolProperty>("IsLocalised")?.Value == true, afcName, parentOverride, batch);
+
+    /// <summary>Specify localization per stream when adding dialogue to an existing bank or mixing VO and SFX.</summary>
+    public static ExportEntry CreateWwiseStreamExport(IMEPackage package, ExportEntry bankExport, string streamName,
+        uint sourceId, byte[] encodedWem, bool isLocalised, string afcName = null,
         IEntry parentOverride = null, WwiseBankWriteBatch batch = null)
     {
         if (!IsSupportedGame(package.Game))
@@ -539,7 +566,7 @@ public static class WwisePackageSync
 
         try
         {
-            var streamExport = ExportCreator.CreateExport(package, safeName, "WwiseStream", parentOverride ?? bankExport?.Parent, indexed: true);
+            var streamExport = CreateAudioExport(package, safeName, "WwiseStream", parentOverride ?? bankExport?.Parent, isLocalised, indexed: true);
             streamExport.WritePropertiesAndBinary(props, ws);
             return streamExport;
         }

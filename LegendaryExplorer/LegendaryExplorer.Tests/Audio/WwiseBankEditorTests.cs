@@ -3218,6 +3218,13 @@ public class WwiseBankEditorTests
             Assert.AreEqual(4, parsed.BKHD.Padding.Padding.Length);
             var mixers = parsed.HIRC.Items.Select(i => i.Item).OfType<ActorMixer>().ToDictionary(a => a.Id);
             Assert.AreEqual(le2 ? 7 : 8, mixers.Count);
+            var loaded = new HashSet<uint>();
+            foreach (var entry in parsed.HIRC.Items)
+            {
+                if (entry.Item is ActorMixer mixer)
+                    Assert.IsTrue(mixer.Children.ChildrenValues.All(loaded.Contains), $"Forward child reference in mixer {mixer.Id}");
+                if (entry.Item is Sound or ActorMixer) loaded.Add(entry.Item.Id);
+            }
             Assert.AreEqual(npcBus, mixers[npcRoot].NodeBaseParameters.OverrideBusId);
             Assert.IsTrue(mixers[npcRoot].NodeBaseParameters.Rtpc.Rtpcs.Count > 0);
             Assert.IsTrue(parsed.HIRC.Items.Any(i => i.Item is Attenuation));
@@ -3257,6 +3264,13 @@ public class WwiseBankEditorTests
                 ? "en_us_player_f_test_d_00000124_f_wav" : "en-us,player_f,test_d,00000124_f_wav")));
             var events = reopened.Exports.Where(e => e.ClassName == "WwiseEvent").ToList();
             Assert.AreEqual(7, events.Count);
+            const UnrealFlags.EObjectFlags voice = UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.LocalizedResource;
+            const UnrealFlags.EObjectFlags standalone = UnrealFlags.EObjectFlags.Standalone;
+            const UnrealFlags.EObjectFlags mask = voice | standalone;
+            Assert.AreEqual(le2 ? voice : mask, export.ObjectFlags & mask);
+            Assert.IsTrue(streams.All(s => (s.ObjectFlags & mask) == voice));
+            Assert.IsTrue(events.All(e => (e.ObjectFlags & mask) == mask));
+            Assert.IsTrue(streams.Concat(events).Append(export).All(e => e.IsForcedExport));
             foreach (var ev in events)
             {
                 Assert.AreEqual(export.UIndex, WwisePackageSync.GetEventBankIndex(ev));
@@ -3303,7 +3317,10 @@ public class WwiseBankEditorTests
             Assert.IsEmpty(pkg.Exports.Where(e => e.ClassName is "WwiseStream" or "WwiseEvent"));
             state.ApplyToPackage();
             state.ApplyToPackage();
-            int streamIndex = pkg.Exports.Single(e => e.ClassName == "WwiseStream").UIndex;
+            var shared = pkg.Exports.Single(e => e.ClassName == "WwiseStream");
+            Assert.IsTrue(bank.ObjectFlags.HasFlag(UnrealFlags.EObjectFlags.LocalizedResource));
+            Assert.IsTrue(shared.ObjectFlags.HasFlag(UnrealFlags.EObjectFlags.LocalizedResource));
+            int streamIndex = shared.UIndex;
             var events = pkg.Exports.Where(e => e.ClassName == "WwiseEvent").ToList();
             Assert.AreEqual(2, events.Count);
             foreach (var ev in events)
@@ -3539,6 +3556,63 @@ public class WwiseBankEditorTests
         {
             folder.Delete(true);
         }
+    }
+
+    [TestMethod]
+    [DataRow(MEGame.LE2)]
+    [DataRow(MEGame.LE3)]
+    public async Task ImportAndAssign_UsesEachSourceLanguageInMixedBank(MEGame game)
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("LEX_AssignLanguage_");
+            var file = Path.Combine(folder.FullName, "Mixed_LOC_INT.pcc");
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage(file, game);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            var dialog = new WwiseQuickImportDialog(folder.Name, [], createEventMode: false, initialStorage: WwiseImportStorageMode.PccStream);
+            try
+            {
+                var bank = WwisePackageSync.CreateNewBankExport(pkg, "Mixed", dialogue: true);
+                state.Load(bank);
+                state.PerformEdit("Add sources", b =>
+                {
+                    var voice = WwiseBankFactory.CreateItem(HircType.Sound, 100);
+                    var music = WwiseBankFactory.CreateMusicTrack(101, 501);
+                    var effect = WwiseBankFactory.CreateItem(HircType.Sound, 102);
+                    ((Sound)voice.Item).BankSourceData.MediaInformation.Flags = MediaInformation.MediaInformationFlags.IsLanguageSpecific;
+                    ((MusicTrack)music.Item).Sources[0].MediaInformation.Flags = MediaInformation.MediaInformationFlags.IsLanguageSpecific;
+                    b.HIRC.Items.AddRange([voice, music, effect]);
+                });
+                string wav = Path.Combine(folder.FullName, "Take.wav");
+                using (var wave = SilentWave()) File.WriteAllBytes(wav, wave.ToArray());
+                dialog.FilePathBox.Text = wav;
+                await window.ExecuteAudioImportAsync(dialog, 100, -1);
+                await window.ExecuteAudioImportAsync(dialog, 101, 0);
+                await window.ExecuteAudioImportAsync(dialog, 102, -1);
+                Assert.AreEqual(3, state.PendingStreams.Count());
+                Assert.IsFalse(state.PendingStreams.Any(s => s.Dialogue));
+                Assert.IsTrue(window.TryApplyBank());
+                using var saved = pkg.SaveToStream(false);
+                saved.Position = 0;
+                using var reopened = MEPackageHandler.OpenMEPackageFromStream(saved, file);
+                var output = reopened.GetUExport(bank.UIndex).GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>();
+                foreach (var item in output.Bank.HIRC.Items)
+                {
+                    var media = WwiseBankOperations.GetMediaSources(item.Item).Single().MediaInformation;
+                    var stream = WwisePackageSync.FindWwiseStreamExport(reopened, media.SourceId);
+                    Assert.AreEqual(item.Item.Id != 102, stream.ObjectFlags.HasFlag(UnrealFlags.EObjectFlags.LocalizedResource));
+                    Assert.AreEqual(bank.idxLink, stream.idxLink);
+                }
+            }
+            finally
+            {
+                dialog.Close();
+                state.Unload();
+                window.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
     }
 
     [TestMethod]

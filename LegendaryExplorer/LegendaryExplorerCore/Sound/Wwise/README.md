@@ -41,6 +41,8 @@ When creating a local AFC with the same name as an existing shared source, Core 
 
 Event updates use seconds for matching LE3 voice events and milliseconds for ME3 events. LE2 leaves event durations alone. Bank replacement changes only the selected embedded recording. It does not replace a separate streamed recording with the same ID. Use `WwiseAudio.ReplaceHierarchy` to commit a sequence of edited HIRC objects. Legacy LE2 banks (version 38) are read-only. Playback and extraction remain available.
 
+Use `WwiseBankSerializer.Serialize(bank, stream)` for standalone banks. Package writes and the editor's BNK export use this same serializer. In v134, containers resolve their children during loading, events resolve their actions, and buses look up their parent bus. The serializer places local dependencies first and preserves a valid input order. Child lists, playlists, event action lists and the live draft keep their original order. A cycle in the required dependencies stops the write. Editor history and cloning use the underlying Wwiser parser to preserve intermediate edits.
+
 ## Batch operations
 
 - `WwiseConversion.ConvertAsync(game, inputPath, sampleRate)` converts one WAV or a folder of WAVs. It returns the output path and defaults to a sibling or child folder named `Converted`.

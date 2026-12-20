@@ -689,35 +689,26 @@
                                 </DockPanel>
                             </TabItem>
 
-                            <!-- Tab 2: Flat HIRC Order -->
                             <TabItem Header="All HIRC">
-                                <DockPanel Margin="4">
-                                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
-                                        <Button Content="Move Up" Click="MoveHircUp_Click" IsEnabled="{Binding CanEditCurrentBank}"
-                                                Padding="8,3" Margin="0,0,4,0" FontSize="11.5" />
-                                        <Button Content="Move Down" Click="MoveHircDown_Click" IsEnabled="{Binding CanEditCurrentBank}"
-                                                Padding="8,3" FontSize="11.5" />
-                                    </StackPanel>
-                                    <ListBox x:Name="FlatHircListBox" ItemsSource="{Binding FlatHircItems}"
-                                             SelectionChanged="FlatHircListBox_SelectionChanged"
-                                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                             HorizontalContentAlignment="Stretch" BorderThickness="0">
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type local:WwiseHircListRow}">
-                                                <DockPanel Margin="2,2">
-                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Index}" Width="28"
-                                                               Foreground="{StaticResource EditorMuted}" FontSize="11" VerticalAlignment="Center" />
-                                                    <fa:ImageAwesome DockPanel.Dock="Left" Icon="{Binding Icon}" Width="12" Height="12"
-                                                                     Foreground="{Binding AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock Text="{Binding Summary}" Foreground="{StaticResource EditorMuted}" FontSize="10.5" TextTrimming="CharacterEllipsis" />
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
-                                </DockPanel>
+                                <ListBox x:Name="FlatHircListBox" Margin="4" ItemsSource="{Binding FlatHircItems}"
+                                         SelectionChanged="FlatHircListBox_SelectionChanged"
+                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                         HorizontalContentAlignment="Stretch" BorderThickness="0">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:WwiseHircListRow}">
+                                            <DockPanel Margin="2,2">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding Index}" Width="28"
+                                                           Foreground="{StaticResource EditorMuted}" FontSize="11" VerticalAlignment="Center" />
+                                                <fa:ImageAwesome DockPanel.Dock="Left" Icon="{Binding Icon}" Width="12" Height="12"
+                                                                 Foreground="{Binding AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Summary}" Foreground="{StaticResource EditorMuted}" FontSize="10.5" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </TabItem>
 
                             <!-- Tab 3: Embedded WEM Media & Package Streams -->

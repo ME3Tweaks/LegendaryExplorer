@@ -6,6 +6,8 @@ using System.Linq;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
+using MediaInformation = ME3Tweaks.Wwiser.Model.Hierarchy.MediaInformation;
+using StreamType = ME3Tweaks.Wwiser.Model.Hierarchy.Enums.StreamType;
 using EmbeddedFile = ME3Tweaks.Wwiser.EmbeddedFile;
 using WwiseBankParser = ME3Tweaks.Wwiser.WwiseBankParser;
 using WwiserBank = ME3Tweaks.Wwiser.WwiseBank;
@@ -22,8 +24,8 @@ public sealed record PendingWwiseStream(uint Id, string Name, byte[] Wem, string
     public bool Prefetch { get; init; }
     public ExportEntry Replacement { get; init; }
 
-    internal ExportEntry CreateExport(ExportEntry bank, WwiseBankWriteBatch batch = null) =>
-        WwisePackageSync.CreateWwiseStreamExport(bank.FileRef, bank, Name, Id, Wem, AfcName,
+    internal ExportEntry CreateExport(ExportEntry bank, WwiseBankWriteBatch batch = null, bool? isLocalised = null) =>
+        WwisePackageSync.CreateWwiseStreamExport(bank.FileRef, bank, Name, Id, Wem, isLocalised ?? Dialogue, AfcName,
             Dialogue ? WwisePackageSync.GetOrCreateDialogueStreamParent(bank) : null, batch);
 }
 
@@ -488,7 +490,6 @@ public sealed class WwiseBankEditorState
 
             if (pendingStreams.Any(s => s.Dialogue))
             {
-                BankExport.WriteProperty(new LegendaryExplorerCore.Unreal.BoolProperty(true, "IsLocalised"));
                 var added = changes.SelectMany(c => c.Events).Where(e => e.Localised).Select(e => e.WrittenExport).ToHashSet();
                 WwisePackageSync.SyncDialogueStreams(BankExport, Draft, added);
             }
@@ -538,13 +539,28 @@ public sealed class WwiseBankEditorState
         // and the live package, including streams created during this Apply.
         var package = BankExport.FileRef;
         var streams = WwiseExportIndex.StreamExports(package);
+        // Import & Assign retains the source's language bit even outside Add Dialogue.
+        // Resolve it once against the final source IDs, including edits made after the import.
+        var localised = new Dictionary<uint, bool>();
+        if (pendingStreams.Any(s => s.Replacement == null))
+        {
+            foreach (var item in Draft.HIRC?.Items ?? [])
+            foreach (var source in WwiseBankOperations.GetMediaSources(item.Item))
+            {
+                if (WwiseBankOperations.IsSourcePlugin(source) || source.StreamType.Value == StreamType.StreamTypeInner.DataBnk)
+                    continue;
+                var media = source.MediaInformation;
+                localised[media.SourceId] = localised.GetValueOrDefault(media.SourceId) ||
+                    media.Flags.HasFlag(MediaInformation.MediaInformationFlags.IsLanguageSpecific);
+            }
+        }
         foreach (var stream in pendingStreams)
         {
+            uint id = WwiseBankReIdResult.MapStreamSourceId(stream.Id, reIds);
             if (stream.Replacement != null)
-                batch.ReplaceStream(stream.Replacement, Draft,
-                    WwiseBankReIdResult.MapStreamSourceId(stream.Id, reIds), stream.Wem, stream.AfcName);
+                batch.ReplaceStream(stream.Replacement, Draft, id, stream.Wem, stream.AfcName);
             else
-                streams.Add(stream.Id, stream.CreateExport(BankExport, batch));
+                streams.Add(stream.Id, stream.CreateExport(BankExport, batch, localised.GetValueOrDefault(id, stream.Dialogue)));
         }
 
         // The draft already has every re-ID, while the package gets them one at a time.
