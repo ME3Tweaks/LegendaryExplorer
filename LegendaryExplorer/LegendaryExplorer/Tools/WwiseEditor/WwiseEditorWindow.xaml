@@ -365,8 +365,8 @@
                 </MenuItem>
 
                 <MenuItem Header="_Bank" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
-                    <MenuItem Header="New Sound/Music bank…" Click="NewBank_Click" />
-                    <MenuItem Header="New English Dialogue Bank…" Click="NewDialogueBank_Click" />
+                    <MenuItem Header="New Sound/Music bank…" Click="NewBank_Click" IsEnabled="{Binding CanCreateBank}" />
+                    <MenuItem Header="New English Dialogue Bank…" Click="NewDialogueBank_Click" IsEnabled="{Binding CanCreateBank}" />
                     <MenuItem Header="Clone Bank…" Click="ReIdBank_Click"
                               IsEnabled="{Binding CanEditCurrentBank}" />
                     <Separator />
@@ -390,7 +390,7 @@
                               IsEnabled="{Binding IsBankLoaded}" />
                 </MenuItem>
 
-                <MenuItem Header="_Edit" IsEnabled="{Binding CanEditCurrentBank}">
+                <MenuItem Header="_Edit" IsEnabled="{Binding CanEditCurrentBank}" SubmenuOpened="EditMenu_SubmenuOpened">
                     <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGestureText="Ctrl+Z" />
                     <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGestureText="Ctrl+Y" />
                     <Separator />
@@ -399,9 +399,9 @@
                     <MenuItem Header="_Copy Selected Nodes" Command="{Binding CopyNodesCommand}" InputGestureText="Ctrl+C" />
                     <MenuItem Header="_Paste Nodes" Command="{Binding PasteNodesCommand}" InputGestureText="Ctrl+V" />
                     <Separator />
-                    <MenuItem Header="Clone Selected" Click="CloneSelected_Click" InputGestureText="Ctrl+D" />
-                    <MenuItem Header="Clone Selected Subtree" Click="CloneSelectedSubtree_Click" InputGestureText="Ctrl+Shift+D" />
-                    <MenuItem Header="Delete Selected" Click="DeleteSelected_Click" InputGestureText="Del" />
+                    <MenuItem x:Name="CloneSelectedMenuItem" Header="Clone Selected" Click="CloneSelected_Click" InputGestureText="Ctrl+D" />
+                    <MenuItem x:Name="CloneSelectedSubtreeMenuItem" Header="Clone Selected Subtree" Click="CloneSelectedSubtree_Click" InputGestureText="Ctrl+Shift+D" />
+                    <MenuItem x:Name="DeleteSelectedMenuItem" Header="Delete Selected" Click="DeleteSelected_Click" InputGestureText="Del" />
                 </MenuItem>
 
                 <MenuItem Header="_View">
@@ -410,9 +410,9 @@
                     <MenuItem Header="Graph &amp; Inspector Only" Click="LayoutMode_Click" Tag="Graph" />
                     <Separator />
                     <MenuItem Header="Auto-Layout Graph" Click="AutoLayout_Click" InputGestureText="L"
-                              IsEnabled="{Binding IsBankLoaded}" />
+                              IsEnabled="{Binding HasGraphNodes}" />
                     <MenuItem Header="Frame All Nodes" Click="FrameGraph_Click" InputGestureText="F"
-                              IsEnabled="{Binding IsBankLoaded}" />
+                              IsEnabled="{Binding HasGraphNodes}" />
                     <Separator />
                     <MenuItem Header="Load Additional Wwise Names…" Click="LoadAdditionalWwiseNames_Click" />
                 </MenuItem>
@@ -465,7 +465,7 @@
                 <!-- Far-Left Pane: SoundBanks in Package -->
                 <DockPanel Grid.Column="0" Background="{StaticResource EditorPanel}" Margin="4,4,0,4">
                     <DockPanel DockPanel.Dock="Top" Margin="8,7,8,4">
-                        <Button DockPanel.Dock="Right" Click="NewBankMenu_Click" Padding="6,2" FontSize="11"
+                        <Button DockPanel.Dock="Right" Click="NewBankMenu_Click" Padding="6,2" FontSize="11" IsEnabled="{Binding CanCreateBank}"
                                 ToolTip="Create a sound/music or English dialogue bank">
                             <Button.ContextMenu>
                                 <ContextMenu Placement="Bottom">
@@ -572,11 +572,11 @@
 
                                 <Border Width="1" Background="{StaticResource EditorBorder}" Margin="6,2" />
 
-                                <Button Style="{StaticResource EditorIconButton}" Click="FrameGraph_Click" IsEnabled="{Binding IsBankLoaded}"
+                                <Button Style="{StaticResource EditorIconButton}" Click="FrameGraph_Click" IsEnabled="{Binding HasGraphNodes}"
                                         ToolTip="Frame all nodes (F)">
                                     <fa:ImageAwesome Icon="Solid_Expand" Width="13" Foreground="{StaticResource EditorText}" />
                                 </Button>
-                                <Button Click="AutoLayout_Click" IsEnabled="{Binding IsBankLoaded}" Padding="7,4" Margin="2,0,4,0"
+                                <Button Click="AutoLayout_Click" IsEnabled="{Binding HasGraphNodes}" Padding="7,4" Margin="2,0,4,0"
                                         ToolTip="Auto-layout graph (L)">
                                     <StackPanel Orientation="Horizontal">
                                         <fa:ImageAwesome Icon="Solid_ProjectDiagram" Width="12" Margin="0,0,5,0" Foreground="{StaticResource EditorText}" />
@@ -651,6 +651,7 @@
                                     </Grid>
                                     <TreeView x:Name="HierarchyTreeView" ItemsSource="{Binding HierarchyTree}"
                                               SelectedItemChanged="HierarchyTreeView_SelectedItemChanged"
+                                              ContextMenuOpening="HierarchyTreeView_ContextMenuOpening"
                                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                               Background="Transparent" BorderThickness="0">
                                         <TreeView.ItemContainerStyle>
@@ -672,19 +673,6 @@
                                                 </StackPanel>
                                             </HierarchicalDataTemplate>
                                         </TreeView.ItemTemplate>
-                                        <TreeView.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="Focus in Graph" Click="FocusSelectedInGraph_Click" />
-                                                <MenuItem Header="Play Audio" Click="PlaySelectedHirc_Click" />
-                                                <Separator />
-                                                <MenuItem Header="Copy" Command="{Binding CopyNodesCommand}" InputGestureText="Ctrl+C" />
-                                                <MenuItem Header="Paste" Command="{Binding PasteNodesCommand}" InputGestureText="Ctrl+V" />
-                                                <Separator />
-                                                <MenuItem Header="Clone" Click="CloneSelected_Click" IsEnabled="{Binding CanEditCurrentBank}" />
-                                                <MenuItem Header="Clone Subtree" Click="CloneSelectedSubtree_Click" IsEnabled="{Binding CanEditCurrentBank}" />
-                                                <MenuItem Header="Delete" Click="DeleteSelected_Click" IsEnabled="{Binding CanEditCurrentBank}" />
-                                            </ContextMenu>
-                                        </TreeView.ContextMenu>
                                     </TreeView>
                                 </DockPanel>
                             </TabItem>
@@ -929,29 +917,13 @@
                                                         <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
                                                         <Setter Property="BorderBrush" Value="Transparent" />
                                                         <Setter Property="BorderThickness" Value="2" />
-                                                        <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}" />
+                                                        <!-- Built for the clicked node. The empty menu tells Nodify the right click is taken. -->
                                                         <Setter Property="ContextMenu">
                                                             <Setter.Value>
-                                                                <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                                    <MenuItem Header="Focus Flow Graph Here" Command="{Binding Tag.FocusScopeNodeCommand}" CommandParameter="{Binding DataContext}" />
-                                                                    <MenuItem Header="Play Audio" Command="{Binding Tag.PlayNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                              Visibility="{Binding DataContext.CanPlayAudio, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                                                    <MenuItem Header="Create Play Event…" Command="{Binding Tag.CreatePlayEventNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                                    <MenuItem Header="Create Stop Event…" Command="{Binding Tag.CreateStopEventNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                                    <Separator />
-                                                                    <MenuItem Header="Copy" Command="{Binding Tag.CopyNodesCommand}" CommandParameter="{Binding DataContext}" InputGestureText="Ctrl+C" />
-                                                                    <MenuItem Header="Clone" Command="{Binding Tag.CloneNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                                    <MenuItem Header="Clone Subtree" Command="{Binding Tag.CloneSubtreeNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                                    <Separator />
-                                                                    <MenuItem Header="Delete" Command="{Binding Tag.DeleteNodeCommand}" CommandParameter="{Binding DataContext}"
-                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                                </ContextMenu>
+                                                                <ContextMenu />
                                                             </Setter.Value>
                                                         </Setter>
+                                                        <EventSetter Event="ContextMenuOpening" Handler="GraphNode_ContextMenuOpening" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding HasIssue}" Value="True">
                                                                 <Setter Property="BorderBrush" Value="#E0705F" />
@@ -990,7 +962,7 @@
                                                     <DataTemplate DataType="{x:Type local:WwiseGraphConnection}">
                                                         <nodify:Connection Source="{Binding From.Anchor}" Target="{Binding To.Anchor}"
                                                                            ToolTip="{Binding ToolTipText}"
-                                                                           Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=nodify:NodifyEditor}}">
+                                                                           ContextMenuOpening="GraphConnection_ContextMenuOpening">
                                                             <nodify:Connection.Style>
                                                                 <Style TargetType="nodify:Connection">
                                                                     <Setter Property="Stroke" Value="{Binding Stroke}" />
@@ -1036,10 +1008,7 @@
                                                                 </Style>
                                                             </nodify:Connection.Style>
                                                             <nodify:Connection.ContextMenu>
-                                                                <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                                                    <MenuItem Header="Disconnect" Command="{Binding Tag.GraphRemoveConnectionCommand}" CommandParameter="{Binding DataContext}"
-                                                                              IsEnabled="{Binding Tag.CanEditCurrentBank}" />
-                                                                </ContextMenu>
+                                                                <ContextMenu />
                                                             </nodify:Connection.ContextMenu>
                                                         </nodify:Connection>
                                                     </DataTemplate>

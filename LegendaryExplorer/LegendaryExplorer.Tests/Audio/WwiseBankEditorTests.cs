@@ -2012,9 +2012,85 @@ public class WwiseBankEditorTests
             }
             finally
             {
+                state.Revert(); // closing with unapplied edits prompts
                 window.Close();
             }
         });
+    }
+
+    [TestMethod]
+    public async Task ExportNodeAudio_WritesThePreviewedAudioAndReportsMissingEffects()
+    {
+        await SharedStaDispatcher.Value.InvokeAsync(async () =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("ExportNodeAudio.pcc", MEGame.LE3);
+            var export = WwisePackageSync.CreateNewBankExport(pkg, "fx");
+            var folder = Directory.CreateTempSubdirectory("LEX_FxExport_");
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            try
+            {
+                using var source = new MemoryStream();
+                using (var writer = new WaveFileWriter(source, new WaveFormat(48000, 16, 1)))
+                    for (int i = 0; i < 5000; i++) writer.WriteSample(0.5f * MathF.Sin(i * 0.05f));
+                byte[] media = source.ToArray();
+                var delay = (DelayPluginParams)PluginParamRegistry.CreateDefault(0x006A0003u);
+                state.Load(export);
+                state.PerformEdit("Add sounds", bank =>
+                {
+                    foreach (var (id, plugin) in new[] { (400u, 0x006A0003u), (401u, 0x007F0003u) }) // Delay, Convolution Reverb (unported)
+                    {
+                        var shareSet = WwiseBankFactory.CreateItem(HircType.FxShareSet, id);
+                        ((FxBase)shareSet.Item).Plugin.PluginId = plugin;
+                        ((FxBase)shareSet.Item).PluginParameters.PluginParams =
+                            plugin == 0x006A0003u ? delay : PluginParamRegistry.CreateDefault(plugin);
+                        bank.HIRC.Items.Add(shareSet);
+                    }
+                    var sound = WwiseBankFactory.CreateSound(200, 300, StreamType.StreamTypeInner.DataBnk, 0);
+                    var fx = ((Sound)sound.Item).NodeBaseParameters.FxParams;
+                    fx.IsOverrideParentFx = true;
+                    fx.NumFx = 2;
+                    fx.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { Id = 400, FxIndex = 0, IsShareSet = true });
+                    fx.FxChunks.Add(new ME3Tweaks.Wwiser.Model.ParameterNode.FxChunk { Id = 401, FxIndex = 1, IsShareSet = true });
+                    bank.HIRC.Items.Add(sound);
+                    bank.HIRC.Items.Add(WwiseBankFactory.CreateSound(201, 300, StreamType.StreamTypeInner.DataBnk, 0));
+                    bank.EmbeddedFiles.Add(new ME3Tweaks.Wwiser.EmbeddedFile { Id = 300, Data = media });
+                });
+
+                string wet = Path.Combine(folder.FullName, "wet.wav"), dry = Path.Combine(folder.FullName, "dry.wav");
+                await window.ExportNodeAudioAsync(200, 300, wet);
+                StringAssert.Contains(window.StatusText, "Effects not included: Slot 1: Wwise Convolution Reverb");
+                await window.ExportNodeAudioAsync(201, 300, dry);
+                StringAssert.Contains(window.StatusText, "No effects apply");
+
+                var chain = LegendaryExplorerCore.Sound.Wwise.WwiseFxChain.Resolve(state.Draft, 200, MEGame.LE3);
+                Assert.HasCount(1, chain.Effects);
+                using var input = new WaveFileReader(new MemoryStream(media));
+                var preview = ReadAll(input.ToSampleProvider().WithVoiceEffect(chain.Effects).ToWaveProvider());
+                var expected = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(preview).ToArray()
+                    .Select(s => (short)Math.Clamp(MathF.Round(s * 32768f), short.MinValue, short.MaxValue)).ToArray();
+                var actual = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(
+                    ReadAll(new WaveFileReader(new MemoryStream(File.ReadAllBytes(wet))))).ToArray();
+                CollectionAssert.AreEqual(expected, actual);
+                CollectionAssert.AreEqual(ReadAll(new WaveFileReader(new MemoryStream(media))),
+                    ReadAll(new WaveFileReader(new MemoryStream(File.ReadAllBytes(dry)))));
+                Assert.IsGreaterThan(new FileInfo(dry).Length, new FileInfo(wet).Length, "The effect's tail is exported");
+            }
+            finally
+            {
+                state.Revert(); // closing with unapplied edits prompts
+                window.Close();
+                folder.Delete(true);
+            }
+        }).Task.Unwrap();
+
+        static byte[] ReadAll(IWaveProvider wave)
+        {
+            using var bytes = new MemoryStream();
+            var buffer = new byte[4096];
+            for (int n; (n = wave.Read(buffer, 0, buffer.Length)) > 0;) bytes.Write(buffer, 0, n);
+            return bytes.ToArray();
+        }
     }
 
     [TestMethod]
@@ -4460,6 +4536,78 @@ public class WwiseBankEditorTests
             }
             finally
             {
+                state.Unload();
+                window.Close();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void ContextMenus_OfferOnlyWhatTheClickedObjectSupports()
+    {
+        RunOnSharedStaThread(() =>
+        {
+            using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("ContextMenus.pcc", MEGame.LE3);
+            var state = new WwiseBankEditorState();
+            var window = new WwiseEditorWindow(state);
+            var clipboard = typeof(WwiseEditorWindow).GetField("clipboard", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            var copied = clipboard.GetValue(null);
+            try
+            {
+                clipboard.SetValue(null, null);
+                state.Load(WwisePackageSync.CreateNewBankExport(pkg, "ContextBank"));
+                Assert.IsFalse(window.HasGraphNodes);
+                state.PerformEdit("Add objects", b =>
+                {
+                    b.HIRC.Items.AddRange([
+                        WwiseBankFactory.CreateActorMixer(100), WwiseBankFactory.CreateActorMixer(101),
+                        WwiseBankFactory.CreateSound(200, 300, StreamType.StreamTypeInner.DataBnk, 0),
+                        WwiseBankFactory.CreateSound(201, 301, StreamType.StreamTypeInner.DataBnk, 0), // missing media
+                        WwiseBankFactory.CreateEvent(400),
+                        WwiseBankFactory.CreateAction(500, ActionTypeValue.PlayEvent, 200), // PlayEvent targets Event ns, not AudioNode 200
+                        WwiseBankFactory.CreateAction(501, ActionTypeValue.PlayEvent, 400)]);
+                    WwiseBankOperations.SetDirectParent(b, 200, 100);
+                    b.EmbeddedFiles.Add(new ME3Tweaks.Wwiser.EmbeddedFile { Id = 300, Data = SilentWave(1).ToArray() });
+                });
+                Assert.IsTrue(window.HasGraphNodes);
+                window.ScopeFullBankBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.RadioButton.ClickEvent));
+
+                static string Items(System.Windows.Controls.ContextMenu menu) =>
+                    string.Join("|", menu.Items.Cast<object>().Select(i => i is MenuItem m ? (string)m.Header : "-"));
+                string Node(uint id) => Items(window.BuildNodeContextMenu(window.GraphNodes.Single(n => n.Id == id)));
+                string Row(uint id, HircType type) =>
+                    Items(window.BuildTreeContextMenu(new WwiseTreeItem { HircId = id, HircType = type }));
+
+                const string focus = "Focus Flow Graph Here", audio = "|Play Audio|Export Audio with Effects…",
+                    events = "|Create Play Event…|Create Stop Event…";
+                Assert.AreEqual(focus + audio + events + "|-|Copy|Clone|-|Delete", Node(200));
+                Assert.AreEqual(focus + events + "|-|Copy|Clone|-|Delete", Node(201));
+                Assert.AreEqual(focus + events + "|-|Copy|Clone|Clone Subtree|-|Delete", Node(100));
+                Assert.AreEqual(focus + events + "|-|Copy|Clone|-|Delete", Node(101));
+                Assert.AreEqual(focus + "|-|Copy|Clone|-|Delete", Node(400));
+                Assert.AreEqual(focus + "|-|Copy|Clone|-|Delete", Node(500));
+                Assert.AreEqual(focus + "|-|Copy|Clone|Clone Subtree|-|Delete", Node(501));
+
+                // Tree row context menus act on the clicked row even when selection is empty or on another object.
+                window.SelectedGraphNodes.Clear();
+                Assert.AreEqual("Focus in Graph" + audio + "|-|Copy|-|Clone|Delete", Row(200, HircType.Sound));
+                Assert.AreEqual("Focus in Graph|-|Copy|-|Clone|Delete", Row(201, HircType.Sound));
+                Assert.AreEqual("Focus in Graph|-|Copy|-|Clone|Clone Subtree|Delete", Row(100, HircType.ActorMixer));
+                Assert.AreEqual("", Items(window.BuildTreeContextMenu(new WwiseTreeItem { Header = "Group" })));
+
+                var position = new System.Windows.Point();
+                Assert.DoesNotContain("Paste", Items(window.BuildGraphContextMenu(position)));
+                Assert.DoesNotContain("Show WwiseStream", Items(window.BuildGraphContextMenu(position)));
+                var treeMenu = window.BuildTreeContextMenu(new WwiseTreeItem { HircId = 200, HircType = HircType.Sound });
+                treeMenu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "Copy")
+                    .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.StartsWith("Paste|-|", Items(window.BuildGraphContextMenu(position)));
+                Assert.AreEqual("Paste", Items(window.BuildTreeContextMenu(null)));
+                Assert.AreEqual("Disconnect", Items(window.BuildConnectionContextMenu(window.GraphConnections.First())));
+            }
+            finally
+            {
+                clipboard.SetValue(null, copied);
                 state.Unload();
                 window.Close();
             }

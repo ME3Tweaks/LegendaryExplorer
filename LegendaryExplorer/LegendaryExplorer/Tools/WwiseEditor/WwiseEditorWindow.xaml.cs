@@ -158,6 +158,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         RecentsController.InitRecentControl(Toolname, Recents_MenuItem, fileName => LoadFile(fileName));
 
         editorState.StateChanged += EditorState_StateChanged;
+        GraphNodes.CollectionChanged += (_, _) => HasGraphNodes = GraphNodes.Count > 0;
         SelectedGraphNodes.CollectionChanged += SelectedGraphNodes_CollectionChanged;
         audioTimer.Tick += AudioTimer_Tick;
     }
@@ -216,6 +217,13 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
 
     public bool IsBankLoaded => editorState.IsLoaded;
     public bool CanEditCurrentBank => editorState.IsLoaded && !editorState.IsReadOnly;
+    public bool CanCreateBank => Pcc != null && WwisePackageSync.IsSupportedGame(Pcc.Game);
+    private bool _hasGraphNodes;
+    public bool HasGraphNodes
+    {
+        get => _hasGraphNodes;
+        private set => SetProperty(ref _hasGraphNodes, value);
+    }
     public bool IsEnglishDialogueBank => editorState.Draft?.BKHD?.LanguageIdStringHash == WwiseDialogueRoute.English;
     public bool IsBankDirty => editorState.IsDirty;
     public bool ShowReadOnlyBanner => editorState.BankExport != null && editorState.IsReadOnly;
@@ -311,13 +319,8 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     public ICommand GraphCuttingCompletedCommand { get; private set; }
     public ICommand PlayNodeCommand { get; private set; }
     public ICommand FocusScopeNodeCommand { get; private set; }
-    public ICommand CreatePlayEventNodeCommand { get; private set; }
-    public ICommand CreateStopEventNodeCommand { get; private set; }
     public ICommand CopyNodesCommand { get; private set; }
     public ICommand PasteNodesCommand { get; private set; }
-    public ICommand CloneNodeCommand { get; private set; }
-    public ICommand CloneSubtreeNodeCommand { get; private set; }
-    public ICommand DeleteNodeCommand { get; private set; }
 
     private void LoadCommands()
     {
@@ -344,34 +347,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                 else SetGraphScopeFocus(n.HircKey, pushHistory: true, frameAfter: true);
             }
         });
-        CreatePlayEventNodeCommand = new RelayCommand(p =>
-        {
-            if (p is WwiseGraphNode { IsExportNode: false } n && n.HircContainer?.Item is IHasNode)
-                CreateEventForNode(n.Id, ActionTypeValue.Play);
-        });
-        CreateStopEventNodeCommand = new RelayCommand(p =>
-        {
-            if (p is WwiseGraphNode { IsExportNode: false } n && n.HircContainer?.Item is IHasNode)
-                CreateEventForNode(n.Id, ActionTypeValue.Stop);
-        });
         CopyNodesCommand = new RelayCommand(p => CopyNodes(p as WwiseGraphNode),
             p => CanEditCurrentBank && CopyKeys(p as WwiseGraphNode).Any());
         PasteNodesCommand = new RelayCommand(p => PasteNodes(p as Point?), _ => CanEditCurrentBank && clipboard != null);
-        CloneNodeCommand = new RelayCommand(p =>
-        {
-            if (p is WwiseGraphNode { IsExportNode: false } n)
-                CloneHirc(n.HircKey, false);
-        });
-        CloneSubtreeNodeCommand = new RelayCommand(p =>
-        {
-            if (p is WwiseGraphNode { IsExportNode: false } n)
-                CloneHirc(n.HircKey, true);
-        });
-        DeleteNodeCommand = new RelayCommand(p =>
-        {
-            if (p is WwiseGraphNode { IsExportNode: false } n)
-                DeleteHirc(n.HircKey);
-        });
     }
 
     private void ConfigureGraphGestures()
@@ -648,11 +626,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
                !GraphNodes.Any(n => !n.IsExportNode && n.HircKey == key) ? [key] : [];
     }
 
-    private void CopyNodes(WwiseGraphNode clicked)
+    private void CopyNodes(WwiseGraphNode clicked) => CopyHircKeys(CopyKeys(clicked).ToHashSet());
+
+    private void CopyHircKeys(HashSet<WwiseHircKey> keys)
     {
-        if (!CanEditCurrentBank) return;
-        var keys = CopyKeys(clicked).ToHashSet();
-        if (keys.Count == 0) return;
+        if (!CanEditCurrentBank || keys.Count == 0) return;
         try
         {
             var selection = new WwiseHircSelection(editorState.Draft, keys);
@@ -942,6 +920,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             selectedHircKey = null;
             selectedExportNode = null;
             RegisterPackage(result.pkg);
+            OnPropertyChanged(nameof(CanCreateBank));
 
             nameResolver = result.resolver;
             packageIndex = result.index;
@@ -2333,9 +2312,12 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
+    private bool IsEventLinkEditable(WwiseExportReference ev) =>
+        ev.Export == null || WwisePackageSync.CanPairEvent(ev.Export, editorState.BankExport);
+
     private bool CanEditEventLink(WwiseExportReference ev)
     {
-        if (ev.Export == null || WwisePackageSync.CanPairEvent(ev.Export, editorState.BankExport)) return true;
+        if (IsEventLinkEditable(ev)) return true;
         StatusText = $"{ev.Name} belongs to another bank.";
         return false;
     }
@@ -2708,8 +2690,11 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
     internal ContextMenu BuildGraphContextMenu(Point position)
     {
         var menu = new ContextMenu { PlacementTarget = GraphCanvas };
-        menu.Items.Add(new MenuItem { Header = "Paste", Command = PasteNodesCommand, CommandParameter = position, InputGestureText = "Ctrl+V" });
-        menu.Items.Add(new Separator());
+        if (PasteNodesCommand.CanExecute(position))
+        {
+            menu.Items.Add(new MenuItem { Header = "Paste", Command = PasteNodesCommand, CommandParameter = position, InputGestureText = "Ctrl+V" });
+            menu.Items.Add(new Separator());
+        }
         foreach (var item in AddHircMenu.Items.OfType<MenuItem>())
         {
             if (item.Tag is not HircType type) continue;
@@ -2718,13 +2703,141 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             menu.Items.Add(add);
         }
         menu.Items.Add(new Separator());
-        var showExport = new MenuItem { Header = "Show WwiseStream or WwiseEvent…" };
-        showExport.Click += (_, _) => ShowPackageExport(position);
-        menu.Items.Add(showExport);
+        if (draftExports.Streams.Count > 0 || draftExports.EventRows.Any())
+        {
+            var showExport = new MenuItem { Header = "Show WwiseStream or WwiseEvent…" };
+            showExport.Click += (_, _) => ShowPackageExport(position);
+            menu.Items.Add(showExport);
+        }
         var importItem = new MenuItem { Header = "Import Audio as New Sound Event…" };
         importItem.Click += QuickImportSoundEvent_Click;
         menu.Items.Add(importItem);
         return menu;
+    }
+
+    private sealed record MenuEntry(string Header, bool Usable, System.Action Run, string Gesture = null);
+
+    /// <summary>A menu of the usable entries. Null entries separate groups.</summary>
+    private static ContextMenu BuildContextMenu(params MenuEntry[] entries)
+    {
+        var menu = new ContextMenu();
+        bool separate = false;
+        foreach (var entry in entries)
+        {
+            if (entry == null)
+            {
+                separate = menu.Items.Count > 0;
+                continue;
+            }
+            if (!entry.Usable) continue;
+            if (separate) menu.Items.Add(new Separator());
+            separate = false;
+            var item = new MenuItem { Header = entry.Header, InputGestureText = entry.Gesture };
+            item.Click += (_, _) => entry.Run();
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    private static void OpenContextMenu(ContextMenu menu, object target, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        if (menu.Items.Count == 0) return;
+        menu.PlacementTarget = (UIElement)target;
+        if (e.CursorLeft < 0 && e.CursorTop < 0)
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Center;
+        menu.IsOpen = true;
+    }
+
+    private void GraphNode_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: WwiseGraphNode node })
+            OpenContextMenu(BuildNodeContextMenu(node), sender, e);
+    }
+
+    private void GraphConnection_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: WwiseGraphConnection connection })
+            OpenContextMenu(BuildConnectionContextMenu(connection), sender, e);
+    }
+
+    private void HierarchyTreeView_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var row = e.CursorLeft < 0 && e.CursorTop < 0
+            ? HierarchyTreeView.SelectedItem as WwiseTreeItem
+            : FindVisualAncestor<TreeViewItem>(e.OriginalSource as DependencyObject)?.DataContext as WwiseTreeItem;
+        OpenContextMenu(BuildTreeContextMenu(row), sender, e);
+    }
+
+    internal ContextMenu BuildNodeContextMenu(WwiseGraphNode node)
+    {
+        bool isHirc = !node.IsExportNode;
+        bool canEdit = CanEditCurrentBank && isHirc;
+        bool canTarget = canEdit && node.HircContainer?.Item is IHasNode;
+        return BuildContextMenu(
+            new("Focus Flow Graph Here", true, () => FocusScopeNodeCommand.Execute(node)),
+            new("Play Audio", node.CanPlayAudio, () => PlayNodeCommand.Execute(node)),
+            new("Export Audio with Effects…", isHirc && node.CanPlayAudio, () => ExportNodeAudio(node.Id, node.PlayableSourceId, node.Title)),
+            new("Create Play Event…", canTarget, () => CreateEventForNode(node.Id, ActionTypeValue.Play)),
+            new("Create Stop Event…", canTarget, () => CreateEventForNode(node.Id, ActionTypeValue.Stop)),
+            null,
+            new("Copy", CopyNodesCommand.CanExecute(node), () => CopyNodesCommand.Execute(node), "Ctrl+C"),
+            new("Clone", canEdit, () => CloneHirc(node.HircKey, false)),
+            new("Clone Subtree", canEdit && HasSubtree(node.HircKey), () => CloneHirc(node.HircKey, true)),
+            null,
+            new("Delete", canEdit, () => DeleteHirc(node.HircKey)));
+    }
+
+    internal ContextMenu BuildConnectionContextMenu(WwiseGraphConnection connection) => BuildContextMenu(
+        new MenuEntry("Disconnect", CanEditCurrentBank && DescribeRemoval(connection) != null &&
+            (connection.Kind != WwiseConnectionKind.ExportLink || IsEventLinkEditable(connection.From.Owner.ExportReference)),
+            () => GraphRemoveConnectionCommand.Execute(connection)));
+
+    internal ContextMenu BuildTreeContextMenu(WwiseTreeItem row)
+    {
+        // Group rows leave the last object selected in the editor, so this goes by the row itself
+        bool isHirc = row?.HircKey != null;
+        var key = row?.HircKey ?? default;
+        bool canEdit = CanEditCurrentBank && isHirc;
+        bool playable = isHirc && HasPlayableAudio(key);
+        return BuildContextMenu(
+            new("Focus in Graph", isHirc, () => FocusInFlowGraph(key)),
+            new("Play Audio", playable, () => PlayHirc(key)),
+            new("Export Audio with Effects…", playable, () => ExportNodeAudio(key.Id, GetHircSource(key), nameResolver.FormatId(key.Id))),
+            null,
+            new("Copy", canEdit && graphIndex.ItemsByKey.ContainsKey(key), () => CopyHircKeys([key]), "Ctrl+C"),
+            new("Paste", PasteNodesCommand.CanExecute(null), () => PasteNodesCommand.Execute(null), "Ctrl+V"),
+            null,
+            new("Clone", canEdit, () => CloneHirc(key, false)),
+            new("Clone Subtree", canEdit && HasSubtree(key), () => CloneHirc(key, true)),
+            new("Delete", canEdit, () => DeleteHirc(key)));
+    }
+
+    /// <summary>Whether cloning the object's subtree would clone more than the object.</summary>
+    private bool HasSubtree(WwiseHircKey key) => graphIndex.ItemsByKey.GetValueOrDefault(key)?.Item switch
+    {
+        null => false,
+        Event ev => ev.ActionIds.Any(id => graphIndex.ItemsByKey.ContainsKey(new WwiseHircKey(id, WwiseHircNamespace.Action))),
+        Action act => ResolveActionTargetKey(act) is { } target && target != key,
+        var item => WwiseBankOperations.GetChildrenList(item)?.Any(id =>
+            new WwiseHircKey(id, WwiseHircNamespace.AudioNode) is var child && child != key && graphIndex.ItemsByKey.ContainsKey(child)) == true
+    };
+
+    private WwiseHircKey? ResolveActionTargetKey(Action act)
+    {
+        if (act.TargetId == 0) return null;
+        var preferred = WwiseBankOperations.ActionTargetNamespace(act);
+        var direct = new WwiseHircKey(act.TargetId, preferred);
+        if (graphIndex.ItemsByKey.ContainsKey(direct)) return direct;
+        return preferred is WwiseHircNamespace.Bus or WwiseHircNamespace.AudioNode
+            ? graphIndex.ResolveKey(act.TargetId)
+            : null;
+    }
+
+    private void EditMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        CloneSelectedMenuItem.IsEnabled = DeleteSelectedMenuItem.IsEnabled = selectedHircKey.HasValue;
+        CloneSelectedSubtreeMenuItem.IsEnabled = selectedHircKey is { } key && HasSubtree(key);
     }
 
     private void ShowPackageExport(Point position)
@@ -2892,22 +3005,29 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         if (selectedHircKey.HasValue) DeleteHirc(selectedHircKey.Value);
     }
 
-    private void FocusSelectedInGraph_Click(object sender, RoutedEventArgs e)
+    private void PlayHirc(WwiseHircKey? key)
     {
-        if (selectedHircKey.HasValue) FocusInFlowGraph(selectedHircKey.Value);
+        uint sid = GetHircSource(key);
+        if (sid != 0) this.PlayNode(key.Value.Id, sid, nameResolver.FormatId(key.Value.Id));
     }
 
-    private void PlaySelectedHirc_Click(object sender, RoutedEventArgs e)
+    /// <summary>Whether the object is a Sound or Music Track whose media is in the bank or package, as in the graph.</summary>
+    private bool HasPlayableAudio(WwiseHircKey key)
     {
-        if (!selectedHircKey.HasValue) return;
-        var item = WwiseBankOperations.FindItem(editorState.Draft, selectedHircKey.Value)?.Item;
-        uint sid = item switch
+        uint sid = GetHircSource(key);
+        return sid != 0 && (editorState.Draft.EmbeddedFiles.Any(f => f.Id == sid) || draftExports.StreamIds.Contains(sid));
+    }
+
+    /// <summary>The media a Sound or Music Track plays, or 0.</summary>
+    private uint GetHircSource(WwiseHircKey? key)
+    {
+        if (!key.HasValue || editorState.Draft == null) return 0;
+        return WwiseBankOperations.FindItem(editorState.Draft, key.Value)?.Item switch
         {
             Sound s when !WwiseBankOperations.IsSourcePlugin(s.BankSourceData) => s.BankSourceData.MediaInformation.SourceId,
             MusicTrack mt => mt.Sources.FirstOrDefault(s => !WwiseBankOperations.IsSourcePlugin(s))?.MediaInformation.SourceId ?? 0,
             _ => 0
         };
-        if (sid != 0) this.PlayNode(selectedHircKey.Value.Id, sid, nameResolver.FormatId(selectedHircKey.Value.Id));
     }
 
     private void LayoutMode_Click(object sender, RoutedEventArgs e)
@@ -3771,6 +3891,50 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         }
     }
 
+    private async void ExportNodeAudio(uint nodeId, uint sourceId, string name)
+    {
+        if (IsBusy) return;
+        var dlg = new SaveFileDialog
+        {
+            Filter = "PCM WAV (*.wav)|*.wav",
+            FileName = $"{name.GetPathWithoutInvalids()}_Effects.wav"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            SetBusy($"Exporting {Path.GetFileName(dlg.FileName)}…");
+            await ExportNodeAudioAsync(nodeId, sourceId, dlg.FileName);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Export failed:\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    /// <summary>Writes a WAV of what playing the node previews, reporting anything the preview leaves out.</summary>
+    internal async Task ExportNodeAudioAsync(uint nodeId, uint sourceId, string path)
+    {
+        byte[] media = ResolvePlayableMedia(sourceId, out string mediaLabel)
+            ?? throw new FileNotFoundException($"Audio source 0x{sourceId:X8} could not be located in this bank or package.");
+        var chain = WwiseFxChain.Resolve(editorState.Draft, nodeId, editorState.BankExport?.Game ?? MEGame.Unknown);
+        var notes = chain.Notes.ToList();
+        await Task.Run(() =>
+        {
+            using var wave = WwiseAudio.DecodeWave(media);
+            File.WriteAllBytes(path, VoiceEffectSamples.RenderWave(wave, chain.Effects, (_, ex) => notes.Add(ex.Message)));
+        });
+        string status = $"Exported {Path.GetFileName(path)}";
+        if (mediaLabel?.StartsWith("Prefetch only ", StringComparison.Ordinal) == true) status += " (Prefetch only)";
+        if (notes.Count > 0) status += $" · Effects not included: {string.Join("; ", notes)}";
+        else if (chain.Effects.Count == 0) status += " · No effects apply to this node";
+        StatusText = status;
+    }
+
     private void DeleteSelectedWem_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditCurrentBank || EmbeddedMediaListBox.SelectedItem is not WwiseMediaEntry entry) return;
@@ -3989,7 +4153,7 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
             if (currentAudioSourceId.HasValue)
                 PlayMediaSource(currentAudioSourceId.Value, NowPlayingText, currentAudioEffect);
             else
-                PlaySelectedHirc_Click(sender, e);
+                PlayHirc(selectedHircKey);
             return;
         }
 
@@ -4112,7 +4276,9 @@ public partial class WwiseEditorWindow : WPFBase, IRecents, IWwiseContentsHost
         while (obj != null)
         {
             if (obj is T match) return match;
-            obj = VisualTreeHelper.GetParent(obj);
+            obj = obj is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(obj)
+                : LogicalTreeHelper.GetParent(obj);
         }
         return null;
     }
