@@ -229,6 +229,16 @@ public class BufferedWwiseEffectTests
         Assert.ThrowsExactly<NotSupportedException>(() => IWwiseEffect.Create(new RoomVerbPluginParams { DecayTime = 0 }, 48000, 1));
     }
 
+    [TestMethod]
+    public void Delay_RejectsDegenerateDelayTimes()
+    {
+        Assert.ThrowsExactly<NotSupportedException>(() => IWwiseEffect.Create(new DelayPluginParams { DelayTime = 1e9f }, 48000, 1));
+        Assert.ThrowsExactly<NotSupportedException>(() => IWwiseEffect.Create(new DelayPluginParams { DelayTime = float.PositiveInfinity }, 48000, 1));
+        Assert.ThrowsExactly<NotSupportedException>(() => IWwiseEffect.Create(new DelayPluginParams { DelayTime = float.NaN }, 48000, 1));
+        Assert.ThrowsExactly<NotSupportedException>(() => IWwiseEffect.Create(new DelayPluginParams { DelayTime = 0 }, 48000, 1));
+        Assert.IsNotNull(IWwiseEffect.Create(new DelayPluginParams { DelayTime = 10 }, 48000, 2));
+    }
+
     // Runs buffers as the game does: the last one padded with silence, then whole silent buffers until the tail has played
     private static void AssertMatchesGame(int rate, int channels, IPluginParams p, int tail, ulong hash)
     {

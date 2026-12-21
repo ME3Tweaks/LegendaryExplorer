@@ -94,7 +94,7 @@ public sealed record WwiseFxChain(IReadOnlyList<IPluginParams> Effects, IReadOnl
             reason = null;
             return true;
         }
-        catch (Exception ex) when (ex is NotSupportedException or ArgumentOutOfRangeException)
+        catch (Exception ex)
         {
             reason = ex.Message;
             return false;

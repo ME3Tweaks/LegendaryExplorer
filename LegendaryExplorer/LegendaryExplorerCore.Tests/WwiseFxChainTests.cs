@@ -13,7 +13,7 @@ namespace LegendaryExplorerCore.Tests;
 [TestClass]
 public class WwiseFxChainTests
 {
-    private const uint Eq = 0x00690003, Compressor = 0x006C0003, Convolution = 0x007F0003, FutzBox = 0x006E1003;
+    private const uint Eq = 0x00690003, Compressor = 0x006C0003, Convolution = 0x007F0003, FutzBox = 0x006E1003, Delay = 0x006A0003;
     private const uint Mixer = 10, Sound = 20;
 
     // A mixer with the given slots (ShareSets 100 + slot) and a Sound under it that inherits them
@@ -134,6 +134,20 @@ public class WwiseFxChainTests
         Assert.AreEqual(1, chain.Notes.Count);
         StringAssert.Contains(chain.Notes[0], "Slot 1: McDSP FutzBox");
         StringAssert.Contains(chain.Notes[0], "noise generator and gate");
+    }
+
+    [TestMethod]
+    public void DegenerateDelayTime_IsSkippedWithReason()
+    {
+        var bank = Bank(Eq, Delay);
+        var delay = (DelayPluginParams)((FxBase)WwiseBankOperations.FindItem(bank, 101, HircType.FxShareSet).Item).PluginParameters.PluginParams;
+        delay.DelayTime = 1e9f;
+
+        var chain = WwiseFxChain.Resolve(bank, Sound, MEGame.LE2);
+        CollectionAssert.AreEqual(new[] { "Wwise Parametric EQ" }, chain.Names.ToArray());
+        Assert.AreEqual(1, chain.Notes.Count);
+        StringAssert.Contains(chain.Notes[0], "Slot 1:");
+        StringAssert.Contains(chain.Notes[0], "up to 10 seconds");
     }
 
     [TestMethod]

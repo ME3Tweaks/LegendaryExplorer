@@ -9,6 +9,9 @@ namespace LegendaryExplorerCore.Sound.Wwise.Effects;
 /// </summary>
 public sealed class DelayEffect : IWwiseEffect
 {
+    // Wwise's authoring maximum. The game has no limit: a far longer line just fails its allocation.
+    private const float MaxDelayTime = 10f;
+
     private readonly int channels, length;
     private readonly float feedback, wet, dry, gain;
     private readonly float[][] lines;
@@ -21,6 +24,8 @@ public sealed class DelayEffect : IWwiseEffect
         if (channelCount is < 1 or > 2)
             throw new NotSupportedException("The Delay preview handles mono and stereo.");
         channels = channelCount;
+        if (!(p.DelayTime <= MaxDelayTime))
+            throw new NotSupportedException($"The Delay preview handles delay times up to {MaxDelayTime} seconds.");
         // Params 0xBF8840, setup 0xBF8970: the line is rounded up to whole groups of 4 frames
         length = ((int)(long)(sampleRate * p.DelayTime) + 3) & ~3;
         if (length <= 0)
