@@ -15,5 +15,6 @@ var searchData=
   ['groupbankchunk_12',['GroupBankChunk',['../class_group_bank_chunk.html',1,'']]],
   ['guidcache_13',['GuidCache',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_guid_cache.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
   ['guidindexpair_14',['GuidIndexPair',['../struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_guid_index_pair.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
-  ['gx2tiling_15',['GX2Tiling',['../class_legendary_explorer_core_1_1_textures_1_1_g_x2_tiling.html',1,'LegendaryExplorerCore::Textures']]]
+  ['guitardistortioneffect_15',['GuitarDistortionEffect',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_guitar_distortion_effect.html',1,'LegendaryExplorerCore::Sound::Wwise::Effects']]],
+  ['gx2tiling_16',['GX2Tiling',['../class_legendary_explorer_core_1_1_textures_1_1_g_x2_tiling.html',1,'LegendaryExplorerCore::Textures']]]
 ];

@@ -7,6 +7,7 @@ var namespace_legendary_explorer_core_1_1_sound_1_1_wwise =
     [ "WwiseBankOperations", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations" ],
     [ "WwiseBankReIdOptions", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options" ],
     [ "WwiseBankReIdResult", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result" ],
+    [ "WwiseBankSerializer", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_serializer.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_serializer" ],
     [ "WwiseBankWriteBatch", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch" ],
     [ "WwiseConversion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion" ],
     [ "WwiseDialogueBankSetup", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup.html", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup" ],
@@ -50,5 +51,6 @@ var namespace_legendary_explorer_core_1_1_sound_1_1_wwise =
     ] ],
     [ "WwiseAfcEntry", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a34dc29657a66e402a6ad63f1ebdd0e1c", null ],
     [ "WwiseValidationIssue", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a24e80e0f85fb6d5f92bd840e9dc3868a", null ],
-    [ "WwiseDialogueLineResult", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a9d7a172f28afd41d78fe74cd004ed478", null ]
+    [ "WwiseDialogueLineResult", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a9d7a172f28afd41d78fe74cd004ed478", null ],
+    [ "WwiseFxChain", "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#ab7e88bb254f65758d77515e599660e28", null ]
 ];

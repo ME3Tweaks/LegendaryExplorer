@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['pixelformat_0',['PixelFormat',['../_texture2_d_8cs.html#a45b5305d4576cba4e7b30cf4e5d78775',1,'Texture2D.cs']]]
+  ['ns_0',['Ns',['../_wwise_bank_serializer_8cs.html#a88ae7f1cb12d4d2702fa3123b36dc25d',1,'WwiseBankSerializer.cs']]]
 ];

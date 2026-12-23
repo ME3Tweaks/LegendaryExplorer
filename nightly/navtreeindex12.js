@@ -1,5 +1,16 @@
 var NAVTREEINDEX12 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a64d3e7f4fd69d51a615897357588a2ae":[1,0,1,7,0,1,0,23],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a64d3e7f4fd69d51a615897357588a2ae":[2,0,0,7,0,1,0,23],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a74da54e4b6873d167ac97a8128834a10":[1,0,1,7,0,1,0,13],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a74da54e4b6873d167ac97a8128834a10":[2,0,0,7,0,1,0,13],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a7734d7021be4d7648e9804035132a8d9":[1,0,1,7,0,1,0,21],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a7734d7021be4d7648e9804035132a8d9":[2,0,0,7,0,1,0,21],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a784581ae8389faa79db882ba7ae3c570":[1,0,1,7,0,1,0,25],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a784581ae8389faa79db882ba7ae3c570":[2,0,0,7,0,1,0,25],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a7f2d64c605aaaa09442e39645ef309f5":[1,0,1,7,0,1,0,27],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a7f2d64c605aaaa09442e39645ef309f5":[2,0,0,7,0,1,0,27],
+"class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a80960613b8690dff5bb49eea523aaea4":[1,0,1,7,0,1,0,22],
 "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a80960613b8690dff5bb49eea523aaea4":[2,0,0,7,0,1,0,22],
 "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a8fec36880a32f65dd1ef52110b5c43ff":[1,0,1,7,0,1,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_object_model_1_1_observable_dictionary-2-g.html#a8fec36880a32f65dd1ef52110b5c43ff":[2,0,0,7,0,1,0,1],
@@ -238,16 +249,5 @@ var NAVTREEINDEX12 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a83ba4feab01c012d579deb7bb0964420":[1,0,1,7,11,16],
 "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a83ba4feab01c012d579deb7bb0964420":[2,0,0,7,11,16],
 "class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9743a9364eb4382a6211570466082f80":[1,0,1,7,11,36],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9743a9364eb4382a6211570466082f80":[2,0,0,7,11,36],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9bf46f21ab58bfcb696e2ab4efe2bb94":[1,0,1,7,11,20],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9bf46f21ab58bfcb696e2ab4efe2bb94":[2,0,0,7,11,20],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9c3d1fd443bcd18de690d258af90b81a":[1,0,1,7,11,2],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9c3d1fd443bcd18de690d258af90b81a":[2,0,0,7,11,2],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9d03ed46cbf9b7bb7524b63c4a1abc6b":[1,0,1,7,11,12],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9d03ed46cbf9b7bb7524b63c4a1abc6b":[2,0,0,7,11,12],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9d232372c7925144bc71f72cdba027e8":[1,0,1,7,11,29],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9d232372c7925144bc71f72cdba027e8":[2,0,0,7,11,29],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9eee8e09cd9532fbce5b6e30f76a0463":[1,0,1,7,11,21],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9eee8e09cd9532fbce5b6e30f76a0463":[2,0,0,7,11,21],
-"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#aa0de973af8334c50b1c1f7888f57a387":[1,0,1,7,11,15]
+"class_legendary_explorer_core_1_1_gammtek_1_1_enum-1-g.html#a9743a9364eb4382a6211570466082f80":[2,0,0,7,11,36]
 };

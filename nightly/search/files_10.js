@@ -13,5 +13,7 @@ var searchData=
   ['resizeablebitarray_2ecs_10',['ResizeableBitArray.cs',['../_resizeable_bit_array_8cs.html',1,'']]],
   ['returnnothingstatement_2ecs_11',['ReturnNothingStatement.cs',['../_return_nothing_statement_8cs.html',1,'']]],
   ['returnstatement_2ecs_12',['ReturnStatement.cs',['../_return_statement_8cs.html',1,'']]],
-  ['rotatorliteral_2ecs_13',['RotatorLiteral.cs',['../_rotator_literal_8cs.html',1,'']]]
+  ['roomverbeffect_2ecs_13',['RoomVerbEffect.cs',['../_room_verb_effect_8cs.html',1,'']]],
+  ['roomverbeffect_2epatterns_2ecs_14',['RoomVerbEffect.Patterns.cs',['../_room_verb_effect_8_patterns_8cs.html',1,'']]],
+  ['rotatorliteral_2ecs_15',['RotatorLiteral.cs',['../_rotator_literal_8cs.html',1,'']]]
 ];

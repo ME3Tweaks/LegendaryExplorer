@@ -106,7 +106,8 @@ var searchData=
   ['wwisedialoguelineresult_103',['WwiseDialogueLineResult',['../namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a9d7a172f28afd41d78fe74cd004ed478',1,'LegendaryExplorerCore::Sound::Wwise']]],
   ['wwisedialogueroute_104',['WwiseDialogueRoute',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a3a7e6b7a46acbf63a45e9bfd7d07de89',1,'LegendaryExplorerCore::Sound::Wwise::WwiseDialogueRoute']]],
   ['wwisefullversion_105',['WwiseFullVersion',['../class_legendary_explorer_core_1_1_audio_1_1_wwise_versions.html#a40902754f148fd5441326c58bf4b01a1',1,'LegendaryExplorerCore::Audio::WwiseVersions']]],
-  ['wwisehircselection_106',['WwiseHircSelection',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html#a83c73b7da78e2645e12d0bec46d8470e',1,'LegendaryExplorerCore::Sound::Wwise::WwiseHircSelection']]],
-  ['wwisevalidationissue_107',['WwiseValidationIssue',['../namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a24e80e0f85fb6d5f92bd840e9dc3868a',1,'LegendaryExplorerCore::Sound::Wwise']]],
-  ['wwiseversion_108',['WwiseVersion',['../class_legendary_explorer_core_1_1_audio_1_1_wwise_versions.html#ac98c4d126aae0fe58675231735174164',1,'LegendaryExplorerCore::Audio::WwiseVersions']]]
+  ['wwisefxchain_106',['WwiseFxChain',['../namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#ab7e88bb254f65758d77515e599660e28',1,'LegendaryExplorerCore::Sound::Wwise']]],
+  ['wwisehircselection_107',['WwiseHircSelection',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_selection.html#a83c73b7da78e2645e12d0bec46d8470e',1,'LegendaryExplorerCore::Sound::Wwise::WwiseHircSelection']]],
+  ['wwisevalidationissue_108',['WwiseValidationIssue',['../namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a24e80e0f85fb6d5f92bd840e9dc3868a',1,'LegendaryExplorerCore::Sound::Wwise']]],
+  ['wwiseversion_109',['WwiseVersion',['../class_legendary_explorer_core_1_1_audio_1_1_wwise_versions.html#ac98c4d126aae0fe58675231735174164',1,'LegendaryExplorerCore::Audio::WwiseVersions']]]
 ];

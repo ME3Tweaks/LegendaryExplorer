@@ -77,11 +77,12 @@ var searchData=
   ['translationresult_74',['TranslationResult',['../class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_translation_result.html',1,'LegendaryExplorerCore::Shaders::MaterialShaderCompiler']]],
   ['treenode_2d1_2dg_75',['TreeNode-1-g',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_tree_node-1-g.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
   ['treenode_2d2_2dg_76',['TreeNode-2-g',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_tree_node-2-g.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
-  ['tshadowdepthpixelshader_77',['TShadowDepthPixelShader',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_shadow_depth_pixel_shader.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
-  ['tshadowdepthvertexshader_78',['TShadowDepthVertexShader',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_shadow_depth_vertex_shader.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
-  ['tshadowprojectionpixelshader_79',['TShadowProjectionPixelShader',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_shadow_projection_pixel_shader.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
-  ['tuniformparameter_2d1_2dg_80',['TUniformParameter-1-g',['../struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_uniform_parameter-1-g.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
-  ['typeextension_81',['TypeExtension',['../class_legendary_explorer_core_1_1_helpers_1_1_type_extension.html',1,'LegendaryExplorerCore::Helpers']]],
-  ['typeextensions_82',['TypeExtensions',['../class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_reflection_1_1_type_extensions.html',1,'LegendaryExplorerCore::Gammtek::Extensions::Reflection']]],
-  ['typeswitch_83',['TypeSwitch',['../class_legendary_explorer_core_1_1_gammtek_1_1_type_switch.html',1,'LegendaryExplorerCore::Gammtek']]]
+  ['tremoloeffect_77',['TremoloEffect',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_tremolo_effect.html',1,'LegendaryExplorerCore::Sound::Wwise::Effects']]],
+  ['tshadowdepthpixelshader_78',['TShadowDepthPixelShader',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_shadow_depth_pixel_shader.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
+  ['tshadowdepthvertexshader_79',['TShadowDepthVertexShader',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_shadow_depth_vertex_shader.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
+  ['tshadowprojectionpixelshader_80',['TShadowProjectionPixelShader',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_shadow_projection_pixel_shader.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
+  ['tuniformparameter_2d1_2dg_81',['TUniformParameter-1-g',['../struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_uniform_parameter-1-g.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders']]],
+  ['typeextension_82',['TypeExtension',['../class_legendary_explorer_core_1_1_helpers_1_1_type_extension.html',1,'LegendaryExplorerCore::Helpers']]],
+  ['typeextensions_83',['TypeExtensions',['../class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_reflection_1_1_type_extensions.html',1,'LegendaryExplorerCore::Gammtek::Extensions::Reflection']]],
+  ['typeswitch_84',['TypeSwitch',['../class_legendary_explorer_core_1_1_gammtek_1_1_type_switch.html',1,'LegendaryExplorerCore::Gammtek']]]
 ];

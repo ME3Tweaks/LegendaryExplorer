@@ -1,5 +1,16 @@
 var NAVTREEINDEX36 =
 {
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#a9ba19f8f389b88fdbc87807296a5400f":[1,0,1,18,1,6],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#a9ba19f8f389b88fdbc87807296a5400f":[2,0,0,18,1,6],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#a9f823fdd009f408bc028d91907011fef":[1,0,1,18,1,14],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#a9f823fdd009f408bc028d91907011fef":[2,0,0,18,1,14],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#aa3ba59db622007f024a0bf0da9456a0a":[1,0,1,18,1,3],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#aa3ba59db622007f024a0bf0da9456a0a":[2,0,0,18,1,3],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#ab49f393f5c9a7633b3790f3d8c410d07":[1,0,1,18,1,17],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#ab49f393f5c9a7633b3790f3d8c410d07":[2,0,0,18,1,17],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#ab9e29211a85d6baabadb32b7c6ad3279":[1,0,1,18,1,8],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#ab9e29211a85d6baabadb32b7c6ad3279":[2,0,0,18,1,8],
+"class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#ac0545b0c14694e3303f89164e99cf57b":[1,0,1,18,1,15],
 "class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#ac0545b0c14694e3303f89164e99cf57b":[2,0,0,18,1,15],
 "class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#acd3b775792a68e6839d72853d8465023":[1,0,1,18,1,23],
 "class_legendary_explorer_core_1_1_save_1_1_character_profile_save_record.html#acd3b775792a68e6839d72853d8465023":[2,0,0,18,1,23],
@@ -238,16 +249,5 @@ var NAVTREEINDEX36 =
 "class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a130feca4be8ed3686ad08525e850eb59":[1,0,1,18,6,1,49],
 "class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a130feca4be8ed3686ad08525e850eb59":[2,0,0,18,6,1,49],
 "class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a140cbd134a5ef841f09628e2e82371b3":[1,0,1,18,6,1,70],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a140cbd134a5ef841f09628e2e82371b3":[2,0,0,18,6,1,70],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a169639f1b24211bdd31f415df45ef1b6":[1,0,1,18,6,1,62],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a169639f1b24211bdd31f415df45ef1b6":[2,0,0,18,6,1,62],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a1820f1037bcc9379409ef1c829d27b15":[1,0,1,18,6,1,58],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a1820f1037bcc9379409ef1c829d27b15":[2,0,0,18,6,1,58],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a227c4a0f84c09ceb4de2250ee2fbcd69":[1,0,1,18,6,1,18],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a227c4a0f84c09ceb4de2250ee2fbcd69":[2,0,0,18,6,1,18],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a245993ff2d987ee0498e2d6a56bfe0dd":[1,0,1,18,6,1,52],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a245993ff2d987ee0498e2d6a56bfe0dd":[2,0,0,18,6,1,52],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a245cee22ff7d954eb11c28bbd8d379ae":[1,0,1,18,6,1,80],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a245cee22ff7d954eb11c28bbd8d379ae":[2,0,0,18,6,1,80],
-"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a2918f98fe2e683ad3bf2ccae6ac3508a":[1,0,1,18,6,1,5]
+"class_legendary_explorer_core_1_1_save_1_1_local_profile.html#a5b9cdc7c905ef8ce22e86f5f19cbf8b5a140cbd134a5ef841f09628e2e82371b3":[2,0,0,18,6,1,70]
 };

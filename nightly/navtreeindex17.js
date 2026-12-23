@@ -1,5 +1,16 @@
 var NAVTREEINDEX17 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acc23c3c1314d3e1decb8f847bf4de938":[1,0,1,7,6,3,13],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acc23c3c1314d3e1decb8f847bf4de938":[2,0,0,7,6,3,13],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad433a4d8eb94fc9e0e16fe963d677508":[1,0,1,7,6,3,1],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad433a4d8eb94fc9e0e16fe963d677508":[2,0,0,7,6,3,1],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad5afd763ca85ea936d8b82e20664a97a":[1,0,1,7,6,3,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad5afd763ca85ea936d8b82e20664a97a":[2,0,0,7,6,3,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html":[1,0,1,7,6,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html":[2,0,0,7,6,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0a23612d053edfdf048fa02becd5fc88":[1,0,1,7,6,4,6],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0a23612d053edfdf048fa02becd5fc88":[2,0,0,7,6,4,6],
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0f0069d647951eefb243f804e446a557":[1,0,1,7,6,4,12],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0f0069d647951eefb243f804e446a557":[2,0,0,7,6,4,12],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a113bc429ea026019dd4add5899814070":[1,0,1,7,6,4,9],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a113bc429ea026019dd4add5899814070":[2,0,0,7,6,4,9],
@@ -238,16 +249,5 @@ var NAVTREEINDEX17 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6370e151255172be7d89241cc4bcec91":[1,0,1,7,6,0,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6370e151255172be7d89241cc4bcec91":[2,0,0,7,6,0,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6c019961724c15a6cf1d20892267771e":[1,0,1,7,6,0,0,5],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6c019961724c15a6cf1d20892267771e":[2,0,0,7,6,0,0,5],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6c68d6c87dd17b9bd59180a01189abe9":[1,0,1,7,6,0,0,9],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6c68d6c87dd17b9bd59180a01189abe9":[2,0,0,7,6,0,0,9],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a71264dbd243579863cb60abd38d70141":[1,0,1,7,6,0,0,24],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a71264dbd243579863cb60abd38d70141":[2,0,0,7,6,0,0,24],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a7c00dd4f7c6e17a3fedad22061bc38e3":[1,0,1,7,6,0,0,18],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a7c00dd4f7c6e17a3fedad22061bc38e3":[2,0,0,7,6,0,0,18],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a8ae09f0d8dba7add554d8e9c626bb1ee":[1,0,1,7,6,0,0,21],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a8ae09f0d8dba7add554d8e9c626bb1ee":[2,0,0,7,6,0,0,21],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a9dd642fb3e10ce23b4d4d8d5a832494b":[1,0,1,7,6,0,0,22],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a9dd642fb3e10ce23b4d4d8d5a832494b":[2,0,0,7,6,0,0,22],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a9ebfd76ca1a20764b5915b56dde4dce7":[1,0,1,7,6,0,0,10]
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_converters_1_1_endian_converter.html#a6c019961724c15a6cf1d20892267771e":[2,0,0,7,6,0,0,5]
 };

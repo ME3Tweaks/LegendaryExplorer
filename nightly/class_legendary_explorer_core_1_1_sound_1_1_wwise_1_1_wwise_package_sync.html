@@ -160,6 +160,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a98766ee7df9a16ff823cf31569cc292b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Throws when a bank other than <em>pairedBank</em>  holds a prefetch of this stream, which replacing the stream would leave out of step.  <br /></td></tr>
 <tr class="memitem:a0f283f833f040c3c329cac33ac6a89b3" id="r_a0f283f833f040c3c329cac33ac6a89b3"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#a0f283f833f040c3c329cac33ac6a89b3">CreateWwiseStreamExport</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bankExport, string streamName, uint sourceId, byte[] encodedWem, string afcName=null, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> parentOverride=null, <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html">WwiseBankWriteBatch</a> batch=null)</td></tr>
 <tr class="memdesc:a0f283f833f040c3c329cac33ac6a89b3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a new <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html">WwiseStream</a> export in the package from WEM audio bytes, stored either in an AFC beside the package or embedded in the PCC.  <br /></td></tr>
+<tr class="memitem:a1e3e125673c7c8cec34cdbe5916a5d09" id="r_a1e3e125673c7c8cec34cdbe5916a5d09"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#a1e3e125673c7c8cec34cdbe5916a5d09">CreateWwiseStreamExport</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bankExport, string streamName, uint sourceId, byte[] encodedWem, bool isLocalised, string afcName=null, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> parentOverride=null, <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html">WwiseBankWriteBatch</a> batch=null)</td></tr>
+<tr class="memdesc:a1e3e125673c7c8cec34cdbe5916a5d09"><td class="mdescLeft">&#160;</td><td class="mdescRight">Specify localization per stream when adding dialogue to an existing bank or mixing VO and SFX.  <br /></td></tr>
 <tr class="memitem:ac0a058218883dd0a104f757f1cd42799" id="r_ac0a058218883dd0a104f757f1cd42799"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ac0a058218883dd0a104f757f1cd42799">ReplaceWwiseStreamAudio</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> streamExport, byte[] encodedWem, string afcName=null)</td></tr>
 <tr class="memdesc:ac0a058218883dd0a104f757f1cd42799"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces the audio payload of an existing <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html">WwiseStream</a> export in place (preserving its SourceId), storing the replacement either in an external AFC beside the package or embedded inside the PCC.  <br /></td></tr>
 <tr class="memitem:ac63b5500b08e179e59f3600a14589499" id="r_ac63b5500b08e179e59f3600a14589499"><td class="memItemLeft">static int int StreamsUpdated&#160;</td><td class="memItemRight"><a class="el" href="#ac63b5500b08e179e59f3600a14589499">ApplyBankReIdToPackage</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bankExport, ME3Tweaks.Wwiser.WwiseBank reIdedBank, <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html">WwiseBankReIdResult</a> reIdResult, string newBankName=null, IReadOnlyDictionary&lt; uint, string &gt; renamedEventNamesByOldId=null, IReadOnlyDictionary&lt; uint, string &gt; renamedStreamNamesByOldId=null, IReadOnlyList&lt; <a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html">WwiseBankReIdResult</a> &gt; laterReIds=null)</td></tr>
@@ -875,7 +877,7 @@ Static Public Attributes</h2></td></tr>
 </div>
 </div>
 <a id="a0f283f833f040c3c329cac33ac6a89b3" name="a0f283f833f040c3c329cac33ac6a89b3"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0f283f833f040c3c329cac33ac6a89b3">&#9670;&#160;</a></span>CreateWwiseStreamExport()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a0f283f833f040c3c329cac33ac6a89b3">&#9670;&#160;</a></span>CreateWwiseStreamExport() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -932,6 +934,72 @@ Static Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Creates a new <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_stream.html">WwiseStream</a> export in the package from WEM audio bytes, stored either in an AFC beside the package or embedded in the PCC. </p>
+
+</div>
+</div>
+<a id="a1e3e125673c7c8cec34cdbe5916a5d09" name="a1e3e125673c7c8cec34cdbe5916a5d09"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1e3e125673c7c8cec34cdbe5916a5d09">&#9670;&#160;</a></span>CreateWwiseStreamExport() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> LegendaryExplorerCore.Sound.Wwise.WwisePackageSync.CreateWwiseStreamExport </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a></td>          <td class="paramname"><span class="paramname"><em>package</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>bankExport</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>streamName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>sourceId</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">byte[]</td>          <td class="paramname"><span class="paramname"><em>encodedWem</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>isLocalised</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>afcName</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a></td>          <td class="paramname"><span class="paramname"><em>parentOverride</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html">WwiseBankWriteBatch</a></td>          <td class="paramname"><span class="paramname"><em>batch</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Specify localization per stream when adding dialogue to an existing bank or mixing VO and SFX. </p>
 
 </div>
 </div>

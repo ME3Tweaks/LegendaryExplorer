@@ -1,5 +1,16 @@
 var NAVTREEINDEX16 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int16_extensions.html#ad89a01904cf732f9f8702be8452ef9df":[1,0,1,7,4,18,18],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int16_extensions.html#ad89a01904cf732f9f8702be8452ef9df":[2,0,0,7,4,18,18],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int16_extensions.html#ae9cb43e1e70825aef04ea7caac964943":[1,0,1,7,4,18,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int16_extensions.html#ae9cb43e1e70825aef04ea7caac964943":[2,0,0,7,4,18,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int16_extensions.html#af8359139883a18e5090ab2a8179352bd":[1,0,1,7,4,18,16],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int16_extensions.html#af8359139883a18e5090ab2a8179352bd":[2,0,0,7,4,18,16],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html":[1,0,1,7,4,19],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html":[2,0,0,7,4,19],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html#a026859c9f88c8fd46a19c100799edc11":[1,0,1,7,4,19,10],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html#a026859c9f88c8fd46a19c100799edc11":[2,0,0,7,4,19,10],
+"class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html#a26bb1386efd4f7e19bf68bec88fc6c72":[1,0,1,7,4,19,19],
 "class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html#a26bb1386efd4f7e19bf68bec88fc6c72":[2,0,0,7,4,19,19],
 "class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html#a37b3cc8fac0ea44a08bab8c025165786":[1,0,1,7,4,19,16],
 "class_legendary_explorer_core_1_1_gammtek_1_1_extensions_1_1_u_int32_extensions.html#a37b3cc8fac0ea44a08bab8c025165786":[2,0,0,7,4,19,16],
@@ -238,16 +249,5 @@ var NAVTREEINDEX16 =
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#abbe5b336aa421d1dd9ed30e95c441ebf":[1,0,1,7,6,3,3],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#abbe5b336aa421d1dd9ed30e95c441ebf":[2,0,0,7,6,3,3],
 "class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acbda9fc1fb4d0039a0a2aa4db90aaceb":[1,0,1,7,6,3,0],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acbda9fc1fb4d0039a0a2aa4db90aaceb":[2,0,0,7,6,3,0],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acc23c3c1314d3e1decb8f847bf4de938":[1,0,1,7,6,3,13],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acc23c3c1314d3e1decb8f847bf4de938":[2,0,0,7,6,3,13],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad433a4d8eb94fc9e0e16fe963d677508":[1,0,1,7,6,3,1],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad433a4d8eb94fc9e0e16fe963d677508":[2,0,0,7,6,3,1],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad5afd763ca85ea936d8b82e20664a97a":[1,0,1,7,6,3,4],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#ad5afd763ca85ea936d8b82e20664a97a":[2,0,0,7,6,3,4],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html":[1,0,1,7,6,4],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html":[2,0,0,7,6,4],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0a23612d053edfdf048fa02becd5fc88":[1,0,1,7,6,4,6],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0a23612d053edfdf048fa02becd5fc88":[2,0,0,7,6,4,6],
-"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_stream.html#a0f0069d647951eefb243f804e446a557":[1,0,1,7,6,4,12]
+"class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_bit_ring_buffer.html#acbda9fc1fb4d0039a0a2aa4db90aaceb":[2,0,0,7,6,3,0]
 };

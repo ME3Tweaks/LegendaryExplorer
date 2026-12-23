@@ -135,7 +135,9 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:aaee4290d592897bb48cb69ddc2abed4d" id="r_aaee4290d592897bb48cb69ddc2abed4d"><td class="memItemLeft">static uint&#160;</td><td class="memItemRight"><a class="el" href="#aaee4290d592897bb48cb69ddc2abed4d">Root</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, bool ambient, bool player)</td></tr>
 <tr class="memitem:adf0d9b92a05458fa82eba408ba08705c" id="r_adf0d9b92a05458fa82eba408ba08705c"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#adf0d9b92a05458fa82eba408ba08705c">RootLabel</a> (uint id)</td></tr>
 <tr class="memitem:a890a6636eb6b6fcffa3f8eef100b608d" id="r_a890a6636eb6b6fcffa3f8eef100b608d"><td class="memItemLeft">static IEnumerable&lt; string &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a890a6636eb6b6fcffa3f8eef100b608d">NpcTags</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, bool ambient)</td></tr>
+<tr class="memitem:addb927750aeee94cce1cd2cf4e12f5c5" id="r_addb927750aeee94cce1cd2cf4e12f5c5"><td class="memItemLeft">static string[]&#160;</td><td class="memItemRight"><a class="el" href="#addb927750aeee94cce1cd2cf4e12f5c5">BankNpcTags</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, bool ambient, ISet&lt; uint &gt; mixers, IReadOnlyDictionary&lt; <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a>, string &gt; labels=null, IEnumerable&lt; string &gt; streamTags=null)</td></tr>
 <tr class="memitem:a48194e6c410ea5741df31f5d278ea76c" id="r_a48194e6c410ea5741df31f5d278ea76c"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#a48194e6c410ea5741df31f5d278ea76c">SingleNpcTag</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, bool ambient, ISet&lt; uint &gt; mixers)</td></tr>
+<tr class="memitem:ab2b20458d3a3629ce8f62f0c78777f12" id="r_ab2b20458d3a3629ce8f62f0c78777f12"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#ab2b20458d3a3629ce8f62f0c78777f12">TagFromStreamName</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string bankName, string streamName)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-attribs" class="groupheader"><a id="pub-static-attribs" name="pub-static-attribs"></a>
 Static Public Attributes</h2></td></tr>
@@ -329,6 +331,50 @@ Properties</h2></td></tr>
 
 </div>
 </div>
+<a id="addb927750aeee94cce1cd2cf4e12f5c5" name="addb927750aeee94cce1cd2cf4e12f5c5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#addb927750aeee94cce1cd2cf4e12f5c5">&#9670;&#160;</a></span>BankNpcTags()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">string[] LegendaryExplorerCore.Sound.Wwise.WwiseDialogueRoute.BankNpcTags </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>ambient</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">ISet&lt; uint &gt;</td>          <td class="paramname"><span class="paramname"><em>mixers</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">IReadOnlyDictionary&lt; <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a>, string &gt;</td>          <td class="paramname"><span class="paramname"><em>labels</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">IEnumerable&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>streamTags</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="a48194e6c410ea5741df31f5d278ea76c" name="a48194e6c410ea5741df31f5d278ea76c"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a48194e6c410ea5741df31f5d278ea76c">&#9670;&#160;</a></span>SingleNpcTag()</h2>
 
@@ -391,6 +437,40 @@ Properties</h2></td></tr>
   </td>
   <td class="mlabels-right">
 <span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="ab2b20458d3a3629ce8f62f0c78777f12" name="ab2b20458d3a3629ce8f62f0c78777f12"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab2b20458d3a3629ce8f62f0c78777f12">&#9670;&#160;</a></span>TagFromStreamName()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">string LegendaryExplorerCore.Sound.Wwise.WwiseDialogueRoute.TagFromStreamName </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>bankName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>streamName</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">

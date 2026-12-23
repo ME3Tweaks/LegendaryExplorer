@@ -116,7 +116,7 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('class_legendar
 </div><!--header-->
 <div class="contents">
 
-<p><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Compressor (plugin 0x006C0003) as Mass Effect 2 LE runs it, ported from the game executable so previews sound as in game: an RMS detector, a dB estimate from the float's bits, attack and release smoothing of the gain reduction, then the output gain. With channel link on, one detector runs on the channels' mean power. Mono and stereo only.  
+<p><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Compressor (plugin 0x006C0003) and Expander (0x006D0003) as Mass Effect 2 LE runs them, ported from the game executable so previews sound as in game: an RMS detector, a dB estimate from the float's bits, attack and release smoothing of the gain reduction, then the output gain. The Expander reduces below the threshold instead of above it. With channel link on, one detector runs on the channels' mean power. Mono and stereo only.  
  <a href="#details">More...</a></p>
 <div class="dynheader">
 Inheritance diagram for LegendaryExplorerCore.Sound.Wwise.Effects.CompressorEffect:</div>
@@ -131,6 +131,7 @@ Inheritance diagram for LegendaryExplorerCore.Sound.Wwise.Effects.CompressorEffe
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
 <tr class="memitem:ae97465e43f897e64ff51afc49f7c1bb8" id="r_ae97465e43f897e64ff51afc49f7c1bb8"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#ae97465e43f897e64ff51afc49f7c1bb8">CompressorEffect</a> (CompressorPluginParams p, int sampleRate, int channelCount)</td></tr>
+<tr class="memitem:a6aedee95d7513f14661013590183e255" id="r_a6aedee95d7513f14661013590183e255"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#a6aedee95d7513f14661013590183e255">CompressorEffect</a> (ExpanderPluginParams p, int sampleRate, int channelCount)</td></tr>
 <tr class="memitem:a4052eab2625ecbb36e6640fb8c6ff248" id="r_a4052eab2625ecbb36e6640fb8c6ff248"><td class="memItemLeft">void&#160;</td><td class="memItemRight"><a class="el" href="#a4052eab2625ecbb36e6640fb8c6ff248">Process</a> (Span&lt; float &gt; interleaved)</td></tr>
 <tr class="memdesc:a4052eab2625ecbb36e6640fb8c6ff248"><td class="mdescLeft">&#160;</td><td class="mdescRight">Processes one buffer of interleaved samples in place.  <br /></td></tr>
 </table><table class="memberdecls">
@@ -142,14 +143,16 @@ Properties</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 id="header-inherited" class="groupheader"><a id="inherited" name="inherited"></a>
 Additional Inherited Members</h2></td></tr>
 <tr class="inherit_header pub_static_methods_interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect"><td colspan="2">Static Public Member Functions inherited from <a class="el" href="interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect.html">LegendaryExplorerCore.Sound.Wwise.Effects.IWwiseEffect</a></td></tr>
+<tr class="memitem:ac7b2b6934d8d6d58f519aa9b40275ad7 pub_static_methods_interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect" id="r_ac7b2b6934d8d6d58f519aa9b40275ad7"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect.html#ac7b2b6934d8d6d58f519aa9b40275ad7">IsPorted</a> (IPluginParams settings)</td></tr>
+<tr class="memdesc:ac7b2b6934d8d6d58f519aa9b40275ad7 pub_static_methods_interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whether Create has a port for these settings.  <br /></td></tr>
 <tr class="memitem:a0762ff727485eab361c4a91bc3e53595 pub_static_methods_interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect" id="r_a0762ff727485eab361c4a91bc3e53595"><td class="memItemLeft">static <a class="el" href="interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect.html">IWwiseEffect</a>&#160;</td><td class="memItemRight"><a class="el" href="interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect.html#a0762ff727485eab361c4a91bc3e53595">Create</a> (IPluginParams settings, int sampleRate, int channelCount)</td></tr>
 <tr class="memdesc:a0762ff727485eab361c4a91bc3e53595 pub_static_methods_interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect"><td class="mdescLeft">&#160;</td><td class="mdescRight">The port of the plugin these settings belong to.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
-<div class="textblock"><p><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Compressor (plugin 0x006C0003) as Mass Effect 2 LE runs it, ported from the game executable so previews sound as in game: an RMS detector, a dB estimate from the float's bits, attack and release smoothing of the gain reduction, then the output gain. With channel link on, one detector runs on the channels' mean power. Mono and stereo only. </p>
+<div class="textblock"><p><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Compressor (plugin 0x006C0003) and Expander (0x006D0003) as Mass Effect 2 LE runs them, ported from the game executable so previews sound as in game: an RMS detector, a dB estimate from the float's bits, attack and release smoothing of the gain reduction, then the output gain. The Expander reduces below the threshold instead of above it. With channel link on, one detector runs on the channels' mean power. Mono and stereo only. </p>
 </div><a name="doc-constructors" id="doc-constructors"></a><h2 id="header-doc-constructors" class="groupheader">Constructor &amp; Destructor Documentation</h2>
 <a id="ae97465e43f897e64ff51afc49f7c1bb8" name="ae97465e43f897e64ff51afc49f7c1bb8"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae97465e43f897e64ff51afc49f7c1bb8">&#9670;&#160;</a></span>CompressorEffect()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#ae97465e43f897e64ff51afc49f7c1bb8">&#9670;&#160;</a></span>CompressorEffect() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -161,6 +164,40 @@ Additional Inherited Members</h2></td></tr>
           <td class="memname">LegendaryExplorerCore.Sound.Wwise.Effects.CompressorEffect.CompressorEffect </td>
           <td>(</td>
           <td class="paramtype">CompressorPluginParams</td>          <td class="paramname"><span class="paramname"><em>p</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>sampleRate</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>channelCount</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a6aedee95d7513f14661013590183e255" name="a6aedee95d7513f14661013590183e255"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6aedee95d7513f14661013590183e255">&#9670;&#160;</a></span>CompressorEffect() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">LegendaryExplorerCore.Sound.Wwise.Effects.CompressorEffect.CompressorEffect </td>
+          <td>(</td>
+          <td class="paramtype">ExpanderPluginParams</td>          <td class="paramname"><span class="paramname"><em>p</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>

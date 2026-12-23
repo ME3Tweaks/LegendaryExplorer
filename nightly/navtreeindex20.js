@@ -1,5 +1,16 @@
 var NAVTREEINDEX20 =
 {
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#a6484988b4063f326c6990449adf37037":[1,0,1,7,8,0,0,6],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#a6484988b4063f326c6990449adf37037":[2,0,0,7,8,0,0,6],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#a84dc6426a9031ac75a41fb36a9ede7a9":[1,0,1,7,8,0,0,0],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#a84dc6426a9031ac75a41fb36a9ede7a9":[2,0,0,7,8,0,0,0],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#aa23fb89569257bd8c88cc532e0935c25":[1,0,1,7,8,0,0,3],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#aa23fb89569257bd8c88cc532e0935c25":[2,0,0,7,8,0,0,3],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#ace48b91d60e30618f504644ed6a4640a":[1,0,1,7,8,0,0,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#ace48b91d60e30618f504644ed6a4640a":[2,0,0,7,8,0,0,4],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#adf4defb0861be99d5b47c3a5c274f530":[1,0,1,7,8,0,0,1],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info.html#adf4defb0861be99d5b47c3a5c274f530":[2,0,0,7,8,0,0,1],
+"class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html":[1,0,1,7,8,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html":[2,0,0,7,8,0,1],
 "class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#a021e0e3eb8a2d753b80aec58edd1b7dc":[1,0,1,7,8,0,1,23],
 "class_legendary_explorer_core_1_1_gammtek_1_1_text_1_1_formatting_1_1_verbose_format_info_base.html#a021e0e3eb8a2d753b80aec58edd1b7dc":[2,0,0,7,8,0,1,23],
@@ -238,16 +249,5 @@ var NAVTREEINDEX20 =
 "class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a3fe51c6b3eb9406ed7a8a85a17ebbd91":[1,0,1,8,3,0,2],
 "class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a3fe51c6b3eb9406ed7a8a85a17ebbd91":[2,0,0,8,3,0,2],
 "class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a4619077e2edac074a3e20f26cebed5d6":[1,0,1,8,3,0,0],
-"class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a4619077e2edac074a3e20f26cebed5d6":[2,0,0,8,3,0,0],
-"class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a5791423214deec856bc9e397ea50b876":[1,0,1,8,3,0,1],
-"class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a5791423214deec856bc9e397ea50b876":[2,0,0,8,3,0,1],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html":[1,0,1,8,4],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html":[2,0,0,8,4],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#a0d249c9666139797add9b59b9d591090":[1,0,1,8,4,3],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#a0d249c9666139797add9b59b9d591090":[2,0,0,8,4,3],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#a86b379e2dfa797ce74505160698aa7d6":[1,0,1,8,4,4],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#a86b379e2dfa797ce74505160698aa7d6":[2,0,0,8,4,4],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#ac0a39a832fb6454cf5fde917c20f0758":[1,0,1,8,4,0],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#ac0a39a832fb6454cf5fde917c20f0758":[2,0,0,8,4,0],
-"class_legendary_explorer_core_1_1_helpers_1_1_enums.html#afa4b939d8ed41ccd317f6d56ffbba9de":[1,0,1,8,4,2]
+"class_legendary_explorer_core_1_1_helpers_1_1_enumerable_extensions_1_1_chunk_span_enumerator-1-g.html#a4619077e2edac074a3e20f26cebed5d6":[2,0,0,8,3,0,0]
 };

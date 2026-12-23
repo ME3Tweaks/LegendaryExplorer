@@ -160,6 +160,28 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a1a8033d5b99970259b61c74b818db99d" id="r_a1a8033d5b99970259b61c74b818db99d"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a1a8033d5b99970259b61c74b818db99d">DeleteItems</a> (ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable&lt; uint &gt; ids, bool cleanReferences=true)</td></tr>
 <tr class="memdesc:a1a8033d5b99970259b61c74b818db99d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deletes the specified HIRC items and optionally cleans up all references pointing to them.  <br /></td></tr>
 <tr class="memitem:a1f0b50d57717980c1c378eee68c94bd9" id="r_a1f0b50d57717980c1c378eee68c94bd9"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a1f0b50d57717980c1c378eee68c94bd9">DeleteItems</a> (ME3Tweaks.Wwiser.WwiseBank bank, IEnumerable&lt; <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a> &gt; keys, bool cleanReferences=true)</td></tr>
+<tr class="memitem:a6b707af18f163299d170fc5c0ff1c834" id="r_a6b707af18f163299d170fc5c0ff1c834"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a6b707af18f163299d170fc5c0ff1c834">IsReservedMusicCueId</a> (uint id)</td></tr>
+<tr class="memdesc:a6b707af18f163299d170fc5c0ff1c834"><td class="mdescLeft">&#160;</td><td class="mdescRight">True when <em>id</em>  is a <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Entry/Exit Cue ID (or legacy LEX no-space variant).  <br /></td></tr>
+<tr class="memitem:aad2318353732de2092a0019610b6dfaa" id="r_aad2318353732de2092a0019610b6dfaa"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#aad2318353732de2092a0019610b6dfaa">FindEntryCueIndex</a> (MusicSegment seg)</td></tr>
+<tr class="memdesc:aad2318353732de2092a0019610b6dfaa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the Entry Cue marker index on a MusicSegment (standard ID 43573010, or legacy 'EntryCue').  <br /></td></tr>
+<tr class="memitem:ae3cd6fadadae70dbbca23f83c2bb0cdd" id="r_ae3cd6fadadae70dbbca23f83c2bb0cdd"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#ae3cd6fadadae70dbbca23f83c2bb0cdd">FindExitCueIndex</a> (MusicSegment seg)</td></tr>
+<tr class="memdesc:ae3cd6fadadae70dbbca23f83c2bb0cdd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the Exit Cue marker index on a MusicSegment (standard ID 1539036744, or legacy 'ExitCue').  <br /></td></tr>
+<tr class="memitem:ae704b8ec20d6f15e11908c15a551f208" id="r_ae704b8ec20d6f15e11908c15a551f208"><td class="memItemLeft">static ? double&#160;</td><td class="memItemRight"><a class="el" href="#ae704b8ec20d6f15e11908c15a551f208">GetMusicSegmentEntryCue</a> (MusicSegment seg)</td></tr>
+<tr class="memitem:a5f4a6cbcc4bcd0376575ce3893c6098b" id="r_a5f4a6cbcc4bcd0376575ce3893c6098b"><td class="memItemLeft">static ? double&#160;</td><td class="memItemRight"><a class="el" href="#a5f4a6cbcc4bcd0376575ce3893c6098b">GetMusicSegmentExitCue</a> (MusicSegment seg)</td></tr>
+<tr class="memitem:aba22e1ca28c8b936fd03bc08a3454d01" id="r_aba22e1ca28c8b936fd03bc08a3454d01"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#aba22e1ca28c8b936fd03bc08a3454d01">HasStandardEntryAndExitCues</a> (MusicSegment seg)</td></tr>
+<tr class="memdesc:aba22e1ca28c8b936fd03bc08a3454d01"><td class="mdescLeft">&#160;</td><td class="mdescRight">True when Entry Cue (43573010) is first, Exit Cue (1539036744) is last, and no interior marker uses a reserved Entry/Exit cue ID, as <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> expects.  <br /></td></tr>
+<tr class="memitem:a81344acad114bfb79c8e16b837a6a937" id="r_a81344acad114bfb79c8e16b837a6a937"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a81344acad114bfb79c8e16b837a6a937">AreCustomCuesChronological</a> (MusicSegment seg)</td></tr>
+<tr class="memdesc:a81344acad114bfb79c8e16b837a6a937"><td class="mdescLeft">&#160;</td><td class="mdescRight">True when interior custom cues (indices 1..Count-2) are in non-decreasing finite chronological order.  <br /></td></tr>
+<tr class="memitem:abca1f65bbb47f03616dd6a528d4aaa76" id="r_abca1f65bbb47f03616dd6a528d4aaa76"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#abca1f65bbb47f03616dd6a528d4aaa76">NormalizeMusicSegmentCues</a> (MusicSegment seg)</td></tr>
+<tr class="memdesc:abca1f65bbb47f03616dd6a528d4aaa76"><td class="mdescLeft">&#160;</td><td class="mdescRight">Ensures a MusicSegment has canonical Entry Cue (index 0, ID 43573010) and Exit Cue (last index, ID 1539036744) markers while preserving any custom cue markers between them sorted by position.  <br /></td></tr>
+<tr class="memitem:a63472c610ab21d7ec370e23ee6c2cdd9" id="r_a63472c610ab21d7ec370e23ee6c2cdd9"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a63472c610ab21d7ec370e23ee6c2cdd9">SetMusicSegmentEntryCue</a> (MusicSegment seg, double positionMs)</td></tr>
+<tr class="memdesc:a63472c610ab21d7ec370e23ee6c2cdd9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets a MusicSegment's Entry Cue position (ms), creating or normalizing the Entry/Exit markers if needed.  <br /></td></tr>
+<tr class="memitem:ad543455bb30e61889c92ca8086f9fb7c" id="r_ad543455bb30e61889c92ca8086f9fb7c"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ad543455bb30e61889c92ca8086f9fb7c">SetMusicSegmentExitCue</a> (MusicSegment seg, double positionMs)</td></tr>
+<tr class="memdesc:ad543455bb30e61889c92ca8086f9fb7c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets a MusicSegment's Exit Cue position (ms), creating or normalizing the Entry/Exit markers if needed.  <br /></td></tr>
+<tr class="memitem:a765096c10d8f8bdeca9834ade2f66b4d" id="r_a765096c10d8f8bdeca9834ade2f66b4d"><td class="memItemLeft">static MusicMarker&#160;</td><td class="memItemRight"><a class="el" href="#a765096c10d8f8bdeca9834ade2f66b4d">AddMusicSegmentCustomCue</a> (MusicSegment seg, double positionMs, string name=&quot;CustomCue&quot;, uint? id=null)</td></tr>
+<tr class="memdesc:a765096c10d8f8bdeca9834ade2f66b4d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inserts a custom cue marker in chronological order between the segment's Entry Cue and Exit Cue so Entry Cue remains first and Exit Cue remains last.  <br /></td></tr>
+<tr class="memitem:a1118ff42cf18994b2b6f68c47a2fde98" id="r_a1118ff42cf18994b2b6f68c47a2fde98"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a1118ff42cf18994b2b6f68c47a2fde98">SyncMusicTrackClipDurations</a> (WwiseBank bank, uint sourceId, byte[] wemBytes, StreamType.StreamTypeInner? expectedStreamType=null)</td></tr>
+<tr class="memdesc:a1118ff42cf18994b2b6f68c47a2fde98"><td class="mdescLeft">&#160;</td><td class="mdescRight">Updates MusicTrack playlist SrcDuration values when a WEM's audio length can be parsed, skipping Source Plugins and sources whose StreamType does not match <em>expectedStreamType</em>  when specified.  <br /></td></tr>
 <tr class="memitem:afea8bb8496d219de346d161e91c36c26" id="r_afea8bb8496d219de346d161e91c36c26"><td class="memItemLeft">static EmbeddedFile&#160;</td><td class="memItemRight"><a class="el" href="#afea8bb8496d219de346d161e91c36c26">AddOrReplaceEmbeddedWem</a> (ME3Tweaks.Wwiser.WwiseBank bank, uint mediaId, byte[] wemBytes)</td></tr>
 <tr class="memdesc:afea8bb8496d219de346d161e91c36c26"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds or replaces an embedded WEM in the bank and syncs InMemoryMediaSize on referencing Sound/MusicTrack sources.  <br /></td></tr>
 <tr class="memitem:ad5b73a109dd8f2d2a6408a7dfc5ccd73" id="r_ad5b73a109dd8f2d2a6408a7dfc5ccd73"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#ad5b73a109dd8f2d2a6408a7dfc5ccd73">IsPrefetch</a> (WwiseBank bank, uint id)</td></tr>
@@ -979,6 +1001,362 @@ Static Public Attributes</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="a6b707af18f163299d170fc5c0ff1c834" name="a6b707af18f163299d170fc5c0ff1c834"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6b707af18f163299d170fc5c0ff1c834">&#9670;&#160;</a></span>IsReservedMusicCueId()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.IsReservedMusicCueId </td>
+          <td>(</td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>id</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>True when <em>id</em>  is a <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> Entry/Exit Cue ID (or legacy LEX no-space variant). </p>
+
+</div>
+</div>
+<a id="aad2318353732de2092a0019610b6dfaa" name="aad2318353732de2092a0019610b6dfaa"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aad2318353732de2092a0019610b6dfaa">&#9670;&#160;</a></span>FindEntryCueIndex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">int LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.FindEntryCueIndex </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Finds the Entry Cue marker index on a MusicSegment (standard ID 43573010, or legacy 'EntryCue'). </p>
+
+</div>
+</div>
+<a id="ae3cd6fadadae70dbbca23f83c2bb0cdd" name="ae3cd6fadadae70dbbca23f83c2bb0cdd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae3cd6fadadae70dbbca23f83c2bb0cdd">&#9670;&#160;</a></span>FindExitCueIndex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">int LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.FindExitCueIndex </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Finds the Exit Cue marker index on a MusicSegment (standard ID 1539036744, or legacy 'ExitCue'). </p>
+
+</div>
+</div>
+<a id="ae704b8ec20d6f15e11908c15a551f208" name="ae704b8ec20d6f15e11908c15a551f208"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae704b8ec20d6f15e11908c15a551f208">&#9670;&#160;</a></span>GetMusicSegmentEntryCue()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">? double LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.GetMusicSegmentEntryCue </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a5f4a6cbcc4bcd0376575ce3893c6098b" name="a5f4a6cbcc4bcd0376575ce3893c6098b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5f4a6cbcc4bcd0376575ce3893c6098b">&#9670;&#160;</a></span>GetMusicSegmentExitCue()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">? double LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.GetMusicSegmentExitCue </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="aba22e1ca28c8b936fd03bc08a3454d01" name="aba22e1ca28c8b936fd03bc08a3454d01"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aba22e1ca28c8b936fd03bc08a3454d01">&#9670;&#160;</a></span>HasStandardEntryAndExitCues()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.HasStandardEntryAndExitCues </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>True when Entry Cue (43573010) is first, Exit Cue (1539036744) is last, and no interior marker uses a reserved Entry/Exit cue ID, as <a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html">Wwise</a> expects. </p>
+
+</div>
+</div>
+<a id="a81344acad114bfb79c8e16b837a6a937" name="a81344acad114bfb79c8e16b837a6a937"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a81344acad114bfb79c8e16b837a6a937">&#9670;&#160;</a></span>AreCustomCuesChronological()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.AreCustomCuesChronological </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>True when interior custom cues (indices 1..Count-2) are in non-decreasing finite chronological order. </p>
+
+</div>
+</div>
+<a id="abca1f65bbb47f03616dd6a528d4aaa76" name="abca1f65bbb47f03616dd6a528d4aaa76"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abca1f65bbb47f03616dd6a528d4aaa76">&#9670;&#160;</a></span>NormalizeMusicSegmentCues()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.NormalizeMusicSegmentCues </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Ensures a MusicSegment has canonical Entry Cue (index 0, ID 43573010) and Exit Cue (last index, ID 1539036744) markers while preserving any custom cue markers between them sorted by position. </p>
+
+</div>
+</div>
+<a id="a63472c610ab21d7ec370e23ee6c2cdd9" name="a63472c610ab21d7ec370e23ee6c2cdd9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a63472c610ab21d7ec370e23ee6c2cdd9">&#9670;&#160;</a></span>SetMusicSegmentEntryCue()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.SetMusicSegmentEntryCue </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>positionMs</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Sets a MusicSegment's Entry Cue position (ms), creating or normalizing the Entry/Exit markers if needed. </p>
+
+</div>
+</div>
+<a id="ad543455bb30e61889c92ca8086f9fb7c" name="ad543455bb30e61889c92ca8086f9fb7c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad543455bb30e61889c92ca8086f9fb7c">&#9670;&#160;</a></span>SetMusicSegmentExitCue()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.SetMusicSegmentExitCue </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>positionMs</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Sets a MusicSegment's Exit Cue position (ms), creating or normalizing the Entry/Exit markers if needed. </p>
+
+</div>
+</div>
+<a id="a765096c10d8f8bdeca9834ade2f66b4d" name="a765096c10d8f8bdeca9834ade2f66b4d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a765096c10d8f8bdeca9834ade2f66b4d">&#9670;&#160;</a></span>AddMusicSegmentCustomCue()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">MusicMarker LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.AddMusicSegmentCustomCue </td>
+          <td>(</td>
+          <td class="paramtype">MusicSegment</td>          <td class="paramname"><span class="paramname"><em>seg</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>positionMs</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>name</em></span><span class="paramdefsep"> = </span><span class="paramdefval">&quot;CustomCue&quot;</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint?</td>          <td class="paramname"><span class="paramname"><em>id</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Inserts a custom cue marker in chronological order between the segment's Entry Cue and Exit Cue so Entry Cue remains first and Exit Cue remains last. </p>
+
+</div>
+</div>
+<a id="a1118ff42cf18994b2b6f68c47a2fde98" name="a1118ff42cf18994b2b6f68c47a2fde98"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1118ff42cf18994b2b6f68c47a2fde98">&#9670;&#160;</a></span>SyncMusicTrackClipDurations()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">int LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations.SyncMusicTrackClipDurations </td>
+          <td>(</td>
+          <td class="paramtype">WwiseBank</td>          <td class="paramname"><span class="paramname"><em>bank</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint</td>          <td class="paramname"><span class="paramname"><em>sourceId</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">byte[]</td>          <td class="paramname"><span class="paramname"><em>wemBytes</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">StreamType.StreamTypeInner?</td>          <td class="paramname"><span class="paramname"><em>expectedStreamType</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Updates MusicTrack playlist SrcDuration values when a WEM's audio length can be parsed, skipping Source Plugins and sources whose StreamType does not match <em>expectedStreamType</em>  when specified. </p>
 
 </div>
 </div>

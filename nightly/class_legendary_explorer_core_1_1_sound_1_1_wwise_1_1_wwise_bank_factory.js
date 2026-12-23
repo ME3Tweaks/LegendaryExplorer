@@ -32,5 +32,7 @@ var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory =
     [ "LEProjectId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#a73fe53350bdef9cdc17ac634a11891ad", null ],
     [ "VorbisPluginId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#a7b649a49847a94f46b639587c039400a", null ],
     [ "MasterAudioBusId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#aee1b78f7ca265c9d0bd49b9fe49b1828", null ],
-    [ "DefaultLanguageHash", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#afede38f3cde36676217d06119bef3e35", null ]
+    [ "DefaultLanguageHash", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#afede38f3cde36676217d06119bef3e35", null ],
+    [ "EntryCueMarkerId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#a3dcd87df6c9af4c2a3e0d9169f9fa6fb", null ],
+    [ "ExitCueMarkerId", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#ae638962d25d8a595d74e46ed0f370bbb", null ]
 ];

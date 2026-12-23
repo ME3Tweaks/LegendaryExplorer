@@ -19,6 +19,7 @@ var searchData=
   ['returnstatement_16',['ReturnStatement',['../class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_return_statement.html',1,'LegendaryExplorerCore::UnrealScript::Language::Tree']]],
   ['returntoken_17',['ReturnToken',['../class_legendary_explorer_core_1_1_m_e1_1_1_unreal_1_1_unhood_bytecode_1_1_return_token.html',1,'LegendaryExplorerCore::ME1::Unreal::UnhoodBytecode']]],
   ['rigidskinvertex_18',['RigidSkinVertex',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_rigid_skin_vertex.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
-  ['rotator_19',['Rotator',['../struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_rotator.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
-  ['rotatorliteral_20',['RotatorLiteral',['../class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_rotator_literal.html',1,'LegendaryExplorerCore::UnrealScript::Language::Tree']]]
+  ['roomverbeffect_19',['RoomVerbEffect',['../class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_room_verb_effect.html',1,'LegendaryExplorerCore::Sound::Wwise::Effects']]],
+  ['rotator_20',['Rotator',['../struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_rotator.html',1,'LegendaryExplorerCore::Unreal::BinaryConverters']]],
+  ['rotatorliteral_21',['RotatorLiteral',['../class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_rotator_literal.html',1,'LegendaryExplorerCore::UnrealScript::Language::Tree']]]
 ];

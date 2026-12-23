@@ -1,5 +1,16 @@
 var NAVTREEINDEX39 =
 {
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52":[1,0,1,18,14,0],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52":[2,0,0,18,14,0],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a1649cff06611a6025da3dd511a97fb43":[1,0,1,18,14,0,6],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a1649cff06611a6025da3dd511a97fb43":[2,0,0,18,14,0,6],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a4e866b275c85fbb439f6484251cfb31c":[1,0,1,18,14,0,2],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a4e866b275c85fbb439f6484251cfb31c":[2,0,0,18,14,0,2],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a53f93baa3057821107c750323892fa92":[1,0,1,18,14,0,1],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a53f93baa3057821107c750323892fa92":[2,0,0,18,14,0,1],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a63b588d5559f64f89a416e656880b949":[1,0,1,18,14,0,4],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52a63b588d5559f64f89a416e656880b949":[2,0,0,18,14,0,4],
+"class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52aa3eb957bd02f4780a599d5ec4464ca46":[1,0,1,18,14,0,7],
 "class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52aa3eb957bd02f4780a599d5ec4464ca46":[2,0,0,18,14,0,7],
 "class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52ab50339a10e1de285ac99d4c3990b8693":[1,0,1,18,14,0,0],
 "class_legendary_explorer_core_1_1_save_1_1_profile_setting.html#a131075d0cbbad3f682768b3dc8c48c52ab50339a10e1de285ac99d4c3990b8693":[2,0,0,18,14,0,0],
@@ -238,16 +249,5 @@ var NAVTREEINDEX39 =
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a8c0e76f55f39ba717cd2112e58eb2ba8":[1,0,1,19,9,54],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a8c0e76f55f39ba717cd2112e58eb2ba8":[2,0,0,19,9,54],
 "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a8c13a96125de67407b6a45b9a1dc1504":[1,0,1,19,9,38],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a8c13a96125de67407b6a45b9a1dc1504":[2,0,0,19,9,38],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9141c609838e1d6eae59c76f0e80c09f":[1,0,1,19,9,52],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9141c609838e1d6eae59c76f0e80c09f":[2,0,0,19,9,52],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a968c9e6d96fb0ebf52445644a21a3316":[1,0,1,19,9,28],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a968c9e6d96fb0ebf52445644a21a3316":[2,0,0,19,9,28],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7":[1,0,1,19,9,16],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7":[2,0,0,19,9,16],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7a0a152d9f3e1df14068c5857fb3352505":[1,0,1,19,9,16,1],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7a0a152d9f3e1df14068c5857fb3352505":[2,0,0,19,9,16,1],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7aa6e2bae752d3bf4e34cb392bca789995":[1,0,1,19,9,16,0],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a9f3a663c40398803126f070e054e92e7aa6e2bae752d3bf4e34cb392bca789995":[2,0,0,19,9,16,0],
-"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#aa5e88b8f5121968dab4369528c065c6a":[1,0,1,19,9,21]
+"class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a8c13a96125de67407b6a45b9a1dc1504":[2,0,0,19,9,38]
 };

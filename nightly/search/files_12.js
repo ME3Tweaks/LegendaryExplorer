@@ -26,8 +26,9 @@ var searchData=
   ['toccreator_2ecs_23',['TOCCreator.cs',['../_t_o_c_creator_8cs.html',1,'']]],
   ['tokenstream_2ecs_24',['TokenStream.cs',['../_token_stream_8cs.html',1,'']]],
   ['treenode_2ecs_25',['TreeNode.cs',['../_tree_node_8cs.html',1,'']]],
-  ['tstexturemap_2ecs_26',['TSTextureMap.cs',['../_t_s_texture_map_8cs.html',1,'']]],
-  ['typeextensions_2ecs_27',['TypeExtensions.cs',['../_type_extensions_8cs.html',1,'']]],
-  ['typeinfoextensions_2ecs_28',['TypeInfoExtensions.cs',['../_type_info_extensions_8cs.html',1,'']]],
-  ['typeswitch_2ecs_29',['TypeSwitch.cs',['../_type_switch_8cs.html',1,'']]]
+  ['tremoloeffect_2ecs_26',['TremoloEffect.cs',['../_tremolo_effect_8cs.html',1,'']]],
+  ['tstexturemap_2ecs_27',['TSTextureMap.cs',['../_t_s_texture_map_8cs.html',1,'']]],
+  ['typeextensions_2ecs_28',['TypeExtensions.cs',['../_type_extensions_8cs.html',1,'']]],
+  ['typeinfoextensions_2ecs_29',['TypeInfoExtensions.cs',['../_type_info_extensions_8cs.html',1,'']]],
+  ['typeswitch_2ecs_30',['TypeSwitch.cs',['../_type_switch_8cs.html',1,'']]]
 ];

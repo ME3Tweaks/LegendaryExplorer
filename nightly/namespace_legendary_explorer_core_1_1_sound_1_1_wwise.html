@@ -131,6 +131,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Structural editing, cloning, media sync, and validation operations on a <a class="el" href="_wwise_bank_8cs.html#a3ae08dd8e07daf4dd3e2ea06ddc6bca5">Wwiser</a> WwiseBank.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseBankReIdOptions" id="r_WwiseBankReIdOptions"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html">WwiseBankReIdOptions</a></td></tr>
 <tr class="memitem:WwiseBankReIdResult" id="r_WwiseBankReIdResult"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html">WwiseBankReIdResult</a></td></tr>
+<tr class="memitem:WwiseBankSerializer" id="r_WwiseBankSerializer"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_serializer.html">WwiseBankSerializer</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes a playable bank. Editor snapshots and clones retain their original draft order.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_serializer.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseBankWriteBatch" id="r_WwiseBankWriteBatch"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html">WwiseBankWriteBatch</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Publish the package edits and AFC appends from one Apply together.  <a href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_write_batch.html#details">More...</a><br /></td></tr>
 <tr class="memitem:WwiseConversion" id="r_WwiseConversion"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html">WwiseConversion</a></td></tr>
@@ -204,6 +206,8 @@ Functions</h2></td></tr>
 <tr class="memdesc:a34dc29657a66e402a6ad63f1ebdd0e1c"><td class="mdescLeft">&#160;</td><td class="mdescRight">One AFC recording. LE2 and LE3 share codebooks. Unknown means the caller must choose for Ogg export.  <br /></td></tr>
 <tr class="memitem:a24e80e0f85fb6d5f92bd840e9dc3868a" id="r_a24e80e0f85fb6d5f92bd840e9dc3868a"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a24e80e0f85fb6d5f92bd840e9dc3868a">WwiseValidationIssue</a> (<a class="el" href="#a11119ba98bb538bfea4363cc1e30d6ee">WwiseValidationSeverity</a> Severity, string Message, uint? ObjectId=null, string FixAction=null, <a class="el" href="struct_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_hirc_key.html">WwiseHircKey</a>? ObjectKey=null)</td></tr>
 <tr class="memitem:a9d7a172f28afd41d78fe74cd004ed478" id="r_a9d7a172f28afd41d78fe74cd004ed478"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a9d7a172f28afd41d78fe74cd004ed478">WwiseDialogueLineResult</a> (HircItemContainer MaleEvent, HircItemContainer FemaleEvent, HircItemContainer MaleAction, HircItemContainer FemaleAction, HircItemContainer MaleSound, HircItemContainer FemaleSound)</td></tr>
+<tr class="memitem:ab7e88bb254f65758d77515e599660e28" id="r_ab7e88bb254f65758d77515e599660e28"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#ab7e88bb254f65758d77515e599660e28">WwiseFxChain</a> (IReadOnlyList&lt; IPluginParams &gt; Effects, IReadOnlyList&lt; string &gt; Names, IReadOnlyList&lt; string &gt; Notes)</td></tr>
+<tr class="memdesc:ab7e88bb254f65758d77515e599660e28"><td class="mdescLeft">&#160;</td><td class="mdescRight">The insert effects a node plays through, picked as the sound engine does: from the nearest node, itself or an ancestor, that overrides its parent's effects or has no parent.  <br /></td></tr>
 </table>
 <a name="doc-enum-members" id="doc-enum-members"></a><h2 id="header-doc-enum-members" class="groupheader">Enumeration Type Documentation</h2>
 <a id="a206c826b27c2f547b107b02121ceda2b" name="a206c826b27c2f547b107b02121ceda2b"></a>
@@ -415,6 +419,50 @@ Functions</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="ab7e88bb254f65758d77515e599660e28" name="ab7e88bb254f65758d77515e599660e28"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab7e88bb254f65758d77515e599660e28">&#9670;&#160;</a></span>WwiseFxChain()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Sound.Wwise.WwiseFxChain </td>
+          <td>(</td>
+          <td class="paramtype">IReadOnlyList&lt; IPluginParams &gt;</td>          <td class="paramname"><span class="paramname"><em>Effects</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">IReadOnlyList&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>Names</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">IReadOnlyList&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>Notes</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>The insert effects a node plays through, picked as the sound engine does: from the nearest node, itself or an ancestor, that overrides its parent's effects or has no parent. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname"><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects.html">Effects</a></td><td>Settings of the slots that can be previewed, in slot order, copied from the bank.</td></tr>
+    <tr><td class="paramname">Names</td><td>The plugin names of <em>Effects</em> .</td></tr>
+    <tr><td class="paramname">Notes</td><td>Why any effects that would play are left out.</td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

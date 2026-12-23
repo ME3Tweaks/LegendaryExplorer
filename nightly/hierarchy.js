@@ -803,11 +803,17 @@ var hierarchy =
     ] ],
     [ "LegendaryExplorerCore.Sound.Wwise.Effects.IWwiseEffect", "interface_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_i_wwise_effect.html", [
       [ "LegendaryExplorerCore.Sound.Wwise.Effects.CompressorEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_compressor_effect.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.DelayEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_delay_effect.html", null ],
       [ "LegendaryExplorerCore.Sound.Wwise.Effects.FlangerEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_flanger_effect.html", null ],
       [ "LegendaryExplorerCore.Sound.Wwise.Effects.FutzBoxEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_futz_box_effect.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.GuitarDistortionEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_guitar_distortion_effect.html", null ],
       [ "LegendaryExplorerCore.Sound.Wwise.Effects.MatrixReverbEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_matrix_reverb_effect.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.McDspMl1Effect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_mc_dsp_ml1_effect.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.MeterEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_meter_effect.html", null ],
       [ "LegendaryExplorerCore.Sound.Wwise.Effects.ParametricEqEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_parametric_eq_effect.html", null ],
-      [ "LegendaryExplorerCore.Sound.Wwise.Effects.PeakLimiterEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_peak_limiter_effect.html", null ]
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.PeakLimiterEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_peak_limiter_effect.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.RoomVerbEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_room_verb_effect.html", null ],
+      [ "LegendaryExplorerCore.Sound.Wwise.Effects.TremoloEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_effects_1_1_tremolo_effect.html", null ]
     ] ],
     [ "LegendaryExplorerCore.UnrealScript.Compiling.BytecodeWriter.JumpPlaceholder", "class_legendary_explorer_core_1_1_unreal_script_1_1_compiling_1_1_bytecode_writer_1_1_jump_placeholder.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.KCachedConvexData", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_k_cached_convex_data.html", null ],
@@ -1519,6 +1525,7 @@ var hierarchy =
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankOperations", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_operations.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankReIdOptions", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_options.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankReIdResult", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_re_id_result.html", null ],
+    [ "LegendaryExplorerCore.Sound.Wwise.WwiseBankSerializer", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_serializer.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseConversion", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_conversion.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseDialogueBankSetup", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_bank_setup.html", null ],
     [ "LegendaryExplorerCore.Sound.Wwise.WwiseDialogueEffect", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_effect.html", null ],

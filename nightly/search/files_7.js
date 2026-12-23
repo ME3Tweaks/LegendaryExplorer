@@ -8,5 +8,6 @@ var searchData=
   ['gltf_2ecs_5',['GLTF.cs',['../_g_l_t_f_8cs.html',1,'']]],
   ['goto_2ecs_6',['Goto.cs',['../_goto_8cs.html',1,'']]],
   ['guidcache_2ecs_7',['GuidCache.cs',['../_guid_cache_8cs.html',1,'']]],
-  ['gx2tiling_2ecs_8',['GX2Tiling.cs',['../_g_x2_tiling_8cs.html',1,'']]]
+  ['guitardistortioneffect_2ecs_8',['GuitarDistortionEffect.cs',['../_guitar_distortion_effect_8cs.html',1,'']]],
+  ['gx2tiling_2ecs_9',['GX2Tiling.cs',['../_g_x2_tiling_8cs.html',1,'']]]
 ];

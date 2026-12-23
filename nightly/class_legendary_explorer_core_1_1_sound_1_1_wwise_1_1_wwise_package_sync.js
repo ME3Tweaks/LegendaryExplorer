@@ -21,6 +21,7 @@ var class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync =
     [ "CheckPrefetchStream", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a6a65851c93a87a5cbbfd60691f1fc789", null ],
     [ "GuardStandaloneStreamEdit", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a98766ee7df9a16ff823cf31569cc292b", null ],
     [ "CreateWwiseStreamExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a0f283f833f040c3c329cac33ac6a89b3", null ],
+    [ "CreateWwiseStreamExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a1e3e125673c7c8cec34cdbe5916a5d09", null ],
     [ "ReplaceWwiseStreamAudio", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#ac0a058218883dd0a104f757f1cd42799", null ],
     [ "ApplyBankReIdToPackage", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#ac63b5500b08e179e59f3600a14589499", null ],
     [ "GetLinkedBankExport", "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_package_sync.html#a1a6319e1082b840c4a3f87d29a16a9a1", null ],
