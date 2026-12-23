@@ -810,6 +810,240 @@ public static class WwiseBankOperations
         return removed;
     }
 
+    private static readonly uint LegacyEntryCueMarkerId = WwiseHelper.GetId("EntryCue");
+    private static readonly uint LegacyExitCueMarkerId = WwiseHelper.GetId("ExitCue");
+
+    /// <summary>True when <paramref name="id"/> is a Wwise Entry/Exit Cue ID (or legacy LEX no-space variant).</summary>
+    public static bool IsReservedMusicCueId(uint id) =>
+        id == WwiseBankFactory.EntryCueMarkerId ||
+        id == WwiseBankFactory.ExitCueMarkerId ||
+        id == LegacyEntryCueMarkerId ||
+        id == LegacyExitCueMarkerId;
+
+    /// <summary>Finds the Entry Cue marker index on a MusicSegment (standard ID 43573010, or legacy 'EntryCue').</summary>
+    public static int FindEntryCueIndex(MusicSegment seg)
+    {
+        if (seg?.Markers is not { Count: > 0 } markers) return -1;
+        for (int i = 0; i < markers.Count; i++)
+            if (markers[i].Id == WwiseBankFactory.EntryCueMarkerId) return i;
+        for (int i = 0; i < markers.Count; i++)
+            if (markers[i].Id == LegacyEntryCueMarkerId) return i;
+        return -1;
+    }
+
+    /// <summary>Finds the Exit Cue marker index on a MusicSegment (standard ID 1539036744, or legacy 'ExitCue').</summary>
+    public static int FindExitCueIndex(MusicSegment seg)
+    {
+        if (seg?.Markers is not { Count: > 0 } markers) return -1;
+        for (int i = markers.Count - 1; i >= 0; i--)
+            if (markers[i].Id == WwiseBankFactory.ExitCueMarkerId) return i;
+        for (int i = markers.Count - 1; i >= 0; i--)
+            if (markers[i].Id == LegacyExitCueMarkerId) return i;
+        return -1;
+    }
+
+    public static double? GetMusicSegmentEntryCue(MusicSegment seg)
+    {
+        int idx = FindEntryCueIndex(seg);
+        return idx >= 0 ? seg.Markers[idx].Position : null;
+    }
+
+    public static double? GetMusicSegmentExitCue(MusicSegment seg)
+    {
+        int idx = FindExitCueIndex(seg);
+        return idx >= 0 ? seg.Markers[idx].Position : null;
+    }
+
+    /// <summary>
+    /// True when Entry Cue (43573010) is first, Exit Cue (1539036744) is last, and no interior marker uses a
+    /// reserved Entry/Exit cue ID, as Wwise expects.
+    /// </summary>
+    public static bool HasStandardEntryAndExitCues(MusicSegment seg)
+    {
+        if (seg?.Markers is not { Count: >= 2 } markers) return false;
+        if (markers[0].Id != WwiseBankFactory.EntryCueMarkerId ||
+            markers[^1].Id != WwiseBankFactory.ExitCueMarkerId)
+            return false;
+        for (int i = 1; i < markers.Count - 1; i++)
+            if (IsReservedMusicCueId(markers[i].Id)) return false;
+        return true;
+    }
+
+    /// <summary>True when interior custom cues (indices 1..Count-2) are in non-decreasing finite chronological order.</summary>
+    public static bool AreCustomCuesChronological(MusicSegment seg)
+    {
+        if (seg?.Markers is not { Count: > 2 } markers) return true;
+        double prevFinite = double.NegativeInfinity;
+        bool seenNonFinite = false;
+        for (int i = 1; i < markers.Count - 1; i++)
+        {
+            double pos = markers[i].Position;
+            if (!double.IsFinite(pos))
+            {
+                seenNonFinite = true;
+            }
+            else
+            {
+                if (seenNonFinite || pos < prevFinite - 0.01) return false;
+                prevFinite = pos;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Ensures a MusicSegment has canonical Entry Cue (index 0, ID 43573010) and Exit Cue (last index, ID 1539036744)
+    /// markers while preserving any custom cue markers between them sorted by position.
+    /// </summary>
+    public static bool NormalizeMusicSegmentCues(MusicSegment seg)
+    {
+        if (seg == null) return false;
+        seg.Markers ??= [];
+        int entryIdx = FindEntryCueIndex(seg);
+        int exitIdx = FindExitCueIndex(seg);
+
+        bool customAlreadyOrdered = true;
+        if (seg.Markers.Count > 3)
+        {
+            double prevFinite = double.NegativeInfinity;
+            bool seenNonFinite = false;
+            for (int i = 1; i < seg.Markers.Count - 1; i++)
+            {
+                double pos = seg.Markers[i].Position;
+                if (!double.IsFinite(pos))
+                {
+                    seenNonFinite = true;
+                }
+                else
+                {
+                    if (seenNonFinite || pos < prevFinite)
+                    {
+                        customAlreadyOrdered = false;
+                        break;
+                    }
+                    prevFinite = pos;
+                }
+            }
+        }
+
+        if (HasStandardEntryAndExitCues(seg) &&
+            customAlreadyOrdered &&
+            double.IsFinite(seg.Markers[0].Position) &&
+            double.IsFinite(seg.Markers[^1].Position) &&
+            string.IsNullOrEmpty(seg.Markers[0].Name) &&
+            string.IsNullOrEmpty(seg.Markers[^1].Name))
+            return false;
+
+        double safeDuration = double.IsFinite(seg.Duration) && seg.Duration >= 0 ? seg.Duration : 0.0;
+        double entryPos = entryIdx >= 0 && double.IsFinite(seg.Markers[entryIdx].Position)
+            ? seg.Markers[entryIdx].Position
+            : 0.0;
+        double exitPos = exitIdx >= 0 && double.IsFinite(seg.Markers[exitIdx].Position)
+            ? seg.Markers[exitIdx].Position
+            : Math.Max(safeDuration, entryPos);
+
+        var custom = new List<MusicMarker>(seg.Markers.Count);
+        for (int i = 0; i < seg.Markers.Count; i++)
+        {
+            if (i == entryIdx || i == exitIdx || IsReservedMusicCueId(seg.Markers[i].Id)) continue;
+            custom.Add(seg.Markers[i]);
+        }
+
+        // Preserve stable chronological order for interior custom cues (non-finite positions sort last).
+        var orderedCustom = custom
+            .OrderBy(m => double.IsFinite(m.Position) ? 0 : 1)
+            .ThenBy(m => double.IsFinite(m.Position) ? m.Position : 0.0)
+            .ToList();
+
+        seg.Markers.Clear();
+        seg.Markers.Add(new MusicMarker { Id = WwiseBankFactory.EntryCueMarkerId, Position = entryPos, Name = "" });
+        seg.Markers.AddRange(orderedCustom);
+        seg.Markers.Add(new MusicMarker { Id = WwiseBankFactory.ExitCueMarkerId, Position = exitPos, Name = "" });
+        return true;
+    }
+
+    /// <summary>Sets a MusicSegment's Entry Cue position (ms), creating or normalizing the Entry/Exit markers if needed.</summary>
+    public static void SetMusicSegmentEntryCue(MusicSegment seg, double positionMs)
+    {
+        if (!double.IsFinite(positionMs))
+            throw new ArgumentOutOfRangeException(nameof(positionMs), "Entry Cue position must be a finite number.");
+        if (seg == null) return;
+        NormalizeMusicSegmentCues(seg);
+        seg.Markers[0].Position = positionMs;
+    }
+
+    /// <summary>Sets a MusicSegment's Exit Cue position (ms), creating or normalizing the Entry/Exit markers if needed.</summary>
+    public static void SetMusicSegmentExitCue(MusicSegment seg, double positionMs)
+    {
+        if (!double.IsFinite(positionMs))
+            throw new ArgumentOutOfRangeException(nameof(positionMs), "Exit Cue position must be a finite number.");
+        if (seg == null) return;
+        NormalizeMusicSegmentCues(seg);
+        seg.Markers[^1].Position = positionMs;
+    }
+
+    /// <summary>
+    /// Inserts a custom cue marker in chronological order between the segment's Entry Cue and Exit Cue so Entry Cue
+    /// remains first and Exit Cue remains last.
+    /// </summary>
+    public static MusicMarker AddMusicSegmentCustomCue(MusicSegment seg, double positionMs, string name = "CustomCue", uint? id = null)
+    {
+        ArgumentNullException.ThrowIfNull(seg);
+        if (!double.IsFinite(positionMs))
+            throw new ArgumentOutOfRangeException(nameof(positionMs), "Cue position must be a finite number.");
+        string cleanName = name ?? "";
+        uint markerId = id ?? (string.IsNullOrWhiteSpace(cleanName) ? 0u : WwiseHelper.GetId(cleanName.Trim()));
+        if (IsReservedMusicCueId(markerId))
+            throw new ArgumentException("Custom cues cannot use a reserved Entry Cue or Exit Cue name or ID.", nameof(name));
+        NormalizeMusicSegmentCues(seg);
+        var marker = new MusicMarker { Id = markerId, Position = positionMs, Name = cleanName };
+
+        int insertIdx = 1;
+        while (insertIdx < seg.Markers.Count - 1 &&
+               double.IsFinite(seg.Markers[insertIdx].Position) &&
+               seg.Markers[insertIdx].Position <= positionMs)
+            insertIdx++;
+
+        seg.Markers.Insert(insertIdx, marker);
+        return marker;
+    }
+
+    /// <summary>
+    /// Updates MusicTrack playlist SrcDuration values when a WEM's audio length can be parsed, skipping Source Plugins
+    /// and sources whose StreamType does not match <paramref name="expectedStreamType"/> when specified.
+    /// </summary>
+    public static int SyncMusicTrackClipDurations(
+        WwiseBank bank,
+        uint sourceId,
+        byte[] wemBytes,
+        StreamType.StreamTypeInner? expectedStreamType = null)
+    {
+        if (bank?.HIRC == null || sourceId == 0 || wemBytes is not { Length: > 0 }) return 0;
+        var info = WwiseMedia.GetAudioInfo(wemBytes);
+        if (info == null) return 0;
+        double duration = info.GetLength().TotalMilliseconds;
+        if (!(duration > 0)) return 0;
+
+        int updated = 0;
+        foreach (var container in bank.HIRC.Items)
+        {
+            if (container.Item is not MusicTrack track) continue;
+            bool matchesSource = track.Sources.Any(s =>
+                !IsSourcePlugin(s) &&
+                s.MediaInformation.SourceId == sourceId &&
+                (!expectedStreamType.HasValue || s.StreamType.Value == expectedStreamType.Value));
+            if (!matchesSource) continue;
+
+            foreach (var clip in track.Playlist)
+            {
+                if (clip.SourceId != sourceId) continue;
+                clip.SrcDuration = duration;
+                updated++;
+            }
+        }
+        return updated;
+    }
+
     /// <summary>
     /// Adds or replaces an embedded WEM in the bank and syncs InMemoryMediaSize on referencing Sound/MusicTrack sources.
     /// </summary>
@@ -817,7 +1051,9 @@ public static class WwiseBankOperations
     {
         if (IsPrefetch(bank, mediaId))
             throw new InvalidOperationException("Replace the paired WwiseStream to update its prefetch.");
-        return StoreMedia(bank, mediaId, wemBytes);
+        var file = StoreMedia(bank, mediaId, wemBytes);
+        SyncMusicTrackClipDurations(bank, mediaId, wemBytes, StreamType.StreamTypeInner.DataBnk);
+        return file;
     }
 
     public static bool IsPrefetch(WwiseBank bank, uint id) =>
@@ -1479,6 +1715,74 @@ public static class WwiseBankOperations
                                     !string.IsNullOrEmpty(resolved)
                                         ? $"Action {act.Id} ({act.Type.Value}) targets {resolved}."
                                         : $"Action {act.Id} ({act.Type.Value}) targets external/missing object {act.TargetId}.", act.Id, ObjectKey: key));
+                            }
+                        }
+                        break;
+
+                    case MusicSegment seg:
+                        if ((bank.BKHD == null || bank.BKHD.BankGeneratorVersion >= 126) &&
+                            seg.RawFallbackData is not { Length: > 0 })
+                        {
+                            bool validDur = double.IsFinite(seg.Duration) && seg.Duration >= 0;
+                            if (!validDur)
+                            {
+                                issues.Add(new(WwiseValidationSeverity.Warning,
+                                    FormattableString.Invariant($"MusicSegment {seg.Id} has an invalid Duration ({seg.Duration})."),
+                                    seg.Id, ObjectKey: key));
+                            }
+
+                            if (!HasStandardEntryAndExitCues(seg))
+                            {
+                                issues.Add(new(WwiseValidationSeverity.Warning,
+                                    $"MusicSegment {seg.Id} is missing standard Entry Cue ({WwiseBankFactory.EntryCueMarkerId}) or Exit Cue ({WwiseBankFactory.ExitCueMarkerId}) markers at the start/end of its marker list, or has duplicate reserved cue IDs.",
+                                    seg.Id, ObjectKey: key));
+                            }
+                            else
+                            {
+                                double entryPos = seg.Markers[0].Position;
+                                double exitPos = seg.Markers[^1].Position;
+                                if (!double.IsFinite(entryPos))
+                                    issues.Add(new(WwiseValidationSeverity.Warning,
+                                        $"MusicSegment {seg.Id} Entry Cue position is not a finite number.", seg.Id, ObjectKey: key));
+                                else if (entryPos < -0.01)
+                                    issues.Add(new(WwiseValidationSeverity.Warning,
+                                        FormattableString.Invariant($"MusicSegment {seg.Id} Entry Cue ({entryPos:0.##} ms) is negative."), seg.Id, ObjectKey: key));
+
+                                if (!double.IsFinite(exitPos))
+                                    issues.Add(new(WwiseValidationSeverity.Warning,
+                                        $"MusicSegment {seg.Id} Exit Cue position is not a finite number.", seg.Id, ObjectKey: key));
+                                else
+                                {
+                                    if (double.IsFinite(entryPos) && exitPos < entryPos - 0.01)
+                                        issues.Add(new(WwiseValidationSeverity.Warning,
+                                            FormattableString.Invariant($"MusicSegment {seg.Id} Exit Cue ({exitPos:0.##} ms) is before Entry Cue ({entryPos:0.##} ms)."), seg.Id, ObjectKey: key));
+                                    if (validDur && exitPos > seg.Duration + 0.01)
+                                        issues.Add(new(WwiseValidationSeverity.Warning,
+                                            FormattableString.Invariant($"MusicSegment {seg.Id} Exit Cue ({exitPos:0.##} ms) exceeds Segment Duration ({seg.Duration:0.##} ms)."), seg.Id, ObjectKey: key));
+                                }
+
+                                double prevCustomPos = double.NegativeInfinity;
+                                bool reportedOrder = false;
+                                for (int i = 1; i < seg.Markers.Count - 1; i++)
+                                {
+                                    double pos = seg.Markers[i].Position;
+                                    if (!double.IsFinite(pos))
+                                    {
+                                        issues.Add(new(WwiseValidationSeverity.Warning,
+                                            $"MusicSegment {seg.Id} custom cue #{i} has a non-finite position.", seg.Id, ObjectKey: key));
+                                    }
+                                    else
+                                    {
+                                        if (!reportedOrder && pos < prevCustomPos - 0.01)
+                                        {
+                                            issues.Add(new(WwiseValidationSeverity.Warning,
+                                                $"MusicSegment {seg.Id} custom cues are not in chronological order.", seg.Id, ObjectKey: key));
+                                            reportedOrder = true;
+                                        }
+                                        if (pos > prevCustomPos)
+                                            prevCustomPos = pos;
+                                    }
+                                }
                             }
                         }
                         break;

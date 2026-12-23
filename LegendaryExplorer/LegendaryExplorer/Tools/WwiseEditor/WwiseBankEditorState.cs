@@ -403,6 +403,7 @@ public sealed class WwiseBankEditorState
         return PerformEdit($"Replace stream 0x{id:X8}", b =>
         {
             if (targetBytes is int bytes) WwiseBankOperations.SetPrefetch(b, id, wem, bytes);
+            else WwiseBankOperations.SyncMusicTrackClipDurations(b, id, wem, StreamType.StreamTypeInner.Streaming);
         }, new PendingPackageChange("Replace audio") { Streams = [replacement] });
     }
 

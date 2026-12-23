@@ -43,6 +43,8 @@ public static class WwiseBankFactory
     public const uint VorbisPluginId = 0x00040001; // Company=0, Type=1 (Codec), Id=4 (Vorbis)
     public const uint MasterAudioBusId = 3803692087; // FNV-1("master audio bus")
     public const uint DefaultLanguageHash = 393239870; // FNV-1("sfx")
+    public const uint EntryCueMarkerId = 43573010; // FNV-1("entry cue")
+    public const uint ExitCueMarkerId = 1539036744; // FNV-1("exit cue")
 
     public static ME3Tweaks.Wwiser.WwiseBank CreateEmptyBank(string bankName, uint version = LEWwiseVersion, uint languageHash = DefaultLanguageHash)
     {
@@ -345,8 +347,8 @@ public static class WwiseBankFactory
             Duration = durationMs,
             Markers =
             [
-                new MusicMarker { Id = WwiseHelper.GetId("EntryCue"), Position = 0.0, Name = "" },
-                new MusicMarker { Id = WwiseHelper.GetId("ExitCue"), Position = durationMs, Name = "" }
+                new MusicMarker { Id = EntryCueMarkerId, Position = 0.0, Name = "" },
+                new MusicMarker { Id = ExitCueMarkerId, Position = durationMs, Name = "" }
             ]
         };
         seg.NodeBaseParameters = CreateDefaultNodeBaseParameters(parentId, 0);

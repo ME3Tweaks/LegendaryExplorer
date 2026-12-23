@@ -156,10 +156,21 @@ public static partial class WwiseInspectorBuilder
                     onChange: v => CommitMt("Set Clip SourceId", t => { if (ci < t.Playlist.Count) t.Playlist[ci].SourceId = v; }),
                     onJump: null), labelWidth: 96));
                 cStack.Children.Add(LabeledRow("Event ID", MakeUIntBox(clip.EventId, !ro, v => CommitMt("Set Clip EventId", t => { if (ci < t.Playlist.Count) t.Playlist[ci].EventId = v; })), labelWidth: 96));
-                cStack.Children.Add(LabeledRow("Play At (ms)", MakeDoubleBox(clip.PlayAt, !ro, v => CommitMt("Set Clip PlayAt", t => { if (ci < t.Playlist.Count) t.Playlist[ci].PlayAt = v; })), labelWidth: 96));
-                cStack.Children.Add(LabeledRow("Begin Trim (ms)", MakeDoubleBox(clip.BeginTrimOffset, !ro, v => CommitMt("Set BeginTrim", t => { if (ci < t.Playlist.Count) t.Playlist[ci].BeginTrimOffset = v; })), labelWidth: 96));
-                cStack.Children.Add(LabeledRow("End Trim (ms)", MakeDoubleBox(clip.EndTrimOffset, !ro, v => CommitMt("Set EndTrim", t => { if (ci < t.Playlist.Count) t.Playlist[ci].EndTrimOffset = v; })), labelWidth: 96));
-                cStack.Children.Add(LabeledRow("Src Duration (ms)", MakeDoubleBox(clip.SrcDuration, !ro, v => CommitMt("Set SrcDuration", t => { if (ci < t.Playlist.Count) t.Playlist[ci].SrcDuration = v; })), labelWidth: 96));
+                var playAtBox = MakeDoubleBox(clip.PlayAt, !ro, v => CommitMt("Set Clip PlayAt", t => { if (ci < t.Playlist.Count) t.Playlist[ci].PlayAt = v; }));
+                playAtBox.ToolTip = "Timeline offset where the un-trimmed source starts (may be negative when Begin Trim > 0). Audible clip starts at Play At + Begin Trim.";
+                cStack.Children.Add(LabeledRow("Play At (ms)", playAtBox, labelWidth: 96));
+
+                var beginTrimBox = MakeDoubleBox(clip.BeginTrimOffset, !ro, v => CommitMt("Set BeginTrim", t => { if (ci < t.Playlist.Count) t.Playlist[ci].BeginTrimOffset = v; }));
+                beginTrimBox.ToolTip = "Audio skipped from the start of the source (positive trims leading audio).";
+                cStack.Children.Add(LabeledRow("Begin Trim (ms)", beginTrimBox, labelWidth: 96));
+
+                var endTrimBox = MakeDoubleBox(clip.EndTrimOffset, !ro, v => CommitMt("Set EndTrim", t => { if (ci < t.Playlist.Count) t.Playlist[ci].EndTrimOffset = v; }));
+                endTrimBox.ToolTip = "Offset from the end of the source (negative trims trailing audio; positive extends/loops the source). Audible clip ends at Play At + Src Duration + End Trim.";
+                cStack.Children.Add(LabeledRow("End Trim (ms)", endTrimBox, labelWidth: 96));
+
+                var srcDurBox = MakeDoubleBox(clip.SrcDuration, !ro, v => CommitMt("Set SrcDuration", t => { if (ci < t.Playlist.Count) t.Playlist[ci].SrcDuration = v; }));
+                srcDurBox.ToolTip = "Un-trimmed duration of the source audio file in milliseconds.";
+                cStack.Children.Add(LabeledRow("Src Duration (ms)", srcDurBox, labelWidth: 96));
 
                 plPanel.Children.Add(cCard);
             }
@@ -178,6 +189,39 @@ public static partial class WwiseInspectorBuilder
         }
         plExp.Content = plPanel;
         root.Children.Add(plExp);
+
+        // Parent Music Segment Cue Summary (Entry Cue / Exit Cue live on the parent Music Segment)
+        uint parentSegId = mt.NodeBaseParameters.DirectParentId;
+        if (parentSegId != 0 &&
+            GetBankVersion(host) >= 126 &&
+            WwiseBankOperations.FindItem(host.DraftBank, parentSegId, WwiseHircNamespace.AudioNode)?.Item is MusicSegment parentSeg &&
+            parentSeg.RawFallbackData is not { Length: > 0 })
+        {
+            var segCard = MakeSectionCard("Parent Music Segment Cues", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_Stream);
+            var segPanel = (StackPanel)segCard.Child;
+            double? parentEntry = WwiseBankOperations.GetMusicSegmentEntryCue(parentSeg);
+            double? parentExit = WwiseBankOperations.GetMusicSegmentExitCue(parentSeg);
+
+            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var goSeg = SmallButton(ro ? "View Segment" : "Edit Segment", () => host.SelectHirc(new WwiseHircKey(parentSegId, WwiseHircNamespace.AudioNode)));
+            DockPanel.SetDock(goSeg, Dock.Right);
+            hdr.Children.Add(goSeg);
+            hdr.Children.Add(new TextBlock
+            {
+                Text = host.NameResolver.FormatId(parentSegId, WwiseHircNamespace.AudioNode),
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            segPanel.Children.Add(hdr);
+
+            string entryText = parentEntry.HasValue ? $"{FormatDoubleDisplay(parentEntry.Value)} ms" : "Missing";
+            string exitText = parentExit.HasValue ? $"{FormatDoubleDisplay(parentExit.Value)} ms" : "Missing";
+            segPanel.Children.Add(MutedText($"Duration: {FormatDoubleDisplay(parentSeg.Duration)} ms · Entry Cue: {entryText} · Exit Cue: {exitText}"));
+            segPanel.Children.Add(MutedText("Entry Cue and Exit Cue belong to the parent Music Segment and mark where loops start and hand off."));
+            root.Children.Add(segCard);
+        }
 
         // Clip Automations
         var autoExp = MakeExpander($"Clip Automations ({mt.ClipAutomations.Count})", isExpanded: mt.ClipAutomations.Count > 0);
@@ -268,56 +312,218 @@ public static partial class WwiseInspectorBuilder
         var card = MakeSectionCard("Music Segment", WwisePalette.MusicBrush, EFontAwesomeIcon.Solid_Stream);
         var panel = (StackPanel)card.Child;
 
-        panel.Children.Add(LabeledRow("Duration (ms)", MakeDoubleBox(seg.Duration, !ro, v => CommitSeg("Set Segment Duration", s => s.Duration = v))));
-        BuildMusicNodeParamsFields(panel, seg.MusicNodeParams, ro, (desc, m) => CommitSeg(desc, s => m(s.MusicNodeParams)));
-
-        // Markers (editable ID, Name, Position, Add / Remove)
-        panel.Children.Add(SectionSubHeader($"Cue Markers ({seg.Markers.Count})"));
-        for (int i = 0; i < seg.Markers.Count; i++)
+        uint bankVersion = GetBankVersion(host);
+        if (bankVersion < 126 || seg.RawFallbackData is { Length: > 0 })
         {
-            int mi = i;
-            var mk = seg.Markers[i];
-            var mCard = MakeSubCard(out var mStack);
+            panel.Children.Add(MutedText(
+                $"Music Segment parameters and cues are stored as raw binary ({seg.RawFallbackData?.Length ?? 0} bytes) on Wwise v{bankVersion} banks."));
+            root.Children.Add(card);
+            return;
+        }
 
-            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+        var markers = seg.Markers ?? [];
+        var durBox = MakeDoubleBox(seg.Duration, !ro, v => CommitSeg("Set Segment Duration", s => s.Duration = v));
+        durBox.ToolTip = "Total timeline length of the segment (Pre-Entry + Active + Post-Exit).";
+        panel.Children.Add(LabeledRow("Duration (ms)", durBox));
+
+        int entryIdx = WwiseBankOperations.FindEntryCueIndex(seg);
+        int exitIdx = WwiseBankOperations.FindExitCueIndex(seg);
+        double? entryPos = entryIdx >= 0 ? markers[entryIdx].Position : null;
+        double? exitPos = exitIdx >= 0 ? markers[exitIdx].Position : null;
+
+        var entryBox = MakeNullableDoubleBox(entryPos, !ro, v => CommitSeg("Set Entry Cue", s => WwiseBankOperations.SetMusicSegmentEntryCue(s, v)));
+        entryBox.ToolTip = $"Where playback and musical loops begin (Pre-Entry plays before this point). Stored as marker ID {WwiseBankFactory.EntryCueMarkerId} (Entry Cue).";
+        panel.Children.Add(LabeledRow("Entry Cue (ms)", entryBox));
+
+        var exitBox = MakeNullableDoubleBox(exitPos, !ro, v => CommitSeg("Set Exit Cue", s => WwiseBankOperations.SetMusicSegmentExitCue(s, v)));
+        exitBox.ToolTip = $"Where musical loops restart and transitions exit (Post-Exit tail plays after this point). Stored as marker ID {WwiseBankFactory.ExitCueMarkerId} (Exit Cue).";
+        panel.Children.Add(LabeledRow("Exit Cue (ms)", exitBox));
+
+        if (entryPos.HasValue && exitPos.HasValue &&
+            double.IsFinite(entryPos.Value) && double.IsFinite(exitPos.Value) && double.IsFinite(seg.Duration))
+        {
+            double activeMs = exitPos.Value - entryPos.Value;
+            double postExitMs = seg.Duration - exitPos.Value;
+            string activeSec = FormattableString.Invariant($"{activeMs / 1000.0:0.##}s");
+            panel.Children.Add(MutedText(
+                $"Active (loop): {FormatDoubleDisplay(activeMs)} ms ({activeSec}) · Pre-Entry: {FormatDoubleDisplay(entryPos.Value)} ms · Post-Exit: {FormatDoubleDisplay(postExitMs)} ms"));
+        }
+
+        bool hasStandardCues = WwiseBankOperations.HasStandardEntryAndExitCues(seg);
+        bool customCuesOrdered = !hasStandardCues || WwiseBankOperations.AreCustomCuesChronological(seg);
+        if (!hasStandardCues || !customCuesOrdered)
+        {
+            var warnRow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
             if (!ro)
             {
-                var rm = SmallButton("✕", () => CommitSeg("Remove Marker", s => { if (mi < s.Markers.Count) s.Markers.RemoveAt(mi); }));
-                DockPanel.SetDock(rm, Dock.Right);
-                hdr.Children.Add(rm);
+                var fixBtn = SmallButton(hasStandardCues ? "Sort Custom Cues" : "Fix Entry/Exit Cues",
+                    () => CommitSeg("Fix Music Segment Cues", s => WwiseBankOperations.NormalizeMusicSegmentCues(s)));
+                DockPanel.SetDock(fixBtn, Dock.Right);
+                warnRow.Children.Add(fixBtn);
             }
-            string displayTitle = string.IsNullOrEmpty(mk.Name) ? $"Cue #{i} (ID {mk.Id})" : $"{mk.Name} (ID {mk.Id})";
-            hdr.Children.Add(new TextBlock
+            warnRow.Children.Add(new TextBlock
             {
-                Text = displayTitle,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                Text = hasStandardCues
+                    ? "Custom cue markers are not in chronological order."
+                    : "Entry/Exit cue markers are missing, misordered, or use non-standard/duplicate IDs.",
+                Foreground = WwisePalette.ActionBrush,
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
             });
-            mStack.Children.Add(hdr);
+            panel.Children.Add(warnRow);
+        }
 
-            mStack.Children.Add(LabeledRow("Marker ID", MakeUIntBox(mk.Id, !ro, v => CommitSeg("Set Marker ID", s => { if (mi < s.Markers.Count) s.Markers[mi].Id = v; })), labelWidth: 80));
-
-            var nameBox = new TextBox { Text = mk.Name ?? "", IsEnabled = !ro };
-            void CommitName()
+        var rangeWarnings = new List<string>();
+        if (!double.IsFinite(seg.Duration) || seg.Duration < 0)
+            rangeWarnings.Add("Segment Duration is invalid or negative.");
+        if (entryPos.HasValue)
+        {
+            if (!double.IsFinite(entryPos.Value)) rangeWarnings.Add("Entry Cue is not a finite number.");
+            else if (entryPos.Value < -0.01) rangeWarnings.Add("Entry Cue is negative.");
+        }
+        if (exitPos.HasValue)
+        {
+            if (!double.IsFinite(exitPos.Value)) rangeWarnings.Add("Exit Cue is not a finite number.");
+            else
             {
-                string next = nameBox.Text ?? "";
-                if (next != (mk.Name ?? ""))
-                    CommitSeg("Rename Marker", s => { if (mi < s.Markers.Count) s.Markers[mi].Name = next; });
+                if (entryPos.HasValue && double.IsFinite(entryPos.Value) && exitPos.Value < entryPos.Value - 0.01)
+                    rangeWarnings.Add("Exit Cue is earlier than Entry Cue.");
+                if (double.IsFinite(seg.Duration) && seg.Duration >= 0 && exitPos.Value > seg.Duration + 0.01)
+                    rangeWarnings.Add("Exit Cue exceeds Segment Duration.");
             }
-            nameBox.LostFocus += (_, _) => CommitName();
-            nameBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { CommitName(); e.Handled = true; } };
-            mStack.Children.Add(LabeledRow("Cue Name", nameBox, labelWidth: 80));
+        }
+        for (int i = 0; i < markers.Count; i++)
+        {
+            if (i == entryIdx || i == exitIdx) continue;
+            if (!double.IsFinite(markers[i].Position))
+            {
+                rangeWarnings.Add("One or more custom cue markers have a non-finite position.");
+                break;
+            }
+        }
+        foreach (string warn in rangeWarnings)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"Warning: {warn}",
+                Foreground = WwisePalette.ActionBrush,
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 4)
+            });
+        }
 
-            mStack.Children.Add(LabeledRow("Position (ms)", MakeDoubleBox(mk.Position, !ro, v => CommitSeg("Move Marker", s => { if (mi < s.Markers.Count) s.Markers[mi].Position = v; })), labelWidth: 80));
+        BuildMusicNodeParamsFields(panel, seg.MusicNodeParams, ro, (desc, m) => CommitSeg(desc, s => m(s.MusicNodeParams)));
 
-            panel.Children.Add(mCard);
+        // Custom Cue Markers (Entry Cue and Exit Cue are managed above)
+        var customIndices = new List<int>();
+        for (int i = 0; i < markers.Count; i++)
+        {
+            if (i == entryIdx || i == exitIdx) continue;
+            customIndices.Add(i);
+        }
+
+        panel.Children.Add(SectionSubHeader($"Custom Cue Markers ({customIndices.Count})"));
+        if (customIndices.Count == 0)
+        {
+            panel.Children.Add(MutedText("No custom cue markers. Entry Cue and Exit Cue are edited above."));
+        }
+        else
+        {
+            for (int ci = 0; ci < customIndices.Count; ci++)
+            {
+                int mi = customIndices[ci];
+                var mk = markers[mi];
+                var mCard = MakeSubCard(out var mStack);
+
+                var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                if (!ro)
+                {
+                    var rm = SmallButton("✕", () => CommitSeg("Remove Marker", s => { if (mi < s.Markers.Count) s.Markers.RemoveAt(mi); }));
+                    DockPanel.SetDock(rm, Dock.Right);
+                    hdr.Children.Add(rm);
+                }
+                string displayTitle = string.IsNullOrEmpty(mk.Name) ? $"Custom Cue #{ci + 1} (ID {mk.Id})" : $"{mk.Name} (ID {mk.Id})";
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = displayTitle,
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                mStack.Children.Add(hdr);
+
+                uint prevId = mk.Id;
+                TextBox idBox = null;
+                idBox = MakeUIntBox(prevId, !ro, v =>
+                {
+                    if (WwiseBankOperations.IsReservedMusicCueId(v))
+                    {
+                        idBox.Text = prevId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        return;
+                    }
+                    CommitSeg("Set Marker ID", s => { if (mi < s.Markers.Count) s.Markers[mi].Id = v; });
+                });
+                mStack.Children.Add(LabeledRow("Marker ID", idBox, labelWidth: 80));
+
+                string prevName = mk.Name ?? "";
+                var nameBox = new TextBox { Text = prevName, IsEnabled = !ro };
+                void CommitName()
+                {
+                    string next = nameBox.Text ?? "";
+                    if (next == prevName) return;
+                    if (!string.IsNullOrWhiteSpace(next) &&
+                        WwiseBankOperations.IsReservedMusicCueId(WwiseHelper.GetId(next.Trim())))
+                    {
+                        nameBox.Text = prevName;
+                        return;
+                    }
+                    string capturedPrevName = prevName;
+                    uint capturedPrevId = prevId;
+                    bool committed = host.CommitEdit("Rename Marker", b =>
+                    {
+                        if (WwiseBankOperations.FindItem(b, id, WwiseHircNamespace.AudioNode)?.Item is not MusicSegment s ||
+                            mi >= s.Markers.Count)
+                            return;
+                        var target = s.Markers[mi];
+                        bool autoId = capturedPrevId == 0 ||
+                            (!string.IsNullOrWhiteSpace(capturedPrevName) && capturedPrevId == WwiseHelper.GetId(capturedPrevName.Trim()));
+                        target.Name = next;
+                        if (autoId)
+                        {
+                            uint nextId = string.IsNullOrWhiteSpace(next) ? 0u : WwiseHelper.GetId(next.Trim());
+                            target.Id = nextId;
+                            prevId = nextId;
+                        }
+                    });
+                    if (committed) prevName = next;
+                    else nameBox.Text = prevName;
+                }
+                nameBox.LostFocus += (_, _) => CommitName();
+                nameBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { CommitName(); e.Handled = true; } };
+                mStack.Children.Add(LabeledRow("Cue Name", nameBox, labelWidth: 80));
+
+                mStack.Children.Add(LabeledRow("Position (ms)", MakeDoubleBox(mk.Position, !ro, v => CommitSeg("Move Marker", s =>
+                {
+                    if (mi >= s.Markers.Count) return;
+                    s.Markers[mi].Position = v;
+                    if (WwiseBankOperations.HasStandardEntryAndExitCues(s))
+                        WwiseBankOperations.NormalizeMusicSegmentCues(s);
+                })), labelWidth: 80));
+
+                panel.Children.Add(mCard);
+            }
         }
         if (!ro)
         {
             var addMk = MakeActionButton("+ Add Cue Marker", EFontAwesomeIcon.Solid_Plus, true, () =>
-                CommitSeg("Add Cue Marker", s => s.Markers.Add(new MusicMarker { Id = WwiseBankFactory.GenerateUniqueId(host.DraftBank), Position = 0, Name = "CustomCue" })));
+                CommitSeg("Add Cue Marker", s =>
+                {
+                    double pos = WwiseBankOperations.GetMusicSegmentEntryCue(s) is double ep && double.IsFinite(ep) ? ep : 0.0;
+                    WwiseBankOperations.AddMusicSegmentCustomCue(s, pos, "CustomCue");
+                }));
             addMk.HorizontalAlignment = HorizontalAlignment.Left;
             addMk.Margin = new Thickness(0, 4, 0, 0);
             panel.Children.Add(addMk);

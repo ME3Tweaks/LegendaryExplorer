@@ -4915,6 +4915,205 @@ public class WwiseBankEditorTests
         WwiseEditorWindow.ApplyAuxBusConnection(bank, busKey, 405); // 5th slot ignored
         CollectionAssert.AreEqual(new uint[] { 401, 402, 403, 404 }, aux.AuxId);
     }
+
+    [TestMethod]
+    public void MusicSegmentAndTrackInspectors_ExposeEntryAndExitCuesAndPreserveOrder()
+    {
+        Exception caught = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var bank = WwiseBankFactory.CreateEmptyBank("MusicCueInspectorTest");
+                var segContainer = WwiseBankFactory.CreateMusicSegment(100, 30000.0);
+                var trackContainer = WwiseBankFactory.CreateMusicTrack(101, 500, StreamType.StreamTypeInner.Streaming, 0, 30000.0, parentId: 100);
+                bank.HIRC.Items.AddRange([trackContainer, segContainer]);
+                WwiseBankOperations.AddChildToContainer(segContainer.Item, 101);
+                var seg = (MusicSegment)segContainer.Item;
+
+                var host = new FakeVisualContentsHost(bank, executeAndRoundTripEdits: true);
+
+                System.Windows.Controls.TextBox FindField(System.Windows.DependencyObject root, string label)
+                {
+                    foreach (var grid in FindDescendants<System.Windows.Controls.Grid>(root))
+                    {
+                        var tbLabel = grid.Children.OfType<System.Windows.Controls.TextBlock>().FirstOrDefault(t => t.Text == label);
+                        if (tbLabel != null)
+                        {
+                            var box = grid.Children.OfType<System.Windows.Controls.TextBox>().FirstOrDefault();
+                            if (box != null) return box;
+                        }
+                    }
+                    Assert.Fail($"Field '{label}' not found.");
+                    return null;
+                }
+
+                void CommitTextBox(System.Windows.Controls.TextBox box, string newText)
+                {
+                    box.Text = newText;
+                    box.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.UIElement.LostFocusEvent));
+                }
+
+                // 1. MusicSegment inspector exposes Entry Cue (ms) and Exit Cue (ms) directly and edits canonical markers.
+                var segUi = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                CommitTextBox(FindField(segUi, "Entry Cue (ms)"), "1250");
+                CommitTextBox(FindField(WwiseInspectorBuilder.BuildInspector(host, segContainer), "Exit Cue (ms)"), "27500");
+
+                Assert.HasCount(2, seg.Markers);
+                Assert.AreEqual(WwiseBankFactory.EntryCueMarkerId, seg.Markers[0].Id);
+                Assert.AreEqual(1250.0, seg.Markers[0].Position, 1e-6);
+                Assert.AreEqual(WwiseBankFactory.ExitCueMarkerId, seg.Markers[1].Id);
+                Assert.AreEqual(27500.0, seg.Markers[1].Position, 1e-6);
+
+                // 2. Adding a custom cue marker inserts it BEFORE Exit Cue; renaming auto-hashes non-reserved names
+                //    and does not assign a reserved Entry/Exit cue ID.
+                var segUi2 = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                var addCueBtn = FindDescendants<System.Windows.Controls.Button>(segUi2)
+                    .First(b => FindDescendants<System.Windows.Controls.TextBlock>(b).Any(t => t.Text == "+ Add Cue Marker"));
+                addCueBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                Assert.HasCount(3, seg.Markers);
+                Assert.AreEqual(WwiseBankFactory.EntryCueMarkerId, seg.Markers[0].Id);
+                Assert.AreEqual("CustomCue", seg.Markers[1].Name);
+                Assert.AreEqual(WwiseHelper.GetId("CustomCue"), seg.Markers[1].Id);
+                Assert.AreEqual(WwiseBankFactory.ExitCueMarkerId, seg.Markers[2].Id);
+                Assert.AreEqual(27500.0, seg.Markers[2].Position, 1e-6);
+
+                var segUi3 = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                CommitTextBox(FindField(segUi3, "Cue Name"), "Bridge");
+                Assert.AreEqual("Bridge", seg.Markers[1].Name);
+                Assert.AreEqual(WwiseHelper.GetId("Bridge"), seg.Markers[1].Id);
+
+                // Reserved cue names and reserved Marker IDs are rejected without corrupting the custom cue.
+                var segUi4 = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                var cueNameBox = FindField(segUi4, "Cue Name");
+                CommitTextBox(cueNameBox, "Exit Cue");
+                Assert.AreEqual("Bridge", seg.Markers[1].Name);
+                Assert.AreEqual("Bridge", cueNameBox.Text);
+                Assert.AreEqual(WwiseHelper.GetId("Bridge"), seg.Markers[1].Id);
+
+                var markerIdBox = FindField(segUi4, "Marker ID");
+                CommitTextBox(markerIdBox, WwiseBankFactory.ExitCueMarkerId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.AreEqual(WwiseHelper.GetId("Bridge"), seg.Markers[1].Id);
+                Assert.AreEqual(WwiseHelper.GetId("Bridge").ToString(System.Globalization.CultureInfo.InvariantCulture), markerIdBox.Text);
+
+                // Moving a custom cue past another custom cue keeps interior markers sorted chronologically.
+                WwiseBankOperations.AddMusicSegmentCustomCue(seg, 15000.0, "Outro");
+                var segUi5 = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                CommitTextBox(FindField(segUi5, "Position (ms)"), "20000");
+                CollectionAssert.AreEqual(new[] { "", "Outro", "Bridge", "" }, seg.Markers.Select(m => m.Name).ToArray());
+
+                // 3. MusicTrack inspector surfaces the parent Music Segment's Entry/Exit Cues and jumps to it.
+                var trackUi = WwiseInspectorBuilder.BuildInspector(host, trackContainer);
+                var texts = FindDescendants<System.Windows.Controls.TextBlock>(trackUi).Select(t => t.Text).ToList();
+                Assert.IsTrue(texts.Any(t => t.Contains("Entry Cue: 1250 ms") && t.Contains("Exit Cue: 27500 ms")),
+                    string.Join(" | ", texts));
+                var editSegBtn = FindDescendants<System.Windows.Controls.Button>(trackUi)
+                    .First(b => b.Content?.ToString() == "Edit Segment");
+                editSegBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                CollectionAssert.AreEqual(new uint[] { 100 }, host.SelectedHircIds);
+
+                // 4. Missing cues render blank so committing fallback values (0 and seg.Duration) works,
+                //    NaN Entry Cue can be overwritten, and + Add Cue Marker safely falls back to 0 when Entry Cue is NaN.
+                seg.Markers.Clear();
+                var emptyUi = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                var emptyEntry = FindField(emptyUi, "Entry Cue (ms)");
+                var emptyExit = FindField(emptyUi, "Exit Cue (ms)");
+                Assert.AreEqual("", emptyEntry.Text);
+                Assert.AreEqual("", emptyExit.Text);
+                CommitTextBox(emptyEntry, "0");
+                CommitTextBox(FindField(WwiseInspectorBuilder.BuildInspector(host, segContainer), "Exit Cue (ms)"), "30000");
+                Assert.IsTrue(WwiseBankOperations.HasStandardEntryAndExitCues(seg));
+                Assert.AreEqual(0.0, seg.Markers[0].Position, 1e-6);
+                Assert.AreEqual(30000.0, seg.Markers[1].Position, 1e-6);
+
+                seg.Markers[0].Position = double.NaN;
+                var nanAddUi = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                FindDescendants<System.Windows.Controls.Button>(nanAddUi)
+                    .First(b => FindDescendants<System.Windows.Controls.TextBlock>(b).Any(t => t.Text == "+ Add Cue Marker"))
+                    .RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.HasCount(3, seg.Markers);
+                Assert.AreEqual(0.0, seg.Markers[0].Position, 1e-6);
+                Assert.AreEqual(0.0, seg.Markers[1].Position, 1e-6);
+
+                seg.Markers[0].Position = double.NaN;
+                CommitTextBox(FindField(WwiseInspectorBuilder.BuildInspector(host, segContainer), "Entry Cue (ms)"), "500");
+                Assert.AreEqual(500.0, seg.Markers[0].Position, 1e-6);
+
+                // 5. Legacy/malformed cues offer a Fix Entry/Exit Cues button that restores canonical IDs and order.
+                seg.Markers = [new MusicMarker { Id = WwiseHelper.GetId("EntryCue"), Position = 250, Name = "" }];
+                var brokenUi = WwiseInspectorBuilder.BuildInspector(host, segContainer);
+                var fixBtn = FindDescendants<System.Windows.Controls.Button>(brokenUi)
+                    .First(b => b.Content?.ToString() == "Fix Entry/Exit Cues");
+                fixBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.IsTrue(WwiseBankOperations.HasStandardEntryAndExitCues(seg));
+                Assert.AreEqual(250.0, seg.Markers[0].Position, 1e-6);
+                Assert.AreEqual(30000.0, seg.Markers[^1].Position, 1e-6);
+
+                // 6. Read-only mode disables cue editors, hides Fix/Add buttons, and labels track link "View Segment".
+                var roHost = new FakeVisualContentsHost(bank) { IsReadOnly = true };
+                var roSegUi = WwiseInspectorBuilder.BuildInspector(roHost, segContainer);
+                Assert.IsFalse(FindField(roSegUi, "Entry Cue (ms)").IsEnabled);
+                Assert.IsFalse(FindField(roSegUi, "Exit Cue (ms)").IsEnabled);
+                Assert.IsFalse(FindDescendants<System.Windows.Controls.Button>(roSegUi)
+                    .Any(b => FindDescendants<System.Windows.Controls.TextBlock>(b).Any(t => t.Text == "+ Add Cue Marker")));
+                var roTrackUi = WwiseInspectorBuilder.BuildInspector(roHost, trackContainer);
+                Assert.IsTrue(FindDescendants<System.Windows.Controls.Button>(roTrackUi)
+                    .Any(b => b.Content?.ToString() == "View Segment"));
+
+                // 7. Pre-v126 (OT) MusicSegment renders raw-binary notice without bogus cue warnings.
+                var otBank = WwiseBankFactory.CreateEmptyBank("OTInspectorBank", version: 56);
+                var otSeg = WwiseBankFactory.Wrap(new MusicSegment { Id = 200, RawFallbackData = [1, 2, 3, 4] });
+                otBank.HIRC.Items.Add(otSeg);
+                var otUi = WwiseInspectorBuilder.BuildInspector(new FakeVisualContentsHost(otBank) { IsReadOnly = true }, otSeg);
+                var otTexts = FindDescendants<System.Windows.Controls.TextBlock>(otUi).Select(t => t.Text).ToList();
+                Assert.IsTrue(otTexts.Any(t => t.Contains("raw binary")), string.Join(" | ", otTexts));
+                Assert.IsFalse(otTexts.Any(t => t.Contains("Entry/Exit cue markers are missing")));
+            }
+            catch (Exception ex)
+            {
+                caught = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (caught != null) Assert.Fail($"Music cue inspector STA test threw: {caught}");
+    }
+
+    [TestMethod]
+    public async Task ReplaceStream_NonPrefetchMusicTrack_UpdatesClipSrcDurationAndUndoesCleanly()
+    {
+        using var pkg = MEPackageHandler.CreateMemoryEmptyPackage("MusicStreamReplace.pcc", MEGame.LE3);
+        var bankExport = WwisePackageSync.CreateNewBankExport(pkg, "MusicBank");
+        var initialWem = await TestWemAsync(MEGame.LE3);
+        WwisePackageSync.CreateWwiseStreamExport(pkg, bankExport, "TrackAudio", 777, initialWem);
+
+        var state = new WwiseBankEditorState();
+        state.Load(bankExport);
+        state.PerformEdit("Add track", b =>
+            b.HIRC.Items.Add(WwiseBankFactory.CreateMusicTrack(100, 777, StreamType.StreamTypeInner.Streaming, 0, durationMs: 9999.0)));
+        AssertApplies(state);
+
+        byte[] replacement = await TestWemAsync(MEGame.LE3);
+        double expectedMs = WwiseMedia.GetAudioInfo(replacement).GetLength().TotalMilliseconds;
+        Assert.IsTrue(state.ReplaceStream(777, replacement, null));
+
+        var track = state.Draft.HIRC.Items.Select(i => i.Item).OfType<MusicTrack>().Single();
+        Assert.AreEqual(expectedMs, track.Playlist.Single().SrcDuration, 0.01);
+
+        Assert.IsTrue(state.Undo());
+        track = state.Draft.HIRC.Items.Select(i => i.Item).OfType<MusicTrack>().Single();
+        Assert.AreEqual(9999.0, track.Playlist.Single().SrcDuration, 0.01);
+
+        Assert.IsTrue(state.Redo());
+        AssertApplies(state);
+        var persisted = bankExport.GetBinaryData<LegendaryExplorerCore.Unreal.BinaryConverters.WwiseBank>().Bank
+            .HIRC.Items.Select(i => i.Item).OfType<MusicTrack>().Single();
+        Assert.AreEqual(expectedMs, persisted.Playlist.Single().SrcDuration, 0.01);
+    }
+
     private static System.Collections.Generic.IEnumerable<T> FindDescendants<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
     {
         foreach (object child in System.Windows.LogicalTreeHelper.GetChildren(root))
@@ -4935,7 +5134,7 @@ public class WwiseBankEditorTests
         public List<(uint Source, IReadOnlyList<IPluginParams> Effect)> Played { get; } = [];
         public WwiseBusRouting BusRouting { get; }
         public WwisePackageCrossBankIndex CrossBankIndex { get; } = WwisePackageCrossBankIndex.Empty;
-        public bool IsReadOnly => false;
+        public bool IsReadOnly { get; init; }
         public WwiseBankGraphIndex GraphIndex { get; }
         public WwiseExportIndex Exports => WwiseExportIndex.Empty;
 
@@ -4957,7 +5156,8 @@ public class WwiseBankEditorTests
             }
             return true;
         }
-        public void SelectHircById(uint id) { }
+        public List<uint> SelectedHircIds { get; } = [];
+        public void SelectHircById(uint id) => SelectedHircIds.Add(id);
         public void OpenExternalHirc(ExportEntry bankExport, uint hircId) { }
         public void PlayMediaSource(uint sourceId, string label, IReadOnlyList<IPluginParams> effect = null) =>
             Played.Add((sourceId, effect));

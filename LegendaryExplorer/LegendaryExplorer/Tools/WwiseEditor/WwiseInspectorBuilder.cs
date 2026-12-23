@@ -3142,7 +3142,8 @@ public static partial class WwiseInspectorBuilder
         {
             string txt = tb.Text?.Trim();
             if (txt == initial) return;
-            if (float.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v) && Math.Abs(v - current) > 1e-7f)
+            if (float.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v) &&
+                (!float.IsFinite(current) || Math.Abs(v - current) > 1e-7f))
                 onCommit(v);
             else
                 tb.Text = initial;
@@ -3160,7 +3161,27 @@ public static partial class WwiseInspectorBuilder
         {
             string txt = tb.Text?.Trim();
             if (txt == initial) return;
-            if (double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) && Math.Abs(v - current) > 1e-9)
+            if (double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) &&
+                (!double.IsFinite(current) || Math.Abs(v - current) > 1e-9))
+                onCommit(v);
+            else
+                tb.Text = initial;
+        }
+        tb.LostFocus += (_, _) => Commit();
+        tb.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { Commit(); e.Handled = true; } };
+        return tb;
+    }
+
+    private static TextBox MakeNullableDoubleBox(double? current, bool enabled, Action<double> onCommit)
+    {
+        string initial = current.HasValue ? FormatDoubleDisplay(current.Value) : "";
+        var tb = new TextBox { Text = initial, IsEnabled = enabled };
+        void Commit()
+        {
+            string txt = tb.Text?.Trim();
+            if (txt == initial) return;
+            if (double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) &&
+                (!current.HasValue || !double.IsFinite(current.Value) || Math.Abs(v - current.Value) > 1e-9))
                 onCommit(v);
             else
                 tb.Text = initial;

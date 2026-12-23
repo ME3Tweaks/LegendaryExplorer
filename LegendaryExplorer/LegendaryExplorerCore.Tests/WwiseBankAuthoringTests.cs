@@ -1662,6 +1662,206 @@ public class WwiseBankAuthoringTests
         Assert.Inconclusive("No ME3 test package has an embedded recording.");
     }
 
+    [TestMethod]
+    public void CreateMusicSegment_UsesCanonicalWwiseEntryAndExitCueIds()
+    {
+        Assert.AreEqual(WwiseHelper.GetId("Entry Cue"), WwiseBankFactory.EntryCueMarkerId);
+        Assert.AreEqual(WwiseHelper.GetId("Exit Cue"), WwiseBankFactory.ExitCueMarkerId);
+        Assert.AreEqual(43573010u, WwiseBankFactory.EntryCueMarkerId);
+        Assert.AreEqual(1539036744u, WwiseBankFactory.ExitCueMarkerId);
+
+        var bank = WwiseBankFactory.CreateEmptyBank("MusicCueTest");
+        var segContainer = WwiseBankFactory.CreateMusicSegment(100, 12500.0);
+        bank.HIRC.Items.Add(segContainer);
+
+        var roundTripped = Deserialize(Serialize(bank));
+        var seg = (MusicSegment)roundTripped.HIRC.Items.Single().Item;
+        Assert.AreEqual(2, seg.Markers.Count);
+        Assert.AreEqual(WwiseBankFactory.EntryCueMarkerId, seg.Markers[0].Id);
+        Assert.AreEqual(0.0, seg.Markers[0].Position, 1e-6);
+        Assert.AreEqual("", seg.Markers[0].Name);
+        Assert.AreEqual(WwiseBankFactory.ExitCueMarkerId, seg.Markers[1].Id);
+        Assert.AreEqual(12500.0, seg.Markers[1].Position, 1e-6);
+        Assert.AreEqual("", seg.Markers[1].Name);
+        Assert.IsTrue(WwiseBankOperations.HasStandardEntryAndExitCues(seg));
+        Assert.IsFalse(WwiseBankOperations.Validate(roundTripped).Any(i => i.Severity >= WwiseValidationSeverity.Warning));
+    }
+
+    [TestMethod]
+    public void MusicSegmentCueOperations_KeepEntryFirstAndExitLast_AndValidateRanges()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("MusicCueOps");
+        var segContainer = WwiseBankFactory.CreateMusicSegment(200, 20000.0);
+        var seg = (MusicSegment)segContainer.Item;
+        bank.HIRC.Items.Add(segContainer);
+
+        // Adding custom cues out of order keeps them sorted chronologically between Entry [0] and Exit [^1],
+        // and round-tripping preserves non-empty custom cue names and hashes.
+        WwiseBankOperations.SetMusicSegmentEntryCue(seg, 1500.0);
+        WwiseBankOperations.SetMusicSegmentExitCue(seg, 18500.0);
+        var bridge = WwiseBankOperations.AddMusicSegmentCustomCue(seg, 9000.0, "Bridge");
+        var verse = WwiseBankOperations.AddMusicSegmentCustomCue(seg, 4000.0, "Verse");
+        Assert.AreEqual(4, seg.Markers.Count);
+        Assert.AreEqual(WwiseBankFactory.EntryCueMarkerId, seg.Markers[0].Id);
+        Assert.AreEqual(1500.0, seg.Markers[0].Position, 1e-6);
+        Assert.AreSame(verse, seg.Markers[1]);
+        Assert.AreEqual(WwiseHelper.GetId("Verse"), seg.Markers[1].Id);
+        Assert.AreSame(bridge, seg.Markers[2]);
+        Assert.AreEqual(WwiseHelper.GetId("Bridge"), seg.Markers[2].Id);
+        Assert.AreEqual(WwiseBankFactory.ExitCueMarkerId, seg.Markers[3].Id);
+        Assert.AreEqual(18500.0, seg.Markers[3].Position, 1e-6);
+        Assert.IsFalse(WwiseBankOperations.Validate(bank).Any(i => i.Severity >= WwiseValidationSeverity.Warning));
+
+        var roundTripped = (MusicSegment)Deserialize(Serialize(bank)).HIRC.Items.Single().Item;
+        CollectionAssert.AreEqual(new[] { "", "Verse", "Bridge", "" }, roundTripped.Markers.Select(m => m.Name).ToArray());
+        CollectionAssert.AreEqual(new[] { 1500.0, 4000.0, 9000.0, 18500.0 }, roundTripped.Markers.Select(m => m.Position).ToArray());
+
+        // ReIdBank must not rewrite MusicSegment cue marker IDs (they are cue name hashes, not HIRC object IDs).
+        WwiseBankOperations.ReIdBank(bank, new WwiseBankReIdOptions { ReIdHircObjects = true });
+        Assert.AreEqual(WwiseBankFactory.EntryCueMarkerId, seg.Markers[0].Id);
+        Assert.AreEqual(WwiseHelper.GetId("Verse"), seg.Markers[1].Id);
+        Assert.AreEqual(WwiseHelper.GetId("Bridge"), seg.Markers[2].Id);
+        Assert.AreEqual(WwiseBankFactory.ExitCueMarkerId, seg.Markers[3].Id);
+
+        // Non-finite positions and reserved Entry/Exit cue names or IDs are rejected by cue setters.
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WwiseBankOperations.SetMusicSegmentEntryCue(seg, double.NaN));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WwiseBankOperations.SetMusicSegmentExitCue(seg, double.PositiveInfinity));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WwiseBankOperations.AddMusicSegmentCustomCue(seg, double.NegativeInfinity, "Bad"));
+        Assert.ThrowsExactly<ArgumentException>(() => WwiseBankOperations.AddMusicSegmentCustomCue(seg, 5000.0, "Entry Cue"));
+        Assert.ThrowsExactly<ArgumentException>(() => WwiseBankOperations.AddMusicSegmentCustomCue(seg, 5000.0, "Exit Cue"));
+        Assert.ThrowsExactly<ArgumentException>(() => WwiseBankOperations.AddMusicSegmentCustomCue(seg, 5000.0, "Custom", WwiseBankFactory.ExitCueMarkerId));
+
+        // Invalid/negative Duration, out-of-order custom cues, and trailing non-finite custom cues are all reported by Validate.
+        seg.Duration = -10.0;
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("invalid Duration")));
+        seg.Duration = 20000.0;
+
+        seg.Markers =
+        [
+            new MusicMarker { Id = WwiseBankFactory.EntryCueMarkerId, Position = 0.0, Name = "" },
+            new MusicMarker { Id = WwiseHelper.GetId("Late"), Position = 9000.0, Name = "Late" },
+            new MusicMarker { Id = WwiseHelper.GetId("Early"), Position = 3000.0, Name = "Early" },
+            new MusicMarker { Id = WwiseHelper.GetId("BadPos"), Position = double.NaN, Name = "BadPos" },
+            new MusicMarker { Id = WwiseBankFactory.ExitCueMarkerId, Position = 18000.0, Name = "" }
+        ];
+        var orderAndNanIssues = WwiseBankOperations.Validate(bank);
+        Assert.IsTrue(orderAndNanIssues.Any(i => i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("chronological order")));
+        Assert.IsTrue(orderAndNanIssues.Any(i => i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("non-finite position")));
+        Assert.IsFalse(WwiseBankOperations.AreCustomCuesChronological(seg));
+        Assert.IsTrue(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        CollectionAssert.AreEqual(new[] { "", "Early", "Late", "BadPos", "" }, seg.Markers.Select(m => m.Name).ToArray());
+
+        // Non-finite custom cue before a finite custom cue is also detected and sorted last by NormalizeMusicSegmentCues.
+        seg.Markers =
+        [
+            new MusicMarker { Id = WwiseBankFactory.EntryCueMarkerId, Position = 0.0, Name = "" },
+            new MusicMarker { Id = WwiseHelper.GetId("BadPos"), Position = double.NaN, Name = "BadPos" },
+            new MusicMarker { Id = WwiseHelper.GetId("Ok"), Position = 5000.0, Name = "Ok" },
+            new MusicMarker { Id = WwiseBankFactory.ExitCueMarkerId, Position = 18000.0, Name = "" }
+        ];
+        Assert.IsTrue(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        CollectionAssert.AreEqual(new[] { "", "Ok", "BadPos", "" }, seg.Markers.Select(m => m.Name).ToArray());
+
+        // Non-finite Entry Cue is sanitized by NormalizeMusicSegmentCues even when Entry/Exit IDs are standard.
+        seg.Markers =
+        [
+            new MusicMarker { Id = WwiseBankFactory.EntryCueMarkerId, Position = double.NaN, Name = "" },
+            new MusicMarker { Id = WwiseBankFactory.ExitCueMarkerId, Position = 18000.0, Name = "" }
+        ];
+        Assert.IsTrue(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        Assert.AreEqual(0.0, seg.Markers[0].Position, 1e-6);
+
+        // Negative Entry Cue, Exit < Entry, Exit > Duration, and NaN positions trigger warnings.
+        WwiseBankOperations.SetMusicSegmentEntryCue(seg, -50.0);
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("is negative")));
+        WwiseBankOperations.SetMusicSegmentEntryCue(seg, 1500.0);
+        WwiseBankOperations.SetMusicSegmentExitCue(seg, 25000.0);
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("exceeds Segment Duration")));
+        WwiseBankOperations.SetMusicSegmentExitCue(seg, 1000.0);
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("before Entry Cue")));
+        seg.Markers[0].Position = double.NaN;
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("not a finite number")));
+
+        // Duplicate reserved Entry/Exit markers inside [1..^1] are detected and stripped on normalize.
+        seg.Markers =
+        [
+            new MusicMarker { Id = WwiseBankFactory.EntryCueMarkerId, Position = 0.0, Name = "" },
+            new MusicMarker { Id = WwiseBankFactory.ExitCueMarkerId, Position = 5000.0, Name = "" },
+            new MusicMarker { Id = WwiseBankFactory.ExitCueMarkerId, Position = 19000.0, Name = "" }
+        ];
+        Assert.IsFalse(WwiseBankOperations.HasStandardEntryAndExitCues(seg));
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("duplicate reserved cue IDs")));
+        Assert.IsTrue(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        Assert.AreEqual(2, seg.Markers.Count);
+        Assert.AreEqual(19000.0, seg.Markers[1].Position, 1e-6);
+
+        // Empty and single-marker lists normalize cleanly.
+        seg.Markers.Clear();
+        Assert.IsNull(WwiseBankOperations.GetMusicSegmentEntryCue(seg));
+        Assert.IsNull(WwiseBankOperations.GetMusicSegmentExitCue(seg));
+        Assert.IsTrue(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        Assert.AreEqual(2, seg.Markers.Count);
+        Assert.AreEqual(0.0, seg.Markers[0].Position, 1e-6);
+        Assert.AreEqual(20000.0, seg.Markers[1].Position, 1e-6);
+
+        // Legacy LEX-created markers ("EntryCue"/"ExitCue" without spaces) and misordered markers normalize cleanly.
+        seg.Markers =
+        [
+            new MusicMarker { Id = WwiseHelper.GetId("EntryCue"), Position = 500.0, Name = "" },
+            new MusicMarker { Id = WwiseHelper.GetId("ExitCue"), Position = 19000.0, Name = "" },
+            new MusicMarker { Id = WwiseHelper.GetId("Chorus"), Position = 8000.0, Name = "Chorus" }
+        ];
+        Assert.IsFalse(WwiseBankOperations.HasStandardEntryAndExitCues(seg));
+        Assert.AreEqual(500.0, WwiseBankOperations.GetMusicSegmentEntryCue(seg));
+        Assert.AreEqual(19000.0, WwiseBankOperations.GetMusicSegmentExitCue(seg));
+        Assert.IsTrue(WwiseBankOperations.Validate(bank).Any(i =>
+            i.Severity == WwiseValidationSeverity.Warning && i.Message.Contains("Entry Cue")));
+
+        Assert.IsTrue(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        Assert.IsTrue(WwiseBankOperations.HasStandardEntryAndExitCues(seg));
+        Assert.AreEqual(3, seg.Markers.Count);
+        Assert.AreEqual(500.0, seg.Markers[0].Position, 1e-6);
+        Assert.AreEqual("Chorus", seg.Markers[1].Name);
+        Assert.AreEqual(19000.0, seg.Markers[2].Position, 1e-6);
+        Assert.IsFalse(WwiseBankOperations.NormalizeMusicSegmentCues(seg));
+        Assert.IsFalse(WwiseBankOperations.Validate(bank).Any(i => i.Severity >= WwiseValidationSeverity.Warning));
+
+        // Pre-v126 (OT ME2/ME3) MusicSegments with RawFallbackData must not emit false-positive cue warnings.
+        var otBank = WwiseBankFactory.CreateEmptyBank("OTMusic", version: 56);
+        otBank.HIRC.Items.Add(WwiseBankFactory.Wrap(new MusicSegment { Id = 201, RawFallbackData = [1, 2, 3, 4] }));
+        Assert.IsFalse(WwiseBankOperations.Validate(otBank, runSerializationCheck: false)
+            .Any(i => i.Severity >= WwiseValidationSeverity.Warning));
+    }
+
+    [TestMethod]
+    public void AddOrReplaceEmbeddedWem_UpdatesOnlyMatchingEmbeddedMusicTrackClips()
+    {
+        var bank = WwiseBankFactory.CreateEmptyBank("EmbeddedMusicDuration");
+        var embeddedTrack = WwiseBankFactory.CreateMusicTrack(300, 999, StreamType.StreamTypeInner.DataBnk, 0, durationMs: 5000.0);
+        var streamTrack = WwiseBankFactory.CreateMusicTrack(301, 999, StreamType.StreamTypeInner.Streaming, 0, durationMs: 7000.0);
+        var pluginTrack = WwiseBankFactory.CreateMusicTrack(302, 999, StreamType.StreamTypeInner.DataBnk, 0, durationMs: 8000.0);
+        ((MusicTrack)pluginTrack.Item).Sources[0].Plugin.PluginId = 0x00650002; // Wwise Silence (Source Plugin)
+        bank.HIRC.Items.AddRange([embeddedTrack, streamTrack, pluginTrack]);
+
+        // Unparseable WEM bytes safely return 0 updates without throwing.
+        Assert.AreEqual(0, WwiseBankOperations.SyncMusicTrackClipDurations(bank, 999, [1, 2, 3, 4]));
+
+        byte[] wem = EncodeTestWem();
+        double expectedMs = WwiseMedia.GetAudioInfo(wem).GetLength().TotalMilliseconds;
+        WwiseBankOperations.AddOrReplaceEmbeddedWem(bank, 999, wem);
+
+        Assert.AreEqual(expectedMs, ((MusicTrack)embeddedTrack.Item).Playlist.Single().SrcDuration, 0.01);
+        Assert.AreEqual((uint)wem.Length, ((MusicTrack)embeddedTrack.Item).Sources.Single().MediaInformation.InMemoryMediaSize);
+        Assert.AreEqual(7000.0, ((MusicTrack)streamTrack.Item).Playlist.Single().SrcDuration, 0.01);
+        Assert.AreEqual(8000.0, ((MusicTrack)pluginTrack.Item).Playlist.Single().SrcDuration, 0.01);
+    }
+
     /// <summary>Encodes a short sine tone as an LE3 WEM.</summary>
     private static byte[] EncodeTestWem(double freqHz = 440)
     {
