@@ -39,7 +39,9 @@
                     </Style>
                 </Slider.Style>
             </Slider>
-            <TextBlock VerticalAlignment="Center" Margin="0,0,10,0"
+            <!-- Fixed width so the readout's digit count changing (frame/time values growing) doesn't
+                 push the controls to its right around -->
+            <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Width="110"
                        Text="{Binding AnimPositionText}" />
             <Border Margin="0,0,10,0">
                 <StackPanel Orientation="Horizontal">

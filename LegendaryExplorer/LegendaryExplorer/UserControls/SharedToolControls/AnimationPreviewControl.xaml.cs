@@ -41,6 +41,9 @@ public partial class AnimationPreviewControl : NotifyPropertyChangedControlBase
 
     public SkeletalMesh CurrentMesh => _skm;
 
+    /// <summary>True once the 3D viewer's device exists, so <see cref="LoadSkeletalMesh"/> can take a mesh. False until the control is loaded in the visual tree.</summary>
+    public bool IsPreviewReady => _meshContext.IsReady;
+
     #region Bindable Properties
 
     private double _animSliderValue;

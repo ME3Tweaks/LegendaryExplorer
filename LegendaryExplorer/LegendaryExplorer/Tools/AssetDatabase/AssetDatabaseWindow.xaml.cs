@@ -32,6 +32,7 @@ using Microsoft.WindowsAPICodePack.Taskbar;
 using BinaryPack;
 using LegendaryExplorer.GameInterop;
 using LegendaryExplorer.SharedUI.Controls;
+using LegendaryExplorer.UserControls.SharedToolControls;
 using LegendaryExplorer.Tools.AssetDatabase.Filters;
 using LegendaryExplorer.Tools.AssetViewer;
 using LegendaryExplorer.Tools.LiveLevelEditor;
@@ -404,7 +405,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             BIKExternalExportLoaderTab_BIKExternalExportLoader?.Dispose();
             EmbeddedTextureViewerTab_EmbeddedTextureViewer?.Dispose();
             MaterialEditorExportLoader_Control?.Dispose();
-            AnimPreviewControl?.Dispose();
+            AnimPreviewPane?.Dispose();
 
             audioPcc?.Dispose();
             meshPcc?.Dispose();
@@ -685,7 +686,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             textPcc?.Dispose();
             btn_TextRenderToggle.IsChecked = false;
             btn_TextRenderToggle.Content = "Toggle Texture Rendering";
-            AnimPreviewControl?.Clear();
+            AnimPreviewPane?.Clear();
             animPcc?.Dispose();
             animPcc = null;
             btn_AnimPreviewToggle.IsChecked = false;
@@ -1275,6 +1276,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e) //Fires if Tab moves away
         {
             e.Handled = true;
+            //SelectionChanged bubbles up from nested selectors (the preview pane's mesh combo, listboxes,
+            //inner tabs), and their events can arrive while this handler is mid-run — only act on this
+            //TabControl's own selection change, or re-entering Filter() recurses until the stack overflow
+            if (e.OriginalSource is System.Windows.Controls.Primitives.Selector nested && !ReferenceEquals(nested, sender)) return;
 
             if (currentView != previousView)
             {
@@ -1312,7 +1317,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
                 if (previousView == 5)
                 {
-                    AnimPreviewControl.Clear();
+                    AnimPreviewPane.Clear();
                     animPcc?.Dispose();
                     animPcc = null;
                     btn_AnimPreviewToggle.IsChecked = false;
@@ -1521,7 +1526,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
             if (!showAnim)
             {
-                AnimPreviewControl.Clear();
+                AnimPreviewPane.Clear();
                 animPcc?.Dispose();
                 animPcc = null;
                 return;
@@ -1547,7 +1552,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
             if (filePath == null)
             {
-                AnimPreviewControl.Clear();
+                AnimPreviewPane.Clear();
                 return;
             }
 
@@ -1556,49 +1561,50 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
             if (animPcc.IsUExport(animUIndex))
             {
-                var animExp = animPcc.GetUExport(animUIndex);
-                LoadSkeletalMeshForAnimPreview();
-                AnimPreviewControl.LoadAnimSequence(animExp);
-                AnimPreviewControl.Play();
+                AnimPreviewPane.LoadAnimation(animPcc.GetUExport(animUIndex));
             }
         }
 
-        private void AnimPreview_MeshSelectionChanged(object sender, SelectionChangedEventArgs e)
+        /// <summary>A database mesh record as a preview pane choice: its package is opened when the
+        /// choice is resolved and held until the preview has taken the export.</summary>
+        private AnimationPreviewPane.PreviewMeshChoice MakePreviewMeshChoice(MeshRecord meshRecord)
         {
-            LoadSkeletalMeshForAnimPreview();
-        }
-
-        private void LoadSkeletalMeshForAnimPreview()
-        {
-            if (cbx_AnimPreviewMesh.SelectedItem is MeshRecord meshRecord && meshRecord.Usages.Any())
+            IMEPackage held = null;
+            return new AnimationPreviewPane.PreviewMeshChoice
             {
-                string filePath = null;
-                int uIndex = 0;
-                // find the first usage that we can actually resolve. This will skip over mods that have been removed since the database was generated
-                foreach (var (fileKey, tempUIndex, _) in meshRecord.Usages)
+                Label = meshRecord.MeshName,
+                Details = $"{meshRecord.BoneCount} bones",
+                Key = meshRecord.MeshName,
+                Resolve = () =>
                 {
-                    filePath = GetFilePath(fileKey);
-                    if (filePath != null)
+                    held?.Dispose();
+                    held = null;
+                    string filePath = null;
+                    int uIndex = 0;
+                    // find the first usage that we can actually resolve. This will skip over mods that have been removed since the database was generated
+                    foreach (var (fileKey, tempUIndex, _) in meshRecord.Usages)
                     {
-                        uIndex = tempUIndex;
-                        break;
+                        filePath = GetFilePath(fileKey);
+                        if (filePath != null)
+                        {
+                            uIndex = tempUIndex;
+                            break;
+                        }
                     }
-                }
-
-                // in case we can't find a resolvable usage, clear the animation preview
-                if (filePath == null)
+                    if (filePath == null) return null;
+                    held = MEPackageHandler.OpenMEPackage(filePath);
+                    return held.IsUExport(uIndex) ? held.GetUExport(uIndex) : null;
+                },
+                Release = () =>
                 {
-                    AnimPreviewControl.Clear();
-                    return;
+                    held?.Dispose();
+                    held = null;
                 }
-
-                using var meshPackage = MEPackageHandler.OpenMEPackage(filePath);
-                if (meshPackage.IsUExport(uIndex))
-                {
-                    AnimPreviewControl.LoadSkeletalMesh(meshPackage.GetUExport(uIndex));
-                }
-            }
+            };
         }
+
+        //Tali
+        private string DefaultPreviewMeshName => AnimationPreviewPane.DefaultMeshName(CurrentGame);
 
         private void ToggleRenderTexture()
         {
@@ -1989,23 +1995,11 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     ICollectionView viewA = CollectionViewSource.GetDefaultView(CurrentDataBase.Animations);
                     viewA.Filter = AssetFilters.AnimationFilter.Filter;
                     lstbx_Anims.ItemsSource = viewA;
-                    List<MeshRecord> meshRecords = CurrentDataBase.Meshes.Where(m => m.IsSkeleton).ToList();
-                    cbx_AnimPreviewMesh.ItemsSource = meshRecords;
-
-                    //Tali
-                    string defaultMesh = CurrentGame switch
-                    {
-                        MEGame.LE1 => "QRN_FAC_ARM_LGTa_MDL",
-                        MEGame.ME1 => "QRN_FAC_ARM_LGTa_MDL",
-                        MEGame.LE2 => "QRN_TLI_LGTa_MDL",
-                        MEGame.ME2 => "QRN_TLI_LGTa_MDL",
-                        //LE3/ME3
-                        _ => "QRN_ARM_TLIa_MDL"
-                    };
-                    if (meshRecords.FindIndex(mr => mr.MeshName == defaultMesh) is int idx and > 0)
-                    {
-                        cbx_AnimPreviewMesh.SelectedIndex = idx;
-                    }
+                    List<AnimationPreviewPane.PreviewMeshChoice> meshChoices = CurrentDataBase.Meshes.Where(m => m.IsSkeleton)
+                        .DistinctBy(mr => mr.MeshName, StringComparer.OrdinalIgnoreCase)
+                        .Select(MakePreviewMeshChoice).ToList();
+                    AnimPreviewPane.SetChoices(meshChoices,
+                        meshChoices.FirstOrDefault(c => string.Equals(c.Label, DefaultPreviewMeshName, StringComparison.Ordinal)));
                     break;
                 case 6: //Particles
                     ICollectionView viewP = CollectionViewSource.GetDefaultView(CurrentDataBase.Particles);

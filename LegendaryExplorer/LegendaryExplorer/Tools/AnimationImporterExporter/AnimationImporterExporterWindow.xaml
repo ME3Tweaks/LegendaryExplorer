@@ -178,25 +178,16 @@
                 <Grid Grid.Column="2"
                       Visibility="{Binding Pcc, Converter={StaticResource NullVisibilityConverter}, FallbackValue=Collapsed}">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition MinHeight="5" MaxHeight="5" Height="5" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <!-- Row 0: SkeletalMesh selector -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2">
-                        <TextBlock Text="SkeletalMesh:" VerticalAlignment="Center" Margin="0,0,5,0" />
-                        <ComboBox x:Name="SkeletalMeshComboBox" Width="250"
-                                  ItemsSource="{Binding SkeletalMeshExports}"
-                                  SelectedItem="{Binding SelectedSkeletalMesh}"
-                                  DisplayMemberPath="ObjectName.Instanced" />
-                    </StackPanel>
-                    <!-- Row 1: Animation Preview -->
-                    <sharedToolControls:AnimationPreviewControl x:Name="AnimPreview" Grid.Row="1" />
-                    <!-- Row 2: Splitter -->
-                    <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" />
-                    <!-- Row 3: Interpreter + Binary -->
-                    <Grid Grid.Row="3">
+                    <!-- Row 0: Animation preview with the shared searchable mesh picker -->
+                    <sharedToolControls:AnimationPreviewPane x:Name="AnimPreviewPane" Grid.Row="0" />
+                    <!-- Row 1: Splitter -->
+                    <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" />
+                    <!-- Row 2: Interpreter + Binary -->
+                    <Grid Grid.Row="2">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition MinHeight="5" MaxHeight="5" Height="5" />

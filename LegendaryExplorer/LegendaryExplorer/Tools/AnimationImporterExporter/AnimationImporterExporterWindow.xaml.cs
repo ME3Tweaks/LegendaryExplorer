@@ -4,6 +4,7 @@ using LegendaryExplorer.Misc;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI.Interfaces;
+using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.UserControls.SharedToolControls;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
@@ -67,6 +68,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 {
                     BinaryInterpreterTab_BinaryInterpreter.UnloadExport();
                     InterpreterTab_Interpreter.UnloadExport();
+                    AnimPreviewPane.Clear();
                 }
                 else
                 {
@@ -76,7 +78,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                     // If it's an AnimSequence, load it into the preview
                     if (CurrentExport.ClassName == "AnimSequence")
                     {
-                        AnimPreview.LoadAnimSequence(CurrentExport);
+                        AnimPreviewPane.LoadAnimation(CurrentExport);
                     }
                 }
             }
@@ -87,20 +89,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         private readonly int UIndexQueuedForFocusing;
 
         public ObservableCollectionExtended<ExportEntry> AnimSequenceExports { get; } = new();
-        public ObservableCollectionExtended<ExportEntry> SkeletalMeshExports { get; } = new();
-
-        private ExportEntry _selectedSkeletalMesh;
-        public ExportEntry SelectedSkeletalMesh
-        {
-            get => _selectedSkeletalMesh;
-            set
-            {
-                if (SetProperty(ref _selectedSkeletalMesh, value) && value != null)
-                {
-                    AnimPreview.LoadSkeletalMesh(value);
-                }
-            }
-        }
 
         #endregion
 
@@ -499,7 +487,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 LoadMEPackage(s);
 
                 AnimSequenceExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "AnimSequence"));
-                SkeletalMeshExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "SkeletalMesh"));
+                _ = LoadPreviewMeshChoicesAsync(Pcc);
 
                 StatusBar_LeftMostText.Text = Path.GetFileName(s);
                 Title = $"Animation Importer/Exporter - {s}";
@@ -516,6 +504,57 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             {
                 StatusBar_LeftMostText.Text = "Failed to load " + Path.GetFileName(s);
                 MessageBox.Show($"Error loading {Path.GetFileName(s)}:\n{e.Message}");
+            }
+        }
+
+        /// <summary>Fills the preview pane's mesh picker: this package's skeletal meshes plus the game's
+        /// asset database entries, deduplicated. The pane remembers the last-used mesh across packages.</summary>
+        private async Task LoadPreviewMeshChoicesAsync(IMEPackage package)
+        {
+            try
+            {
+                AssetIndexLoad load = await AssetIndex.Load(package.Game);
+                //a newer package may have been opened while the database was loading
+                if (Pcc != package) return;
+
+                var choices = new List<AnimationPreviewPane.PreviewMeshChoice>();
+                AnimationPreviewPane.PreviewMeshChoice defaultChoice = null;
+                //a mesh in this package also appears in the database's list; keep just the in-package entry
+                var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (ExportEntry mesh in package.Exports.Where(x => x.ClassName == "SkeletalMesh"))
+                {
+                    var choice = new AnimationPreviewPane.PreviewMeshChoice
+                    {
+                        Label = mesh.ObjectName,
+                        Details = "in this file",
+                        Key = $"pkg:{mesh.InstancedFullPath}",
+                        Resolve = () => mesh
+                    };
+                    choices.Add(choice);
+                    defaultChoice ??= choice;
+                    if (!string.IsNullOrEmpty(mesh.InstancedFullPath)) seenPaths.Add(mesh.InstancedFullPath);
+                }
+                if (load.Catalog is { } catalog)
+                {
+                    foreach (IndexedAsset asset in catalog.Assets(AssetKind.SkeletalMesh))
+                    {
+                        if (asset.InstancedFullPath is not null && !seenPaths.Add(asset.InstancedFullPath)) continue;
+                        choices.Add(AnimationPreviewPane.ForDatabaseAsset(asset));
+                    }
+                }
+
+                if (choices.Count == 0)
+                {
+                    AnimPreviewPane.ShowStatus("No skeletal meshes are known to preview this package's animations with.");
+                    return;
+                }
+                AnimPreviewPane.SetChoices(choices, defaultChoice);
+                //the selection may have landed while the database was loading
+                if (CurrentExport?.ClassName == "AnimSequence") AnimPreviewPane.LoadAnimation(CurrentExport);
+            }
+            catch (Exception e)
+            {
+                if (Pcc == package) AnimPreviewPane.ShowStatus($"Couldn't list preview meshes: {e.Message}");
             }
         }
 
@@ -639,7 +678,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             if (e.Cancel)
                 return;
 
-            AnimPreview?.Dispose();
+            AnimPreviewPane?.Dispose();
             InterpreterTab_Interpreter?.Dispose();
             BinaryInterpreterTab_BinaryInterpreter?.Dispose();
             RecentsController?.Dispose();

@@ -15,6 +15,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase;
 public enum AssetKind
 {
     StaticMesh,
+    /// <summary>A SkeletalMesh, for animation previews</summary>
+    SkeletalMesh,
     ParticleSystem,
     /// <summary>Any material, for a mesh</summary>
     Material,
@@ -107,6 +109,8 @@ public sealed class AssetCatalog
 
         foreach (var mesh in db.Meshes.Where(m => !m.IsSkeleton))
             Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)AssetKind.StaticMesh, null, null);
+        foreach (var mesh in db.Meshes.Where(m => m.IsSkeleton))
+            Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)AssetKind.SkeletalMesh, null, $"{mesh.BoneCount} bones");
         foreach (var effect in db.Particles.Where(p => p.VFXType is ParticleSysRecord.VFXClass.ParticleSystem))
             Add(effect.InstancedFullPath, effect.Usages, 1 << (int)AssetKind.ParticleSystem, null, effect.EffectCount == 1 ? "1 emitter" : $"{effect.EffectCount} emitters");
         foreach (var texture in db.Textures)

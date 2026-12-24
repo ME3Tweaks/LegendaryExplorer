@@ -1,0 +1,34 @@
+<misc:NotifyPropertyChangedControlBase x:Class="LegendaryExplorer.UserControls.SharedToolControls.AnimationPreviewPane"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:misc="clr-namespace:LegendaryExplorer.Misc"
+        xmlns:controls="clr-namespace:LegendaryExplorer.UserControls.SharedToolControls"
+        mc:Ignorable="d"
+        d:DesignHeight="450" d:DesignWidth="800">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,3">
+            <TextBox Width="200" HorizontalAlignment="Left" MaxHeight="26" Margin="0,0,0,3"
+                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Filter the preview mesh list: matches any part of a mesh's name"/>
+            <ComboBox ItemsSource="{Binding FilteredChoices}" SelectedItem="{Binding SelectedChoice}"
+                      ToolTip="The skeletal mesh the animation is previewed on. Defaults to the last used mesh, else the caller's default choice.">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Label}"/>
+                            <TextBlock Text="{Binding Details}" Foreground="Gray" Margin="8,0,0,0"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+        <Grid>
+            <controls:AnimationPreviewControl x:Name="Preview"/>
+            <Border Background="#DD202020" Visibility="{Binding StatusVisibility}" Padding="12">
+                <TextBlock Text="{Binding StatusText}" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="500"/>
+            </Border>
+        </Grid>
+    </DockPanel>
+</misc:NotifyPropertyChangedControlBase>

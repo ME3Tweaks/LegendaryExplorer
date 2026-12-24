@@ -646,6 +646,12 @@
                         </TabItem.Header>
                         <exportLoaderControls:ActorPreviewControl x:Name="ActorPreviewTab_ActorPreviewControl"/>
                     </TabItem>
+                    <TabItem Name="AnimPreview_Tab" IsEnabled="{Binding Pcc, Converter={StaticResource NullEnabledConverter}}">
+                        <TabItem.Header>
+                            <TextBlock Text="Anim Preview" ToolTip="Preview AnimSequence in 3D"/>
+                        </TabItem.Header>
+                        <exportLoaderControls:AnimPreviewExportLoader x:Name="AnimPreviewTab_AnimPreviewLoader"/>
+                    </TabItem>
                 </TabControl>
             </Grid>
         </DockPanel>
