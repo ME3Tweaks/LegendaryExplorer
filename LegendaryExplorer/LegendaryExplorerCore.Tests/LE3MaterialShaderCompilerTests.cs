@@ -3032,7 +3032,7 @@ namespace LegendaryExplorerCore.Tests
         public void ShippingExpressionDefaultsMatchTrigAndTimeFallbacks()
         {
             GlobalTest.Init();
-            using var engine = MEPackageHandler.OpenMEPackage(Path.Combine(GlobalTest.GetTestMiniGamePath(MEGame.LE3), "BioGame", "CookedPCConsole", "Engine.pcc"));
+            using var engine = MEPackageHandler.OpenMEPackage(Path.Combine(GlobalTest.GetTestMiniGamePath(MEGame.LE3), "BioGame", "CookedPCConsole", "Engine.pcc"), forceLoadFromDisk: true);
             foreach (string operation in new[] { "Sine", "Cosine" })
             {
                 var defaults = engine.Exports.Single(e => e.ObjectName.Name == "Default__MaterialExpression" + operation);

@@ -72,6 +72,7 @@
     <BuildType Solution="Debug|*" Project="WinDebug" />
     <BuildType Solution="Release|*" Project="WinRelease" />
     <BuildType Solution="WinAzureTest|*" Project="WinDebug" />
+    <Build Solution="WinAzureRelease|*" Project="false" />
     <Build Solution="WinAzureTest|*" Project="false" />
   </Project>
   <Project Path="WaveFormRendererLib/WaveFormRendererLib.csproj">

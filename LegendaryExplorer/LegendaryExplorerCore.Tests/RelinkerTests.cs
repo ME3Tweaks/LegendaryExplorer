@@ -16,6 +16,7 @@ namespace LegendaryExplorerCore.Tests
     /// have full coverage unless we included tons of packages 
     /// </summary>
     [TestClass]
+    [DoNotParallelize]
     public class RelinkerTests
     {
         class ExpectedPortingResults
@@ -55,46 +56,53 @@ namespace LegendaryExplorerCore.Tests
         public void TestRelinkerLE1()
         {
             GlobalTest.Init();
+            bool globalSharedCacheEnabled = MEPackageHandler.GlobalSharedCacheEnabled;
             MEPackageHandler.GlobalSharedCacheEnabled = false; // don't use cache for this
-
-            var packagesPath = Path.Combine(GlobalTest.GetTestPackagesDirectory(), "PC", "LE1", "BioGame", "CookedPCConsole");
-
-            // Test porting from global file to package to make sure imports resolve properly
-            // with ForcedExport.
-            var sfxgame = MEPackageHandler.OpenMEPackage(Path.Combine(packagesPath, "SFXGame.pcc"));
-            var expectedResults = new[]
+            try
             {
-                new ExpectedPortingResults(true, "Default__BioMusicVolume", "Default__BioMusicVolume", false, true), // should port the Defaults as Export, dependencies as imports.
-                new ExpectedPortingResults(false, null,"SFXGame.BioMusicVolume" , true), // Should be an import
-                new ExpectedPortingResults(false, null,"BioEngineResources", true), // Should be an import
-                new ExpectedPortingResults(false, null,"BioEngineResources.Default", true), // Should be an import
-                new ExpectedPortingResults(false, null,"BioEngineResources.Default.Default2DA" , true), // Should be an import
-            };
-            TestPorting(sfxgame, expectedResults);
+                var packagesPath = Path.Combine(GlobalTest.GetTestPackagesDirectory(), "PC", "LE1", "BioGame", "CookedPCConsole");
 
-            // Test porting from non-global files
-            var nor = MEPackageHandler.OpenMEPackage(Path.Combine(packagesPath, "BIOA_NOR10_01escape_DSG.pcc"));
-            expectedResults = new[]
+                // Test porting from global file to package to make sure imports resolve properly
+                // with ForcedExport.
+                var sfxgame = MEPackageHandler.OpenMEPackage(Path.Combine(packagesPath, "SFXGame.pcc"));
+                var expectedResults = new[]
+                {
+                    new ExpectedPortingResults(true, "Default__BioMusicVolume", "Default__BioMusicVolume", false, true), // should port the Defaults as Export, dependencies as imports.
+                    new ExpectedPortingResults(false, null,"SFXGame.BioMusicVolume" , true), // Should be an import
+                    new ExpectedPortingResults(false, null,"BioEngineResources", true), // Should be an import
+                    new ExpectedPortingResults(false, null,"BioEngineResources.Default", true), // Should be an import
+                    new ExpectedPortingResults(false, null,"BioEngineResources.Default.Default2DA" , true), // Should be an import
+                };
+                TestPorting(sfxgame, expectedResults);
+
+                // Test porting from non-global files
+                var nor = MEPackageHandler.OpenMEPackage(Path.Combine(packagesPath, "BIOA_NOR10_01escape_DSG.pcc"));
+                expectedResults = new[]
+                {
+                    // Port a package export. This should pull in the children as well (this test only tested some since if some work they all probably do)
+                    new ExpectedPortingResults(true, "sta20_escape_D", "sta20_escape_D", false, true),
+                    new ExpectedPortingResults(false, null,"sta20_escape_D.tlk" , false),
+                    new ExpectedPortingResults(false, null,"sta20_escape_D.tlk_ES" , false),
+                    new ExpectedPortingResults(false, null,"sta20_escape_D.TlkSet_sta20_escape" , false),
+                    new ExpectedPortingResults(false, null,"SFXGame.BioTlkFile" , true),
+                    new ExpectedPortingResults(false, null,"SFXGame.BioTlkFileSet" , true),
+
+                    // Port a mesh
+                    new ExpectedPortingResults(true, "BIOG_Placeables_DockingArm.Docking_Arm", "Docking_Arm", false), // DO NOT USE FRESH PACKAGE
+                    new ExpectedPortingResults(false, null,"BIOA_STA30_T.STA30_robotarm" , false),
+                    new ExpectedPortingResults(false, null,"BIOA_STA30_T.STA30-armsNorm" , false),
+                    new ExpectedPortingResults(false, null,"BIOA_STA30_T.HMM_HGR_HVYa_CUBE" , false),
+                    new ExpectedPortingResults(false, null,"Engine.SkeletalMesh" , true),
+                    new ExpectedPortingResults(false, null,"Engine.Material" , true),
+                    new ExpectedPortingResults(false, null,"Engine.Texture2D" , true),
+                    new ExpectedPortingResults(false, null,"Engine.TextureCube" , true),
+                };
+                TestPorting(nor, expectedResults);
+            }
+            finally
             {
-                // Port a package export. This should pull in the children as well (this test only tested some since if some work they all probably do)
-                new ExpectedPortingResults(true, "sta20_escape_D", "sta20_escape_D", false, true),
-                new ExpectedPortingResults(false, null,"sta20_escape_D.tlk" , false),
-                new ExpectedPortingResults(false, null,"sta20_escape_D.tlk_ES" , false),
-                new ExpectedPortingResults(false, null,"sta20_escape_D.TlkSet_sta20_escape" , false),
-                new ExpectedPortingResults(false, null,"SFXGame.BioTlkFile" , true),
-                new ExpectedPortingResults(false, null,"SFXGame.BioTlkFileSet" , true),
-
-                // Port a mesh
-                new ExpectedPortingResults(true, "BIOG_Placeables_DockingArm.Docking_Arm", "Docking_Arm", false), // DO NOT USE FRESH PACKAGE
-                new ExpectedPortingResults(false, null,"BIOA_STA30_T.STA30_robotarm" , false),
-                new ExpectedPortingResults(false, null,"BIOA_STA30_T.STA30-armsNorm" , false),
-                new ExpectedPortingResults(false, null,"BIOA_STA30_T.HMM_HGR_HVYa_CUBE" , false),
-                new ExpectedPortingResults(false, null,"Engine.SkeletalMesh" , true),
-                new ExpectedPortingResults(false, null,"Engine.Material" , true),
-                new ExpectedPortingResults(false, null,"Engine.Texture2D" , true),
-                new ExpectedPortingResults(false, null,"Engine.TextureCube" , true),
-            };
-            TestPorting(nor, expectedResults);
+                MEPackageHandler.GlobalSharedCacheEnabled = globalSharedCacheEnabled;
+            }
         }
 
         private void TestPorting(IMEPackage sourcePackage, ExpectedPortingResults[] expectedResults)

@@ -557,7 +557,7 @@
 		<Exec Command="xcopy /f /e /y &quot;Resources\exec&quot; &quot;$(OutDir)exec\&quot;" />
 	</Target>
 
-	<!-- Keep the WPF application intact. Only replace the TerraFX interop assembly. -->
+	<!-- Keep the WPF application intact. Only trim TerraFX.Interop.Windows (skip all other assemblies so ILLink doesn't scan/copy the whole framework). -->
 	<Target Name="TrimTerraFX" AfterTargets="Build" Condition="'$(Configuration)' == 'WinAzureRelease'">
 		<PropertyGroup>
 			<LinkerPath>$(NuGetPackageRoot)\microsoft.net.illink.tasks\$(TerraFXLinkerVersion)\tools\net\illink.dll</LinkerPath>
@@ -565,7 +565,7 @@
 			<DesktopRuntimePath>$(NuGetPackageRoot)\microsoft.windowsdesktop.app.runtime.win-x64\$(TerraFXLinkerVersion)\runtimes\win-x64\lib\net10.0</DesktopRuntimePath>
 			<LinkerOutput>$(IntermediateOutputPath)trimmed</LinkerOutput>
 		</PropertyGroup>
-		<Exec Command="dotnet exec &quot;$(LinkerPath)&quot; -a &quot;$(TargetPath)&quot; all --action copy --action link TerraFX.Interop.Windows --singlewarn -d &quot;$(TargetDir).&quot; -d &quot;$(CoreRuntimePath)&quot; -d &quot;$(DesktopRuntimePath)&quot; -out &quot;$(LinkerOutput)&quot;" />
+		<Exec Command="dotnet exec &quot;$(LinkerPath)&quot; -a &quot;$(TargetPath)&quot; all --trim-mode skip --action skip --action copy LegendaryExplorer --action link TerraFX.Interop.Windows --singlewarn -d &quot;$(TargetDir).&quot; -d &quot;$(CoreRuntimePath)&quot; -d &quot;$(DesktopRuntimePath)&quot; -out &quot;$(LinkerOutput)&quot;" />
 		<Copy SourceFiles="$(LinkerOutput)\TerraFX.Interop.Windows.dll" DestinationFolder="$(TargetDir)" />
 		<RemoveDir Directories="$(LinkerOutput)" />
 	</Target>
