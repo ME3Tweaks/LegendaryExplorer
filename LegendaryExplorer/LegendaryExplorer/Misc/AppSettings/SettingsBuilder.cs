@@ -212,6 +212,11 @@ namespace LegendaryExplorer.Misc.AppSettings
             get => _leveleditor_showselectionoutline;
             set => SetProperty(ref _leveleditor_showselectionoutline, value);
         }
+        private static bool _leveleditor_showselectiontint = true;
+        public static bool LevelEditor_ShowSelectionTint {
+            get => _leveleditor_showselectiontint;
+            set => SetProperty(ref _leveleditor_showselectiontint, value);
+        }
         private static bool _leveleditor_solidvolumes = true;
         public static bool LevelEditor_SolidVolumes {
             get => _leveleditor_solidvolumes;
@@ -495,6 +500,7 @@ namespace LegendaryExplorer.Misc.AppSettings
             LevelEditor_CameraSpeed = TryGetSetting(settingsJson, "leveleditor_cameraspeed", 500);
             LevelEditor_GamepadBindings = TryGetSetting(settingsJson, "leveleditor_gamepadbindings", new Dictionary<string, string>());
             LevelEditor_ShowSelectionOutline = TryGetSetting(settingsJson, "leveleditor_showselectionoutline", false);
+            LevelEditor_ShowSelectionTint = TryGetSetting(settingsJson, "leveleditor_showselectiontint", true);
             LevelEditor_SolidVolumes = TryGetSetting(settingsJson, "leveleditor_solidvolumes", true);
             LevelEditor_VolumeColors = TryGetSetting(settingsJson, "leveleditor_volumecolors", new Dictionary<string, string>());
             LevelEditor_CategoryVisibility = TryGetSetting(settingsJson, "leveleditor_categoryvisibility", new Dictionary<string, string>());
@@ -587,6 +593,7 @@ namespace LegendaryExplorer.Misc.AppSettings
                     settingsJson["leveleditor_cameraspeed"] = LevelEditor_CameraSpeed.ToString();
                     settingsJson["leveleditor_gamepadbindings"] = LevelEditor_GamepadBindings;
                     settingsJson["leveleditor_showselectionoutline"] = LevelEditor_ShowSelectionOutline.ToString();
+                    settingsJson["leveleditor_showselectiontint"] = LevelEditor_ShowSelectionTint.ToString();
                     settingsJson["leveleditor_solidvolumes"] = LevelEditor_SolidVolumes.ToString();
                     settingsJson["leveleditor_volumecolors"] = LevelEditor_VolumeColors;
                     settingsJson["leveleditor_categoryvisibility"] = LevelEditor_CategoryVisibility;

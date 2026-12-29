@@ -78,6 +78,8 @@ public partial class MeshRenderContext : RenderContext
 
     /// <summary>The flags that tint what's drawn, which <see cref="SelectionColor"/> follows</summary>
     public const ShaderFlags SelectionTintFlags = ShaderFlags.Selected | ShaderFlags.Highlighted;
+    /// <summary>What's being drawn is selected but its surfaces aren't tinted: only its wireframes (volumes, collision) are drawn as <see cref="ShaderFlags.Selected"/></summary>
+    public bool OnlyWireframeSelected;
     //UE3's DefaultSelectedMaterialColor (BaseEngine.ini)
     private static readonly Vector4 SelectedMaterialColor = new(0.04f, 0.02f, 0.24f, 1);
     //LevelEditorRenderContext.HighlightColor, linear, at 35%
@@ -815,6 +817,7 @@ public partial class MeshRenderContext : RenderContext
     public WorldConstants GetWorldConstants(Matrix4x4 localToWorld)
     {
         ShaderFlags flags = IsUnlit ? RenderFlags | ShaderFlags.Unlit : RenderFlags;
+        if (OnlyWireframeSelected && Wireframe) flags |= ShaderFlags.Selected;
         return new WorldConstants(Matrix4x4.Transpose(Camera.ProjectionMatrix), Matrix4x4.Transpose(Camera.ViewMatrix), Matrix4x4.Transpose(localToWorld), flags, CurrentHitTestId);
     }
 

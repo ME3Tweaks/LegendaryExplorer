@@ -364,10 +364,12 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
             //(not while the material editor is open: the selection is often what its edits are seen on)
             if (RenderContext.IsActorSelected(actor) && !IsMaterialEditing)
             {
-                RenderContext.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Selected;
+                if (ShowSelectionTint) RenderContext.RenderFlags |= LevelEditorRenderContext.ShaderFlags.Selected;
+                else RenderContext.OnlyWireframeSelected = true;
             }
             actor.Render(RenderContext, pass);
             RenderContext.RenderFlags &= ~LevelEditorRenderContext.ShaderFlags.Selected;
+            RenderContext.OnlyWireframeSelected = false;
         }
     }
 
@@ -1458,6 +1460,18 @@ public partial class LevelEditor : TrackingNotifyPropertyChangedWindowBase, IAct
 
     private string _currentModeName = "Translate";
     public string CurrentModeName { get => _currentModeName; set => SetProperty(ref _currentModeName, value); }
+
+    /// <summary>Tint the selected actors' surfaces blue in the viewport, kept between sessions</summary>
+    public bool ShowSelectionTint
+    {
+        get => Settings.LevelEditor_ShowSelectionTint;
+        set
+        {
+            if (Settings.LevelEditor_ShowSelectionTint == value) return;
+            Settings.LevelEditor_ShowSelectionTint = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>Outline the selected actor in the viewport, kept between sessions</summary>
     public bool ShowSelectionOutline
