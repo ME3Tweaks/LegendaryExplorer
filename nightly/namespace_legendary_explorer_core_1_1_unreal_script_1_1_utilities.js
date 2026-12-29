@@ -3,7 +3,6 @@ var namespace_legendary_explorer_core_1_1_unreal_script_1_1_utilities =
     [ "CastHelper", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_cast_helper.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_cast_helper" ],
     [ "Keywords", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_keywords.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_keywords" ],
     [ "ObjectReader", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_object_reader.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_object_reader" ],
-    [ "OperatorHelper", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_operator_helper.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_operator_helper" ],
     [ "EPropertyType", "namespace_legendary_explorer_core_1_1_unreal_script_1_1_utilities.html#a3d927c811de46c923f979e6023a3d309", [
       [ "None", "namespace_legendary_explorer_core_1_1_unreal_script_1_1_utilities.html#a3d927c811de46c923f979e6023a3d309a6adf97f83acf6453d4a6a4b1070f3754", null ],
       [ "Byte", "namespace_legendary_explorer_core_1_1_unreal_script_1_1_utilities.html#a3d927c811de46c923f979e6023a3d309aa245c3230debe5c956484ecc6fa93877", null ],

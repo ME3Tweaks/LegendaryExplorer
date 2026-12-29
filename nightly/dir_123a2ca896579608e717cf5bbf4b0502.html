@@ -127,17 +127,17 @@ Files</h2></td></tr>
 <tr class="memitem:ISACTWave_2Ecs" id="r_ISACTWave_2Ecs"><td class="memItemLeft"><span class="icondoc"><div class="doc-icon"></div></span>&#160;</td><td class="memItemRight"><a class="el" href="_i_s_a_c_t_wave_8cs.html">ISACTWave.cs</a></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
-<div class="textblock"><h1 class="doxsection"><a class="anchor" id="autotoc_md83"></a>
+<div class="textblock"><h1 class="doxsection"><a class="anchor" id="autotoc_md5"></a>
 Editing LE1 audio with LegendaryExplorerCore</h1>
 <p>Use the <span class="tt"><a class="el" href="namespace_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t.html">LegendaryExplorerCore.Sound.ISACT</a></span> namespace after initializing Core. Build for Windows x64 and deploy the full build or publish output. Core includes the native Ogg and Vorbis libraries and uses the bundled <span class="tt">exec/vgmstream</span> decoder for embedded XMA. The ISACT SDK and the desktop application are unnecessary.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md84"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md6"></a>
 Export a recording</h1>
 <p>Given a <span class="tt">SoundNodeWave</span> export named <span class="tt">wave</span>, get the recordings and select the one to export. Embedded recordings are returned in bank order. Streaming events and queues follow the references in the package.</p>
 <div class="fragment"><div class="line">var recordings = ISACTAudio.GetSamples(wave);</div>
 <div class="line">var recording = recordings[0];</div>
 <div class="line">ISACTWave.Export(recording, outputPath);</div>
 </div><!-- fragment --><p>Pass <span class="tt">gameRoot</span> to choose the ME1 folder containing BioGame or <span class="tt">isbPath</span> to choose a specific ISB. Core checks external sample identities and offsets against the package. For a caller-owned stream, use <span class="tt">ISACTWave.Write(recording, stream)</span>.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md85"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md7"></a>
 Replace a recording</h1>
 <p>Use the ISACT resource index from the recording's <span class="tt">indx</span> chunk. List positions and package export indices can differ from this value.</p>
 <div class="fragment"><div class="line"><span class="keywordtype">int</span> index = ((<a class="code hl_class" href="class_int_bank_chunk.html">IntBankChunk</a>)recording.GetChunk(<span class="stringliteral">&quot;indx&quot;</span>)).Value;</div>
@@ -149,7 +149,7 @@ Replace a recording</h1>
 <div class="fragment"><div class="line">await ISACTBankBuilder.ReplaceFinalBankSampleFromWave(</div>
 <div class="line">    isbPath, index, replacementWav, isbPath,</div>
 <div class="line">    expectedSampleName: name, packagePaths: affectedPackages);</div>
-</div><!-- fragment --><h1 class="doxsection"><a class="anchor" id="autotoc_md86"></a>
+</div><!-- fragment --><h1 class="doxsection"><a class="anchor" id="autotoc_md8"></a>
 Build and extend banks</h1>
 <p>Build and replacement accept mono or stereo PCM (8, 16, 24 or 32 bit) and IEEE float (32 or 64 bit) WAVs. Conversion to signed PCM16 preserves rate and channel count. Use <span class="tt">ISACTWave.Normalize(inputPath, outputPath)</span> to save a converted copy. Replacements encode to Vorbis, including replacements of XMA recordings.</p>
 <div class="fragment"><div class="line">var files = await ISACTBankBuilder.BuildFinalBanksFromWavFolder(</div>

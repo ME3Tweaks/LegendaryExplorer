@@ -1,4 +1,0 @@
-var dir_bf9d61a8427b6193e274d256e2425883 =
-[
-    [ "net10.0", "dir_6af1ce949252e0a07d38d89887ba049e.html", "dir_6af1ce949252e0a07d38d89887ba049e" ]
-];

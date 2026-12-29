@@ -1,9 +1,9 @@
 var indexSectionsWithContent =
 {
-  0: "._abcdefghijklmnopqrstuvwxyz",
+  0: "_abcdefghijklmnopqrstuvwxyz",
   1: "abcdefghijklmnopqrstuvwxz",
-  2: "jls",
-  3: ".abcdefghiklmnoprstuvwxz",
+  2: "jl",
+  3: "abcdefghiklmnoprstuvwxz",
   4: "abcdefghijklmnopqrstuvwxz",
   5: "_abcdefghijklmnopqrstuvwxyz",
   6: "abcdefgimnpstuvw",
@@ -12,7 +12,7 @@ var indexSectionsWithContent =
   9: "abcdefghijklmnopqrstuvwxyz",
   10: "ceilnop",
   11: "_abcdeglmnprs",
-  12: "abcdefgijklmnoprstvwx"
+  12: "abcdegjlmnorstw"
 };
 
 var indexSectionNames =

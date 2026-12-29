@@ -31,5 +31,7 @@ var searchData=
   ['wraplightingparameters_28',['WrapLightingParameters',['../struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_f_material_pixel_shader_parameters.html#aa5a60da8e1b564c3039298bcecec1779',1,'LegendaryExplorerCore::Unreal::BinaryConverters::Shaders::FMaterialPixelShaderParameters']]],
   ['writemask_29',['WriteMask',['../class_legendary_explorer_core_1_1_shaders_1_1_parameter_declaration.html#a08bd0c6df408a0d60949bf0af4ae4089',1,'LegendaryExplorerCore::Shaders::ParameterDeclaration']]],
   ['writer_30',['Writer',['../class_legendary_explorer_core_1_1_gammtek_1_1_i_o_1_1_endian_reader.html#ad1a2dc5eee1e3afd5f7f857daf96b583',1,'LegendaryExplorerCore::Gammtek::IO::EndianReader']]],
-  ['wwiseeventid_31',['WwiseEventID',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event.html#a1e680a72ff27d9ff81bccd29be9b2db4',1,'LegendaryExplorerCore::Unreal::BinaryConverters::WwiseEvent']]]
+  ['wwisebanks_31',['WwiseBanks',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event_1_1_wwise_event_link.html#a69553df4f996274ed762048f8932ddcd',1,'LegendaryExplorerCore::Unreal::BinaryConverters::WwiseEvent::WwiseEventLink']]],
+  ['wwiseeventid_32',['WwiseEventID',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event.html#a1e680a72ff27d9ff81bccd29be9b2db4',1,'LegendaryExplorerCore::Unreal::BinaryConverters::WwiseEvent']]],
+  ['wwisestreams_33',['WwiseStreams',['../class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_wwise_event_1_1_wwise_event_link.html#a05de75738253a758c3c10e555ac3acc9',1,'LegendaryExplorerCore::Unreal::BinaryConverters::WwiseEvent::WwiseEventLink']]]
 ];

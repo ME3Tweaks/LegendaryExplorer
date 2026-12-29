@@ -1257,8 +1257,7 @@ var annotated_dup =
         [ "Utilities", "namespace_legendary_explorer_core_1_1_unreal_script_1_1_utilities.html", [
           [ "CastHelper", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_cast_helper.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_cast_helper" ],
           [ "Keywords", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_keywords.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_keywords" ],
-          [ "ObjectReader", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_object_reader.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_object_reader" ],
-          [ "OperatorHelper", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_operator_helper.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_operator_helper" ]
+          [ "ObjectReader", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_object_reader.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_utilities_1_1_object_reader" ]
         ] ],
         [ "FileLib", "class_legendary_explorer_core_1_1_unreal_script_1_1_file_lib.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_file_lib" ],
         [ "UnrealScriptCompiler", "class_legendary_explorer_core_1_1_unreal_script_1_1_unreal_script_compiler.html", "class_legendary_explorer_core_1_1_unreal_script_1_1_unreal_script_compiler" ],
@@ -1267,25 +1266,6 @@ var annotated_dup =
       ] ],
       [ "LegendaryExplorerCoreLib", "class_legendary_explorer_core_1_1_legendary_explorer_core_lib.html", "class_legendary_explorer_core_1_1_legendary_explorer_core_lib" ],
       [ "LegendaryExplorerCoreLibSettings", "class_legendary_explorer_core_1_1_legendary_explorer_core_lib_settings.html", "class_legendary_explorer_core_1_1_legendary_explorer_core_lib_settings" ]
-    ] ],
-    [ "System", "namespace_system.html", [
-      [ "Text", "namespace_system_1_1_text.html", [
-        [ "RegularExpressions", "namespace_system_1_1_text_1_1_regular_expressions.html", [
-          [ "Generated", "namespace_system_1_1_text_1_1_regular_expressions_1_1_generated.html", [
-            [ "WhitespaceRegex_0", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_whitespace_regex__0.html", null ],
-            [ "SpecialCharactersPattern_1", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_special_characters_pattern__1.html", null ],
-            [ "LOCFileRegex_2", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_l_o_c_file_regex__2.html", null ],
-            [ "DialogueFileNameRegex_3", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_dialogue_file_name_regex__3.html", null ],
-            [ "CodexFileNameRegex_4", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_codex_file_name_regex__4.html", null ],
-            [ "SoundsetFileNameRegex_5", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_soundset_file_name_regex__5.html", null ],
-            [ "DelegatePropRegex_6", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_delegate_prop_regex__6.html", null ],
-            [ "ValidWordOperator_7", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_valid_word_operator__7.html", null ],
-            [ "BlenderNameSuffixRegex_8", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_blender_name_suffix_regex__8.html", null ],
-            [ "ObjectLiteralRegex_9", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_object_literal_regex__9.html", null ],
-            [ "Utilities", "class_system_1_1_text_1_1_regular_expressions_1_1_generated_1_1_utilities.html", null ]
-          ] ]
-        ] ]
-      ] ]
     ] ],
     [ "BankChunk", "class_bank_chunk.html", "class_bank_chunk" ],
     [ "BufferDistanceBankChunk", "class_buffer_distance_bank_chunk.html", "class_buffer_distance_bank_chunk" ],

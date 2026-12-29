@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['in_5fvgmstream_0',['in_vgmstream',['../dir_b8f65ba67e753f2a290a41d2bdd0692e.html#autotoc_md4',1,'in_vgmstream'],['../dir_caa931fb2e6f792782f7fc9e27ab14fe.html#autotoc_md30',1,'in_vgmstream'],['../dir_42099b147c077e2cbc1a369f3479dbb5.html#autotoc_md61',1,'in_vgmstream']]],
-  ['issues_1',['Issues',['../dir_b8f65ba67e753f2a290a41d2bdd0692e.html#autotoc_md22',1,'Issues'],['../dir_caa931fb2e6f792782f7fc9e27ab14fe.html#autotoc_md48',1,'Issues'],['../dir_42099b147c077e2cbc1a369f3479dbb5.html#autotoc_md79',1,'Issues']]],
-  ['issues_2',['issues',['../dir_b8f65ba67e753f2a290a41d2bdd0692e.html#autotoc_md17',1,'Channel issues'],['../dir_caa931fb2e6f792782f7fc9e27ab14fe.html#autotoc_md43',1,'Channel issues'],['../dir_42099b147c077e2cbc1a369f3479dbb5.html#autotoc_md74',1,'Channel issues']]]
+  ['latest_20release_0',['Getting the latest release',['../md__legendary_explorer_2_legendary_explorer_core_2documentation__homepage.html#autotoc_md1',1,'']]],
+  ['le1_20audio_20with_20legendaryexplorercore_1',['Editing LE1 audio with LegendaryExplorerCore',['../dir_123a2ca896579608e717cf5bbf4b0502.html#autotoc_md5',1,'']]],
+  ['legendaryexplorercore_2',['LegendaryExplorerCore',['../dir_123a2ca896579608e717cf5bbf4b0502.html#autotoc_md5',1,'Editing LE1 audio with LegendaryExplorerCore'],['../dir_2871deb2c2b0177ada3a7ddbe91c1779.html#autotoc_md9',1,'Editing Wwise audio with LegendaryExplorerCore']]],
+  ['license_3',['License',['../md__legendary_explorer_2_legendary_explorer_core_2documentation__homepage.html#autotoc_md4',1,'']]]
 ];

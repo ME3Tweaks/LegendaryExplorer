@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['plugin_0',['plugin',['../dir_b8f65ba67e753f2a290a41d2bdd0692e.html#autotoc_md7',1,'Audacious plugin'],['../dir_caa931fb2e6f792782f7fc9e27ab14fe.html#autotoc_md33',1,'Audacious plugin'],['../dir_42099b147c077e2cbc1a369f3479dbb5.html#autotoc_md64',1,'Audacious plugin']]],
-  ['plugin_20conflicts_1',['Plugin conflicts',['../dir_b8f65ba67e753f2a290a41d2bdd0692e.html#autotoc_md16',1,'Plugin conflicts'],['../dir_caa931fb2e6f792782f7fc9e27ab14fe.html#autotoc_md42',1,'Plugin conflicts'],['../dir_42099b147c077e2cbc1a369f3479dbb5.html#autotoc_md73',1,'Plugin conflicts']]]
+  ['with_20legendaryexplorercore_0',['with LegendaryExplorerCore',['../dir_123a2ca896579608e717cf5bbf4b0502.html#autotoc_md5',1,'Editing LE1 audio with LegendaryExplorerCore'],['../dir_2871deb2c2b0177ada3a7ddbe91c1779.html#autotoc_md9',1,'Editing Wwise audio with LegendaryExplorerCore']]],
+  ['wwise_20audio_20with_20legendaryexplorercore_1',['Editing Wwise audio with LegendaryExplorerCore',['../dir_2871deb2c2b0177ada3a7ddbe91c1779.html#autotoc_md9',1,'']]]
 ];

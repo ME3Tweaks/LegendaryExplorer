@@ -118,12 +118,6 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('class_legendar
 
 <p>Describes a memory-unique texture, e.g. a unique full path.  
  <a href="#details">More...</a></p>
-<div class="dynheader">
-Inheritance diagram for LegendaryExplorerCore.Textures.Studio.TextureMapMemoryEntry:</div>
-<div class="dyncontent">
- <div class="center">
-  <img src="class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_texture_map_memory_entry.png" alt=""/>
- </div></div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
@@ -137,11 +131,6 @@ Public Member Functions</h2></td></tr>
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:ae167d07da499f0a4d633687794e5d97a" id="r_ae167d07da499f0a4d633687794e5d97a"><td class="memItemLeft">static <a class="el" href="#abce8c59b0d904a22f6a981d6176150c3">TextureMapMemoryEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae167d07da499f0a4d633687794e5d97a">ParseTexture</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> exportEntry, string selectedFolder, Dictionary&lt; string, <a class="el" href="#abce8c59b0d904a22f6a981d6176150c3">TextureMapMemoryEntry</a> &gt; textureMapMemoryEntries, Dictionary&lt; string, uint &gt; crcCache, List&lt; string &gt; additionalTFCs, Func&lt; <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a>, <a class="el" href="#abce8c59b0d904a22f6a981d6176150c3">TextureMapMemoryEntry</a> &gt; generatorDelegate, <a class="el" href="_wwise_bank_factory_8cs.html#abdac1373c4a6dda88a64498e84c4b27d">Action</a>&lt; <a class="el" href="#abce8c59b0d904a22f6a981d6176150c3">TextureMapMemoryEntry</a> &gt; addRootNodeDelegate)</td></tr>
 <tr class="memdesc:ae167d07da499f0a4d633687794e5d97a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parses a Texture object.  <br /></td></tr>
-</table><table class="memberdecls">
-<tr class="heading"><td colspan="2"><h2 id="header-pro-methods" class="groupheader"><a id="pro-methods" name="pro-methods"></a>
-Protected Member Functions</h2></td></tr>
-<tr class="memitem:aea0c5d11f8d04ad98b8993b281ab2863" id="r_aea0c5d11f8d04ad98b8993b281ab2863"><td class="memItemLeft">void&#160;</td><td class="memItemRight"><a class="el" href="#aea0c5d11f8d04ad98b8993b281ab2863">OnPropertyChanged</a> ([CallerMemberName] string? propertyName=null)</td></tr>
-<tr class="memitem:a87c8a2fe4ea6b60a689672994c8ef1b6" id="r_a87c8a2fe4ea6b60a689672994c8ef1b6"><td class="memItemLeft">virtual void&#160;</td><td class="memItemRight"><a class="el" href="#a87c8a2fe4ea6b60a689672994c8ef1b6">OnPropertyChanged</a> (PropertyChangedEventArgs eventArgs)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-properties" class="groupheader"><a id="properties" name="properties"></a>
 Properties</h2></td></tr>
@@ -165,10 +154,6 @@ Properties</h2></td></tr>
 <tr class="memdesc:ac2b4e9e4cbf2f02791cc0a89d01cd58a"><td class="mdescLeft">&#160;</td><td class="mdescRight">The name of the TFC the mips above the bottom 6 reside in.  <br /></td></tr>
 <tr class="memitem:a1d9fe6913abd083cd42900274b344bf9" id="r_a1d9fe6913abd083cd42900274b344bf9"><td class="memItemLeft">bool&#160;</td><td class="memItemRight"><a class="el" href="#a1d9fe6913abd083cd42900274b344bf9">HasUnmatchedCRCs</a><code> [get, set]</code></td></tr>
 <tr class="memdesc:a1d9fe6913abd083cd42900274b344bf9"><td class="mdescLeft">&#160;</td><td class="mdescRight">If one of the instances in the children (or subchildren) of this node has unmatched CRCs in it's memory entry.  <br /></td></tr>
-</table><table class="memberdecls">
-<tr class="heading"><td colspan="2"><h2 id="header-events" class="groupheader"><a id="events" name="events"></a>
-Events</h2></td></tr>
-<tr class="memitem:a6fe91d2e61206eaccd990529dc498c92" id="r_a6fe91d2e61206eaccd990529dc498c92"><td class="memItemLeft">PropertyChangedEventHandler?&#160;</td><td class="memItemRight"><a class="el" href="#a6fe91d2e61206eaccd990529dc498c92">PropertyChanged</a></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Describes a memory-unique texture, e.g. a unique full path. </p>
@@ -199,56 +184,6 @@ Events</h2></td></tr>
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
-<a id="aea0c5d11f8d04ad98b8993b281ab2863" name="aea0c5d11f8d04ad98b8993b281ab2863"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aea0c5d11f8d04ad98b8993b281ab2863">&#9670;&#160;</a></span>OnPropertyChanged() <span class="overload">[1/2]</span></h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void LegendaryExplorerCore.Textures.Studio.TextureMapMemoryEntry.OnPropertyChanged </td>
-          <td>(</td>
-          <td class="paramtype">[CallerMemberName] string?</td>          <td class="paramname"><span class="paramname"><em>propertyName</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel protected">protected</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-</div>
-</div>
-<a id="a87c8a2fe4ea6b60a689672994c8ef1b6" name="a87c8a2fe4ea6b60a689672994c8ef1b6"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a87c8a2fe4ea6b60a689672994c8ef1b6">&#9670;&#160;</a></span>OnPropertyChanged() <span class="overload">[2/2]</span></h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">virtual void LegendaryExplorerCore.Textures.Studio.TextureMapMemoryEntry.OnPropertyChanged </td>
-          <td>(</td>
-          <td class="paramtype">PropertyChangedEventArgs</td>          <td class="paramname"><span class="paramname"><em>eventArgs</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel protected">protected</span><span class="mlabel virtual">virtual</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-</div>
-</div>
 <a id="ae167d07da499f0a4d633687794e5d97a" name="ae167d07da499f0a4d633687794e5d97a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ae167d07da499f0a4d633687794e5d97a">&#9670;&#160;</a></span>ParseTexture()</h2>
 
@@ -632,23 +567,7 @@ Events</h2></td></tr>
 
 </div>
 </div>
-<a name="doc-event-members" id="doc-event-members"></a><h2 id="header-doc-event-members" class="groupheader">Event Documentation</h2>
-<a id="a6fe91d2e61206eaccd990529dc498c92" name="a6fe91d2e61206eaccd990529dc498c92"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a6fe91d2e61206eaccd990529dc498c92">&#9670;&#160;</a></span>PropertyChanged</h2>
-
-<div class="memitem">
-<div class="memproto">
-      <table class="memname">
-        <tr>
-          <td class="memname">PropertyChangedEventHandler? LegendaryExplorerCore.Textures.Studio.TextureMapMemoryEntry.PropertyChanged</td>
-        </tr>
-      </table>
-</div><div class="memdoc">
-
-</div>
-</div>
-<hr/>The documentation for this class was generated from the following files:<ul>
-<li>LegendaryExplorer/LegendaryExplorerCore/obj/Generated/PropertyChanged.Fody.Analyzer/SourceGenerator/<a class="el" href="_property_changed_8g_8cs.html">PropertyChanged.g.cs</a></li>
+<hr/>The documentation for this class was generated from the following file:<ul>
 <li>LegendaryExplorer/LegendaryExplorerCore/Textures/Studio/<a class="el" href="_t_s_texture_map_8cs.html">TSTextureMap.cs</a></li>
 </ul>
 </div><!-- contents -->

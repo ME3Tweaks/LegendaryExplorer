@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['operations_0',['Batch operations',['../dir_2871deb2c2b0177ada3a7ddbe91c1779.html#autotoc_md90',1,'']]],
-  ['or_20bank_1',['Read a stream or bank',['../dir_2871deb2c2b0177ada3a7ddbe91c1779.html#autotoc_md88',1,'']]]
+  ['the_20latest_20release_0',['Getting the latest release',['../md__legendary_explorer_2_legendary_explorer_core_2documentation__homepage.html#autotoc_md1',1,'']]],
+  ['to_20modding_1',['New to modding?',['../md__legendary_explorer_2_legendary_explorer_core_2documentation__homepage.html#autotoc_md0',1,'']]]
 ];
