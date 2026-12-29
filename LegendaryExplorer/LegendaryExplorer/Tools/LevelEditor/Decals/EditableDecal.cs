@@ -89,7 +89,7 @@ public sealed class EditableDecal : NotifyPropertyChangedBase
         if (!IsEditable) return "The decal can't be edited.";
         var cache = owner.Editor.PackageCache;
         if (material is null || material.Entry is { } entry && entry.FileRef != Package) return "Choose a material in the decal's package, or another file's.";
-        if (material.Find(cache) is not { } found || !found.IsA(AssetPicking.ClassOf(AssetKind.DecalMaterial))) return $"{material.Description} isn't a material that can be found.";
+        if (material.Find(cache) is not { } found || !AssetPicking.IsOfKind(AssetKind.DecalMaterial, found)) return $"{material.Description} isn't a material that can be found.";
         if (AssetPicking.ProblemOf(AssetKind.DecalMaterial, found, cache) is { } problem) return problem;
         Set(Settings with { Material = material }, "Material");
         return null;

@@ -70,6 +70,11 @@
     <DockPanel Margin="10">
         <DockPanel DockPanel.Dock="Top">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                <StackPanel Orientation="Horizontal" Margin="0,0,16,0" Visibility="{Binding IsMeshPick, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <RadioButton Content="All" GroupName="MeshType" Style="{StaticResource ViewOption}" IsChecked="{Binding ShowAllMeshes}" ToolTip="Static and skeletal meshes"/>
+                    <RadioButton Content="Static" GroupName="MeshType" Style="{StaticResource ViewOption}" Margin="4,0,0,0" IsChecked="{Binding ShowStaticMeshes}" ToolTip="Only static meshes"/>
+                    <RadioButton Content="Skeletal" GroupName="MeshType" Style="{StaticResource ViewOption}" Margin="4,0,0,0" IsChecked="{Binding ShowSkeletalMeshes}" ToolTip="Only skeletal meshes"/>
+                </StackPanel>
                 <RadioButton Content="List" GroupName="View" Style="{StaticResource ViewOption}" IsChecked="{Binding ShowList}" ToolTip="Every asset, by name"/>
                 <RadioButton Content="Folders" GroupName="View" Style="{StaticResource ViewOption}" Margin="4,0,0,0" IsChecked="{Binding ShowFolders}"
                              ToolTip="The assets in folders by path: their packages and groups"/>

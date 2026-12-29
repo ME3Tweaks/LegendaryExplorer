@@ -445,7 +445,7 @@ public abstract class MeshComponentProxy : PrimitiveComponentProxy
         var cache = RenderContext.PackageCache;
         if (material.Entry is { } entry && entry.FileRef != Export.FileRef)
             throw new InvalidOperationException($"{material.Description} is another package's entry: choose a material of its package, or another file's.");
-        if (material.Find(cache) is not { } found || !found.IsA(AssetPicking.ClassOf(AssetKind.Material)))
+        if (material.Find(cache) is not { } found || !AssetPicking.IsOfKind(AssetKind.Material, found))
             throw new InvalidOperationException($"{material.Description} isn't a material that can be found.");
         if (MaterialProblem(found, cache) is { } problem) throw new InvalidOperationException(problem);
         return ChangeMaterials(With(slot, material), $"Set slot {slot} of {HistoryName} to {material.Name}");

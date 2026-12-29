@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialEditor;
@@ -49,12 +50,21 @@ public static class MaterialUsage
     {
         if (BaseMaterial(material, cache, out var resolved, out var baseMaterial) is { } problem) return new(problem, null);
         string name = material.ObjectName.Instanced;
-        if (Flag(baseMaterial, "bUsedWithDecals", cache) || Flag(baseMaterial, "bUsedWithFogVolumes", cache))
+        if (IsDecalOrFogVolume(BaseFlag))
             return new($"{name} is a decal or fog volume material, which the game won't draw on {primitive}.", null);
-        if (Flag(baseMaterial, usage, cache) || Flag(baseMaterial, "bUsedAsSpecialEngineMaterial", cache)) return UsageCheck.None;
+        if (IsMarked(BaseFlag, usage)) return UsageCheck.None;
         return new($"{name}'s base material, {baseMaterial.ObjectName.Instanced}, isn't marked {usage}. The game will render it with UE3's default material instead.",
             resolved == baseMaterial ? usage : null);
+
+        bool BaseFlag(string flag) => Flag(baseMaterial, flag, cache);
     }
+
+    /// <summary>Whether the game draws a base material with these usage flags on a skeletal mesh, as <see cref="SkeletalMeshProblem"/> decides</summary>
+    internal static bool SupportsSkeletalMeshes(Func<string, bool> flag) => !IsDecalOrFogVolume(flag) && IsMarked(flag, "bUsedWithSkeletalMesh");
+
+    private static bool IsDecalOrFogVolume(Func<string, bool> flag) => flag("bUsedWithDecals") || flag("bUsedWithFogVolumes");
+
+    private static bool IsMarked(Func<string, bool> flag, string usage) => flag(usage) || flag("bUsedAsSpecialEngineMaterial");
 
     /// <summary>
     /// Why the game won't draw a material as a static mesh's override, or null: on a mesh with static lighting, its base material must be marked

@@ -46,6 +46,8 @@ public sealed class AssetChoice
     /// <summary>"In this file", "In file name" (the related file), "Base game", "DLC: name" or "Mod: folder"</summary>
     public string SourceLabel { get; private init; }
     public bool IsMod => Origin is AssetOrigin.Mod;
+    /// <summary>For a pick of any mesh (<see cref="AssetKind.Mesh"/>, which has no related file): whether it's a skeletal one, without opening it</summary>
+    public bool IsSkeletalMesh => Entry?.IsA("SkeletalMesh") ?? Indexed?.Is(AssetKind.SkeletalMesh) == true;
     /// <summary>The entry of the file being edited, for one in it (an export or an import). Null for one in other files</summary>
     public IEntry Entry { get; private init; }
     /// <summary>For one in another file: the export a pick opens. The related file's, or the copy the asset database prefers</summary>
@@ -94,6 +96,7 @@ public static class AssetPicking
             AssetKind.Texture => ("texture", "textures"),
             AssetKind.SkeletalMesh => ("skeletal mesh", "skeletal meshes"),
             AssetKind.FaceFXAsset => ("FaceFX asset", "FaceFX assets"),
+            AssetKind.Mesh => ("mesh", "meshes"),
             _ => ("material", "materials")
         };
         return count == 1 ? one : many;
@@ -101,20 +104,21 @@ public static class AssetPicking
 
     /// <summary>
     /// Why the game couldn't use <paramref name="asset"/> as one of the kind, or null: a decal material has to be one it draws on a decal
-    /// (<see cref="MaterialUsage.DecalProblem"/>, resolving it through <paramref name="cache"/>). Its class is checked apart (<see cref="ClassOf"/>)
+    /// (<see cref="MaterialUsage.DecalProblem"/>, resolving it through <paramref name="cache"/>). Its class is checked apart (<see cref="IsOfKind"/>)
     /// </summary>
     public static string ProblemOf(AssetKind kind, IEntry asset, PackageCache cache) =>
         kind == AssetKind.DecalMaterial ? MaterialUsage.DecalProblem(asset, cache) : null;
 
-    /// <summary>The class an asset of the kind is</summary>
-    public static string ClassOf(AssetKind kind) => kind switch
+    /// <summary>Whether an entry's class is one an asset of the kind has</summary>
+    public static bool IsOfKind(AssetKind kind, IEntry entry) => kind switch
     {
-        AssetKind.StaticMesh => "StaticMesh",
-        AssetKind.ParticleSystem => "ParticleSystem",
-        AssetKind.Texture => "Texture",
-        AssetKind.SkeletalMesh => "SkeletalMesh",
-        AssetKind.FaceFXAsset => "FaceFXAsset",
-        _ => "MaterialInterface"
+        AssetKind.StaticMesh => entry.IsA("StaticMesh"),
+        AssetKind.ParticleSystem => entry.IsA("ParticleSystem"),
+        AssetKind.Texture => entry.IsA("Texture"),
+        AssetKind.SkeletalMesh => entry.IsA("SkeletalMesh"),
+        AssetKind.FaceFXAsset => entry.IsA("FaceFXAsset"),
+        AssetKind.Mesh => entry.IsA("StaticMesh") || entry.IsA("SkeletalMesh"),
+        _ => entry.IsA("MaterialInterface")
     };
 
     /// <summary>
@@ -156,7 +160,7 @@ public static class AssetPicking
             .Select(e => AssetChoice.InRelatedFile(e, file, null)));
     }
 
-    private static bool IsChoice(AssetKind kind, IEntry entry, PackageCache cache) => !IsHiddenTexture(kind, entry.ClassName) && entry.IsA(ClassOf(kind))
+    private static bool IsChoice(AssetKind kind, IEntry entry, PackageCache cache) => !IsHiddenTexture(kind, entry.ClassName) && IsOfKind(kind, entry)
         && !IsEffectsVariant(kind, entry) && ProblemOf(kind, entry, cache) is null;
 
     private static List<AssetChoice> ByName(IEnumerable<AssetChoice> choices) =>
@@ -210,7 +214,7 @@ public static class AssetPicking
             export = package?.TryGetUExport(copy.UIndex, out var atIndex) == true
                 && string.Equals(atIndex.InstancedFullPath, choice.InstancedFullPath, StringComparison.OrdinalIgnoreCase)
                 ? atIndex : package?.FindExport(choice.InstancedFullPath);
-            if (export is null || !export.IsA(ClassOf(request.Kind)))
+            if (export is null || !IsOfKind(request.Kind, export))
             {
                 return new(null, null, choice.Origin is AssetOrigin.RelatedFile
                     ? $"{choice.InstancedFullPath} isn't in {copy.File.FileName} any more."

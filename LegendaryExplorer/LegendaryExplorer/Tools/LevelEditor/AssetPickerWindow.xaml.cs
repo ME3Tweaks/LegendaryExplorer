@@ -62,6 +62,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
         this.keep = keep;
         PickTitle = request.Title;
         IsMaterialPick = request.Kind is AssetKind.Material or AssetKind.DecalMaterial;
+        IsMeshPick = request.Kind is AssetKind.Mesh;
         //a decal is projected onto surfaces, so its material is seen flat
         shape = request.Kind is AssetKind.DecalMaterial ? PreviewShape.Plane : PreviewShape.Sphere;
         searchTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Normal, (_, _) => ApplySearch(), Dispatcher);
@@ -116,6 +117,24 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     public bool ShowList { get => !showFolders; set => ShowFolders = !value; }
 
     public bool IsMaterialPick { get; }
+
+    /// <summary>Whether it lists both static and skeletal meshes, which can be narrowed to either</summary>
+    public bool IsMeshPick { get; }
+
+    //for a mesh pick: whether only skeletal meshes are listed, or only static ones; null for both
+    private bool? skeletalOnly;
+    private void SetSkeletalOnly(bool? value, bool on)
+    {
+        if (!on || skeletalOnly == value) return;
+        skeletalOnly = value;
+        OnPropertyChanged(nameof(ShowAllMeshes));
+        OnPropertyChanged(nameof(ShowStaticMeshes));
+        OnPropertyChanged(nameof(ShowSkeletalMeshes));
+        ApplySearch();
+    }
+    public bool ShowAllMeshes { get => skeletalOnly is null; set => SetSkeletalOnly(null, value); }
+    public bool ShowStaticMeshes { get => skeletalOnly is false; set => SetSkeletalOnly(false, value); }
+    public bool ShowSkeletalMeshes { get => skeletalOnly is true; set => SetSkeletalOnly(true, value); }
 
     private PreviewShape shape;
     private void SetShape(PreviewShape value, bool on)
@@ -273,7 +292,8 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
     {
         searchTimer.Stop();
         var current = selected;
-        VisibleChoices = AssetPicking.Search(choices, query).Where(choice => request.Filter?.Invoke(choice) ?? true).ToList();
+        VisibleChoices = AssetPicking.Search(choices, query).Where(choice => request.Filter?.Invoke(choice) ?? true)
+            .Where(choice => skeletalOnly is not { } skeletal || choice.IsSkeletalMesh == skeletal).ToList();
         //a search narrowed to a few is shown with its folders open
         FolderRoots = showFolders ? AssetFolder.Build(VisibleChoices, expanded: query.Trim().Length > 0 && VisibleChoices.Count <= 200) : [];
         //a choice remade when the catalog loaded is the same asset
@@ -339,7 +359,7 @@ public partial class AssetPickerWindow : TrackingNotifyPropertyChangedWindowBase
                 HasPreview = bitmap != null;
                 if (bitmap == null) PreviewNote = "No texture preview is available.";
                 break;
-            case AssetKind.StaticMesh or AssetKind.SkeletalMesh:
+            case AssetKind.StaticMesh or AssetKind.SkeletalMesh or AssetKind.Mesh:
                 preview.ShowMesh(export);
                 HasPreview = true;
                 break;

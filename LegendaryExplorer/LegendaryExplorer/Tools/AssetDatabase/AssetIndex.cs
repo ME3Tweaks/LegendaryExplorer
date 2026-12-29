@@ -23,7 +23,9 @@ public enum AssetKind
     Texture,
     SkeletalMesh,
     /// <summary>A face's FaceFX actor, which drives a FaceFX animation's preview</summary>
-    FaceFXAsset
+    FaceFXAsset,
+    /// <summary>Any static or skeletal mesh</summary>
+    Mesh
 }
 
 /// <summary>
@@ -116,7 +118,7 @@ public sealed class AssetCatalog
 
         foreach (var mesh in db.Meshes)
         {
-            Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)(mesh.IsSkeleton ? AssetKind.SkeletalMesh : AssetKind.StaticMesh), null,
+            Add(mesh.InstancedFullPath, mesh.Usages, 1 << (int)AssetKind.Mesh | 1 << (int)(mesh.IsSkeleton ? AssetKind.SkeletalMesh : AssetKind.StaticMesh), null,
                 mesh.IsSkeleton ? $"{mesh.BoneCount} bones" : null, mesh.IsSkeleton ? mesh.BoneCount : null);
         }
         foreach (var faceFXAsset in db.FaceFXAssets)

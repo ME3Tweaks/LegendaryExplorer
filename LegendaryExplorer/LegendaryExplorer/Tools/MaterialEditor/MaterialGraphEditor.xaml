@@ -522,7 +522,7 @@
                         <DockPanel x:Name="PackagePreviewControls" DockPanel.Dock="Top" Margin="5" Visibility="Collapsed">
                             <Button Style="{StaticResource EditorIconButton}" x:Name="ChoosePreviewMeshButton" DockPanel.Dock="Right" Margin="5,0,0,0" Padding="6,3"
                                     Click="ChoosePreviewMesh_Click" AutomationProperties.Name="Choose preview mesh"
-                                    ToolTip="Choose a mesh from the asset picker and preview this material on all its sections.">
+                                    ToolTip="Choose a mesh from the asset picker and preview this material on all its sections. Skeletal meshes are listed if the material, or an instance's base material, has bUsedWithSkeletalMesh set.">
                                 <fa:ImageAwesome Icon="Solid_FolderOpen" Width="14" />
                             </Button>
                             <ComboBox x:Name="PackagePreviewTargets"
