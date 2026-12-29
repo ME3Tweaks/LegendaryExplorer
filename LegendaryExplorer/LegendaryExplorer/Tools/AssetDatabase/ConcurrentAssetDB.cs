@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using LegendaryExplorer.Tools.AssetDatabase.Filters;
@@ -32,6 +33,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         /// </summary>
         public ConcurrentDictionary<string, FaceFXAssetRecord> GeneratedFaceFXAssets = new();
         /// <summary>
+        /// Dictionary that stores generated WwiseBanks
+        /// </summary>
+        public ConcurrentDictionary<string, WwiseBankRecord> GeneratedWwiseBanks = new();
+        /// <summary>
         /// Dictionary that stores generated Particle Systems
         /// </summary>
         public ConcurrentDictionary<string, ParticleSysRecord> GeneratedPS = new();
@@ -51,6 +56,32 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         /// Dictionary that stores generated lines
         /// </summary>
         public ConcurrentDictionary<string, ConvoLine> GeneratedLines = new();
+        /// <summary>
+        /// Mount priority of each file being scanned, indexed by file key
+        /// </summary>
+        public IReadOnlyList<int> FileMounts = [];
+
+        /// <summary>
+        /// Adds a usage, keeping the highest-mounted usage at index 0.
+        /// Returns whether the new usage became the first entry.
+        /// </summary>
+        public bool AddUsage<T>(List<T> usages, T usage) where T : IAssetUsage
+        {
+            bool isFirst = usages.Count == 0 || CompareByMount(usage, usages[0], key => FileMounts[key]) < 0;
+            usages.Insert(isFirst ? 0 : usages.Count, usage);
+            return isFirst;
+        }
+
+        public static int CompareByMount(IAssetUsage a, IAssetUsage b, Func<int, int> mountOf)
+        {
+            int cmp = mountOf(b.FileKey).CompareTo(mountOf(a.FileKey));
+            if (cmp != 0) return cmp;
+            cmp = a.FileKey.CompareTo(b.FileKey);
+            return cmp != 0 ? cmp : a.UIndex.CompareTo(b.UIndex);
+        }
+
+        public static IOrderedEnumerable<T> OrderByMount<T>(IEnumerable<T> usages, Func<int, int> mountOf) where T : IAssetUsage =>
+            usages.OrderByDescending(u => mountOf(u.FileKey)).ThenBy(u => u.FileKey).ThenBy(u => u.UIndex);
         /// <summary>
         /// Dictionary that stores generated plot bool records
         /// </summary>
@@ -87,6 +118,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             GeneratedMats.Clear();
             GeneratedMeshes.Clear();
             GeneratedFaceFXAssets.Clear();
+            GeneratedWwiseBanks.Clear();
             GeneratedPS.Clear();
             GeneratedText.Clear();
             GeneratedGUI.Clear();
@@ -107,6 +139,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                    $"Materials: {GeneratedMats.Count}\n" +
                    $"Meshes: {GeneratedMeshes.Count}\n" +
                    $"FaceFX Assets: {GeneratedFaceFXAssets.Count}\n" +
+                   $"Wwise Banks: {GeneratedWwiseBanks.Count}\n" +
                    $"Particles: {GeneratedPS.Count}\n" +
                    $"Textures: {GeneratedText.Count}\n" +
                    $"GUI Elements: {GeneratedGUI.Count}\n" +
@@ -152,6 +185,13 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 faceFXAsset.IsModOnly = faceFXAsset.Usages.All(u => u.IsInMod);
             }
             pdb.FaceFXAssets.AddRange(faceFXAssetsSorted);
+
+            var wwiseBanksSorted = GeneratedWwiseBanks.Values.OrderBy(x => x.BankName).ToList();
+            foreach (WwiseBankRecord bank in wwiseBanksSorted)
+            {
+                bank.IsModOnly = bank.Usages.All(u => u.IsInMod);
+            }
+            pdb.WwiseBanks.AddRange(wwiseBanksSorted);
 
             var particleSysSorted = GeneratedPS.Values.OrderBy(x => x.PSName).ToList();
             foreach (ParticleSysRecord particleSysRecord in particleSysSorted)

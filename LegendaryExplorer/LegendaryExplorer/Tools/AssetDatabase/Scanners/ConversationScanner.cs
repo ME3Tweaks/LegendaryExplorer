@@ -15,8 +15,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
         public override void ScanExport(ExportScanInfo e, ConcurrentAssetDB db, AssetDBScanOptions options)
         {
             if (e.IsDefault) return;
-            if (e.ClassName == "BioConversation" && !db.GeneratedConvo.ContainsKey(e.Export.ObjectName.Instanced))
+            if (e.ClassName == "BioConversation")
             {
+                var usage = new ConvoLineUsage(e.FileKey, e.Export.UIndex, e.IsDlc, e.IsMod);
+                var linesFound = new HashSet<int>();
                 bool IsAmbient = true;
 
                 var speakers = GetSpeakers(e.Export, e.Properties);
@@ -39,10 +41,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
                     if (IsAmbient)
                         IsAmbient = ambientLine;
 
-                    var newLine = new ConvoLine(linestrref, speakers[speakerindex], e.Export.ObjectName.Instanced);
-                    if (HasTLKLine(newLine, e.Export.FileRef))
+                    if (linesFound.Add(linestrref))
                     {
-                        db.GeneratedLines.TryAdd(linestrref.ToString(), newLine);
+                        AddLine(linestrref, speakers[speakerindex], e.ObjectNameInstanced, usage, e.Export.FileRef, db);
                     }
                 }
 
@@ -62,16 +63,30 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
                         if (IsAmbient)
                             IsAmbient = ambientLine;
 
-                        ConvoLine newLine = new(linestrref, "Shepard", e.Export.ObjectName.Instanced);
-                        if (HasTLKLine(newLine, e.Export.FileRef))
+                        if (linesFound.Add(linestrref))
                         {
-                            db.GeneratedLines.TryAdd(linestrref.ToString(), newLine);
+                            AddLine(linestrref, "Shepard", e.ObjectNameInstanced, usage, e.Export.FileRef, db);
                         }
                     }
                 }
 
-                var newConv = new Conversation(e.Export.ObjectName.Instanced, IsAmbient, new FileKeyExportPair(e.FileKey, e.Export.UIndex));
-                db.GeneratedConvo.TryAdd(e.Export.InstancedFullPath.ToLower(), newConv);
+                db.GeneratedConvo.TryAdd(e.AssetKey, new Conversation(e.ObjectNameInstanced, IsAmbient));
+            }
+        }
+
+        private static void AddLine(int strRef, string speaker, string convo, ConvoLineUsage usage, IMEPackage fileref, ConcurrentAssetDB db)
+        {
+            if (!TryGetGame1TLKLine(strRef, fileref, out string lineText)) return;
+
+            ConvoLine recorded = db.GeneratedLines.GetOrAdd(strRef.ToString(), static (_, sr) => new ConvoLine { StrRef = sr }, strRef);
+            lock (recorded)
+            {
+                if (db.AddUsage(recorded.Usages, usage))
+                {
+                    recorded.Speaker = speaker;
+                    recorded.Line = lineText;
+                    recorded.Convo = convo;
+                }
             }
         }
 
@@ -102,23 +117,22 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
         }
 
         /// <summary>
-        /// If game one, sets the ConvoLine line to resolved TLK string. Returns false if not possible
+        /// For ME1/LE1, resolves the TLK string and returns false if the line has no valid text.
+        /// For other games, returns true with a null text (resolved later from global TLKs).
         /// </summary>
-        /// <param name="line"></param>
-        /// <param name="fileref"></param>
-        /// <returns></returns>
-        private static bool HasTLKLine(ConvoLine line, IMEPackage fileref)
+        private static bool TryGetGame1TLKLine(int strRef, IMEPackage fileref, out string lineText)
         {
+            lineText = null;
             if (fileref.Game == MEGame.ME1)
             {
-                line.Line = ME1TalkFiles.FindDataById(line.StrRef, fileref);
-                if (line.Line is "No Data" or "\"\"" or "\" \"" or " ")
+                lineText = ME1TalkFiles.FindDataById(strRef, fileref);
+                if (lineText is "No Data" or "\"\"" or "\" \"" or " ")
                     return false;
             }
             else if (fileref.Game == MEGame.LE1)
             {
-                line.Line = LE1TalkFiles.FindDataById(line.StrRef, fileref);
-                if (line.Line is "No Data" or "\"\"" or "\" \"" or " ")
+                lineText = LE1TalkFiles.FindDataById(strRef, fileref);
+                if (lineText is "No Data" or "\"\"" or "\" \"" or " ")
                     return false;
             }
             return true;

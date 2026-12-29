@@ -34,7 +34,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Scanners
                     int datasize = rawData?.Count ?? 0;
                     var NewGUI = new GUIElement(e.Export.ObjectName.Instanced, datasize, e.IsMod);
                     NewGUI.Usages.Add(new GUIUsage(e.FileKey, e.Export.UIndex, e.IsMod));
-                    if (db.GeneratedGUI.TryAdd(e.AssetKey, NewGUI))
+                    if (!db.GeneratedGUI.TryAdd(e.AssetKey, NewGUI))
                     {
                         var eGUI = db.GeneratedGUI[e.AssetKey];
                         lock (eGUI)
