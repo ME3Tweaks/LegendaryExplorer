@@ -58,7 +58,7 @@ namespace LegendaryExplorer.UserControls.ExportLoaderControls.ScriptEditor.IDE
                 {
                     var pwpf = new Tools.PackageEditor.PackageEditorWindow();
                     pwpf.Show();
-                    pwpf.LoadFile(filePath, uIndex);
+                    pwpf.LoadFile(filePath, uIndex, goToTab: Tools.PackageEditor.PackageEditorWindow.EditorTab.Script);
                     pwpf.RestoreAndBringToFront();
                     return;
                 }

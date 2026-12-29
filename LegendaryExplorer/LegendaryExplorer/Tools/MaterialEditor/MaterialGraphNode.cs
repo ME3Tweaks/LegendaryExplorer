@@ -4,7 +4,10 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using FontAwesome5;
+using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.MaterialEditor;
 
@@ -208,6 +211,27 @@ internal static class MaterialGraphBrushes
         brush.Freeze();
         return brush;
     }
+}
+
+public static class MaterialClassAppearance
+{
+    public static readonly EFontAwesomeIcon MaterialIcon = EFontAwesomeIcon.Solid_Palette;
+    public static readonly EFontAwesomeIcon DecalIcon = EFontAwesomeIcon.Solid_Stamp;
+    public static readonly EFontAwesomeIcon ConstantInstanceIcon = EFontAwesomeIcon.Solid_SlidersH;
+    public static readonly EFontAwesomeIcon TimeVaryingInstanceIcon = EFontAwesomeIcon.Solid_Stopwatch;
+
+    public static readonly Brush MaterialBrush = MaterialGraphBrushes.FromHex("#6FA8DC");
+    public static readonly Brush DecalBrush = MaterialGraphBrushes.FromHex("#DE8AAE");
+    public static readonly Brush ConstantInstanceBrush = MaterialGraphBrushes.FromHex("#8BC47E");
+    public static readonly Brush TimeVaryingInstanceBrush = MaterialGraphBrushes.FromHex("#B88FDB");
+
+    public static (EFontAwesomeIcon Icon, Brush Brush) For(ExportEntry entry) => entry?.ClassName switch
+    {
+        "DecalMaterial" => (DecalIcon, DecalBrush),
+        "MaterialInstanceTimeVarying" => (TimeVaryingInstanceIcon, TimeVaryingInstanceBrush),
+        _ when entry?.IsA("MaterialInstance") == true => (ConstantInstanceIcon, ConstantInstanceBrush),
+        _ => (MaterialIcon, MaterialBrush)
+    };
 }
 
 public sealed class MaterialGraphPin : INotifyPropertyChanged

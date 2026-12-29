@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
+using FontAwesome5;
 using LegendaryExplorer.Tools.LevelEditor;
 using LegendaryExplorer.Tools.LevelEditor.Scene3D;
 using LegendaryExplorer.Tools.MaterialEditor.Expressions;
@@ -18,6 +20,7 @@ namespace LegendaryExplorer.Tools.MaterialEditor;
 public partial class MaterialGraphEditor
 {
     private readonly PackageCache instanceParents = new();
+    private readonly HashSet<int> navigationReadFrom = [];
     private IMEPackage instancePreview;
     private readonly List<IMEPackage> retiredInstancePreviews = [];
     private readonly List<InstanceParameterRow> instanceRows = [];
@@ -42,9 +45,8 @@ public partial class MaterialGraphEditor
         bool timeVarying = document is { IsInstance: true } && MaterialInstanceParameters.IsTimeVarying(material);
         CurveTimelinePanel.Visibility = timeVarying ? Visibility.Visible : Visibility.Collapsed;
         MaterialTimeTools.Visibility = timeVarying ? Visibility.Collapsed : Visibility.Visible;
+        RefreshInstanceNavigation();
         if (document is not { IsInstance: true }) return;
-        var parent = material.GetProperty<ObjectProperty>("Parent")?.ResolveToEntry(destination);
-        InstanceParent.Text = $"Parent: {parent?.InstancedFullPath ?? "None"}";
         instanceRows.AddRange(MaterialInstanceParameters.Read(material, document.Draft.Root.Properties, instanceParents, document.Draft.InstanceStatics)
             .Select(CreateInstanceParameterRow));
         InstanceParameters.ItemsSource = instanceRows;
@@ -52,6 +54,66 @@ public partial class MaterialGraphEditor
         curveHost.Restore(instanceRows.SelectMany(row => row.Editors.OfType<MaterialCurveEditor>()), material);
         RefreshCurveTimelineLength();
         RefreshResetInstanceParameterButton();
+    }
+
+    private void RefreshInstanceNavigation()
+    {
+        GoToParentButton.Tag = GoToBaseButton.Tag = null;
+        navigationReadFrom.Clear();
+        InstanceNavigation.Visibility = Visibility.Collapsed;
+        if (document is not { IsInstance: true }) return;
+
+        var targets = NavigateToMaterial == null ? null : MaterialInstanceParameters.NavigationTargets(material, instanceParents);
+        var reference = targets != null ? targets.Reference : MaterialInstanceParameters.ParentReference(material, instanceParents);
+        InstanceParent.Text = $"Parent: {reference?.InstancedFullPath ?? "None"}";
+        if (targets == null) return;
+
+        navigationReadFrom.UnionWith(targets.Chain.Cast<IEntry>().Append(reference)
+            .Where(entry => entry?.FileRef == destination).Select(entry => entry.UIndex));
+        if (reference == null) return;
+
+        InstanceNavigation.Visibility = Visibility.Visible;
+        Configure(GoToParentButton, ParentIcon, targets.Parent);
+        GoToBaseButton.Visibility = targets.Base == null ? Visibility.Collapsed : Visibility.Visible;
+        if (targets.Base != null) Configure(GoToBaseButton, BaseIcon, targets.Base);
+
+        void Configure(Button button, ImageAwesome icon, ExportEntry target)
+        {
+            button.Tag = target;
+            button.IsEnabled = target != null;
+            bool external = target != null && target.FileRef != destination;
+            var (glyph, brush) = MaterialClassAppearance.For(target);
+            icon.Icon = external ? EFontAwesomeIcon.Solid_ExternalLinkAlt : glyph;
+            icon.Foreground = brush;
+            button.ToolTip = target != null
+                ? $"Open {target.InstancedFullPath} (#{target.UIndex})" + (external ? $" in {Path.GetFileName(target.FileRef.FilePath)}" : "")
+                : EffectsMaterialUser.Is(targets.Reference)
+                    ? "Parent is an RvrEffectsMaterialUser, which cannot be edited in this tool yet. Go to the Base instead."
+                    : "The parent could not be resolved or cannot be edited here.";
+        }
+    }
+
+    private void GoToAncestor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ExportEntry target }) return;
+        if (target.FileRef == destination)
+        {
+            NavigateToMaterial(target);
+            return;
+        }
+        // The preview cache reads private copies from disk. Navigate in the shared, possibly edited package instead.
+        try
+        {
+            using var package = MEPackageHandler.OpenMEPackage(target.FileRef.FilePath);
+            var export = package.FindExport(target.InstancedFullPath);
+            if (!MaterialGraphDocument.Supports(export))
+                throw new InvalidOperationException($"{target.InstancedFullPath} is no longer available in {package.FilePath}.");
+            NavigateToMaterial(export);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            MessageBox.Show(Window.GetWindow(this), ex.Message, "Material Editor", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     // (its parameters' curves, inherited ones too, which play as the instance's: the preview's)

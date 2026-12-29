@@ -45,6 +45,7 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     public string Toolname => "MaterialEditor";
 
     private ExportEntry materialQueuedForOpening;
+    private readonly Stack<(ExportEntry Instance, string Filter)> instanceHistory = [];
     //selecting the edited material in the list, which doesn't open it
     private bool syncingSelection;
     //the user agreed to drop the graph's edits, for this close
@@ -73,6 +74,11 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         CollectionViewSource.GetDefaultView(Materials).Filter = item => item is ExportEntry export &&
             export.ObjectName.Instanced.Contains(Search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
         Editor.MaterialChanged += (_, _) => RefreshMaterials();
+        Editor.NavigateToMaterial = target =>
+        {
+            if (target.FileRef == Pcc) _ = OpenMaterialAsync(target, target.ClassName, Navigation.Ancestor);
+            else Open(target);
+        };
         RecentsController.InitRecentControl(Toolname, Recents_MenuItem, LoadFile);
     }
 
@@ -137,6 +143,8 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     {
         if (!ConfirmDiscard()) return;
         await Editor.CloseAsync();
+        instanceHistory.Clear();
+        RefreshInstanceHistory();
         try
         {
             load();
@@ -171,16 +179,37 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
     private bool ConfirmDiscard() => !Editor.IsDirty || MessageBox.Show(this, "Discard material edits that have not been applied?", "Material Editor",
         MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
+    private enum Navigation { Select, Ancestor, Back }
+
+    private void BackToInstance_Click(object sender, RoutedEventArgs e)
+    {
+        if (instanceHistory.TryPeek(out var previous))
+            _ = OpenMaterialAsync(previous.Instance, previous.Instance.ClassName, Navigation.Back);
+    }
+
+    private void RefreshInstanceHistory()
+    {
+        while (instanceHistory.TryPeek(out var top) && !Materials.Contains(top.Instance)) instanceHistory.Pop();
+        BackToInstance.Visibility = instanceHistory.TryPeek(out var previous) ? Visibility.Visible : Visibility.Collapsed;
+        BackToInstance.ToolTip = previous.Instance?.InstancedFullPath;
+    }
+
     /// <param name="source">null for a new material, of <paramref name="className"/></param>
     /// <returns>Whether it opened</returns>
-    private async Task<bool> OpenMaterialAsync(ExportEntry source, string className)
+    private async Task<bool> OpenMaterialAsync(ExportEntry source, string className, Navigation navigation = Navigation.Select)
     {
         bool opened = false;
         if (Pcc != null && ConfirmDiscard())
         {
             try
             {
+                var previous = Editor.Material;
                 if (!await Editor.OpenAsync(Pcc, source, className)) return false;
+                if (navigation == Navigation.Ancestor && previous != null) instanceHistory.Push((previous, Search.Text));
+                else if (navigation == Navigation.Back && instanceHistory.TryPop(out var back)) Search.Text = back.Filter;
+                else instanceHistory.Clear();
+                if (source != null && !MaterialList.Items.Contains(source)) Search.Clear();
+                RefreshInstanceHistory();
                 opened = true;
             }
             catch (Exception e)
@@ -339,7 +368,11 @@ public partial class MaterialEditorWindow : WPFBase, IRecents
         bool exports = updates.Any(update => update.Change.HasFlag(PackageChange.Export));
         // (imports too: a reference can be to one)
         if (!exports && !updates.Any(update => update.Change.HasFlag(PackageChange.Import))) return;
-        if (exports) RefreshMaterials();
+        if (exports)
+        {
+            RefreshMaterials();
+            RefreshInstanceHistory();
+        }
         //removed from the package, or no longer a material, by another tool
         if (Editor.Material is { } edited && !Materials.Contains(edited)) _ = Editor.CloseAsync();
         else Editor.PackageChanged(updates);

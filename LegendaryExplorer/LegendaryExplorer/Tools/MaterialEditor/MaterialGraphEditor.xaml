@@ -183,7 +183,23 @@
                 </Expander>
                 <GridSplitter x:Name="PaletteSplitter" Grid.Column="1" HorizontalAlignment="Stretch" Visibility="Collapsed" />
                 <DockPanel x:Name="InstancePanel" Grid.Column="2" Visibility="Collapsed" Background="{StaticResource EditorPanel}">
-                    <TextBlock DockPanel.Dock="Top" Text="Instance parameters" Style="{StaticResource PaneLabel}" />
+                    <DockPanel DockPanel.Dock="Top">
+                        <StackPanel x:Name="InstanceNavigation" DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,4,9,4" Visibility="Collapsed">
+                            <Button x:Name="GoToParentButton" Click="GoToAncestor_Click" Padding="7,3">
+                                <StackPanel Orientation="Horizontal">
+                                    <fa:ImageAwesome x:Name="ParentIcon" Width="13" Margin="0,0,6,0" />
+                                    <TextBlock Text="Go to parent" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="GoToBaseButton" Click="GoToAncestor_Click" Padding="7,3" Margin="6,0,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <fa:ImageAwesome x:Name="BaseIcon" Width="13" Margin="0,0,6,0" />
+                                    <TextBlock Text="Go to base" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <TextBlock Text="Instance parameters" Style="{StaticResource PaneLabel}" />
+                    </DockPanel>
                     <TextBlock x:Name="InstanceParent" DockPanel.Dock="Top" Margin="9,0,9,9" TextWrapping="Wrap"
                                Foreground="{StaticResource EditorMuted}" />
                     <StackPanel DockPanel.Dock="Bottom" Margin="9" Orientation="Horizontal">
