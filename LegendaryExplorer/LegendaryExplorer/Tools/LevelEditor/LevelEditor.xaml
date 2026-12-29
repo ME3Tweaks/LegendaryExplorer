@@ -440,6 +440,13 @@
                                     <TextBlock Text="{Binding SelectedActor.DisplayText}" Foreground="#81B3DD" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="{Binding SelectedActor.OwningFileName, StringFormat='File: {0}'}" ToolTip="{Binding SelectedActor.Package.FilePath}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding SelectedActor.ExportLabel}" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,3,0,0"/>
+                                    <DockPanel Margin="0,8,0,0" Visibility="{Binding SelectedActor.HasTag, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+                                        <TextBlock Text="Tag" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <xctk:WatermarkTextBox x:Name="ActorTag_TextBox" Text="{Binding SelectedActor.TagText, UpdateSourceTrigger=LostFocus}" Watermark="None" KeyDown="ActorTag_KeyDown"
+                                                               IsEnabled="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolEnabledConverter}, ConverterParameter=Not, FallbackValue=False}"
+                                                               AutomationProperties.Name="Actor tag"
+                                                               ToolTip="The name Kismet, matinees and conversations can find this actor by. Changing it doesn't update what refers to it by the old one."/>
+                                    </DockPanel>
                                     <TextBlock Text="{Binding SelectedActor.CoverageLabel}" FontWeight="SemiBold" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding SelectedActor.CoverageReason}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" Margin="0,3,0,0"/>
                                     <TextBlock Foreground="{StaticResource EditorDirty}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding SelectedActor.OwningFile.IsReadOnly, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">

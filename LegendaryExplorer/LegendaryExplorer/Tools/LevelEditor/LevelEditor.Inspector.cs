@@ -32,6 +32,25 @@ namespace LegendaryExplorer.Tools.LevelEditor;
 
 public partial class LevelEditor
 {
+    void IActorEditorContext.OnActorTagEdited(IUndoAction action)
+    {
+        if (!_isApplyingUndoRedo) UndoHistory.Push(action);
+    }
+
+    /// <summary>Pushes any focused text edit into its binding before commit, save or close checks for changes</summary>
+    private void FlushInspectorEdits() =>
+        (Keyboard.FocusedElement as TextBox ?? FocusManager.GetFocusedElement(this) as TextBox)
+            ?.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+
+    private void ActorTag_KeyDown(object sender, KeyEventArgs e)
+    {
+        var binding = ActorTag_TextBox.GetBindingExpression(TextBox.TextProperty);
+        if (e.Key is Key.Enter) binding?.UpdateSource();
+        else if (e.Key is Key.Escape) binding?.UpdateTarget();
+        else return;
+        e.Handled = true;
+    }
+
     public EditableDecal SelectedDecal => (selectedActor as DecalActorProxy)?.Decal;
     public bool IsDecalSelected => SelectedDecal is not null;
     public void OnDecalEdited(DecalActorProxy actor, DecalSettings before, DecalSettings after, string property)

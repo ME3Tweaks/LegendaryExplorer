@@ -100,6 +100,8 @@ internal sealed class DecalPackageMigration : IDisposable
         props.AddOrReplaceProp(CommonStructs.RotatorProp(pose.Rotation, "Rotation"));
         props.AddOrReplaceProp(new FloatProperty(pose.DrawScale, "DrawScale"));
         props.AddOrReplaceProp(CommonStructs.Vector3Prop(pose.DrawScale3D, "DrawScale3D"));
+        // Standalone property edits that ActorCommit writes outside CommitChanges
+        actor.WriteStandaloneProperties(props);
         donorActor.WriteProperties(props);
         var targetLevel = destination.Staged.GetUExport(destinationLevel.UIndex);
         var options = new RelinkerOptionsPackage { Cache = actor.Editor.PackageCache, PortImportsMemorySafe = true };

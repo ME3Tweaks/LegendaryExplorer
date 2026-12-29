@@ -41,10 +41,6 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     /// <summary>The views in the scene of what's attached to it</summary>
     public List<ActorProxy> Attached { get; } = [];
 
-    #region UProp mirrors. DO NOT CHANGE NAMES!
-    public NameReference Tag;
-    #endregion
-
     protected PropertyCollection Properties;
 
     /// <summary>The actor this proxy draws. A proxy rebuilt for the same actor (or export) has the same id</summary>
@@ -79,7 +75,14 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     }
 
     /// <summary>The label for an actor named <paramref name="name"/>: with its Tag, unless that's the class name (the default), or it has none (a member's copy)</summary>
-    private string Label(string name) => Tag == NameReference.None || Tag.Name.CaseInsensitiveEquals(actorClass?.ObjectName.Name ?? "Class") ? name : $"{name} ({Tag})";
+    private string Label(string name) => Tag == NameReference.None || Tag.Instanced.CaseInsensitiveEquals(ClassName) ? name : $"{name} ({Tag.Instanced})";
+
+    private void RefreshLabel()
+    {
+        DisplayText = Label(ActorName);
+        OnPropertyChanged(nameof(DisplayText));
+        OnPropertyChanged(nameof(CoverageToolTip));
+    }
 
     /// <summary>A committed draft is labelled by the name its export was given</summary>
     private protected void OnCommittedAsNew()
@@ -305,6 +308,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         propertiesBeforeCommit = null;
         _cleanSnapshot = SnapshotTransform();
         committedHiddenInGame = hiddenInGame;
+        committedTag = Tag;
         IsDirty = false;
         if (Materialized)
         {
@@ -519,17 +523,16 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
     public bool IsTransformDirty => !SnapshotTransform().Equals(_cleanSnapshot);
 
     /// <summary>
-    /// Whether it has uncommitted changes besides to its attachment (<see cref="IsAttachmentDirty"/>), which is written by itself
-    /// (<see cref="AttachmentCommit"/>), and which a bake doesn't read
+    /// Whether it has uncommitted changes that affect a bake (excluding attachment and standalone metadata like Tag)
     /// </summary>
     protected virtual bool HasUncommittedChanges() => IsHiddenDirty || HasUncommittedValueChanges;
 
-    /// <summary>Whether it has uncommitted changes besides to its attachment and its bHidden, which is also written by itself (<see cref="WriteHiddenInGame"/>)</summary>
+    /// <summary>Whether it has uncommitted changes written by <see cref="CommitChanges"/> rather than attachment or standalone property writes</summary>
     private protected bool HasUncommittedValueChanges => IsDraft || IsTransformDirty || IsShapeDirty
         || Components.OfType<MeshComponentProxy>().Any(mesh => mesh.ExistingLighting?.HasChanges == true) || ChosenMeshes.Any()
         || Components.OfType<MeshComponentProxy>().Any(m => m.HasChosenMaterials);
 
-    /// <summary>Whether its uncommitted changes, besides to its attachment, are more than a pending upgrade, which moves a collection member under an actor of its own unchanged</summary>
+    /// <summary>Whether its bake-relevant uncommitted changes are more than a pending collection-member upgrade</summary>
     internal virtual bool HasChangesBesidesUpgrade => HasUncommittedChanges();
 
     internal void RefreshLightingDirty() => UpdateDirty();
@@ -540,7 +543,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         Editor?.OnActorLightingEdited(mesh, before, after);
     }
 
-    protected void UpdateDirty() => IsDirty = HasUncommittedChanges() || IsAttachmentDirty;
+    protected void UpdateDirty() => IsDirty = HasUncommittedChanges() || IsAttachmentDirty || IsTagDirty;
 
     private bool _isBeingAnimated;
     public bool IsBeingAnimated
@@ -779,7 +782,7 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
 
     private bool hiddenInGame, committedHiddenInGame;
 
-    /// <summary>Its bHidden (its class default's if it has none), with any uncommitted edit, which a commit writes (<see cref="WriteHiddenInGame"/>)</summary>
+    /// <summary>Its bHidden (its class default's if it has none), with any uncommitted edit, written by <see cref="WriteStandaloneProperties()"/></summary>
     public bool HiddenInGame
     {
         get => hiddenInGame;
@@ -830,16 +833,75 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         if (HasHiddenInGame && source.HasHiddenInGame) hiddenInGame = source.hiddenInGame;
     }
 
-    /// <summary>For a commit, once its other values are written (they may be written whole, with the committed bHidden): writes its edited bHidden to its export</summary>
-    internal void WriteHiddenInGame()
+    private NameReference committedTag = NameReference.None;
+
+    /// <summary>Its Tag (what it inherits if it has none of its own), with any uncommitted edit, written by <see cref="WriteStandaloneProperties()"/></summary>
+    public NameReference Tag { get; private set; } = NameReference.None;
+
+    /// <summary>Its Tag as text to edit: empty for None</summary>
+    public string TagText
     {
-        if (!IsHiddenDirty) return;
-        var hidden = new BoolProperty(hiddenInGame, "bHidden");
+        get => Tag == NameReference.None ? "" : Tag.Instanced;
+        set
+        {
+            //(not IsReadOnly: an actor whose transform can't be edited still has a Tag that can)
+            if (!HasTag || OwningFile is not { IsReadOnly: false }) return;
+            string text = value?.Trim();
+            var tag = string.IsNullOrEmpty(text) ? NameReference.None : NameReference.FromInstancedString(text);
+            var before = Tag;
+            if (tag == before) return;
+            SetTag(tag);
+            Editor?.OnActorTagEdited(new ActorTagAction(this, before, tag));
+        }
+    }
+
+    /// <summary>Whether it has a Tag to edit: a collection's member is a component, with no actor's values</summary>
+    public virtual bool HasTag => MemberCollection is null;
+
+    internal bool IsTagDirty => Tag != committedTag;
+
+    private protected void ReadCommittedTag()
+    {
+        bool edited = IsTagDirty;
+        committedTag = InheritedValue<NameProperty>("Tag")?.Value ?? NameReference.None;
+        if (!edited && Tag != committedTag) ShowTag(committedTag);
+    }
+
+    private void ShowTag(NameReference value)
+    {
+        Tag = value;
+        OnPropertyChanged(nameof(Tag));
+        OnPropertyChanged(nameof(TagText));
+        RefreshLabel();
+    }
+
+    internal void SetTag(NameReference value)
+    {
+        if (value == Tag) return;
+        ShowTag(value);
+        UpdateDirty();
+    }
+
+    internal void SeedTag(ActorProxy source)
+    {
+        if (HasTag && source.HasTag) ShowTag(source.Tag);
+    }
+
+    /// <summary>Writes standalone actor properties edited outside <see cref="CommitChanges"/> (bHidden, Tag)</summary>
+    internal void WriteStandaloneProperties()
+    {
+        if (!IsHiddenDirty && !IsTagDirty) return;
         var props = Export.GetProperties();
-        props.AddOrReplaceProp(hidden);
+        WriteStandaloneProperties(props);
         Export.WriteProperties(props);
         //(its values are written whole by later commits: CommitChanges. Replaced, not edited, so AbandonCommit restores them)
-        Properties.AddOrReplaceProp(hidden);
+        WriteStandaloneProperties(Properties);
+    }
+
+    internal void WriteStandaloneProperties(PropertyCollection props)
+    {
+        if (IsHiddenDirty) props.AddOrReplaceProp(new BoolProperty(hiddenInGame, "bHidden"));
+        if (IsTagDirty) props.AddOrReplaceProp(new NameProperty(Tag, "Tag"));
     }
 
     public TransformSnapshot SnapshotTransform() => new(location, rotation, drawScale, drawScale3D);
@@ -872,10 +934,10 @@ public class ActorProxy : NotifyPropertyChangedBase, IDisposable, IHitProxy
         Properties = props;
         var cache = context.RenderContext.PackageCache;
 
-        props.ReadProp(ref Tag);
-        ReadCommittedHiddenInGame(props, cache);
-
+        committedTag = InheritedValue<NameProperty>("Tag")?.Value ?? NameReference.None;
+        Tag = committedTag;
         DisplayText = Label(name);
+        ReadCommittedHiddenInGame(props, cache);
 
         var rotationProp = props.GetProp<StructProperty>("Rotation");
         var locationsProp = props.GetProp<StructProperty>("location");

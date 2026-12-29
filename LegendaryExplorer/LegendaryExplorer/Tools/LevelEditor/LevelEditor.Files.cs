@@ -203,6 +203,7 @@ public partial class LevelEditor
         }
         if (!CanChangeFiles) return false;
 
+        FlushInspectorEdits();
         var dirtyFiles = OpenFiles.Where(f => f.IsDirty || f.Package.IsModified).ToList();
         if (!IsBakePreview && dirtyFiles.Count > 0)
         {
@@ -264,6 +265,7 @@ public partial class LevelEditor
             return;
         }
 
+        FlushInspectorEdits();
         LinkedEdits.RemoveSavedGroups();
         var group = LinkedEdits.GetLinkedFiles(file).ToList();
         if (group.Count > 1)
@@ -550,6 +552,7 @@ public partial class LevelEditor
             fileToSave = PrimarySelectedActor?.OwningFile ?? OpenFiles[0];
         }
 
+        FlushInspectorEdits();
         if (fileToSave.IsDirty)
         {
             switch (MessageBox.Show($"Do you want to commit your Level Editor changes (to every file) before saving {fileToSave.FileName}?", "Uncommitted changes", MessageBoxButton.YesNoCancel))

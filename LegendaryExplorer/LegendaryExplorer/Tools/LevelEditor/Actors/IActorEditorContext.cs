@@ -22,6 +22,9 @@ public interface IActorEditorContext
     /// <summary>An actor's uncommitted bHidden changed, by an edit or an undo step</summary>
     void OnActorHiddenChanged(ActorProxy actor) { }
 
+    /// <summary>An actor's Tag was edited (<see cref="ActorProxy.TagText"/>), already applied as one undo step</summary>
+    void OnActorTagEdited(IUndoAction action) { }
+
     /// <summary>A mesh component's pending lighting settings changed.</summary>
     void OnActorLightingEdited(MeshComponentProxy mesh, ActorLightingSettings before, ActorLightingSettings after) { }
 
