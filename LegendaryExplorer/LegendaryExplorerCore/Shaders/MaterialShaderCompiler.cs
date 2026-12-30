@@ -145,6 +145,22 @@ namespace LegendaryExplorerCore.Shaders
             ClassDefaultTextures.TryGetValue(expressionClass, out var texture) ? texture : null;
 
         /// <summary>
+        /// Whether a material that doesn't set a bUsedWith* flag has it set, by its class's default. Materials in packages have no archetype to inherit it from
+        /// (archived graphs do), but the game loads them with it, and expects its shaders (MaterialUsageClassDefaultsTests checks these against Engine.pcc)
+        /// </summary>
+        public static bool GetClassDefaultUsage(MEGame game, string materialClass, string flagName) => flagName switch
+        {
+            // LE1's and LE2's Material sets it, and their DecalMaterial inherits it. In LE3 only DecalMaterial does
+            "bUsedWithStaticLighting" => materialClass == "DecalMaterial" || !game.IsLEGame3(),
+            "bUsedWithSkeletalMesh" or "bUsedWithFracturedMeshes" or "bUsedWithFluidSurfaces" or "bUsedWithDecals" or "bUsedWithMorphTargets" =>
+                materialClass == "DecalMaterial",
+            _ => false
+        };
+
+        private bool IsUsedWith(PropertyCollection effectiveProperties, string flagName) =>
+            effectiveProperties.GetProp<BoolProperty>(flagName)?.Value ?? GetClassDefaultUsage(material.Game, material.ClassName, flagName);
+
+        /// <summary>
         /// The sampler a texture compiles to, as UE3's UTexture::GetMaterialType gives it: a cube for TextureCube and TextureRenderTargetCube; 2D for
         /// Texture2D and its subclasses, TextureRenderTarget2D, TextureMovie, Texture2DComposite and Texture2DDynamic. Null for any other class,
         /// which no texture sample takes
@@ -1543,8 +1559,7 @@ namespace LegendaryExplorerCore.Shaders
                 CastLitTranslucencyShadowAsMasked:
                     properties.GetProp<BoolProperty>("bCastLitTranslucencyShadowAsMasked")?.Value == true,
                 HasWorldPositionOffset: worldPositionOffsetConnected,
-                UsedWithStaticLighting: properties.GetProp<BoolProperty>("bUsedWithStaticLighting")?.Value ??
-                    material.ClassName == "DecalMaterial",
+                UsedWithStaticLighting: IsUsedWith(properties, "bUsedWithStaticLighting"),
                 // LE3 +0x48 tests the post-render flag and translucent blend, without an unlit gate.
                 UsesLitTranslucencyDepthPostpass: eligibleTranslucent &&
                     properties.GetProp<BoolProperty>("bUseLitTranslucencyPostRenderDepthPass")?.Value == true,
@@ -1553,19 +1568,16 @@ namespace LegendaryExplorerCore.Shaders
                 // Native +0x88 reads the stored bit; do not infer it merely from a connected graph.
                 IsDistorted: properties.GetProp<BoolProperty>("bUsesDistortion")?.Value == true &&
                     properties.GetProp<BoolProperty>("bUseOneLayerDistortion")?.Value != true,
-                UsedWithSkeletalMesh: properties.GetProp<BoolProperty>("bUsedWithSkeletalMesh")?.Value ??
-                    material.ClassName == "DecalMaterial",
-                UsedWithFracturedMeshes: properties.GetProp<BoolProperty>("bUsedWithFracturedMeshes")?.Value ??
-                    material.ClassName == "DecalMaterial",
-                UsedWithDecals: properties.GetProp<BoolProperty>("bUsedWithDecals")?.Value ??
-                    material.ClassName == "DecalMaterial",
+                UsedWithSkeletalMesh: IsUsedWith(properties, "bUsedWithSkeletalMesh"),
+                UsedWithFracturedMeshes: IsUsedWith(properties, "bUsedWithFracturedMeshes"),
+                UsedWithDecals: IsUsedWith(properties, "bUsedWithDecals"),
                 // Native vtable +0x168/+0x170 read UMaterial +0x3c4 bits3/4, respectively.
                 UsedWithVectorLightMaps: properties.GetProp<BoolProperty>("bUsedWithVectorLightMaps")?.Value == true,
                 UsedWithSimpleLightMaps: properties.GetProp<BoolProperty>("bUsedWithSimpleLightMaps")?.Value == true,
                 // FMaterialResource::IsTwoSided ab522a0 reads UMaterial+0x3c0 bit0.
                 IsTwoSided: properties.GetProp<BoolProperty>("TwoSided")?.Value == true,
                 // Resource virtuals +0x128/+0x138 read stored usage bits, not graph contents.
-                UsedWithMorphTargets: properties.GetProp<BoolProperty>("bUsedWithMorphTargets")?.Value == true,
+                UsedWithMorphTargets: IsUsedWith(properties, "bUsedWithMorphTargets"),
                 UsedWithInstancedMeshes: properties.GetProp<BoolProperty>("bUsedWithInstancedMeshes")?.Value == true,
                 // Native resource +0xa8: ordinary vtable b94b6b8 returns zero, decal b952a60 returns one.
                 DecalFactoryFallback: material.ClassName == "DecalMaterial",
@@ -1582,7 +1594,7 @@ namespace LegendaryExplorerCore.Shaders
                 UsedWithBeamTrails: properties.GetProp<BoolProperty>("bUsedWithBeamTrails")?.Value == true,
                 UsedWithLensFlare: properties.GetProp<BoolProperty>("bUsedWithLensFlare")?.Value == true,
                 UsedWithFoliage: properties.GetProp<BoolProperty>("bUsedWithFoliage")?.Value == true,
-                UsedWithFluidSurfaces: properties.GetProp<BoolProperty>("bUsedWithFluidSurfaces")?.Value == true);
+                UsedWithFluidSurfaces: IsUsedWith(properties, "bUsedWithFluidSurfaces"));
         }
 
         // Observed in captured LE3 compile jobs. Individual shader registrations may add flags such
@@ -7827,8 +7839,7 @@ namespace LegendaryExplorerCore.Shaders
             return macros;
         }
 
-        private bool IsUsedWithDecals() => EffectiveMaterialProperties()
-            .GetProp<BoolProperty>("bUsedWithDecals")?.Value ?? material.ClassName == "DecalMaterial";
+        private bool IsUsedWithDecals() => IsUsedWith(EffectiveMaterialProperties(), "bUsedWithDecals");
 
         // Graph-only planning is provisional and may include unsupported nodes. This conservatively
         // infers unmirror usage from selected nodes; the translation overload has exact emitted state.
