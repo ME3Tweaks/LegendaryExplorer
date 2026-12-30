@@ -1,6 +1,6 @@
-using DocumentFormat.OpenXml.Wordprocessing;
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
+using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI.Interfaces;
@@ -90,6 +90,17 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
 
         public ObservableCollectionExtended<ExportEntry> AnimSequenceExports { get; } = new();
 
+        private bool _showExperiments = App.IsDebug || Settings.PackageEditor_ShowExperiments;
+        public bool ShowExperiments
+        {
+            get => _showExperiments;
+            set
+            {
+                SetProperty(ref _showExperiments, value);
+                Settings.PackageEditor_ShowExperiments = value;
+            }
+        }
+
         #endregion
 
         #region Commands
@@ -116,7 +127,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             ReplaceFromUDKCommand = new GenericCommand(ReplaceFromUDK, IsAnimSequenceSelected);
             // Unified pipeline: the helper routes PSA/glTF by file type, like the mesh import/export.
             ImportAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ImportAnimationFromFile(this, null, Pcc, null), IsPackageLoaded);
-            ReplaceAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ReplaceAnimationFromFile(this, null, Pcc, CurrentExport), IsAnimSequenceSelected);
+            ReplaceAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ReplaceAnimationFromFile(this, null, Pcc, CurrentExport), () => IsAnimSequenceSelected() && ShowExperiments);
             ExportAnimSeqToBVHCommand = new GenericCommand(ExportAnimSeqToBVH, IsAnimSequenceSelected);
             ImportFromBVHCommand = new GenericCommand(ImportFromBVH, IsPackageLoaded);
             ReplaceFromBVHCommand = new GenericCommand(ReplaceFromBVH, IsAnimSequenceSelected);

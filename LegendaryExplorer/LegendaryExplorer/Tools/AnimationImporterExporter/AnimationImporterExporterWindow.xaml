@@ -55,7 +55,7 @@
                 <MenuItem Header="Tools" Padding="4">
                     <MenuItem Header="Import Animation(s) from File" Command="{Binding ImportAnimationCommand}"
                               ToolTip="Import a PSA or glTF (.glb/.gltf) file as a new BioAnimSetData with one AnimSequence per animation" />
-                    <MenuItem Header="Replace Animation from File" Command="{Binding ReplaceAnimationCommand}"
+                    <MenuItem Header="Replace Animation from File (Experiemntal)" Command="{Binding ReplaceAnimationCommand}"
                               ToolTip="Replace the selected AnimSequence from a PSA or glTF (.glb/.gltf) file" />
                     <MenuItem Header="Import AnimSequence from BVH" Command="{Binding ImportFromBVHCommand}"
                               ToolTip="Import a BVH motion-capture file as a new AnimSequence" />

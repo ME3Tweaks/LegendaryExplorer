@@ -1602,6 +1602,177 @@ namespace LegendaryExplorerCore.Unreal
             return ImportAnimSequencesFromGltf(gltf);
         }
 
+        /// <summary>An animation imported from a glTF together with the skinned mesh it was authored
+        /// against: <see cref="MeshName"/> is the skin's (mesh's) name, and the sequence's Bones are that
+        /// skin's joints — the definitive bone list, in skin order. The tracks are RAW: components the file
+        /// left empty stay empty until <see cref="Fill"/> adds rest-pose keys — resolve translation-track
+        /// info from the raw tracks before completing, or every bone will look like a translation bone.</summary>
+        public sealed record GltfImportedAnimation(AnimSequence Sequence, string MeshName, GltfRestPoseFill Fill);
+
+        /// <summary>Imports every animation bound to a skinned mesh. Animations whose channels target nodes
+        /// outside one skin's joints are rejected and listed in <paramref name="rejected"/>; skeleton-only
+        /// files yield nothing but rejections.</summary>
+        public static List<GltfImportedAnimation> ImportAnimSequencesFromGltfFileWithSkins(string filePath, out List<string> rejected)
+        {
+            var gltf = ModelRoot.Load(filePath, SharpGLTF.Validation.ValidationMode.Skip);
+            return ImportAnimSequencesFromGltfWithSkins(gltf, out rejected);
+        }
+
+        public static List<GltfImportedAnimation> ImportAnimSequencesFromGltfWithSkins(ModelRoot gltf, out List<string> rejected)
+        {
+            ArgumentNullException.ThrowIfNull(gltf);
+            rejected = [];
+            // joint node name -> the skin's name + its joint names (the definitive bone list)
+            var jointInfo = new Dictionary<string, (string MeshName, List<string> Joints)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var skin in gltf.LogicalSkins)
+            {
+                var joints = skin.Joints.Select(j => j.Name).ToList();
+                foreach (var joint in joints)
+                {
+                    jointInfo[joint] = (skin.Name, joints);
+                }
+            }
+            var results = new List<GltfImportedAnimation>();
+            foreach (var anim in gltf.LogicalAnimations)
+            {
+                var targetNames = anim.Channels.Where(c => c.TargetNode != null).Select(c => c.TargetNode.Name).Distinct().ToList();
+                string meshName = null;
+                List<string> joints = null;
+                var offenders = new List<string>();
+                foreach (var target in targetNames)
+                {
+                    if (!jointInfo.TryGetValue(target, out var info))
+                    {
+                        offenders.Add(target);
+                        continue;
+                    }
+                    if (joints is null)
+                    {
+                        meshName = info.MeshName;
+                        joints = info.Joints;
+                    }
+                    else if (!ReferenceEquals(joints, info.Joints))
+                    {
+                        offenders.Add(target);
+                    }
+                }
+                if (offenders.Count > 0 || joints is null)
+                {
+                    rejected.Add(offenders.Count > 0
+                        ? $"{anim.Name}: targets node(s) outside any skinned mesh's joints ({string.Join(", ", offenders)})"
+                        : $"{anim.Name}: is not bound to a skinned mesh");
+                    continue;
+                }
+                // The skin's joint hierarchy identifies the root bone — channel presence can't, because
+                // exporters drop (Blender) or add (LEX) constant tracks; see ConvertGltfAnimation.
+                var seq = ConvertGltfAnimation(anim, gltf, new HashSet<string>(joints, StringComparer.OrdinalIgnoreCase));
+                if (seq is null)
+                {
+                    continue;
+                }
+                // The skin's joints are the definitive bone list: every joint gets a track. Joints the
+                // animation doesn't move keep EMPTY components on purpose — callers resolve the
+                // translation-bone whitelist from these raw tracks first, then call Fill to add the
+                // rest-pose keys (filling here would erase which bones actually animate translation).
+                var trackByBone = new Dictionary<string, AnimTrack>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < seq.Bones.Count && i < seq.RawAnimationData.Count; i++)
+                {
+                    trackByBone[seq.Bones[i]] = seq.RawAnimationData[i];
+                }
+                var jointAligned = new AnimSequence
+                {
+                    Name = seq.Name,
+                    NumFrames = seq.NumFrames,
+                    SequenceLength = seq.SequenceLength,
+                    RateScale = seq.RateScale,
+                    Bones = joints,
+                    RawAnimationData = [.. joints.Select(j => trackByBone.GetValueOrDefault(j) ?? new AnimTrack { Positions = [], Rotations = [] })]
+                };
+                results.Add(new GltfImportedAnimation(jointAligned, meshName, new GltfRestPoseFill(gltf, joints)));
+            }
+            return results;
+        }
+
+        /// <summary>
+        /// gltf often drops static tracks where a bone never leaves the rest position.
+        /// This is not acceptable in ME AnimSequences, so we save the rest pose data 
+        /// and write out rest pose keyframes for every empty track
+        /// Call <see cref="Complete"/> only AFTER resolving translation-track info from the raw tracks:
+        /// the fill gives every joint a position key, which would otherwise read as "every bone uses
+        /// translation" and distort animations retargeted between differently-proportioned armatures.
+        /// </summary>
+        public sealed class GltfRestPoseFill
+        {
+            /// <summary>Joint name (raw and display-cleaned spellings) -> the rest-pose track values.</summary>
+            private readonly Dictionary<string, (Vector3 Position, Quaternion Rotation)> restByBone;
+
+            internal GltfRestPoseFill(ModelRoot gltf, IReadOnlyCollection<string> joints)
+            {
+                var nodeByName = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
+                foreach (var n in gltf.LogicalNodes)
+                {
+                    nodeByName[n.Name] = n;
+                }
+                var jointSet = new HashSet<string>(joints, StringComparer.OrdinalIgnoreCase);
+                restByBone = new Dictionary<string, (Vector3 Position, Quaternion Rotation)>(StringComparer.OrdinalIgnoreCase);
+                foreach (var joint in joints)
+                {
+                    if (!nodeByName.TryGetValue(joint, out var node))
+                    {
+                        continue; // joint node missing from the file: nothing to derive a rest pose from
+                    }
+                    bool isRoot = true;
+                    for (Node? ancestor = node.VisualParent; ancestor != null; ancestor = ancestor.VisualParent)
+                    {
+                        if (jointSet.Contains(ancestor.Name))
+                        {
+                            isRoot = false;
+                            break;
+                        }
+                    }
+                    var restPos = node.LocalTransform.Translation;
+                    var restRot = node.LocalTransform.Rotation;
+                    var position = isRoot ? TransformRootBonePositionFromGltf(restPos) : TransformBonePositionFromGltf(restPos);
+                    // same un-conjugation as animated tracks (see ConvertGltfAnimation)
+                    var rotation = -Quaternion.Conjugate(isRoot ? TransformRootBoneRotationFromGltf(restRot) : TransformBoneRotationFromGltf(restRot));
+                    restByBone[joint] = (position, rotation);
+                    // Bone names are display-cleaned downstream (trimmed, spaces become dashes — see the
+                    // import helper's CleanupBones); index the cleaned spelling too so the fill still finds
+                    // the joint after that rename.
+                    string cleaned = joint.Trim().Replace(' ', '-');
+                    if (!string.Equals(cleaned, joint, StringComparison.Ordinal))
+                    {
+                        restByBone[cleaned] = (position, rotation);
+                    }
+                }
+            }
+
+            /// <summary>
+            /// Adds a single rest-pose keyframe to every track component that is still empty. Components
+            /// that came from the file are never touched; calling this twice is a no-op.
+            /// </summary>
+            public void Complete(AnimSequence seq)
+            {
+                ArgumentNullException.ThrowIfNull(seq);
+                for (int i = 0; i < seq.Bones.Count && i < seq.RawAnimationData.Count; i++)
+                {
+                    if (!restByBone.TryGetValue(seq.Bones[i], out var rest))
+                    {
+                        continue;
+                    }
+                    var track = seq.RawAnimationData[i];
+                    if (track.Positions is not { Count: > 0 })
+                    {
+                        track.Positions = [rest.Position];
+                    }
+                    if (track.Rotations is not { Count: > 0 })
+                    {
+                        track.Rotations = [rest.Rotation];
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Converts every animation in the given glTF into an AnimSequence. Animations without any usable
         /// bone tracks are skipped; the list is empty when the file has none.
@@ -1624,7 +1795,13 @@ namespace LegendaryExplorerCore.Unreal
         // glTF animations are sampled at this rate when converting back to UE sequences
         private const float ImportFrameRate = 30f;
 
-        private static AnimSequence ConvertGltfAnimation(SharpGLTF.Schema2.Animation anim, ModelRoot gltf)
+        /// <summary>Converts one animation into an AnimSequence. When <paramref name="skinJoints"/> is given
+        /// (the bound skin's joint names), the root bone is identified from the joint hierarchy instead of
+        /// from which nodes happen to carry channels: exporters may drop constant tracks (Blender omits
+        /// channels for nodes that don't move) or add them (LEX writes the root joint's rest orientation on
+        /// every animation), and keying the root off channel presence would then hand the wrong-axis root
+        /// transforms to the real root bone. Without skin info, falls back to the channel-carrying set.</summary>
+        private static AnimSequence ConvertGltfAnimation(SharpGLTF.Schema2.Animation anim, ModelRoot gltf, IReadOnlyCollection<string> skinJoints = null)
         {
             // Per-node-name evaluators; scale, morph-weight and pointer channels have no UE3 track equivalent.
             var positionEvaluators = new Dictionary<string, Func<float, Vector3>>();
@@ -1694,14 +1871,17 @@ namespace LegendaryExplorerCore.Unreal
             foreach (string boneName in seq.Bones)
             {
                 var node = gltf.LogicalNodes.First(n => n.Name == boneName);
-                // A bone is a root only when no other animated bone is its ancestor — exported files nest the
-                // root bone under the mesh's container node, so VisualParent alone is never null there and
-                // every bone would wrongly take the non-root transform. Same ancestor-walk semantics as the
-                // mesh import path.
+                // A bone is a root only when no other bone of the skeleton is its ancestor — exported files
+                // nest the root bone under the mesh's container node, so VisualParent alone is never null
+                // there and every bone would wrongly take the non-root transform. Same ancestor-walk
+                // semantics as the mesh import path. With skin info the membership test uses the skin's full
+                // joint list rather than just the channel-carrying nodes, so constant tracks appearing or
+                // disappearing between exports cannot change which bone is treated as the root.
+                IReadOnlyCollection<string> ancestorBones = skinJoints ?? seq.Bones;
                 bool isRoot = true;
                 for (Node? ancestor = node.VisualParent; ancestor != null; ancestor = ancestor.VisualParent)
                 {
-                    if (seq.Bones.Contains(ancestor.Name))
+                    if (ancestorBones.Contains(ancestor.Name))
                     {
                         isRoot = false;
                         break;

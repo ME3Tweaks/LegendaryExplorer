@@ -3094,7 +3094,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private bool CanExportSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanExportAnimation(export);
 
-        private bool CanReplaceSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanReplaceAnimation(export);
+        // Gate this behind experiments being enabled until it is better vetted
+        private bool CanReplaceSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanReplaceAnimation(export) && ShowExperiments;
 
         private bool CanReplaceSelectedMesh() => TryGetSelectedExport(out var export) && GltfHelper.CanReplaceMesh(export);
 
