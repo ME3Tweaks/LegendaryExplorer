@@ -630,13 +630,7 @@ public sealed partial class TerrainProxy : ActorProxy
         CheckNewAssetPath(path);
         newTerrainAssets ??= TemporaryPackages.Create(Pcc, "new terrain assets");
         var place = Tools.MaterialEditor.NewExportPath.Parse(newTerrainAssets, path, null);
-        var asset = new ExportEntry(newTerrainAssets, place.CreateParent(newTerrainAssets), place.ObjectName)
-        {
-            Class = newTerrainAssets.GetEntryOrAddImport($"Engine.{className}", "Class"),
-            ObjectFlags = UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone
-        };
-        newTerrainAssets.AddExport(asset);
-        return asset;
+        return AddTerrainAsset(newTerrainAssets, place, className);
     }
 
     //for a commit: puts the new layer setups its Layers have in its file, at their paths, with no properties (the commit then writes their settings).
@@ -658,12 +652,17 @@ public sealed partial class TerrainProxy : ActorProxy
     private ExportEntry AddAsset(ExportEntry created, string className)
     {
         var place = Tools.MaterialEditor.NewExportPath.ForCopy(Pcc, created.InstancedFullPath, null, out _, out _);
-        var asset = new ExportEntry(Pcc, place.CreateParent(Pcc), place.ObjectName)
+        return AddTerrainAsset(Pcc, place, className);
+    }
+
+    internal static ExportEntry AddTerrainAsset(IMEPackage package, Tools.MaterialEditor.NewExportPath place, string className)
+    {
+        var asset = new ExportEntry(package, place.CreateParent(package), place.ObjectName)
         {
-            Class = Pcc.GetEntryOrAddImport($"Engine.{className}", "Class"),
-            ObjectFlags = UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone
+            Class = package.GetEntryOrAddImport($"Engine.{className}", "Class")
         };
-        Pcc.AddExport(asset);
+        asset.ObjectFlags |= UnrealFlags.EObjectFlags.Public | UnrealFlags.EObjectFlags.Standalone;
+        package.AddExport(asset);
         return asset;
     }
 }
