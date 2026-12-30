@@ -83,5 +83,24 @@ namespace LegendaryExplorerCore.Helpers
             }
             return meshBin;
         }
+
+        /// <summary>
+        /// Resolves the BioMorphFace an actor owns. Stunt actors carry it directly on MorphHead; full pawns
+        /// reach it through m_oBehavior -> m_oActorType -> m_oMorphFace, and the actor type usually lives in
+        /// another package. Returns null when the actor has no morph face.
+        /// </summary>
+        public static ExportEntry ResolveBioMorphFace(ExportEntry actor, PackageCache cache)
+        {
+            static ExportEntry Validated(ExportEntry entry) =>
+                entry != null && (entry.IsA("BioMorphFace") || entry.ClassName == "BioMorphFace") ? entry : null;
+            var direct = actor.GetProperty<ObjectProperty>("MorphHead")?.ResolveToExport(actor.FileRef, cache);
+            if (Validated(direct) is { } morphFace)
+            {
+                return morphFace;
+            }
+            var behavior = actor.GetProperty<ObjectProperty>("m_oBehavior")?.ResolveToExport(actor.FileRef, cache);
+            var actorType = behavior?.GetProperty<ObjectProperty>("m_oActorType")?.ResolveToExport(behavior.FileRef, cache);
+            return Validated(actorType?.GetProperty<ObjectProperty>("m_oMorphFace")?.ResolveToExport(actorType.FileRef, cache));
+        }
     }
 }
