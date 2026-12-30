@@ -151,8 +151,9 @@ internal sealed class ActorCloneProxy : ActorProxy
         drawnFrom.FirstOrDefault(p => p.Value == component).Key as MeshComponentProxy;
 
     /// <summary>
-    /// Writes its meshes' lighting edits, chosen meshes and chosen materials onto its copies of the components they're drawn from. A volume whose scale isn't the one it was copied (or last
-    /// committed) with has its collision cooked again, if it has cooked collision, as a rescaled volume's commit does (<see cref="BrushProxy.CommitChanges"/>)
+    /// Writes its meshes' lighting edits, chosen meshes and chosen materials onto its copies of the components they're drawn from. A reshaped volume's
+    /// hulls are written, and a volume whose scale isn't the one it was copied (or last committed) with has its collision cooked again, if it has cooked
+    /// collision, as a volume's commit does (<see cref="BrushProxy.CommitChanges"/>)
     /// </summary>
     private protected override void CommitCloneEdits(IReadOnlyDictionary<ExportEntry, ExportEntry> copies)
     {
@@ -165,11 +166,15 @@ internal sealed class ActorCloneProxy : ActorProxy
             if (proxy is StaticMeshComponentProxy { ChosenMesh: { } mesh }) StaticMeshChange.Write(CopyOf(component), mesh);
             if (proxy is MeshComponentProxy { ChosenMaterials: { } materials }) MeshMaterialChange.WriteMaterials(CopyOf(component), materials);
         }
-        if (!IsScaleDirty) return;
+        // A reshaped volume's hulls are written as a committed volume's are, and cooked if it collides with rigid bodies or had cooked data; a rescaled
+        // one's cooked again if it has cooked data
+        var cache = Editor.RenderContext.PackageCache;
         foreach (var (proxy, component) in drawnFrom)
         {
-            if (proxy is BrushComponentProxy && CopyOf(component) is var brush && BrushProxy.HasCookedCollision(brush))
-                BrushProxy.CookCollision(brush, Editor.RenderContext.PackageCache);
+            if (proxy is not BrushComponentProxy brush) continue;
+            var copy = CopyOf(component);
+            bool cook = brush.IsShapeDirty ? BrushProxy.WriteShape(copy, brush.Shape, cache) : IsScaleDirty && BrushProxy.HasCookedCollision(copy);
+            if (cook) BrushProxy.CookCollision(copy, cache);
         }
     }
 }

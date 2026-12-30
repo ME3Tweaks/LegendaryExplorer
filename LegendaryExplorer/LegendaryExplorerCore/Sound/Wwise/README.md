@@ -13,11 +13,11 @@ File.WriteAllBytes("clip.wem", media);
 WwiseAudio.ExportWave(media, "clip.wav");
 using var ogg = WwiseAudio.DecodeOgg(media, streamExport.Game);
 
-var bank = bankExport.GetBinaryData<WwiseBankParsed>();
-foreach (var (id, data) in bank.EmbeddedFiles)
+var bank = bankExport.GetBinaryData<WwiseBank>().Bank;
+foreach (var file in bank?.EmbeddedFiles ?? [])
 {
-    if (WwiseMedia.IsRiff(data))
-        WwiseAudio.ExportWave(data, $"clip_{id:X8}.wav");
+    if (WwiseMedia.IsRiff(file.Data))
+        WwiseAudio.ExportWave(file.Data, $"clip_{file.Id:X8}.wav");
 }
 ```
 
@@ -40,6 +40,8 @@ Use game-compatible encoded input. Embedded streams stay embedded. External writ
 When creating a local AFC with the same name as an existing shared source, Core first copies the complete source to preserve offsets for untouched recordings. Allow enough disk space for the copy and replacements. To store only the new recordings, pass a distinct AFC name to `ReplaceStream`.
 
 Event updates use seconds for matching LE3 voice events and milliseconds for ME3 events. LE2 leaves event durations alone. Bank replacement changes only the selected embedded recording. It does not replace a separate streamed recording with the same ID. Use `WwiseAudio.ReplaceHierarchy` to commit a sequence of edited HIRC objects. Legacy LE2 banks (version 38) are read-only. Playback and extraction remain available.
+
+Use `WwiseBankSerializer.Serialize(bank, stream)` for standalone banks. Package writes and the editor's BNK export use this same serializer. In v134, containers resolve their children during loading, events resolve their actions, and buses look up their parent bus. The serializer places local dependencies first and preserves a valid input order. Child lists, playlists, event action lists and the live draft keep their original order. A cycle in the required dependencies stops the write. Editor history and cloning use the underlying Wwiser parser to preserve intermediate edits.
 
 ## Batch operations
 

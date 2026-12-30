@@ -14,6 +14,7 @@
         xmlns:exportLoaderControls="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls"
         xmlns:assetDbFilters="clr-namespace:LegendaryExplorer.Tools.AssetDatabase.Filters"
         xmlns:materialEditor="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls.MaterialEditor"
+        xmlns:soundpanel="clr-namespace:LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel"
         Loaded="AssetDB_Loaded"
         Closing="AssetDB_Closing"
         AllowDrop="True"
@@ -23,6 +24,7 @@
     <Window.Resources>
         <assetDatabase:FileIndexToNameConverter x:Key="FileIndexToNameConverter"/>
         <converters:GameTypeConverter x:Key="GameTypeConverter"/>
+        <converters:GameToVisibilityConverter x:Key="GameToVisibilityConverter"/>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
         <converters:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter"/>
         <converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
@@ -83,6 +85,11 @@
             <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Primary}"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Padding" Value="3"/>
+        </Style>
+        <Style x:Key="ReadOnlyDetailTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
         </Style>
         <!-- Assigned as ItemContainerStyle (directly or via BasedOn) throughout this file, bypassing the
              implicit ListBoxItem theme style - base Background/Template Setters duplicated here from
@@ -364,32 +371,37 @@
                                     </ListView.View>
                                     <ListView.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="Open in Package Editor" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this file in Package Editor.">
+                                            <MenuItem Header="Open in Package Editor" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens the selected files in Package Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconPackageEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Sequence Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SeqEd" ToolTip="Opens this file in Sequence Editor.">
+                                            <MenuItem Header="Open in Level Editor" Command="{Binding OpenInLevelEditorCommand}" ToolTip="Opens the selected level files together in one Level Editor.">
+                                                <MenuItem.Icon>
+                                                    <Image Source="{StaticResource iconLevelEditor}" Width="64"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Open in Sequence Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SeqEd" ToolTip="Opens the selected files in Sequence Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconSequenceEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Meshplorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="Meshplorer" ToolTip="Opens this file in Meshplorer Editor.">
+                                            <MenuItem Header="Open in Meshplorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="Meshplorer" ToolTip="Opens the selected files in Meshplorer.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconMeshplorer16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Pathfinding Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="PathEd" ToolTip="Opens this file in Pathfinding Editor.">
+                                            <MenuItem Header="Open in Pathfinding Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="PathEd" ToolTip="Opens the selected files in Pathfinding Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconPathfindingEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Dialogue Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="DlgEd" ToolTip="Opens this file in Dialogue Editor.">
+                                            <MenuItem Header="Open in Dialogue Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="DlgEd" ToolTip="Opens the selected files in Dialogue Editor.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconDialogueEditor16}" Width="64"/>
                                                 </MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Open in Sound Explorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SoundExplorer" ToolTip="Opens this file in Sound Explorer.">
+                                            <MenuItem Header="Open in Sound Explorer" Command="{Binding OpenUsagePkgCommand}" CommandParameter="SoundExplorer" ToolTip="Opens the selected files in Sound Explorer.">
                                                 <MenuItem.Icon>
                                                     <Image Source="{StaticResource iconSoundplorer16}" Width="64"/>
                                                 </MenuItem.Icon>
@@ -589,7 +601,19 @@
                             <GridSplitter Grid.RowSpan="2" Grid.Column="3" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"/>
                             <assetDatabase:AssetUsagesPanel x:Name="materialsUsagesPanel" Grid.Row="0" Grid.RowSpan="2" Grid.Column="4"
                                                            UsagesSource="{Binding SelectedItem.Usages, ElementName=lstbx_Materials}"
-                                                           HeaderToolTip="All the files that use the material (grey is official DLC with shadercache)&#x0a;Right click to open in Package Editor"/>
+                                                           HeaderToolTip="All the files that use the material (grey is official DLC with shadercache)&#x0a;Right click to open in Package Editor or Material Editor">
+                                <assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Open Usage" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this Usage in Package Editor." />
+                                        <MenuItem Header="Open in Material Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="MatEd" ToolTip="Opens this material in Material Editor.">
+                                            <MenuItem.Icon>
+                                                <Image Source="{StaticResource iconMaterialEditor16}" Width="64"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Open in Windows Explorer" Command="{Binding OpenInWindowsExplorerCommand}" ToolTip="Opens this file in Windows Explorer."/>
+                                    </ContextMenu>
+                                </assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                            </assetDatabase:AssetUsagesPanel>
                         </Grid>
                     </TabItem>
                     <!-- Meshes -->
@@ -860,12 +884,13 @@
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="30"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="1*"/>
                                 <RowDefinition Height="1*"/>
                             </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="3*"/>
-                                <ColumnDefinition MinWidth="300" Width="1*"/>
+                                <ColumnDefinition Width="5*"/>
+                                <ColumnDefinition MinWidth="300" Width="2*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="0" Background="{DynamicResource Theme.Background.InfoBar}">
                                 <TextBlock Text="Lines" HorizontalAlignment="Stretch" Padding="3" ToolTip="Conversation Lines"  />
@@ -873,7 +898,7 @@
                                 <TextBlock Text="Parsing TLKs: " Visibility="{Binding IsGettingTLKs, Converter={StaticResource BoolToVisibilityConverter}}" Margin="5,0" VerticalAlignment="Center"/>
                                 <ProgressBar IsIndeterminate="True" Visibility="{Binding IsGettingTLKs, Converter={StaticResource BoolToVisibilityConverter}}" Margin="3,0" Width="170" Height="15"/>
                             </StackPanel>
-                            <ListView x:Name="lstbx_Lines" MinWidth="300" ItemsSource="{Binding CurrentDataBase.Lines}" Grid.Row="1" Grid.Column="0" Grid.RowSpan="2" GridViewColumnHeader.Click="views_ColumnHeader_Click" SelectionChanged="lstbx_Lines_SelectionChanged" >
+                            <ListView x:Name="lstbx_Lines" MinWidth="300" ItemsSource="{Binding CurrentDataBase.Lines}" Grid.Row="1" Grid.Column="0" Grid.RowSpan="3" GridViewColumnHeader.Click="views_ColumnHeader_Click" SelectionChanged="lstbx_Lines_SelectionChanged" >
                                 <ListView.View>
                                     <GridView ColumnHeaderContainerStyle="{StaticResource FileLVHeader}">
                                         <GridViewColumn DisplayMemberBinding="{Binding Speaker}" Width="100" Header="Speaker"/>
@@ -903,17 +928,10 @@
                             </ListView>
                             <TextBlock Text="Details" Style="{StaticResource ColumnHeaderStyle}" ToolTip="Additional details" Grid.Row="0" Grid.Column="1"/>
                             <Border BorderBrush="LightSlateGray" BorderThickness="0.65" Grid.Row="1" Grid.Column="1">
-                                <StackPanel Margin="5" Visibility="{Binding CurrentConvo.Item1, Converter={StaticResource NullVisibilityConverter}}" >
+                                <StackPanel Margin="5" Visibility="{Binding SelectedLineConversation, Converter={StaticResource NullVisibilityConverter}}" >
                                     <TextBlock Text="Conversation:" FontSize="14"/>
-                                    <TextBlock Text="{Binding CurrentConvo.Item1}" FontSize="14" Margin="3"/>
-                                    <TextBlock Text="Found In:" FontSize="14" Margin="0,5,0,0"/>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding CurrentConvo.Item2}" FontSize="14" Margin="3"/>
-                                        <TextBlock Text=" #" FontSize="14" Margin="0,5,0,0"/>
-                                        <TextBlock Text="{Binding CurrentConvo.Item3}" FontSize="14" Margin="3"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding CurrentConvo.Item4}" FontSize="14" Margin="3"/>
-                                    <TextBlock Text="(Ambient)" FontSize="14" Margin="3" Visibility="{Binding CurrentConvo.Item5, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding SelectedLineConversation.ConvName}" FontSize="14" Margin="3"/>
+                                    <TextBlock Text="(Ambient)" FontSize="14" Margin="3" Visibility="{Binding SelectedLineConversation.IsAmbient, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                     <StackPanel Orientation="Horizontal" Margin="3">
                                         <Button x:Name="btn_OpenConvoPackEd" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this conversation in Package Editor." Margin="3" Padding="2" Height="40" Width="40">
                                             <Button.Content>
@@ -928,7 +946,26 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
-                            <DockPanel Grid.Row="2" Grid.Column="1" >
+                            <assetDatabase:AssetUsagesPanel x:Name="linesUsagesPanel" Grid.Row="2" Grid.Column="1"
+                                                           UsagesSource="{Binding SelectedLineUsages}" SelectionChanged="linesUsagesPanel_SelectionChanged"
+                                                           HeaderToolTip="Every file with a conversation containing this line, highest mounted first">
+                                <assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Open in Package Editor" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this conversation in Package Editor.">
+                                            <MenuItem.Icon>
+                                                <Image Source="{StaticResource iconPackageEditor16}" Width="64"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Open in Dialogue Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="DlgEd" ToolTip="Opens this conversation in Dialogue Editor.">
+                                            <MenuItem.Icon>
+                                                <Image Source="{StaticResource iconDialogueEditor16}" Width="64"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Open in Windows Explorer" Command="{Binding OpenInWindowsExplorerCommand}" ToolTip="Opens this file in Windows Explorer."/>
+                                    </ContextMenu>
+                                </assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                            </assetDatabase:AssetUsagesPanel>
+                            <DockPanel Grid.Row="3" Grid.Column="1" >
                                 <StackPanel DockPanel.Dock="Top">
                                     <TextBlock Text="Playback" Style="{StaticResource ColumnHeaderStyle}" ToolTip="Playback of selected line." />
                                     <TabControl x:Name="genderTabs" SelectionChanged="genderTabs_SelectionChanged">
@@ -937,7 +974,7 @@
                                     </TabControl>
                                 </StackPanel>
                                 <ToggleButton x:Name="btn_LinePlaybackToggle" Content="Toggle Line Playback" Margin="5" Click="btn_LinePlaybackToggle_Click" IsChecked="False" MaxHeight="30" ClickMode="Release" DockPanel.Dock="Bottom"/>
-                                <exportLoaderControls:Soundpanel x:Name="SoundpanelWPF_ADB" PlayBackOnlyMode="True" />
+                                <soundpanel:Soundpanel x:Name="SoundpanelWPF_ADB" PlayBackOnlyMode="True" />
                             </DockPanel>
                         </Grid>
                     </TabItem>
@@ -1075,6 +1112,115 @@
                                     </controls:ListBoxScroll.ContextMenu>
                                 </controls:ListBoxScroll>
                             </Grid>
+                        </Grid>
+                    </TabItem>
+                    <!-- FaceFX assets -->
+                    <TabItem Header="FaceFX" TabIndex="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="24"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition MinWidth="300" Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="FaceFX Assets" Style="{StaticResource ColumnHeaderStyle}" ToolTip="FaceFX assets in the game" Grid.Row="0" Grid.Column="0"/>
+                            <controls:ListBoxScroll x:Name="lstbx_FaceFX" MinWidth="300" ItemsSource="{Binding Path=CurrentDataBase.FaceFXAssets}" Grid.Row="1" Grid.Column="0">
+                                <controls:ListBoxScroll.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding InstancedFullPath}"/>
+                                    </DataTemplate>
+                                </controls:ListBoxScroll.ItemTemplate>
+                                <controls:ListBoxScroll.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource ModHighlightItemStyle}"/>
+                                </controls:ListBoxScroll.ItemContainerStyle>
+                            </controls:ListBoxScroll>
+                            <TextBlock Text="Details" Style="{StaticResource ColumnHeaderStyle}" ToolTip="Additional details" Grid.Row="0" Grid.Column="1"/>
+                            <Border BorderBrush="LightSlateGray" BorderThickness="0.65" Grid.Row="1" Grid.Column="1">
+                                <StackPanel MinWidth="200" Margin="3">
+                                    <TextBlock Text="Bone Count:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.BoneCount, Mode=OneWay, ElementName=lstbx_FaceFX}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Line Count:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.LineCount, Mode=OneWay, ElementName=lstbx_FaceFX}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                </StackPanel>
+                            </Border>
+                            <assetDatabase:AssetUsagesPanel x:Name="faceFXUsagesPanel" Grid.Row="0" Grid.RowSpan="2" Grid.Column="2"
+                                                           UsagesSource="{Binding SelectedItem.Usages, ElementName=lstbx_FaceFX}"
+                                                           HeaderToolTip="Every file that uses this FaceFXAsset&#x0a;Right click to open in Package Editor or FaceFX Editor">
+                                <assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Open Usage" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this Usage in Package Editor." />
+                                        <MenuItem Header="Open in FaceFX Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="FaceFXEd" ToolTip="Opens this FaceFXAsset in FaceFX Editor (or Package Editor for ME2).">
+                                            <MenuItem.Icon>
+                                                <Image Source="{StaticResource iconFaceFXEditor16}" Width="64"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Open in Windows Explorer" Command="{Binding OpenInWindowsExplorerCommand}" ToolTip="Opens this file in Windows Explorer."/>
+                                    </ContextMenu>
+                                </assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                            </assetDatabase:AssetUsagesPanel>
+                        </Grid>
+                    </TabItem>
+                    <!-- Wwise banks -->
+                    <TabItem Header="Wwise Banks" TabIndex="11"
+                             Visibility="{Binding CurrentGame, Converter={StaticResource GameToVisibilityConverter}, ConverterParameter=Not_Game1}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="24"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition MinWidth="300" Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Wwise Banks" Style="{StaticResource ColumnHeaderStyle}" ToolTip="Wwise sound banks in the game" Grid.Row="0" Grid.Column="0"/>
+                            <controls:ListBoxScroll x:Name="lstbx_WwiseBanks" MinWidth="300" ItemsSource="{Binding Path=CurrentDataBase.WwiseBanks}" Grid.Row="1" Grid.Column="0">
+                                <controls:ListBoxScroll.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding BankName}"/>
+                                    </DataTemplate>
+                                </controls:ListBoxScroll.ItemTemplate>
+                                <controls:ListBoxScroll.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource ModHighlightItemStyle}"/>
+                                </controls:ListBoxScroll.ItemContainerStyle>
+                            </controls:ListBoxScroll>
+                            <TextBlock Text="Details" Style="{StaticResource ColumnHeaderStyle}" ToolTip="Additional details" Grid.Row="0" Grid.Column="1"/>
+                            <Border BorderBrush="LightSlateGray" BorderThickness="0.65" Grid.Row="1" Grid.Column="1">
+                                <StackPanel MinWidth="200" Margin="3">
+                                    <TextBlock Text="Path:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.InstancedFullPath, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Bank ID:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.BankID, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Events:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.EventIDs.Length, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Sounds:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.SoundCount, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Embedded Media:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.EmbeddedMediaCount, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Size (bytes):" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.DataSize, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                    <TextBlock Text="Bank Version:" Margin="0,5,0,0"/>
+                                    <TextBox Text="{Binding Path=SelectedItem.Version, Mode=OneWay, ElementName=lstbx_WwiseBanks}" Style="{StaticResource ReadOnlyDetailTextBoxStyle}"/>
+                                </StackPanel>
+                            </Border>
+                            <assetDatabase:AssetUsagesPanel x:Name="wwiseBanksUsagesPanel" Grid.Row="0" Grid.RowSpan="2" Grid.Column="2"
+                                                           UsagesSource="{Binding SelectedItem.Usages, ElementName=lstbx_WwiseBanks}"
+                                                           HeaderToolTip="Every file that uses this bank&#x0a;Right click to open in Package Editor or Wwise Editor">
+                                <assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Open Usage" Command="{Binding OpenUsagePkgCommand}" ToolTip="Opens this Usage in Package Editor." />
+                                        <MenuItem Header="Open in Wwise Editor" Command="{Binding OpenUsagePkgCommand}" CommandParameter="WwiseEd" ToolTip="Opens this bank in Wwise Editor.">
+                                            <MenuItem.Icon>
+                                                <Image Source="{StaticResource iconWwiseEditor16}" Width="64"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Open in Windows Explorer" Command="{Binding OpenInWindowsExplorerCommand}" ToolTip="Opens this file in Windows Explorer."/>
+                                    </ContextMenu>
+                                </assetDatabase:AssetUsagesPanel.UsageContextMenu>
+                            </assetDatabase:AssetUsagesPanel>
                         </Grid>
                     </TabItem>
                 </TabControl>

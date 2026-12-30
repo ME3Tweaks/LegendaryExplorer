@@ -51,6 +51,7 @@ using LegendaryExplorerCore.UnrealScript.Language.Tree;
 using LegendaryExplorer.Tools.AssetViewer;
 using LegendaryExplorer.GameInterop;
 using LegendaryExplorer.Tools.ObjectReferenceViewer;
+using LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel;
 
 namespace LegendaryExplorer.Tools.PackageEditor
 {
@@ -65,6 +66,31 @@ namespace LegendaryExplorer.Tools.PackageEditor
             Imports,
             Exports,
             Tree
+        }
+
+        public enum EditorTab
+        {
+            Properties,
+            Metadata,
+            Bio2DA,
+            Texture,
+            BinaryInterpreter,
+            Mesh,
+            Bytecode,
+            Script,
+            CurveEditor,
+            FaceFX,
+            Sound,
+            Scaleform,
+            Talktable,
+            MaterialEditor,
+            ShaderViewer,
+            Movie,
+            CollectionActor,
+            ParticleSystem,
+            ParticleModule,
+            AnimNode,
+            ActorPreview
         }
 
         public static readonly string[] ExportFileTypes =
@@ -150,7 +176,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
-        private int QueuedGotoNumber;
+        private (int UIndex, EditorTab? Tab) queuedGoto;
         private bool IsLoadingFile;
         private int treeLoadVersion;
 
@@ -1123,9 +1149,32 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
-        public void LoadEntry(IEntry entry)
+        public void LoadEntry(IEntry entry, EditorTab? goToTab = null)
         {
-            LoadFile(entry.FileRef.FilePath, entry.UIndex);
+            LoadFile(entry.FileRef.FilePath, entry.UIndex, goToTab: goToTab);
+        }
+
+        /// <summary>
+        /// Navigates to <paramref name="target"/> and activates <paramref name="tab"/> if visible,
+        /// switching to or opening another Package Editor window when <paramref name="target"/> is in another package.
+        /// </summary>
+        public void GoToExport(ExportEntry target, EditorTab? tab = null)
+        {
+            if (target.FileRef != Pcc)
+            {
+                if (target.FileRef.Users.OfType<PackageEditorWindow>().FirstOrDefault() is { } existing)
+                {
+                    existing.RestoreAndBringToFront();
+                    existing.GoToExport(target, tab);
+                    return;
+                }
+                var window = new PackageEditorWindow();
+                window.Show();
+                window.LoadPackage(target.FileRef, target.UIndex, goToTab: tab);
+                return;
+            }
+            if (CurrentView == CurrentViewMode.Names) SwitchToTreeView();
+            GoToNumber(target.UIndex, tab);
         }
 
         private void NavigateToEntry(object obj)
@@ -1155,6 +1204,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
             {
                 switch (toolName)
                 {
+                    case "AnimationImporter":
+                        if (exp.ClassName == "AnimSequence")
+                        {
+                            new AnimationImporterExporter.AnimationImporterExporterWindow(exp).Show();
+                        }
+                        break;
                     case "SequenceEditor":
                         if (exp.IsA("SequenceObject"))
                         {
@@ -1170,7 +1225,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                         {
                             var p = new InterpEditor.InterpEditorWindow();
                             p.Show();
-                            p.LoadFile(Pcc.FilePath);
+                            p.LoadPackage(Pcc);
                             if (exp.ObjectName == "InterpData")
                             {
                                 p.SelectedInterpData = exp;
@@ -1234,6 +1289,8 @@ namespace LegendaryExplorer.Tools.PackageEditor
             {
                 switch (toolName)
                 {
+                    case "AnimationImporter":
+                        return exp.ClassName == "AnimSequence";
                     case "DialogueEditor":
                         return exp.ClassName == "BioConversation";
                     case "FaceFXEditor":
@@ -1578,9 +1635,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         {
             if (CurrentView is CurrentViewMode.Names)
             {
-                SearchHintText = "Object name";
-                GotoHintText = "UIndex";
-                CurrentView = CurrentViewMode.Tree;
+                SwitchToTreeView();
             }
             entryDoubleClick(clickedItem);
         }
@@ -3204,7 +3259,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="package"></param>
         /// <param name="goToIndex"></param>
         /// <param name="goToEntry"></param>
-        public void LoadPackage(IMEPackage package, int goToIndex = 0, string goToEntry = null)
+        public void LoadPackage(IMEPackage package, int goToIndex = 0, string goToEntry = null, EditorTab? goToTab = null)
         {
             if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
@@ -3219,7 +3274,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     goToIndex = Pcc.FindEntry(goToEntry)?.UIndex ?? 0;
                 }
 
-                postloadPackage(packageFilePath, goToIndex);
+                postloadPackage(packageFilePath, goToIndex, goToTab);
                 if (File.Exists(packageFilePath))
                 {
                     RecentsController.AddRecent(packageFilePath, false, Pcc?.Game);
@@ -3236,7 +3291,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
-        public void LoadFile(string s, int goToIndex = 0, string goToEntry = null)
+        public void LoadFile(string s, int goToIndex = 0, string goToEntry = null, EditorTab? goToTab = null)
         {
             if (!MaterialGraphEditorTab_MaterialGraphLoader.ConfirmLeave(null)) return;
             // Todo: Maybe prompt if there are pending changes to the current package?
@@ -3249,7 +3304,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 {
                     goToIndex = Pcc.FindEntry(goToEntry)?.UIndex ?? 0;
                 }
-                postloadPackage(s, goToIndex);
+                postloadPackage(s, goToIndex, goToTab);
 
                 RecentsController.AddRecent(s, false, Pcc?.Game);
                 RecentsController.SaveRecentList(true);
@@ -3267,7 +3322,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <summary>
         /// Call once the MEPackage has been loaded and set
         /// </summary>
-        private void postloadPackage(string filePath, int goToIndex = 0)
+        private void postloadPackage(string filePath, int goToIndex = 0, EditorTab? goToTab = null)
         {
             RefreshView();
             InitStuff();
@@ -3275,7 +3330,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             Title = $"Package Editor - {filePath}";
             InterpreterTab_Interpreter.UnloadExport();
 
-            QueuedGotoNumber = goToIndex;
+            queuedGoto = (goToIndex, goToTab);
 
             InitializeTreeView();
         }
@@ -3287,6 +3342,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
         /// <param name="loadingSize"></param>
         private void preloadPackage(string loadingName, long loadingSize)
         {
+            queuedGoto = default;
             treeLoadVersion++; // Ignore completion of a previous package's background tree build.
             BusyText = $"Loading {loadingName}";
             IsBusy = true;
@@ -3318,23 +3374,23 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 AllTreeViewNodesX.AddRange(nodes);
 
                 IsLoadingFile = false;
-                if (QueuedGotoNumber != 0)
+                if (queuedGoto.UIndex != 0)
                 {
-                    int target = QueuedGotoNumber;
-                    QueuedGotoNumber = 0;
+                    var (target, tab) = queuedGoto;
+                    queuedGoto = default;
                     BusyText = $"Navigating to {target}";
                     // Realize the tree's containers directly. Waiting for ApplicationIdle can starve
                     // indefinitely while another window (such as the Level Editor) keeps rendering.
                     LeftSide_TreeView.UpdateLayout();
-                    GoToNumber(target);
+                    GoToNumber(target, tab);
                     Goto_TextBox.Text = target.ToString();
-                    if (target > 0)
+                    if (!SelectTab(tab) && target > 0)
                         Interpreter_Tab.IsSelected = true;
                 }
             }
             catch (Exception e)
             {
-                QueuedGotoNumber = 0;
+                queuedGoto = default;
                 StatusBar_LeftMostText.Text = "Could not finish loading the package tree";
                 Debug.WriteLine(e);
                 MessageBox.Show(this, $"Could not finish loading the package tree:\n{e.Message}", "Package Editor");
@@ -3480,12 +3536,17 @@ namespace LegendaryExplorer.Tools.PackageEditor
             ClassDropdownList.ReplaceAll(Pcc.Exports.Select(x => x.ClassName).NonNull().Distinct().ToList()
                 .OrderBy(p => p));
 
-        private void TreeView_Click(object sender, RoutedEventArgs e)
+        private void SwitchToTreeView()
         {
+            bool fromNames = CurrentView == CurrentViewMode.Names;
             SearchHintText = "Object name";
             GotoHintText = "UIndex";
             CurrentView = CurrentViewMode.Tree;
+            if (fromNames && SelectedItem != null)
+                Preview();
         }
+
+        private void TreeView_Click(object sender, RoutedEventArgs e) => SwitchToTreeView();
 
         private void NamesView_Click(object sender, RoutedEventArgs e)
         {
@@ -3722,9 +3783,9 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 CurrentView == CurrentViewMode.Tree && (hasImportChanges || hasExportNonDataChanges))
             {
                 RefreshView();
-                if (QueuedGotoNumber != 0 && GoToNumber(QueuedGotoNumber))
+                if (queuedGoto.UIndex != 0 && GoToNumber(queuedGoto.UIndex, queuedGoto.Tab))
                 {
-                    QueuedGotoNumber = 0;
+                    queuedGoto = default;
                 }
                 else if (hasSelection)
                 {
@@ -3917,11 +3978,45 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
+        private TabItem GetTab(EditorTab tab) => tab switch
+        {
+            EditorTab.Properties => Interpreter_Tab,
+            EditorTab.Metadata => Metadata_Tab,
+            EditorTab.Bio2DA => Bio2DAViewer_Tab,
+            EditorTab.Texture => EmbeddedTextureViewer_Tab,
+            EditorTab.BinaryInterpreter => BinaryInterpreter_Tab,
+            EditorTab.Mesh => MeshRenderer_Tab,
+            EditorTab.Bytecode => Bytecode_Tab,
+            EditorTab.Script => Script_Tab,
+            EditorTab.CurveEditor => CurveEditor_Tab,
+            EditorTab.FaceFX => FaceFXAnimSet_Tab,
+            EditorTab.Sound => Sound_Tab,
+            EditorTab.Scaleform => JPEXLauncher_Tab,
+            EditorTab.Talktable => TlkEditor_Tab,
+            EditorTab.MaterialEditor => MaterialGraphEditor_Tab.IsVisible ? MaterialGraphEditor_Tab : MaterialEditor_Tab,
+            EditorTab.ShaderViewer => MaterialViewer_Tab,
+            EditorTab.Movie => RADLaunch_Tab,
+            EditorTab.CollectionActor => CollectionActorEditor_Tab,
+            EditorTab.ParticleSystem => ParticleSystem_Tab,
+            EditorTab.ParticleModule => ParticleModule_Tab,
+            EditorTab.AnimNode => AnimNode_Tab,
+            EditorTab.ActorPreview => ActorPreview_Tab,
+            _ => null
+        };
+
+        private bool SelectTab(EditorTab? tab)
+        {
+            if (tab is not { } requested || GetTab(requested) is not { IsVisible: true } item) return false;
+            item.IsSelected = true;
+            return true;
+        }
+
         /// <summary>
         /// Selects the entry that corresponds to the given index
         /// </summary>
         /// <param name="entryIndex">Unreal-indexed entry number</param>
-        public bool GoToNumber(int entryIndex)
+        /// <param name="tab">Optional tab to activate if it is visible for the selected entry</param>
+        public bool GoToNumber(int entryIndex, EditorTab? tab = null)
         {
             if (entryIndex == 0)
             {
@@ -3930,7 +4025,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
             if (IsLoadingFile)
             {
-                QueuedGotoNumber = entryIndex;
+                queuedGoto = (entryIndex, tab);
                 return false;
             }
 
@@ -3940,7 +4035,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                     {
                         if (AllTreeViewNodesX.Count == 0)
                         {
-                            QueuedGotoNumber = entryIndex;
+                            queuedGoto = (entryIndex, tab);
                             return false;
                         }
                         /*if (entryIndex >= -pcc.ImportCount && entryIndex < pcc.ExportCount)
@@ -3966,10 +4061,11 @@ namespace LegendaryExplorer.Tools.PackageEditor
                             //FocusTreeViewNodeOld(selectNode[0]);
 
                             //selectNode[0].Focus(LeftSide_TreeView);
+                            SelectTab(tab);
                             return true;
                         }
 
-                        QueuedGotoNumber = entryIndex; //May be trying to select node that doesn't exist yet
+                        queuedGoto = (entryIndex, tab); //May be trying to select node that doesn't exist yet
                         break;
                     }
                 case CurrentViewMode.Exports:
@@ -3990,6 +4086,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
                             }
 
                             LeftSide_ListView.SelectedIndex = Math.Abs(entryIndex) - 1;
+                            SelectTab(tab);
                             return true;
                         }
 
@@ -4004,13 +4101,16 @@ namespace LegendaryExplorer.Tools.PackageEditor
             return false;
         }
 
-        public bool GoToEntry(string instancedFullPath)
+        public bool GoToEntry(string instancedFullPath, EditorTab? tab = null)
         {
             if (instancedFullPath == null) return false;
             if (Pcc.FindEntry(instancedFullPath) is IEntry entry)
             {
-                CurrentView = CurrentViewMode.Tree;
-                return GoToNumber(entry.UIndex);
+                if(CurrentView != CurrentViewMode.Tree)
+                {
+                    SwitchToTreeView();
+                }
+                return GoToNumber(entry.UIndex, tab);
             }
             return false;
         }
@@ -4654,40 +4754,58 @@ namespace LegendaryExplorer.Tools.PackageEditor
             AllTreeViewNodesX.ClearEx();
         }
 
+        // Each tool gets this window's package, not its file path: a package from an SFAR or memory has no file that leads to it
         private void OpenIn_Clicked(object sender, RoutedEventArgs e)
         {
-            var myValue = (string)((MenuItem)sender).Tag;
-            switch (myValue)
+            switch ((string)((MenuItem)sender).Tag)
             {
-                case "SequenceEditor":
-                    var seqEditor = new Sequence_Editor.SequenceEditorWPF(Pcc);
-                    seqEditor.Show();
+                case "AnimationImporter":
+                    var animationImporter = new AnimationImporterExporter.AnimationImporterExporterWindow();
+                    animationImporter.Show();
+                    animationImporter.LoadPackage(Pcc);
+                    break;
+                case "DialogueEditor":
+                    var dialogueEditor = new DialogueEditorWindow();
+                    dialogueEditor.Show();
+                    dialogueEditor.LoadPackage(Pcc);
                     break;
                 case "FaceFXEditor":
                     var facefxEditor = new FaceFXEditor.FaceFXEditorWindow();
-                    facefxEditor.LoadFile(Pcc.FilePath);
                     facefxEditor.Show();
+                    facefxEditor.LoadPackage(Pcc);
                     break;
-                case "SoundplorerWPF":
-                    var soundplorerWPF = new Soundplorer.SoundplorerWPF();
-                    soundplorerWPF.LoadFile(Pcc.FilePath);
-                    soundplorerWPF.Show();
+                case "InterpEditor":
+                    var interpEditor = new InterpEditor.InterpEditorWindow();
+                    interpEditor.Show();
+                    interpEditor.LoadPackage(Pcc);
                     break;
-                case "DialogueEditor":
-                    var dialogueEditorWPF = new DialogueEditorWindow();
-                    dialogueEditorWPF.LoadFile(Pcc.FilePath);
-                    dialogueEditorWPF.Show();
+                case "LevelEditor":
+                    new LevelEditor.LevelEditor(Pcc).Show();
                     break;
-                case "PathfindingEditor":
-                    var pathEditor = new PathfindingEditor.PathfindingEditorWindow(Pcc);
-                    pathEditor.Show();
+                case "MaterialEditor":
+                    MaterialEditorWindow.Open(Pcc);
                     break;
                 case "Meshplorer":
                     var meshplorer = new MeshplorerWindow();
-                    meshplorer.LoadFile(Pcc.FilePath);
                     meshplorer.Show();
+                    meshplorer.LoadPackage(Pcc);
                     break;
-
+                case "PathfindingEditor":
+                    new PathfindingEditor.PathfindingEditorWindow(Pcc).Show();
+                    break;
+                case "SequenceEditor":
+                    new Sequence_Editor.SequenceEditorWPF(Pcc).Show();
+                    break;
+                case "SoundplorerWPF":
+                    var soundplorer = new Soundplorer.SoundplorerWPF();
+                    soundplorer.Show();
+                    soundplorer.LoadPackage(Pcc);
+                    break;
+                case "WwiseEditor":
+                    var wwiseEditor = new WwiseEditor.WwiseEditorWindow();
+                    wwiseEditor.Show();
+                    wwiseEditor.LoadPackage(Pcc);
+                    break;
             }
         }
 

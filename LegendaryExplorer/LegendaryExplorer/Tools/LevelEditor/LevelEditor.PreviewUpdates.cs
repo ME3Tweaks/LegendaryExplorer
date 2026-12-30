@@ -153,6 +153,7 @@ public partial class LevelEditor
             ReleaseMaterialPackages(replacedMaterialPreviews);
             RenderContext.LightingMode = _lightingMode;
             PreviewRefreshInProgress = false;
+            UpdateActorPicking();
             EndBusy();
             SceneViewer.SetShouldRender(!PreviewClosed && OpenFiles.Count > 0);
             if ((PendingPreviewUpdates.HasUpdates || PreviewShaderPreparationRequested) && !PreviewClosed) PreviewUpdateTimer.Start();
@@ -344,6 +345,7 @@ public partial class LevelEditor
             //views with uncommitted edits may have been replaced or taken out
             file.RecalculateDirty();
             UpdateGlobalDirtyState();
+            RefreshActorLists();
         }
         if (reselectUIndexes.Count > 0 || reparentedMembers.Count > 0)
         {

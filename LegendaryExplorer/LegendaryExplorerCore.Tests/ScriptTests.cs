@@ -15,6 +15,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace LegendaryExplorerCore.Tests
 {
     [TestClass]
+    [DoNotParallelize]
     public class ScriptTests
     {
         [TestMethod]
@@ -47,41 +48,46 @@ namespace LegendaryExplorerCore.Tests
         {
             bool globalSharedCacheEnabled = MEPackageHandler.GlobalSharedCacheEnabled;
             MEPackageHandler.GlobalSharedCacheEnabled = !usePackageCache;
-
-            using var testPackage = MEPackageHandler.OpenMEPackage(testFile);
-            if (testPackage.Platform != MEPackage.GamePlatform.PC)
-                return; // Skip this file.
-
-            var sw = Stopwatch.StartNew();
-            var testLib = new FileLib(testPackage);
-            UnrealScriptOptionsPackage usop = new UnrealScriptOptionsPackage()
+            try
             {
-                Cache = usePackageCache ? new PackageCache() : null,
-            };
+                using var testPackage = MEPackageHandler.OpenMEPackage(testFile);
+                if (testPackage.Platform != MEPackage.GamePlatform.PC)
+                    return; // Skip this file.
 
-            bool fileLibInitialized = testLib.Initialize(usop);
-            Assert.IsTrue(fileLibInitialized, $"{testPackage.Game} Script failed to compile {shortName} class definitions! Errors:\n{string.Join('\n', testLib.InitializationLog.Content)}");
-            sw.Stop();
-            Debug.WriteLine($"With {(usePackageCache ? "packagecache" : "globalcache")} took {sw.ElapsedMilliseconds}ms to initialize lib");
+                var sw = Stopwatch.StartNew();
+                var testLib = new FileLib(testPackage);
+                UnrealScriptOptionsPackage usop = new UnrealScriptOptionsPackage()
+                {
+                    Cache = usePackageCache ? new PackageCache() : null,
+                };
 
-            foreach (ExportEntry export in testPackage.Exports.Where(exp => exp.IsClass))
-            {
-                (ASTNode astNode, string text) = UnrealScriptCompiler.DecompileExport(export, testLib, usop);
+                bool fileLibInitialized = testLib.Initialize(usop);
+                Assert.IsTrue(fileLibInitialized, $"{testPackage.Game} Script failed to compile {shortName} class definitions! Errors:\n{string.Join('\n', testLib.InitializationLog.Content)}");
+                sw.Stop();
+                Debug.WriteLine($"With {(usePackageCache ? "packagecache" : "globalcache")} took {sw.ElapsedMilliseconds}ms to initialize lib");
 
-                Assert.IsInstanceOfType(astNode, typeof(Class), $"#{export.UIndex} {export.InstancedFullPath} in {shortName} did not decompile!");
+                foreach (ExportEntry export in testPackage.Exports.Where(exp => exp.IsClass))
+                {
+                    (ASTNode astNode, string text) = UnrealScriptCompiler.DecompileExport(export, testLib, usop);
 
-                /* SirCxyrtyx: Disabling recompilation tests because successful re-compilation of all functions will never happen
-                 * For re-compilation testing to be useful, it will need to be targeted
-                 */
-                //(_, MessageLog log) = UnrealScriptCompiler.CompileFunction(funcExport, text, testLib);
+                    Assert.IsInstanceOfType(astNode, typeof(Class), $"#{export.UIndex} {export.InstancedFullPath} in {shortName} did not decompile!");
 
-                //if (Enumerable.Any(log.AllErrors))
-                //{
-                //    Assert.Fail($"#{funcExport.UIndex} {funcExport.InstancedFullPath} in {shortName} did not recompile!");
-                //}
+                    /* SirCxyrtyx: Disabling recompilation tests because successful re-compilation of all functions will never happen
+                     * For re-compilation testing to be useful, it will need to be targeted
+                     */
+                    //(_, MessageLog log) = UnrealScriptCompiler.CompileFunction(funcExport, text, testLib);
+
+                    //if (Enumerable.Any(log.AllErrors))
+                    //{
+                    //    Assert.Fail($"#{funcExport.UIndex} {funcExport.InstancedFullPath} in {shortName} did not recompile!");
+                    //}
+                }
+                usop.Cache?.Dispose();
             }
-            usop.Cache?.Dispose();
-            MEPackageHandler.GlobalSharedCacheEnabled = globalSharedCacheEnabled;
+            finally
+            {
+                MEPackageHandler.GlobalSharedCacheEnabled = globalSharedCacheEnabled;
+            }
         }
     }
 }

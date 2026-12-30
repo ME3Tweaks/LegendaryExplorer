@@ -85,6 +85,11 @@ namespace LegendaryExplorer.Libraries
         [LibraryImport("dwmapi.dll")]
         public static partial int DwmFlush();
 
+        /// <returns>False while the window is disabled, as a modal dialog over it disables it</returns>
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool IsWindowEnabled(IntPtr hWnd);
+
         /// <returns>A shared cursor, which mustn't be destroyed, or zero if there's none</returns>
         [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
         public static partial IntPtr LoadCursor(IntPtr hInstance, nint cursorName);

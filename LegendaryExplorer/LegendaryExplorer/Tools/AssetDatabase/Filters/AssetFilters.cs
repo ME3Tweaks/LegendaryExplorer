@@ -1,4 +1,7 @@
-﻿using System.Linq;
+﻿using System;
+using System.Globalization;
+using System.Linq;
+using LegendaryExplorerCore.Sound.Wwise;
 
 namespace LegendaryExplorer.Tools.AssetDatabase.Filters
 {
@@ -13,7 +16,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Filters
         public GenericAssetFilter<MeshRecord> MeshFilter { get; }
         public GenericAssetFilter<ParticleSysRecord> ParticleFilter { get; }
         public GenericAssetFilter<GUIElement> GUIFilter { get; }
+        public GenericAssetFilter<ConvoLine> LineFilter { get; }
         public GenericAssetFilter<PlotRecord> PlotElementFilter { get; }
+        public GenericAssetFilter<FaceFXAssetRecord> FaceFXAssetFilter { get; }
+        public GenericAssetFilter<WwiseBankRecord> WwiseBankFilter { get; }
         public MaterialFilter MaterialFilter { get; }
         public TextureFilter TextureFilter { get;  }
 
@@ -25,8 +31,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Filters
             MaterialFilter = new MaterialFilter(fileList);
             TextureFilter = new TextureFilter(fileList);
 
-            ClassFilter = new GenericAssetFilter<ClassRecord>(new IAssetSpecification<ClassRecord>[]
-            {
+            ClassFilter = new GenericAssetFilter<ClassRecord>(
+            [
                 fileList,
                 new PredicateSpecification<ClassRecord>("Only Sequence Classes", cr =>
                 {
@@ -39,36 +45,43 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Filters
                     var contains = new [] {"interptrack", "sfxscene"};
                     return prefixes.Any(pr => cr.Class.ToLower().StartsWith(pr)) || contains.Any(pr => cr.Class.ToLower().Contains(pr));
                 }),
-            }, searchPredicate: ClassSearch);
+            ], searchPredicate: ClassSearch);
 
-            AnimationFilter = new SingleOptionFilter<AnimationRecord>(new IAssetSpecification<AnimationRecord>[]
-            {
+            AnimationFilter = new SingleOptionFilter<AnimationRecord>(
+            [
                 fileList,
                 new PredicateSpecification<AnimationRecord>("Only Animations", ar => !ar.IsAmbPerf, "Show animsequences only"),
                 new PredicateSpecification<AnimationRecord>("Only Performances (ME3)", ar => ar.IsAmbPerf),
-            }, searchPredicate: t => t.Record.AnimSequence.ToLower().Contains(t.SearchText.ToLower()));
+            ], searchPredicate: t => t.Record.AnimSequence.ToLower().Contains(t.SearchText.ToLower()));
 
-            MeshFilter = new SingleOptionFilter<MeshRecord>(new IAssetSpecification<MeshRecord>[]
-            {
+            MeshFilter = new SingleOptionFilter<MeshRecord>(
+            [
                 fileList,
                 new PredicateSpecification<MeshRecord>("Only Skeletal Meshes", mr => mr.IsSkeleton),
                 new PredicateSpecification<MeshRecord>("Only Static Meshes", mr => !mr.IsSkeleton),
-            }, searchPredicate: MeshSearch);
+            ], searchPredicate: MeshSearch);
 
-            ParticleFilter = new SingleOptionFilter<ParticleSysRecord>(new IAssetSpecification<ParticleSysRecord>[]
-            {
+            ParticleFilter = new SingleOptionFilter<ParticleSysRecord>(
+            [
                 fileList,
                 new PredicateSpecification<ParticleSysRecord>("Only Particle Systems",
                     pr => pr.VFXType == ParticleSysRecord.VFXClass.ParticleSystem),
                 new PredicateSpecification<ParticleSysRecord>("Only Client Effects",
                     pr => pr.VFXType != ParticleSysRecord.VFXClass.ParticleSystem)
-            }, searchPredicate: t => t.Record.PSName.ToLower().Contains(t.SearchText.ToLower()));
+            ], searchPredicate: t => t.Record.PSName.Contains(t.SearchText, StringComparison.OrdinalIgnoreCase));
 
-            GUIFilter = new GenericAssetFilter<GUIElement>(new IAssetSpecification<GUIElement>[] {fileList},
-                searchPredicate: t => t.Record.GUIName.ToLower().Contains(t.SearchText.ToLower()));
+            GUIFilter = new GenericAssetFilter<GUIElement>([fileList],
+                searchPredicate: t => t.Record.GUIName.Contains(t.SearchText, StringComparison.OrdinalIgnoreCase));
 
-            PlotElementFilter = new GenericAssetFilter<PlotRecord>(new IAssetSpecification<PlotRecord>[] {fileList},
-                searchPredicate: t => t.Record.DisplayText.ToLower().Contains(t.SearchText.ToLower()));
+            LineFilter = new GenericAssetFilter<ConvoLine>([fileList], searchPredicate: LineSearch);
+
+            FaceFXAssetFilter = new GenericAssetFilter<FaceFXAssetRecord>([fileList],
+                searchPredicate: t => t.Record.InstancedFullPath.Contains(t.SearchText, StringComparison.OrdinalIgnoreCase));
+
+            WwiseBankFilter = new GenericAssetFilter<WwiseBankRecord>([fileList], searchPredicate: WwiseBankSearch);
+
+            PlotElementFilter = new GenericAssetFilter<PlotRecord>([fileList],
+                searchPredicate: t => t.Record.DisplayText.Contains(t.SearchText, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -84,6 +97,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Filters
             ParticleFilter.Search.SearchText = filterBoxText;
             MaterialFilter.Search.SearchText = filterBoxText;
             GUIFilter.Search.SearchText = filterBoxText;
+            LineFilter.Search.SearchText = filterBoxText;
+            FaceFXAssetFilter.Search.SearchText = filterBoxText;
+            WwiseBankFilter.Search.SearchText = filterBoxText;
             PlotElementFilter.Search.SearchText = filterBoxText;
             TextureFilter.Search.SearchText = filterBoxText;
         }
@@ -123,14 +139,37 @@ namespace LegendaryExplorer.Tools.AssetDatabase.Filters
         public static bool MeshSearch((string, MeshRecord) tuple)
         {
             var (text, mr) = tuple;
-            if (mr.IsSkeleton && text.ToLower().StartsWith("bones:") && text.Length > 6 && int.TryParse(text.Remove(0, 6).ToLower(), out int bonecount))
+            if (mr.IsSkeleton && text.StartsWith("bones:", StringComparison.OrdinalIgnoreCase) && text.Length > 6 && int.TryParse(text[6..], out int bonecount))
             {
                 return mr.BoneCount == bonecount;
             }
             else
             {
-                return mr.MeshName.ToLower().Contains(text.ToLower());
+                return mr.MeshName.Contains(text, StringComparison.OrdinalIgnoreCase);
             }
+        }
+
+        public static bool LineSearch((string, ConvoLine) tuple)
+        {
+            var (text, line) = tuple;
+            return line.StrRef.ToString().Contains(text)
+                || line.Convo.Contains(text, StringComparison.CurrentCultureIgnoreCase)
+                || (line.Line?.Contains(text, StringComparison.CurrentCultureIgnoreCase) ?? false);
+        }
+
+        /// <summary>
+        /// Matches banks by full path substring, bank/event ID (decimal or 0x-prefixed hex), or full bank/event name.
+        /// </summary>
+        public static bool WwiseBankSearch((string, WwiseBankRecord) tuple)
+        {
+            var (text, bank) = tuple;
+            text = text.Trim();
+            if (bank.InstancedFullPath.Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+            bool isID = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                ? uint.TryParse(text.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint id)
+                : uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out id);
+            if (!isID) id = WwiseHelper.GetId(text);
+            return bank.BankID == id || bank.EventIDs.Contains(id);
         }
 
         public static bool ClassSearch((string, ClassRecord) tuple)

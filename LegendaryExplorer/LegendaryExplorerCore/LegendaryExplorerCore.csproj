@@ -82,6 +82,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Embedded\**\*.*" />
+    <EmbeddedResource Include="..\..\Documentation\WwiseDialogue\SpeakerRoutes.csv" LogicalName="Wwise.SpeakerRoutes.csv" />
   </ItemGroup>
 
   <ItemGroup>
@@ -117,7 +118,7 @@
     <PackageReference Include="CommunityToolkit.Diagnostics" Version="8.4.2" />
     <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
     <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
-    <PackageReference Include="MSTest.TestFramework" Version="4.0.2" Condition="'$(Configuration)' == 'WinAzureTest'" />
+    <PackageReference Include="MSTest.TestFramework" Version="4.0.2" Condition="'$(Configuration)' == 'WinAzureTest'" ExcludeAssets="analyzers" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="PropertyChanged.Fody" Version="4.1.0" PrivateAssets="All" />
     <PackageReference Include="Serilog" Version="4.4.0" />
@@ -165,6 +166,10 @@
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>InlineArrays.cs</LastGenOutput>
     </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\submodules\Wwiser.NET\ME3Tweaks.Wwiser\ME3Tweaks.Wwiser.csproj" />
   </ItemGroup>
 
 </Project>

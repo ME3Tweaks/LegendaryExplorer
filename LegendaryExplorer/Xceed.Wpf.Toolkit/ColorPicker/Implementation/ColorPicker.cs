@@ -444,6 +444,19 @@ namespace Xceed.Wpf.Toolkit
       private set => SetValue( PreviewColorBrushPropertyKey, value );
     }
 
+    private static readonly DependencyPropertyKey OpaquePreviewColorBrushPropertyKey = DependencyProperty.RegisterReadOnly(
+      "OpaquePreviewColorBrush", typeof( Brush ), typeof( ColorPicker ), new PropertyMetadata( Brushes.Transparent ) );
+    public static readonly DependencyProperty OpaquePreviewColorBrushProperty = OpaquePreviewColorBrushPropertyKey.DependencyProperty;
+    /// <summary>
+    /// <see cref="PreviewColorBrush"/> with its alpha forced to opaque, so the swatch can still show the color's hue
+    /// when its alpha is low or zero.
+    /// </summary>
+    public Brush OpaquePreviewColorBrush
+    {
+      get => ( Brush )GetValue( OpaquePreviewColorBrushProperty );
+      private set => SetValue( OpaquePreviewColorBrushPropertyKey, value );
+    }
+
     private static readonly DependencyPropertyKey CheckerBrushPropertyKey = DependencyProperty.RegisterReadOnly(
       "CheckerBrush", typeof( Brush ), typeof( ColorPicker ), new PropertyMetadata( null ) );
     public static readonly DependencyProperty CheckerBrushProperty = CheckerBrushPropertyKey.DependencyProperty;
@@ -1007,15 +1020,22 @@ namespace Xceed.Wpf.Toolkit
       {
         IsCurrentColorHdr = false;
         PreviewColorBrush = Brushes.Transparent;
+        OpaquePreviewColorBrush = Brushes.Transparent;
         return;
       }
 
       Color c = SelectedColor.Value;
       IsCurrentColorHdr = Kind == ColorPickerKind.HdrFloat && ColorUtilities.IsHdrColor( c );
 
-      var previewBrush = new SolidColorBrush( ColorUtilities.ToPreviewColor( c, Kind, UseSrgbPreview ) );
+      Color previewColor = ColorUtilities.ToPreviewColor( c, Kind, UseSrgbPreview );
+      var previewBrush = new SolidColorBrush( previewColor );
       previewBrush.Freeze();
       PreviewColorBrush = previewBrush;
+
+      previewColor.A = 255;
+      var opaqueBrush = new SolidColorBrush( previewColor );
+      opaqueBrush.Freeze();
+      OpaquePreviewColorBrush = opaqueBrush;
     }
 
     private void RebuildCheckerBrush()

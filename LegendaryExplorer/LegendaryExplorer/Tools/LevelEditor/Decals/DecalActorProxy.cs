@@ -104,7 +104,10 @@ public sealed class DecalActorProxy : EditorActorProxy
         decal?.EnsureProjection(context);
     }
 
-    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || Decal?.HasChanges == true
+    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || HasProjectionChanges;
+
+    //what its projection's commit writes: everything but its bHidden, which doesn't change where it lands, and is written by itself
+    private bool HasProjectionChanges => HasUncommittedValueChanges || Decal?.HasChanges == true
         || decal?.HasReprojectedReceivers == true || decal?.HasReceiverChanges == true;
     internal void RefreshDecalDirty()
     {
@@ -124,7 +127,7 @@ public sealed class DecalActorProxy : EditorActorProxy
     {
         if (IsReadOnly || decal is null) return;
         decal.EnsureProjection(Editor.RenderContext);
-        if (IsDirty) decal.ValidateCommit();
+        if (HasProjectionChanges) decal.ValidateCommit();
     }
     public override void CommitChanges(PackageCache packageCache = null)
     {
@@ -145,7 +148,8 @@ public sealed class DecalActorProxy : EditorActorProxy
             base.CommitChanges(packageCache);
             return;
         }
-        if (IsReadOnly || !IsDirty) return;
+        //(its attachment alone doesn't change its projection)
+        if (IsReadOnly || !HasProjectionChanges) return;
         PrepareDecalCommit();
         if (ProjectionPackage != Export.FileRef)
             throw new InvalidOperationException("Commit this decal through the Level Editor to move it to its receiving package.");

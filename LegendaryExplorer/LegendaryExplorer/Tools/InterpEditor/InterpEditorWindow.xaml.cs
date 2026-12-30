@@ -242,13 +242,18 @@ namespace LegendaryExplorer.Tools.InterpEditor
 
         #endregion Properties and Bindings
 
-        public void LoadFile(string fileName)
+        public void LoadFile(string fileName) => Load(fileName, null);
+
+        /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+        public void LoadPackage(IMEPackage package) => Load(package.FilePath, package);
+
+        private void Load(string fileName, IMEPackage package)
         {
             Stop();
             Properties_InterpreterWPF?.UnloadExport();
             InterpDataExports.ClearEx();
             Animations.ClearEx();
-            LoadMEPackage(fileName);
+            LoadMEPackage(fileName, package);
             RecentsController.AddRecent(fileName, false, Pcc?.Game);
             RecentsController.SaveRecentList(true);
             InterpDataExports.AddRange(Pcc.Exports.Where(exp => exp.ClassName == "InterpData"));

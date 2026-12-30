@@ -326,7 +326,7 @@ public partial class MeshRenderContext
         }
         try
         {
-            LightAttenuations.RenderModulatedShadows(lightEnvironments, DepthBufferResourceView, SceneColorView);
+            LightAttenuations.RenderModulatedShadows(lightEnvironments, DepthBufferResourceView, SceneColorView, HitBufferMSResourceView);
         }
         catch (Exception e)
         {

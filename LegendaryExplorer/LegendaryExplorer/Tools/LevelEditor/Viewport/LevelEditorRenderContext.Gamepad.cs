@@ -58,7 +58,7 @@ public partial class LevelEditorRenderContext
         bool moving = pad.Move != Vector2.Zero || pad.Look != Vector2.Zero || pad.Lift != 0;
         if (moving || pressed != GamepadControl.None) usingGamepad = true;
         if (pressed != GamepadControl.None) editRefusalUntil = 0;
-        if (PlaceAt is not null || TerrainSculpt is not null || IsEditingScene)
+        if (PlaceAt is not null || TerrainSculpt is not null || Picker is not null || IsEditingScene)
         {
             if (TransformWidget.IsGamepadDrag) EndDrag(DragEndReason.Cancelled);
             editRefusalUntil = 0;

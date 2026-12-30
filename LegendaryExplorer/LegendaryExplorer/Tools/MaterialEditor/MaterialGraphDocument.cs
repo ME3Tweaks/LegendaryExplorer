@@ -158,6 +158,14 @@ internal sealed class MaterialGraphDocument : IDisposable
     public string ClassName { get; }
     public State Draft { get; private set; }
 
+    /// <summary>
+    /// Whether the game draws it on skeletal meshes: by an instance's base material's usage flags, or a material's draft's, saved or not
+    /// </summary>
+    public bool SupportsSkeletalMeshes => IsInstance
+        ? MaterialUsage.SkeletalMeshProblem(graphSource, assetPreviews) is null
+        : MaterialUsage.SupportsSkeletalMeshes(flag => (Draft.Root.Properties.GetProp<BoolProperty>(flag)
+            ?? MaterialGraphEditableProperties.Defaults(Draft.Root, Game).GetProp<BoolProperty>(flag))?.Value == true);
+
     public static bool IsSupportedGame(MEGame game) => game.IsLEGame();
 
     public static bool Supports(ExportEntry entry) => entry is { IsDefaultObject: false } &&

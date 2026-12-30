@@ -21,10 +21,6 @@
             </ResourceDictionary.MergedDictionaries>
             <converters:NullEnabledConverter x:Key="NullEnabledConverter" />
             <converters:NullVisibilityConverter x:Key="NullVisibilityConverter" />
-            <SolidColorBrush x:Key="MaterialClassBrush" Color="#6FA8DC" />
-            <SolidColorBrush x:Key="DecalMaterialClassBrush" Color="#DE8AAE" />
-            <SolidColorBrush x:Key="InstanceConstantClassBrush" Color="#8BC47E" />
-            <SolidColorBrush x:Key="InstanceTimeVaryingClassBrush" Color="#B88FDB" />
         </ResourceDictionary>
     </Window.Resources>
     <Window.InputBindings>
@@ -67,7 +63,17 @@
                 <ColumnDefinition Width="*" MinWidth="900" />
             </Grid.ColumnDefinitions>
             <DockPanel Background="{StaticResource EditorPanel}">
-                <TextBlock DockPanel.Dock="Top" Text="Materials" FontWeight="SemiBold" Margin="9,7" />
+                <DockPanel DockPanel.Dock="Top">
+                    <Button x:Name="BackToInstance" DockPanel.Dock="Right" Margin="0,4,7,4" Padding="7,3" Visibility="Collapsed"
+                            Click="BackToInstance_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <fa:ImageAwesome Icon="Solid_ArrowLeft" Width="11" Margin="0,0,5,0" VerticalAlignment="Center"
+                                             Foreground="{StaticResource EditorText}" />
+                            <TextBlock Text="Back" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="Materials" FontWeight="SemiBold" Margin="9,7" />
+                </DockPanel>
                 <xctk:WatermarkTextBox x:Name="Search" DockPanel.Dock="Top" Watermark="Search materials" Margin="7,2,7,6"
                                        TextChanged="Search_TextChanged" AutomationProperties.Name="Search materials" />
                 <ListBox x:Name="MaterialList" ItemsSource="{Binding Materials}" SelectionChanged="MaterialList_SelectionChanged"
@@ -103,8 +109,8 @@
                         <DataTemplate DataType="{x:Type packages:ExportEntry}">
                             <DockPanel Margin="2,1" ToolTip="{Binding InstancedFullPath}">
                                 <!-- Which of the four classes it is, at a glance: Material is the default -->
-                                <fa:ImageAwesome x:Name="ClassIcon" DockPanel.Dock="Left" Icon="Solid_Palette" Width="14" Height="14"
-                                                 Margin="1,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource MaterialClassBrush}"
+                                <fa:ImageAwesome x:Name="ClassIcon" DockPanel.Dock="Left" Icon="{x:Static local:MaterialClassAppearance.MaterialIcon}" Width="14" Height="14"
+                                                 Margin="1,0,8,0" VerticalAlignment="Center" Foreground="{x:Static local:MaterialClassAppearance.MaterialBrush}"
                                                  ToolTip="{Binding ClassName}" />
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
@@ -118,20 +124,20 @@
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding ClassName}" Value="DecalMaterial">
                                     <Setter TargetName="DetailText" Property="Text" Value="{Binding ParentFullPath, StringFormat='Decal · {0}'}" />
-                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_Stamp" />
-                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource DecalMaterialClassBrush}" />
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="{x:Static local:MaterialClassAppearance.DecalIcon}" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{x:Static local:MaterialClassAppearance.DecalBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding ClassName}" Value="MaterialInstanceConstant">
-                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_SlidersH" />
-                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceConstantClassBrush}" />
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="{x:Static local:MaterialClassAppearance.ConstantInstanceIcon}" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{x:Static local:MaterialClassAppearance.ConstantInstanceBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding ClassName}" Value="BioMaterialInstanceConstant">
-                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_SlidersH" />
-                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceConstantClassBrush}" />
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="{x:Static local:MaterialClassAppearance.ConstantInstanceIcon}" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{x:Static local:MaterialClassAppearance.ConstantInstanceBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding ClassName}" Value="MaterialInstanceTimeVarying">
-                                    <Setter TargetName="ClassIcon" Property="Icon" Value="Solid_Stopwatch" />
-                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{StaticResource InstanceTimeVaryingClassBrush}" />
+                                    <Setter TargetName="ClassIcon" Property="Icon" Value="{x:Static local:MaterialClassAppearance.TimeVaryingInstanceIcon}" />
+                                    <Setter TargetName="ClassIcon" Property="Foreground" Value="{x:Static local:MaterialClassAppearance.TimeVaryingInstanceBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding EntryHasPendingChanges}" Value="True">
                                     <Setter TargetName="ObjectNameText" Property="Foreground" Value="{StaticResource EditorDirty}" />

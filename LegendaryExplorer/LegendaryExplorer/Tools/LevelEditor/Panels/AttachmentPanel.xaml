@@ -1,0 +1,71 @@
+<UserControl x:Class="LegendaryExplorer.Tools.LevelEditor.AttachmentPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:LegendaryExplorer.SharedUI.Converters">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../LevelEditorStyles.xaml"/></ResourceDictionary.MergedDictionaries>
+            <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+            <converters:BoolEnabledConverter x:Key="BoolEnabledConverter"/>
+            <converters:NullEnabledConverter x:Key="NullEnabledConverter"/>
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Expander Header="Attachment" IsExpanded="True" Padding="10,0,10,10" Visibility="{Binding SelectedAttachment.IsShown, Converter={StaticResource BoolToVisibilityConverter}}">
+        <StackPanel>
+            <StackPanel DataContext="{Binding SelectedAttachment}">
+                <TextBlock Text="Base" Style="{StaticResource EditorSectionLabel}"/>
+                <TextBlock Text="{Binding BaseLabel}" ToolTip="{Binding BaseDetail}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Refusal}" Visibility="{Binding Refusal, Converter={StaticResource NullVisibilityConverter}}"
+                           TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,4,0,0"/>
+                <WrapPanel Margin="0,4,0,0">
+                    <ToggleButton Content="Pick in viewport" IsChecked="{Binding DataContext.IsPickingBase, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                  IsEnabled="{Binding CanAttach, Converter={StaticResource BoolEnabledConverter}}" Padding="8,2" Margin="0,0,4,0"
+                                  ToolTip="Click the actor to attach this one to. This actor stays where it is, and moves with that one in game. Press Esc to cancel."/>
+                    <Button Content="Select" Click="SelectBase_Click" IsEnabled="{Binding Base, Converter={StaticResource NullEnabledConverter}}" Margin="0,0,4,0"
+                            ToolTip="Select the actor this one is attached to."/>
+                    <Button Content="Detach" Click="DetachFromBase_Click" IsEnabled="{Binding CanDetach, Converter={StaticResource BoolEnabledConverter}}"
+                            ToolTip="Detach this actor. It stays where it is."/>
+                </WrapPanel>
+                <StackPanel Visibility="{Binding IsAttached, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,4,0,0">
+                    <StackPanel Visibility="{Binding HasPoints, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="Bone" Style="{StaticResource EditorSectionLabel}"/>
+                        <ComboBox ItemsSource="{Binding Points}" SelectedItem="{Binding Point}" DisplayMemberPath="Label" IsTextSearchEnabled="True"
+                                  IsEnabled="{Binding CanEditSettings, Converter={StaticResource BoolEnabledConverter}}" AutomationProperties.Name="Bone attached to"
+                                  ToolTip="BaseSkelComponent and BaseBoneName: the bone this actor follows. Type to find one.">
+                            <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                        </ComboBox>
+                    </StackPanel>
+                    <CheckBox Content="Hard attach" IsChecked="{Binding HardAttach}" IsEnabled="{Binding IsHardAttachUsed, Converter={StaticResource BoolEnabledConverter}}"
+                              Margin="0,8,0,0"
+                              ToolTip="bHardAttach: this actor maintains its relative offset in the base's local space, as opposed to world space. An actor attached to a bone is always hard-attached."/>
+                    <CheckBox Content="Ignore base rotation" IsChecked="{Binding IgnoreBaseRotation}" IsEnabled="{Binding CanEditSettings, Converter={StaticResource BoolEnabledConverter}}"
+                              Margin="0,6,0,0" ToolTip="bIgnoreBaseRotation: this actor keeps its own rotation when its base turns."/>
+                </StackPanel>
+                <TextBlock Text="Attached to this actor" Style="{StaticResource EditorSectionLabel}" Margin="0,12,0,5"/>
+                <TextBlock Text="{Binding CarryRefusal}" Visibility="{Binding CarryRefusal, Converter={StaticResource NullVisibilityConverter}}"
+                           TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,0,0,4"/>
+                <DockPanel LastChildFill="False">
+                    <ToggleButton Content="Pick in viewport" IsChecked="{Binding DataContext.IsPickingAttached, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                  IsEnabled="{Binding CanCarry, Converter={StaticResource BoolEnabledConverter}}" Padding="8,2"
+                                  ToolTip="Click actors in the viewport to attach them to this one, or to detach them. Attached actors are tinted. Press Esc to stop."/>
+                    <Button DockPanel.Dock="Right" Content="Select attached actors" Click="SelectAllAttached_Click"
+                            IsEnabled="{Binding HasAttached, Converter={StaticResource BoolEnabledConverter}}" Padding="8,2"
+                            ToolTip="Select attached actors, recursively, including this one."/>
+                </DockPanel>
+                <ListBox ItemsSource="{Binding Attached}" Visibility="{Binding HasAttached, Converter={StaticResource BoolToVisibilityConverter}}" MaxHeight="210" Margin="0,6,0,0"
+                         Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}" HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemTemplate><DataTemplate>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Detach" Click="DetachAttached_Click" Style="{StaticResource EditorCompactButton}" VerticalAlignment="Center"
+                                    IsEnabled="{Binding DataContext.CanDetachAttached, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolEnabledConverter}}" ToolTip="Detach it from this actor. It stays where it is."/>
+                            <Button DockPanel.Dock="Right" Content="Select" Click="SelectAttached_Click" Style="{StaticResource EditorCompactButton}" Margin="4,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ActorName}" ToolTip="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </StackPanel>
+    </Expander>
+</UserControl>

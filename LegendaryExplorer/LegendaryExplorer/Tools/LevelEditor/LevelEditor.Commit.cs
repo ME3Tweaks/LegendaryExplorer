@@ -163,7 +163,11 @@ public partial class LevelEditor
     /// <summary>
     /// Commits every writable file's changes at once: never some files' alone, since a commit clears the undo history, which would lose the others'
     /// </summary>
-    private bool CommitChanges() => PackageIsLoaded() && CommitChangesForFiles(OpenFiles.Where(f => !f.IsReadOnly));
+    private bool CommitChanges()
+    {
+        FlushInspectorEdits();
+        return PackageIsLoaded() && CommitChangesForFiles(OpenFiles.Where(f => !f.IsReadOnly));
+    }
 
     private bool CommitChangesForFiles(IEnumerable<OpenLevelFile> requested)
     {
@@ -194,7 +198,7 @@ public partial class LevelEditor
                     }
                 }
             }
-            foreach (var spline in files.SelectMany(f => f.Actors).OfType<SplineActorProxy>().Where(s => s.IsDirty))
+            foreach (var spline in files.SelectMany(f => f.Actors).OfType<SplineActorProxy>().Where(s => s.HasSplineChanges))
                 spline.ValidateConnectionsForCommit();
             migration = DecalPackageMigration.Prepare(files.SelectMany(f => f.Actors).OfType<DecalActorProxy>(), sources);
         }
@@ -279,6 +283,7 @@ public partial class LevelEditor
             MessageBox.Show(this, MaterialEditingRefusal, "Save All");
             return;
         }
+        FlushInspectorEdits();
         if (IsDirty)
         {
             switch (MessageBox.Show("Do you want to commit your Level Editor changes before saving all files?", "Uncommitted changes", MessageBoxButton.YesNoCancel))
@@ -316,6 +321,7 @@ public partial class LevelEditor
         }
         if (file.IsReadOnly) return;
 
+        FlushInspectorEdits();
         if (file.IsDirty)
         {
             switch (MessageBox.Show($"Do you want to commit your Level Editor changes (to every file) before saving {file.FileName}?", "Uncommitted changes", MessageBoxButton.YesNoCancel))

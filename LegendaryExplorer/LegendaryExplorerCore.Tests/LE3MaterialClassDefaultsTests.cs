@@ -19,7 +19,7 @@ public class LE3MaterialClassDefaultsTests
     {
         GlobalTest.Init();
         string enginePath = Path.Combine(GlobalTest.GetTestMiniGamePath(MEGame.LE3), "BioGame", "CookedPCConsole", "Engine.pcc");
-        using var engine = MEPackageHandler.OpenMEPackage(enginePath);
+        using var engine = MEPackageHandler.OpenMEPackage(enginePath, forceLoadFromDisk: true);
 
         AssertCdoColorDefaults(engine.Exports.Single(e => e.ObjectName.Name == "Default__Material"));
         AssertCdoColorDefaults(engine.Exports.Single(e => e.ObjectName.Name == "Default__DecalMaterial"));

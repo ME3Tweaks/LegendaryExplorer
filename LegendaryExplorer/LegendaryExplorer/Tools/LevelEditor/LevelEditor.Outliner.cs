@@ -62,6 +62,17 @@ public partial class LevelEditor
         return state;
     }
 
+    /// <summary>The categories of the open levels' actors, whatever the outliner's search and grouping. Updated as the View menu opens</summary>
+    public IReadOnlyList<OutlinerCategoryState> ViewMenuCategories { get; private set; } = [];
+
+    private void ViewMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        // The event bubbles up from the categories' own submenu, whose items must stay as they are while it opens.
+        if (e.OriginalSource != sender) return;
+        ViewMenuCategories = [.. Actors.Select(actor => actor.Category).Distinct().Order(StringComparer.CurrentCulture).Select(RenderContext.GetCategoryState)];
+        OnPropertyChanged(nameof(ViewMenuCategories));
+    }
+
     private void CollapseOutlinerGroups_Clicked(object sender, RoutedEventArgs e)
     {
         // Include cached groups hidden by the current search as well as unrealized groups.

@@ -21,7 +21,7 @@ using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.UnrealExtensions;
 using LegendaryExplorer.UnrealExtensions.Classes;
-using LegendaryExplorer.UserControls.ExportLoaderControls;
+using LegendaryExplorer.UserControls.ExportLoaderControls.Soundpanel;
 using LegendaryExplorer.UserControls.SharedToolControls;
 using LegendaryExplorerCore.Gammtek.IO;
 using LegendaryExplorerCore.Packages;
@@ -64,7 +64,6 @@ namespace LegendaryExplorer.Tools.Soundplorer
             set => SetProperty(ref _taskbarText, value);
         }
 
-        private string FileQueuedForLoad;
         private ExportEntry ExportQueuedForFocusing;
 
         public SoundplorerWPF() : base("Soundplorer")
@@ -76,7 +75,7 @@ namespace LegendaryExplorer.Tools.Soundplorer
 
         public SoundplorerWPF(ExportEntry export) : this()
         {
-            FileQueuedForLoad = export.FileRef.FilePath;
+            QueuePackageForLoad(export.FileRef);
             ExportQueuedForFocusing = export;
         }
 
@@ -114,30 +113,35 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
-        public void LoadFile(string fileName)
+        public void LoadFile(string fileName) => Load(fileName, null);
+
+        /// <summary>Opens <paramref name="package"/>, which another tool has open</summary>
+        public void LoadPackage(IMEPackage package) => Load(package.FilePath, package);
+
+        private void Load(string fileName, IMEPackage package)
         {
             try
             {
                 soundPanel.FreeAudioResources(); //stop playback
                 StatusBarIDText = null;
-                TaskbarText = $"Loading {Path.GetFileName(fileName)} ({FileSize.FormatSize(new FileInfo(fileName).Length)})";
+                TaskbarText = package is null ? $"Loading {Path.GetFileName(fileName)} ({FileSize.FormatSize(new FileInfo(fileName).Length)})" : $"Loading {Path.GetFileName(fileName)}";
                 Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle, null);
                 UnLoadMEPackage();
                 LoadedISBFile = null;
                 LoadedAFCFile = null;
-                if (Path.GetExtension(fileName).ToLower() == ".isb")
+                if (package is null && string.Equals(Path.GetExtension(fileName), ".isb", StringComparison.OrdinalIgnoreCase))
                 {
                     LoadedISBFile = fileName;
                     StatusBarIDText = "ISB";
                 }
-                else if (Path.GetExtension(fileName).ToLower() == ".afc")
+                else if (package is null && string.Equals(Path.GetExtension(fileName), ".afc", StringComparison.OrdinalIgnoreCase))
                 {
                     LoadedAFCFile = fileName;
                     StatusBarIDText = "AFC";
                 }
                 else
                 {
-                    LoadMEPackage(fileName);
+                    LoadMEPackage(fileName, package);
                     StatusBarIDText = Pcc.Game.ToString();
                 }
 
@@ -446,8 +450,8 @@ namespace LegendaryExplorer.Tools.Soundplorer
         {
             if (spExport != null && spExport.Export.ClassName == "WwiseBank")
             {
-                var bank = spExport.Export.GetBinaryData<WwiseBankParsed>();
-                if (bank.EmbeddedFiles.Count > 0)
+                var bank = spExport.Export.GetBinaryData<WwiseBank>().Bank;
+                if (bank?.EmbeddedFiles.Count > 0)
                 {
                     if (location == null)
                     {
@@ -463,10 +467,11 @@ namespace LegendaryExplorer.Tools.Soundplorer
                         location = dlg.FileName;
                     }
 
-                    foreach ((uint id, byte[] data) in bank.EmbeddedFiles)
+                    foreach (var file in bank.EmbeddedFiles)
                     {
+                        byte[] data = file.Data;
                         if (!WwiseMedia.IsRiff(data)) continue;
-                        string path = Path.Combine(location, $"{spExport.Export.ObjectName.Instanced}_0x{id:X8}.wav");
+                        string path = Path.Combine(location, $"{spExport.Export.ObjectName.Instanced}_0x{file.Id:X8}.wav");
                         try
                         {
                             WwiseAudio.ExportWave(data, path);
@@ -478,6 +483,16 @@ namespace LegendaryExplorer.Tools.Soundplorer
                         }
                     }
                 }
+            }
+        }
+
+        private void OpenInWwiseBankEditor_Clicked(object sender, RoutedEventArgs e)
+        {
+            if (SoundExports_ListBox.SelectedItem is SoundplorerExport spExport && spExport.Export.ClassName == "WwiseBank")
+            {
+                var editor = new WwiseEditor.WwiseEditorWindow(spExport.Export);
+                editor.Show();
+                editor.Activate();
             }
         }
 
@@ -620,39 +635,8 @@ namespace LegendaryExplorer.Tools.Soundplorer
             }
         }
 
-        /// <summary>
-        /// Convert WAV files to WEM for LE2/LE3 or Wwise Ogg for ME3.
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void ConvertFolderToWwise_Clicked(object sender, RoutedEventArgs e)
-        {
-            var dlg = new CommonOpenFileDialog("Select folder containing .wav files") { IsFolderPicker = true };
-            if (dlg.ShowDialog(this) != CommonFileDialogResult.Ok) { return; }
-
-            string[] filesToConvert = Directory.GetFiles(dlg.FileName, "*.wav");
-            if (!filesToConvert.Any())
-            {
-                MessageBox.Show("The selected folder does not contain any .wav files for converting.");
-                return;
-            }
-
-            SoundReplaceOptionsDialog srod = new (showUpdateEvents: false);
-            if (!srod.ShowDialog().Value) return;
-
-            var settings = srod.ChosenSettings;
-            try
-            {
-                if (!WwiseCliHandler.TryGetEncoderPath(settings.TargetGame, out var cliPath)) return;
-                string convertedFolder = await WwiseConversion.ConvertAsync(settings.TargetGame, cliPath,
-                    dlg.FileName, settings.TargetSamplerate);
-                MessageBox.Show("Done. Converted files have been placed into:\n" + convertedFolder);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Wwise conversion failed");
-            }
-        }
+        private async void ConvertFolderToWwise_Clicked(object sender, RoutedEventArgs e) =>
+            await SoundReplaceOptionsDialog.ConvertFolderAsync(this);
 
         private void SetWwisePaths_Clicked(object sender, RoutedEventArgs e)
         {
@@ -880,13 +864,12 @@ namespace LegendaryExplorer.Tools.Soundplorer
 
         private void SoundplorerWPF_OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(FileQueuedForLoad))
+            if (HasQueuedPackage)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
                     //Wait for all children to finish loading
-                    LoadFile(FileQueuedForLoad);
-                    FileQueuedForLoad = null;
+                    LoadQueuedPackage(LoadPackage);
 
                     if (BindedItemsList.FirstOrDefault(obj => obj is SoundplorerExport sExport && sExport.Export == ExportQueuedForFocusing) is SoundplorerExport soundExport)
                     {

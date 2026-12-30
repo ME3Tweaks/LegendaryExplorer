@@ -121,7 +121,6 @@ namespace LegendaryExplorer.Tools.PathfindingEditor
         public readonly PathingZoomController zoomController;
 
         private string FileQueuedForLoad;
-        private IMEPackage PackageQueuedForLoad;
         private ExportEntry ExportQueuedForFocus;
         public ObservableCollectionExtended<ExportEntry> ActiveNodes { get; } = new();
         public ObservableCollectionExtended<ExportEntry> ActiveOverlayNodes { get; } = new();
@@ -635,18 +634,18 @@ namespace LegendaryExplorer.Tools.PathfindingEditor
 
         public PathfindingEditorWindow(IMEPackage package) : this()
         {
-            PackageQueuedForLoad = package;
+            QueuePackageForLoad(package);
         }
 
         public PathfindingEditorWindow(ExportEntry export) : this()
         {
-            FileQueuedForLoad = export.FileRef.FilePath;
+            QueuePackageForLoad(export.FileRef);
             ExportQueuedForFocus = export;
         }
 
         private void PathfindingEditorWPF_Loaded(object sender, RoutedEventArgs e)
         {
-            if (FileQueuedForLoad != null || PackageQueuedForLoad != null)
+            if (FileQueuedForLoad != null || HasQueuedPackage)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
@@ -656,10 +655,9 @@ namespace LegendaryExplorer.Tools.PathfindingEditor
                         LoadFile(FileQueuedForLoad);
                         FileQueuedForLoad = null;
                     }
-                    else if (PackageQueuedForLoad != null)
+                    else if (HasQueuedPackage)
                     {
-                        LoadFile(PackageQueuedForLoad.FilePath, () => RegisterPackage(PackageQueuedForLoad));
-                        PackageQueuedForLoad = null;
+                        LoadQueuedPackage(package => LoadFile(package.FilePath, () => RegisterPackage(package)));
                     }
 
                     if (ExportQueuedForFocus != null && ExportQueuedForFocus.ClassName != "Level")

@@ -103,7 +103,7 @@ public class LE3VectorParameterDefaultTests
     {
         GlobalTest.Init();
         string enginePath = Path.Combine(GlobalTest.GetTestMiniGamePath(MEGame.LE3), "BioGame", "CookedPCConsole", "Engine.pcc");
-        using var package = MEPackageHandler.OpenMEPackage(enginePath);
+        using var package = MEPackageHandler.OpenMEPackage(enginePath, forceLoadFromDisk: true);
         var header = package.Exports.Single(e => e.ObjectName.Name == "Default__MaterialExpressionVectorParameter");
         var cdo = header;
         Assert.IsTrue(cdo.IsDefaultObject);

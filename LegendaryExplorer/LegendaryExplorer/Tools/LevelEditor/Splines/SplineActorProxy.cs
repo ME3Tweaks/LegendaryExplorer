@@ -114,6 +114,7 @@ public sealed partial class SplineActorProxy : ActorProxy
         IEntry actorClass = source.Export?.Class ?? registry[source.Id].Class;
         ActorRecord record = registry.CreateDraft(source.Pcc, actorClass, name, isSpline: true, source.IsLoft);
         var copy = new SplineActorProxy(context, record, props) { OwningFile = source.OwningFile };
+        copy.SeedTag(source);
         //its mesh choices, which may be another file's assets, are pending, as everything of a draft's is, so its commit writes them
         if (source.IsLoft) copy.ChooseMeshesOf(source);
         return copy;
@@ -296,7 +297,10 @@ public sealed partial class SplineActorProxy : ActorProxy
     }
 
     //a draft is wholly uncommitted
-    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || settings != cleanSettings || connections.Any(c => c.IsRebuilt)
+    protected override bool HasUncommittedChanges() => base.HasUncommittedChanges() || HasSplineChanges;
+
+    /// <summary>Whether it has changes that require <see cref="CommitChanges"/> (rather than attachment or standalone property writes alone)</summary>
+    internal bool HasSplineChanges => HasUncommittedValueChanges || settings != cleanSettings || connections.Any(c => c.IsRebuilt)
         || TopologyDirty || MeshConfigurationDirty;
 
     public string EditingStatus
@@ -340,7 +344,7 @@ public sealed partial class SplineActorProxy : ActorProxy
     public override void CommitChanges(PackageCache packageCache = null)
     {
         if (IsDraft) throw new InvalidOperationException($"{DisplayText} is a draft: it has no export to commit to.");
-        if (IsReadOnly) return;
+        if (IsReadOnly || !Materialized && !HasSplineChanges) return;
         ValidateConnectionsForCommit();
         CommitConnections();
         settings.Write(Properties, defaults);

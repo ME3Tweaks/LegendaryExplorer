@@ -139,7 +139,6 @@ namespace LegendaryExplorer.DialogueEditor
         public ObservableCollectionExtended<DObj> SelectedObjects { get; } = new();
         private readonly List<SaveData> extraSaveData = new();
         private bool panToSelection = true;
-        private string FileQueuedForLoad;
         private ExportEntry ExportQueuedForFocusing;
         public string CurrentFile;
         public string JSONpath;
@@ -395,7 +394,7 @@ namespace LegendaryExplorer.DialogueEditor
         }
         public DialogueEditorWindow(ExportEntry export) : this()
         {
-            FileQueuedForLoad = export.FileRef.FilePath;
+            QueuePackageForLoad(export.FileRef);
             ExportQueuedForFocusing = export;
         }
         private void ApplyGraphEditorTheme()
@@ -452,13 +451,12 @@ namespace LegendaryExplorer.DialogueEditor
 
         private void DialogueEditorWPF_Loaded(object sender, RoutedEventArgs e)
         {
-            if (FileQueuedForLoad != null)
+            if (HasQueuedPackage)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
                     //Wait for all children to finish loading
-                    LoadFile(FileQueuedForLoad);
-                    FileQueuedForLoad = null;
+                    LoadQueuedPackage(package => LoadPackage(package));
 
                     if (ExportQueuedForFocusing != null && ExportQueuedForFocusing.ClassName == "BioConversation")
                     {
@@ -573,13 +571,28 @@ namespace LegendaryExplorer.DialogueEditor
         public void LoadFile(string fileName, int uIndex)
         {
             LoadFile(fileName);
+            SelectConversation(uIndex);
+        }
+
+        public void LoadFile(string fileName) => Load(fileName, null);
+
+        /// <summary>Opens <paramref name="package"/>, which another tool has open, and selects its conversation <paramref name="uIndex"/>, if given</summary>
+        public void LoadPackage(IMEPackage package, int uIndex = 0)
+        {
+            Load(package.FilePath, package);
+            SelectConversation(uIndex);
+        }
+
+        private void SelectConversation(int uIndex)
+        {
             var convo = Conversations.FirstOrDefault(c => c.UIndex == uIndex);
             if (convo != null)
             {
                 Conversations_ListBox.SelectedItem = convo;
             }
         }
-        public void LoadFile(string fileName)
+
+        private void Load(string fileName, IMEPackage package)
         {
             try
             {
@@ -589,7 +602,7 @@ namespace LegendaryExplorer.DialogueEditor
                 SelectedDialogueNode = null;
                 SelectedConv = null;
 
-                LoadMEPackage(fileName);
+                LoadMEPackage(fileName, package);
                 CurrentFile = Path.GetFileName(fileName);
                 LoadConversations();
                 if (Conversations.IsEmpty())

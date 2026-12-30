@@ -9,34 +9,42 @@ using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.ObjectInfo;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+[assembly: Parallelize(Workers = 0, Scope = ExecutionScope.ClassLevel)]
 
 namespace LegendaryExplorerCore.Tests
 {
     public static class GlobalTest
     {
-        private static bool initialized;
+        private static readonly Lock InitLock = new();
+        private static volatile bool initialized;
         /// <summary>
         /// Initializes the game paths for use in a testing environment
         /// </summary>
         public static void Init()
         {
             if (initialized) return;
-            var sc = new SynchronizationContext();
-            SynchronizationContext.SetSynchronizationContext(sc);
-            LegendaryExplorerCoreLib.InitLib(TaskScheduler.FromCurrentSynchronizationContext(), x => { });
+            lock (InitLock)
+            {
+                if (initialized) return;
+                var sc = new SynchronizationContext();
+                SynchronizationContext.SetSynchronizationContext(sc);
+                LegendaryExplorerCoreLib.InitLib(TaskScheduler.FromCurrentSynchronizationContext(), x => { });
 
-            //Tests should always use the testing data, not the users local installs of the games
-            ME1Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.ME1);
-            ME2Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.ME2);
-            ME3Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.ME3);
-            LE1Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.LE1);
-            LE2Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.LE2);
-            LE3Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.LE3);
+                //Tests should always use the testing data, not the users local installs of the games
+                ME1Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.ME1);
+                ME2Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.ME2);
+                ME3Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.ME3);
+                LE1Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.LE1);
+                LE2Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.LE2);
+                LE3Directory.DefaultGamePath = GetTestMiniGamePath(MEGame.LE3);
 
-            initialized = true;
+                initialized = true;
+            }
         }
 
-        private static string testDataDirectory;
+        private static volatile string testDataDirectory;
         /// <summary>
         /// Looks in parent folders for folder containing a folder named "testdata" as Azure DevOps seems to build project differently than on a VS installation
         /// </summary>

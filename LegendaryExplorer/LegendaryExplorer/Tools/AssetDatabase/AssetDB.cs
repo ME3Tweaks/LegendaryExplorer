@@ -40,6 +40,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
         public List<MeshRecord> Meshes { get; set; } = new();
 
+        public List<FaceFXAssetRecord> FaceFXAssets { get; set; } = new();
+
+        public List<WwiseBankRecord> WwiseBanks { get; set; } = new();
+
         public List<ParticleSysRecord> Particles { get; set; } = new();
 
         public List<TextureRecord> Textures { get; set; } = new();
@@ -79,6 +83,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             Materials.Clear();
             MaterialBoolSpecs.Clear();
             Meshes.Clear();
+            FaceFXAssets.Clear();
+            WwiseBanks.Clear();
             Particles.Clear();
             Textures.Clear();
             GUIElements.Clear();
@@ -94,6 +100,8 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             Materials.AddRange(from.Materials);
             MaterialBoolSpecs.AddRange(from.MaterialBoolSpecs);
             Meshes.AddRange(from.Meshes);
+            FaceFXAssets.AddRange(from.FaceFXAssets);
+            WwiseBanks.AddRange(from.WwiseBanks);
             Particles.AddRange(from.Particles);
             Textures.AddRange(from.Textures);
             GUIElements.AddRange(from.GUIElements);
@@ -273,6 +281,12 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         public string ParentPath { get; set; }
 
         /// <summary>
+        /// Whether it's inside an LE3 RvrEffectsMaterialUser (a CombinedEffect material, an instance of one, or the multiplexor): drawn only as what the
+        /// user is swapped to, so the Level Editor's asset pickers don't offer it as a material of its own
+        /// </summary>
+        public bool IsEffectsVariant { get; set; }
+
+        /// <summary>
         /// Containing memory package
         /// </summary>
         public string ParentPackage { get; set; }
@@ -397,6 +411,73 @@ namespace LegendaryExplorer.Tools.AssetDatabase
     public sealed record MeshUsage(int FileKey, int UIndex, bool IsInMod) : IAssetUsage
     {
         public MeshUsage() : this(default, default, default) { }
+    }
+
+    /// <summary>A FaceFXAsset, a face's FaceFX actor, which the FaceFX editor's animation preview picks</summary>
+    public class FaceFXAssetRecord : IAssetRecord
+    {
+        public string InstancedFullPath { get; set; }
+
+        /// <summary>Null for ME2, whose FaceFXAssets are not parsed.</summary>
+        public int? BoneCount { get; set; }
+
+        /// <summary>Null for ME2, whose FaceFXAssets are not parsed.</summary>
+        public int? LineCount { get; set; }
+
+        public bool IsModOnly { get; set; }
+
+        [IgnoredMember] public IEnumerable<IAssetUsage> AssetUsages => Usages;
+        public List<FaceFXAssetUsage> Usages { get; set; } = new();
+
+        public FaceFXAssetRecord(string instancedFullPath)
+        {
+            InstancedFullPath = instancedFullPath;
+        }
+
+        public FaceFXAssetRecord()
+        { }
+    }
+
+    public sealed record FaceFXAssetUsage(int FileKey, int UIndex, bool IsInMod) : IAssetUsage
+    {
+        public FaceFXAssetUsage() : this(default, default, default) { }
+    }
+
+    public class WwiseBankRecord : IAssetRecord
+    {
+        public string InstancedFullPath { get; set; }
+
+        public string BankName => InstancedFullPath[(InstancedFullPath.LastIndexOf('.') + 1)..];
+
+        public uint BankID { get; set; }
+
+        public uint Version { get; set; }
+
+        public int DataSize { get; set; }
+
+        public int SoundCount { get; set; }
+
+        public int EmbeddedMediaCount { get; set; }
+
+        public uint[] EventIDs { get; set; } = Array.Empty<uint>();
+
+        public bool IsModOnly { get; set; }
+
+        [IgnoredMember] public IEnumerable<IAssetUsage> AssetUsages => Usages;
+        public List<WwiseBankUsage> Usages { get; set; } = new();
+
+        public WwiseBankRecord(string instancedFullPath)
+        {
+            InstancedFullPath = instancedFullPath;
+        }
+
+        public WwiseBankRecord()
+        { }
+    }
+
+    public sealed record WwiseBankUsage(int FileKey, int UIndex, bool IsInDLC, bool IsInMod) : IAssetUsage
+    {
+        public WwiseBankUsage() : this(default, default, default, default) { }
     }
 
     public class ParticleSysRecord : IAssetRecord
@@ -528,24 +609,17 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
         public bool IsAmbient { get; set; }
 
-        public FileKeyExportPair ConvFile { get; set; } //file, export
-        public Conversation(string ConvName, bool IsAmbient, FileKeyExportPair ConvFile)
+        public Conversation(string ConvName, bool IsAmbient)
         {
             this.ConvName = ConvName;
             this.IsAmbient = IsAmbient;
-            this.ConvFile = ConvFile;
         }
 
         public Conversation()
         { }
     }
 
-    public sealed record FileKeyExportPair(int FileKey, int UIndex) : IAssetUsage
-    {
-        public FileKeyExportPair() : this(default, default) { }
-    }
-
-    public class ConvoLine
+    public class ConvoLine : IAssetRecord
     {
         public int StrRef { get; set; }
 
@@ -554,6 +628,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         public string Line { get; set; }
 
         public string Convo { get; set; }
+
+        [IgnoredMember] public IEnumerable<IAssetUsage> AssetUsages => Usages;
+
+        public List<ConvoLineUsage> Usages { get; set; } = new();
 
         public ConvoLine(int StrRef, string Speaker, string Convo)
         {
@@ -564,6 +642,11 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
         public ConvoLine()
         { }
+    }
+
+    public sealed record ConvoLineUsage(int FileKey, int UIndex, bool IsInDLC, bool IsInMod) : IAssetUsage
+    {
+        public ConvoLineUsage() : this(default, default, default, default) { }
     }
 
     public enum PlotRecordType

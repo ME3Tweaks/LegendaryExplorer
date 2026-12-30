@@ -16,6 +16,7 @@
             <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LevelEditorStyles.xaml"/></ResourceDictionary.MergedDictionaries>
             <converters:BoolEnabledConverter x:Key="BoolEnabledConverter"/>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+            <converters:NullVisibilityConverter x:Key="NullVisibilityConverter"/>
             <!-- Where an asset is. A mod's is meant to be hard to miss -->
             <Style x:Key="SourceBadge" TargetType="Border">
                 <Setter Property="CornerRadius" Value="3"/>
@@ -26,6 +27,9 @@
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding Origin}" Value="{x:Static assetDatabase:AssetOrigin.ThisFile}">
                         <Setter Property="Background" Value="#2F5D3A"/><Setter Property="BorderBrush" Value="#2F5D3A"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Origin}" Value="{x:Static assetDatabase:AssetOrigin.RelatedFile}">
+                        <Setter Property="Background" Value="#2F5A5D"/><Setter Property="BorderBrush" Value="#2F5A5D"/>
                     </DataTrigger>
                     <DataTrigger Binding="{Binding Origin}" Value="{x:Static assetDatabase:AssetOrigin.DLC}">
                         <Setter Property="Background" Value="#2D4E78"/><Setter Property="BorderBrush" Value="#2D4E78"/>
@@ -66,6 +70,11 @@
     <DockPanel Margin="10">
         <DockPanel DockPanel.Dock="Top">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                <StackPanel Orientation="Horizontal" Margin="0,0,16,0" Visibility="{Binding IsMeshPick, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <RadioButton Content="All" GroupName="MeshType" Style="{StaticResource ViewOption}" IsChecked="{Binding ShowAllMeshes}" ToolTip="Static and skeletal meshes"/>
+                    <RadioButton Content="Static" GroupName="MeshType" Style="{StaticResource ViewOption}" Margin="4,0,0,0" IsChecked="{Binding ShowStaticMeshes}" ToolTip="Only static meshes"/>
+                    <RadioButton Content="Skeletal" GroupName="MeshType" Style="{StaticResource ViewOption}" Margin="4,0,0,0" IsChecked="{Binding ShowSkeletalMeshes}" ToolTip="Only skeletal meshes"/>
+                </StackPanel>
                 <RadioButton Content="List" GroupName="View" Style="{StaticResource ViewOption}" IsChecked="{Binding ShowList}" ToolTip="Every asset, by name"/>
                 <RadioButton Content="Folders" GroupName="View" Style="{StaticResource ViewOption}" Margin="4,0,0,0" IsChecked="{Binding ShowFolders}"
                              ToolTip="The assets in folders by path: their packages and groups"/>
@@ -125,6 +134,8 @@
                     <TextBlock Text="{Binding SelectedDetails}" Foreground="{StaticResource EditorMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     <TextBlock Text="{Binding SelectedProblem}" Foreground="#F59E8B" TextWrapping="Wrap" Margin="0,6,0,0"
                                Visibility="{Binding HasSelectedProblem, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <TextBlock Text="{Binding SelectedUsageFix}" Foreground="#81B3DD" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Visibility="{Binding SelectedUsageFix, Converter={StaticResource NullVisibilityConverter}}"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="6"
                             Visibility="{Binding IsMaterialPick, Converter={StaticResource BoolToVisibilityConverter}}">

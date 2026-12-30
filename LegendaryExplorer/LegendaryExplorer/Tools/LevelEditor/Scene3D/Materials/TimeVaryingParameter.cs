@@ -20,9 +20,16 @@ internal sealed class TimeVaryingParameter<T>
     private readonly bool normalizeTime;
     private readonly bool offsetFromEnd;
 
-    private TimeVaryingParameter(string name, InterpCurve<T> curve, StructProperty entry)
+    /// <summary>
+    /// Whether the game plays it from when it's loaded. Otherwise it plays only once script activates it, and until then the instance's parent gives the
+    /// parameter's value
+    /// </summary>
+    public bool AutoActivates { get; }
+
+    private TimeVaryingParameter(string name, InterpCurve<T> curve, StructProperty entry, bool autoActivateAll)
     {
         Name = name;
+        AutoActivates = autoActivateAll || (entry.GetProp<BoolProperty>("bAutoActivate")?.Value ?? false);
         this.curve = curve;
         // (Scalar- and VectorParameterValueOverTime's struct defaults: they override ParameterValueOverTime's 1)
         cycleTime = entry.GetProp<FloatProperty>("CycleTime")?.Value ?? 0;
@@ -42,12 +49,13 @@ internal sealed class TimeVaryingParameter<T>
     /// </summary>
     public float EndTime { get; }
 
-    /// <summary>The parameter <paramref name="entry"/> is, if it plays a curve; otherwise null: its value is used</summary>
-    public static TimeVaryingParameter<T> Read(string name, StructProperty entry, MEGame game)
+    /// <summary>The parameter <paramref name="entry"/> is, if it plays a curve; otherwise null: its value is used, whether or not it auto-activates</summary>
+    /// <param name="autoActivateAll">The instance's bAutoActivateAll</param>
+    public static TimeVaryingParameter<T> Read(string name, StructProperty entry, MEGame game, bool autoActivateAll = false)
     {
         if (entry.GetProp<StructProperty>("ParameterValueCurve") is not { } curveProperty) return null;
         var curve = InterpCurve<T>.FromStructProperty(curveProperty, game);
-        return curve.Points.Count == 0 ? null : new TimeVaryingParameter<T>(name, curve, entry);
+        return curve.Points.Count == 0 ? null : new TimeVaryingParameter<T>(name, curve, entry, autoActivateAll);
     }
 
     /// <summary>Its value <paramref name="sinceActivated"/> seconds after it was activated</summary>

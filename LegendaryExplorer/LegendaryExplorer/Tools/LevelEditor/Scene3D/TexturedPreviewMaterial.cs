@@ -44,7 +44,7 @@ public class TexturedPreviewMaterial : ModelPreviewMaterial<WorldVertex>
             }
         }
 
-        foreach (var textureEntry in mat.Textures.Reverse())
+        foreach (var textureEntry in mat.Textures)
         {
             var texObjectName = textureEntry.ObjectName.Name.ToLower();
             if (texObjectName.Contains("diff") || texObjectName.Contains("tex"))

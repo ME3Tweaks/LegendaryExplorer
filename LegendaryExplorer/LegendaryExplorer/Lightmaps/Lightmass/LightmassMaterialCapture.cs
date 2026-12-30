@@ -63,7 +63,8 @@ public sealed class LightmassMaterialCapture : IDisposable
 
     public LightmassMaterialCapture()
     {
-        context = new MeshRenderContext();
+        // A level is baked as the game loads it, like the Level Editor draws it
+        context = new MeshRenderContext { PlaysUnactivatedCurves = false };
         context.CreateResources();
         context.UseGameShaders = true;
         context.Camera.FirstPerson = true;

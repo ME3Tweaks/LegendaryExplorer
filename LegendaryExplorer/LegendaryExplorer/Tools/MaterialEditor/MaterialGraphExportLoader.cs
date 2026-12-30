@@ -101,6 +101,10 @@ public sealed class MaterialGraphExportLoader : ExportLoaderControl
         if (editor == null)
         {
             editor = new MaterialGraphEditor();
+            editor.NavigateToMaterial = target =>
+            {
+                if (Window.GetWindow(this) is PackageEditorWindow owner) owner.GoToExport(target, PackageEditorWindow.EditorTab.MaterialEditor);
+            };
             editor.Applied += Editor_Applied;
             Content = editor;
         }

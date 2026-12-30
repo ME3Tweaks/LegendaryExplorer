@@ -31,6 +31,11 @@ public class EditorActorProxy : ActorProxy
     public override int HitPriority => IHitProxy.WireFramePriority;
     public override ExportEntry CollectionOwner => failedCollectionOwner;
     private protected override bool WritesAllValuesWhenCreated => true;
+    //(a data-only actor's values aren't read, and a failed one's couldn't be)
+    public override bool HasHiddenInGame => base.HasHiddenInGame && info is { DataOnly: false };
+
+    //(only a failed one's couldn't be read)
+    public override bool HasTag => base.HasTag && info is not null;
 
     internal EditorActorProxy(IActorEditorContext context, ExportEntry export, ActorClassInfo info)
         : base(export, context)
@@ -69,13 +74,16 @@ public class EditorActorProxy : ActorProxy
         boundsLoaded = false;
         if (info.DataOnly)
         {
+            //(the game finds some by it, such as a MaterialInstanceActor)
+            ReadCommittedTag();
             coverage = new(ActorRepresentation.DataOnly, info.Reason);
             return;
         }
         // Inherited transforms are values, so imported archetypes can safely supply them.
         // Do not inherit a CDO's arbitrary default Location as evidence that metadata has a useful position.
         Properties = export.GetCondensedProperties(context.PackageCache, resolveImports: true, mergeStructs: true);
-        Tag = Properties.GetProp<NameProperty>("Tag")?.Value ?? default;
+        ReadCommittedTag();
+        ReadCommittedHiddenInGame(Properties, context.PackageCache);
         for (var ancestor = EffectiveLightingProperties.Resolve(export.Archetype, context.PackageCache);
             ancestor is not null && dependencies.Add(ancestor);
             ancestor = EffectiveLightingProperties.Resolve(ancestor.Archetype, context.PackageCache)) { }

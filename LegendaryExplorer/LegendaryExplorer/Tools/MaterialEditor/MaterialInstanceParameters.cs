@@ -24,18 +24,43 @@ internal static class MaterialInstanceParameters
     internal static bool IsMaterialEffectMaterial(ExportEntry source, PackageCache cache) =>
         BaseMaterial(source, cache)?.GetProperty<BoolProperty>("bUsedWithMaterialEffect")?.Value == true;
 
-    //the material an instance's chain of parents ends in (source itself if it's not an instance), through an effects user's base material, or null if
-    //the chain is broken or loops
-    private static ExportEntry BaseMaterial(ExportEntry source, PackageCache cache)
+    private static IEnumerable<ExportEntry> ParentChain(ExportEntry source, PackageCache cache)
     {
         var visited = new HashSet<ExportEntry>();
         for (var current = source; current != null && visited.Add(current);)
         {
+            yield return current;
             if (EffectsMaterialUser.Is(current)) current = EffectsMaterialUser.Base(current, cache);
-            else if (!current.IsA("MaterialInstance")) return current;
+            else if (!current.IsA("MaterialInstance")) yield break;
             else current = EffectiveLightingProperties.ResolveReference(current, "Parent", cache);
         }
-        return null;
+    }
+
+    //the material an instance's chain of parents ends in (source itself if it's not an instance), through an effects user's base material, or null if
+    //the chain is broken or loops
+    private static ExportEntry BaseMaterial(ExportEntry source, PackageCache cache) =>
+        ParentChain(source, cache).LastOrDefault() is { } last && !EffectsMaterialUser.Is(last) && !last.IsA("MaterialInstance") ? last : null;
+
+    internal static IEntry ParentReference(ExportEntry instance, PackageCache cache)
+    {
+        var (property, package) = EffectiveLightingProperties.Reference(instance, "Parent", cache);
+        return property?.ResolveToEntry(package);
+    }
+
+    internal sealed record Navigation(IEntry Reference, ExportEntry Parent, ExportEntry Base, IReadOnlyList<ExportEntry> Chain);
+
+    // Keep the reference for display even when an import can't be resolved. An effects user isn't editable,
+    // but its base can still be reached through it.
+    internal static Navigation NavigationTargets(ExportEntry instance, PackageCache cache)
+    {
+        var reference = ParentReference(instance, cache);
+        var parent = EffectiveLightingProperties.Resolve(reference, cache);
+        List<ExportEntry> chain = [instance, ..ParentChain(parent, cache)];
+        var root = chain.Count > 1 && !EffectsMaterialUser.Is(chain[^1]) && !chain[^1].IsA("MaterialInstance") ? chain[^1] : null;
+        return new(reference,
+            parent != instance && MaterialGraphDocument.Supports(parent) ? parent : null,
+            root != parent && MaterialGraphDocument.Supports(root) ? root : null,
+            chain);
     }
 
     internal enum ParameterKind { Scalar, Vector, Texture, StaticSwitch, StaticMask }

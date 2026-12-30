@@ -63,11 +63,6 @@
     <BuildType Solution="WinAzureRelease|*" Project="Release" />
     <BuildType Solution="WinAzureTest|*" Project="Release" />
   </Project>
-  <Project Path="submodules/WwiseParser/WwiseParserLib/WwiseParserLib.csproj">
-    <BuildType Solution="WinAzureRelease|*" Project="Release" />
-    <BuildType Solution="WinAzureTest|*" Project="Debug" />
-    <Platform Project="x64" />
-  </Project>
   <Project Path="submodules/WwiseTools/WwiseTools_DotNet6/WwiseTools_DotNet6.csproj">
     <BuildType Solution="WinAzureRelease|*" Project="Release" />
     <BuildType Solution="WinAzureTest|*" Project="Debug" />
@@ -77,6 +72,7 @@
     <BuildType Solution="Debug|*" Project="WinDebug" />
     <BuildType Solution="Release|*" Project="WinRelease" />
     <BuildType Solution="WinAzureTest|*" Project="WinDebug" />
+    <Build Solution="WinAzureRelease|*" Project="false" />
     <Build Solution="WinAzureTest|*" Project="false" />
   </Project>
   <Project Path="WaveFormRendererLib/WaveFormRendererLib.csproj">

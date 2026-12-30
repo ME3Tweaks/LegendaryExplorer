@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.ExceptionServices;
 using LegendaryExplorer.Misc;
+using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 
 namespace LegendaryExplorer.Tools.LevelEditor;
@@ -83,6 +84,32 @@ public class TransformAction : IUndoAction
     public void Redo() => _actor.View.RestoreTransform(_after);
     public bool IsOrphaned => _actor.IsOrphaned;
     public IReadOnlyCollection<ActorId> Subjects => [_actor.Id];
+}
+
+/// <summary>An edit of an actor's bHidden (<see cref="ActorProxy.HiddenInGame"/>)</summary>
+public sealed class ActorHiddenAction(ActorProxy actor, bool before, bool after) : IUndoAction
+{
+    private readonly ActorRef subject = new(actor);
+
+    public string Description { get; } = $"{(after ? "Check" : "Uncheck")} “Hidden in game” on {actor.HistoryName}";
+    public bool IsOrphaned => subject.IsOrphaned;
+    public IReadOnlyCollection<ActorId> Subjects => [subject.Id];
+    public IEnumerable<AssetReference> Assets => [];
+    public void Undo() => subject.View.SetHiddenInGame(before);
+    public void Redo() => subject.View.SetHiddenInGame(after);
+}
+
+/// <summary>An edit of an actor's Tag (<see cref="ActorProxy.TagText"/>)</summary>
+public sealed class ActorTagAction(ActorProxy actor, NameReference before, NameReference after) : IUndoAction
+{
+    private readonly ActorRef subject = new(actor);
+
+    public string Description { get; } = after == NameReference.None ? $"Clear Tag of {actor.HistoryName}" : $"Set Tag of {actor.HistoryName} to “{after.Instanced}”";
+    public bool IsOrphaned => subject.IsOrphaned;
+    public IReadOnlyCollection<ActorId> Subjects => [subject.Id];
+    public IEnumerable<AssetReference> Assets => [];
+    public void Undo() => subject.View.SetTag(before);
+    public void Redo() => subject.View.SetTag(after);
 }
 
 /// <summary>An atomic transform step affecting multiple actors (e.g. a multi-select widget drag)</summary>

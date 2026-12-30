@@ -85,11 +85,10 @@ public class OpenLevelFile : NotifyPropertyChangedBase, IPackageUser, IDisposabl
     public void ReattachTo(IReadOnlyCollection<ActorProxy> views)
     {
         if (views.Count == 0) return;
-        var byExport = ActorProxy.BuildExportLookup(views);
-        if (byExport.Count == 0) return;
+        var bases = new AttachmentLookup(views);
         foreach (var attached in Actors)
         {
-            if (attached.Base is null) attached.ResolveAttachment(byExport);
+            if (attached.Base is null && attached.HasBase) attached.ResolveAttachment(bases);
         }
     }
 

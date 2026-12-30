@@ -65,8 +65,9 @@ public partial class MaterialGraphEditor
         if (destination == null || document == null || document.IsDecal) return;
         int request = openRequest;
         // Keep a file/path reference. The preview resolves it in its own cache after the picker closes.
+        var kind = document.SupportsSkeletalMeshes ? AssetKind.Mesh : AssetKind.StaticMesh;
         var mesh = AssetPickerWindow.Pick(Window.GetWindow(this), declinedAssetDatabasePrompts,
-            new AssetPickRequest("Choose material preview mesh", destination, AssetKind.StaticMesh), reference => reference);
+            new AssetPickRequest("Choose material preview mesh", destination, kind) { OnlyRead = true }, reference => reference);
         if (mesh != null && request == openRequest && !disposed) SelectPreviewMesh(mesh);
     }
 

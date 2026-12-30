@@ -94,7 +94,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
             if (actor.Export.IsA("DecalActorMovable") || Properties.GetProp<BoolProperty>("bMovableDecal") is { Value: true })
             {
                 projectedByGame = true;
-                throw new NotSupportedException("Movable decal reprojection is not implemented.");
+                throw new NotSupportedException("Movable decals are projected by the game: LEX doesn't show or edit their surfaces.");
             }
             if (export.Parent != actor.Export || export.Parent?.Parent?.ClassName != "Level")
             {
@@ -171,6 +171,12 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
 
     //a movable decal, which the game projects itself: it has no cooked receivers to check
     private readonly bool projectedByGame;
+
+    /// <summary>
+    /// Whether it can be committed without its surfaces: the game projects a movable decal from where its actor is when play begins, if no receivers are
+    /// cooked for it (UDecalComponent::BeginPlay), and again whenever it moves. Not one whose component isn't its own
+    /// </summary>
+    private bool IsProjectedByGame => projectedByGame && Export.Parent == owner.Export;
 
     //whether the constructor got as far as reading its material: it doesn't if its properties couldn't be read
     private bool materialRead;
@@ -293,8 +299,9 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
         reprojectionError = null;
         try
         {
-            if (EditUnsupportedReason is not null) throw new NotSupportedException(EditUnsupportedReason);
-            if (!geometryChanged)
+            if (IsProjectedByGame) projection = DecalProjection.FromActor(Properties, settings, transform, owner.ProjectionBaseline);
+            else if (EditUnsupportedReason is not null) throw new NotSupportedException(EditUnsupportedReason);
+            else if (!geometryChanged)
             {
                 ReleaseGenerated();
                 receivers = originalReceivers;
@@ -320,11 +327,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
                 foreach (var source in sources)
                 {
                     if (!staticMeshes || !projection.Intersects(source.GetBounds())) continue;
-                    // (A new one's actor is of a recipe's exact class. A copy's is as the component it's drawn from is, which its commit clones)
-                    var receiving = source.CopiedFrom ?? (source.IsStandIn ? null : source.Export);
-                    if (receiving is null ? source.Actor.ClassName != "StaticMeshActor"
-                        : receiving.ClassName != "StaticMeshComponent" || receiving.Parent is not ExportEntry parent
-                          || !(parent.IsA("StaticMeshActor") || parent.ClassName == "StaticMeshCollectionActor")) continue;
+                    if (!CanReceive(source)) continue;
                     if (!hidden && (source.HiddenGame || source.Actor.IsHidden)) continue;
                     if (!settings.Filter.Allows(source.Export)) continue;
                     //a stand-in's are the values its commit makes the component with
@@ -362,28 +365,44 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
         owner.RefreshDecalDirty();
     }
 
+    /// <summary>Whether a decal can land on <paramref name="source"/>: it's a static mesh actor's mesh, or a collection's</summary>
+    internal static bool CanReceive(MeshComponentProxy source)
+    {
+        // (A new one's actor is of a recipe's exact class. A copy's is as the component it's drawn from is, which its commit clones)
+        var receiving = source.CopiedFrom ?? (source.IsStandIn ? null : source.Export);
+        return receiving is null ? source.Actor.ClassName == "StaticMeshActor"
+            : receiving.ClassName == "StaticMeshComponent" && receiving.Parent is ExportEntry parent
+              && (parent.IsA("StaticMeshActor") || parent.ClassName == "StaticMeshCollectionActor");
+    }
+
     /// <summary>
     /// Whether the Filter can list <paramref name="member"/>. A commit lists it as its new actor, which has to be in the decal's own package, so that's
     /// the package it lands in. With nothing to land on yet (Only checked, with none checked), a mesh in its volume could be what takes it to another
     /// </summary>
-    internal bool CanFilter(CollectionActorComponentProxy member) => member.Export.FileRef == ProjectionPackage
+    internal bool CanFilter(ActorProxy member) => member.Export.FileRef == ProjectionPackage
         || receivers.Count == 0 && projection is not null && member.Components.OfType<MeshComponentProxy>().Any(mesh => projection.Intersects(mesh.GetBounds()));
 
     /// <summary>Why the Filter can't list the collection member <paramref name="member"/> where the decal is ending up</summary>
     internal string FilterPackageRefusal(IEntry member) => $"{member.ObjectName.Instanced} is in {member.FileRef.FileNameNoExtension}, and this decal's projection is in "
         + $"{ProjectionPackage.FileNameNoExtension}. A decal's Filter can only list collection meshes in the package its projection is in.";
 
-    private string FilterPackageProblem => owner.Decal.Settings.Filter.Actors.FirstOrDefault(e => DecalFilterSettings.IsMember(e) && e.FileRef != ProjectionPackage) is { } member
-        ? FilterPackageRefusal(member) : null;
+    /// <summary>
+    /// Why the Filter can't list the new actor <paramref name="added"/>, or null. One in another file may not be made by the decal's commit, and moving a
+    /// decal to another file comes before a commit makes its new actors (<see cref="DecalPackageMigration"/>)
+    /// </summary>
+    internal string NewActorRefusal(ActorProxy added) => added.Package == Export.FileRef && ProjectionPackage == Export.FileRef ? null
+        : $"{added.ActorName} is new in {added.Package.FileNameNoExtension}. Commit it first: until then, only a decal that's in that file, and stays in it, can list it.";
+
+    private string FilterPackageProblem => owner.Decal.Settings.Filter.Actors.Select(e => owner.Decal.NewActorOf(e) is { } added ? NewActorRefusal(added)
+        : DecalFilterSettings.IsMember(e) && e.FileRef != ProjectionPackage ? FilterPackageRefusal(e) : null).FirstOrDefault(problem => problem is not null);
 
     /// <summary>Tells the collection members that the uncommitted projection lands on or the Filter lists that they need to be actors, and the others that they don't</summary>
     internal void UpdateNeededMembers()
     {
         IEnumerable<ActorProxy> landedOn = HasReprojectedReceivers ? receivers.Select(r => r.Source?.Actor).Where(a => a?.IsCollectionMember == true) : [];
         // A decal pending deletion, or out of the scene, doesn't need anything, until that's undone
-        // (A Filter lists saved exports, so the members it lists are never uncommitted copies)
         HashSet<ActorProxy> members = owner.PendingDeletion is not null || owner.IsOutOfScene ? []
-            : [.. landedOn, .. owner.Decal.Settings.Filter.Actors.Select(owner.Decal.MemberOf).OfType<CollectionActorComponentProxy>()];
+            : [.. landedOn, .. owner.Decal.Settings.Filter.Actors.Select(owner.Decal.MemberOf).Where(m => m is not null)];
         foreach (var member in neededMembers.Except(members)) member.SetNeededBy(owner, false);
         foreach (var member in members.Except(neededMembers)) member.SetNeededBy(owner, true);
         neededMembers = members;
@@ -408,13 +427,16 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     internal void ValidateCommit()
     {
         owner.Decal.Settings.Filter.Validate(Export.FileRef);
-        if (EditUnsupportedReason is not null || reprojectionError is not null)
-            throw new InvalidOperationException($"Cannot commit {owner.ActorName}: {EditUnsupportedReason ?? reprojectionError}");
+        if (((IsProjectedByGame ? null : EditUnsupportedReason) ?? reprojectionError) is { } problem)
+            throw new InvalidOperationException($"Cannot commit {owner.ActorName}: {problem}");
         if (FilterPackageProblem is { } foreign) throw new InvalidOperationException($"Cannot commit {owner.ActorName}: {foreign}");
-        foreach (var listed in owner.Decal.Settings.Filter.Actors.Where(DecalFilterSettings.IsMember))
+        foreach (var listed in owner.Decal.Settings.Filter.Actors)
         {
             if (owner.Decal.MemberOf(listed) is not { } member)
+            {
+                if (!DecalFilterSettings.IsMember(listed)) continue;
                 throw new InvalidOperationException($"Cannot commit {owner.ActorName}: its Filter lists {listed.ObjectName.Instanced}, which isn't loaded.");
+            }
             if (CollectionMemberUpgrade.ActorRefusal(member) is { } refusal)
                 throw new InvalidOperationException($"Cannot commit {owner.ActorName}: its Filter lists {member.ActorName}, which can't become an actor. {refusal}");
         }
@@ -424,13 +446,18 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     internal void CommitProjection(ExportEntry destination = null)
     {
         ValidateCommit();
+        if (IsProjectedByGame)
+        {
+            CommitUnprojected(Export);
+            return;
+        }
         if (destination is null && Export.FileRef != ProjectionPackage)
             throw new InvalidOperationException("Decal receiver references must be written in their owning package.");
         destination ??= Export;
         var props = destination.GetProperties();
         var settings = owner.Decal.Settings;
         if (owner.Decal.FilterChanged || destination != Export)
-            settings.Filter.Write(props, ProjectionPackage, destination.FileRef);
+            settings.Filter.WithExports(owner.Decal.NewActorOf).Write(props, ProjectionPackage, destination.FileRef);
         //a moved decal's new material is carried into its new package with the rest of it (DecalPackageMigration). A copy's is written onto its clone
         if (owner.Decal.MaterialChanged && (destination == Export || owner.CloneSource is not null)) props.AddOrReplaceProp(new ObjectProperty(settings.Material?.EntryIn(destination.FileRef).UIndex ?? 0, "DecalMaterial"));
         if (HasReprojectedReceivers)
@@ -461,14 +488,15 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     /// component, its settings, its material if it was changed, its Filter as the copy has it (empty: a copy for another level is made without its
     /// source's, which lists its old level's actors) and no receivers, with the
     /// frame it's projected along from where it is (<see cref="DecalProjection.FromActor"/>), its size scaled with it: a paste's is scaled from there, as
-    /// its baseline (<see cref="DecalActorProxy.ProjectionBaseline"/>). Not projected, which would land on its source's level's meshes
+    /// its baseline (<see cref="DecalActorProxy.ProjectionBaseline"/>). Not projected, which would land on its source's level's meshes.
+    /// Also for a moved decal that the game projects, onto its own component
     /// </summary>
     internal void CommitUnprojected(ExportEntry destination)
     {
-        if (EditUnsupportedReason is not null) throw new InvalidOperationException($"Cannot copy {owner.ActorName}: {EditUnsupportedReason}");
+        if (EditUnsupportedReason is not null && !IsProjectedByGame) throw new InvalidOperationException($"Cannot copy {owner.ActorName}: {EditUnsupportedReason}");
         var props = destination.GetProperties();
         var settings = owner.Decal.Settings;
-        settings.Filter.Write(props, destination.FileRef, destination.FileRef);
+        if (owner.Decal.FilterChanged || destination != Export) settings.Filter.Write(props, destination.FileRef, destination.FileRef);
         if (owner.Decal.MaterialChanged) props.AddOrReplaceProp(new ObjectProperty(settings.Material?.EntryIn(destination.FileRef).UIndex ?? 0, "DecalMaterial"));
         var frame = DecalProjection.FromActor(Properties, settings, owner.SnapshotTransform(), owner.ProjectionBaseline);
         settings = settings with { Width = frame.Width, Height = frame.Height, NearPlane = frame.NearPlane, FarPlane = frame.FarPlane };
@@ -522,7 +550,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
         originalReceivers = receivers; originalProjection = projection; originalFailure = failure;
         foreach (var receiver in receivers) receiver.OriginalData = receiver.Export.Data.ToArray();
         var settings = owner.Decal.Settings with { Width = projection.Width, Height = projection.Height, NearPlane = projection.NearPlane, FarPlane = projection.FarPlane,
-            Filter = owner.Decal.Settings.Filter.WithActors() };
+            Filter = owner.Decal.Settings.Filter.WithExports(owner.Decal.NewActorOf).WithActors() };
         settings.Write(Properties); projection.WriteFrame(Properties);
         owner.Decal.MarkClean(settings);
         projectedTransform = null; projectedSources.Clear();
@@ -585,6 +613,8 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
     {
         if (renderContext is not LevelEditorRenderContext context) return;
         if (failure is not null || reprojectionError is not null || owner.Editor is null || !context.IsComponentVisible(this)) return;
+        //(each actor is drawn with its own hit ID, so this one's needn't be put back)
+        bool picksThrough = context.PicksThrough(owner);
         foreach (var r in receivers)
         {
             if (r.Failure is not null || r.Invalidated) continue;
@@ -603,6 +633,7 @@ public sealed class DecalComponentProxy : PrimitiveComponentProxy
                     r.Mesh = null;
                 }
                 if (r.Mesh is null) Build(r, context);
+                if (picksThrough) context.SetHitTestId(r.Source.Actor.HitID);
                 r.Mesh?.Render(RenderPass.Decals, context, 0);
             }
             catch (Exception e) when (e is not OutOfMemoryException) { r.Failure = $"Cooked receiver preview failed: {e.Message}"; }

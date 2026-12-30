@@ -1,6 +1,7 @@
 ﻿using LegendaryExplorerCore.DebugTools;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Sound.Wwise;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -103,6 +104,8 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
                             _enums = blob._enums;
 
                             AddCustomAndNativeClasses();
+                            if (WwisePackageSync.IsSupportedGame(Game) && _classes.TryGetValue("WwiseBank", out var bank))
+                                AddWwiseEditorSupport(bank);
                             foreach ((string className, ClassInfo classInfo) in _classes)
                             {
                                 classInfo.ClassName = className;
@@ -142,6 +145,24 @@ namespace LegendaryExplorerCore.Unreal.ObjectInfo
         {
             Reset();
             IsLoaded = true;
+        }
+
+        //synthetic properties used for persistant labels in WwiseBank editor
+        private void AddWwiseEditorSupport(ClassInfo bank)
+        {
+            bank.properties.Add(new KeyValuePair<NameReference, PropertyInfo>(WwiseNodeLabels.PropertyName,
+                new PropertyInfo(PropertyType.ArrayProperty, WwiseNodeLabels.StructName)));
+            _structs[WwiseNodeLabels.StructName] = new ClassInfo
+            {
+                baseClass = "Class",
+                pccPath = GlobalUnrealObjectInfo.Me3ExplorerCustomNativeAdditionsName,
+                properties =
+                {
+                    new KeyValuePair<NameReference, PropertyInfo>("ID", new PropertyInfo(PropertyType.IntProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("Label", new PropertyInfo(PropertyType.StrProperty)),
+                    new KeyValuePair<NameReference, PropertyInfo>("Namespace", new PropertyInfo(PropertyType.StrProperty))
+                }
+            };
         }
 
         protected void AddMaterialEditorSupport()

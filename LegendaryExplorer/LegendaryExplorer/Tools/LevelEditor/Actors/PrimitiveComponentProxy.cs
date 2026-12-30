@@ -90,6 +90,9 @@ public class PrimitiveComponentProxy : NotifyPropertyChangedBase, IDisposable
     /// </summary>
     public bool HiddenGame { get; private set; }
 
+    /// <summary>Takes <see cref="HiddenGame"/> from the properties it's drawn with, which include a pending edit of it</summary>
+    protected void ReadHiddenGame() => HiddenGame = Properties.GetProp<BoolProperty>("HiddenGame")?.Value ?? false;
+
     protected PrimitiveComponentProxy(MeshRenderContext context, ExportEntry componentExport, ActorProxy parent, PropertyCollection previewProperties = null)
     {
         Actor = parent;
@@ -103,7 +106,7 @@ public class PrimitiveComponentProxy : NotifyPropertyChangedBase, IDisposable
     {
         Properties = PreviewProperties?.DeepClone() ?? EffectiveLightingProperties.ReadPrimitive(Export, RenderContext.PackageCache);
         if (this is MeshComponentProxy mesh) mesh.ExistingLighting?.ReloadAndApply(Properties);
-        HiddenGame = Properties.GetProp<BoolProperty>("HiddenGame")?.Value ?? false;
+        ReadHiddenGame();
 
         var rotationProp = Properties.GetProp<StructProperty>("Rotation");
         var translationProp = Properties.GetProp<StructProperty>("Translation");

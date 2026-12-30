@@ -134,6 +134,9 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     /// <summary>Throws why a new material or instance can't be at a path (Package.Name) besides the editor's own checks, as its host has it: null for none</summary>
     internal Action<string> CheckNewExport { get; set; }
 
+    /// <summary>Opens another material or instance when the user navigates to an ancestor from an instance; null for hosts that don't leave the opened material</summary>
+    internal Action<ExportEntry> NavigateToMaterial { get; set; }
+
     //the last raised PreviewChanged's
     private MaterialPreview raisedPreview = new(null, null);
 
@@ -514,6 +517,8 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
     internal void PackageChanged(IEnumerable<PackageUpdate> updates)
     {
         if (disposed || destination == null) return;
+        if (updates.Any(update => update.Change.HasFlag(PackageChange.Entry) && navigationReadFrom.Contains(update.Index)))
+            RefreshInstanceNavigation();
         // What a reference can be chosen from: the package's imports and exports, by path and class
         if (updates.Any(update => update.Change.HasFlag(PackageChange.Entry) &&
                 (update.Change.HasFlag(PackageChange.Add) || update.Change.HasFlag(PackageChange.Remove) || update.Change.HasFlag(PackageChange.Header))))
@@ -971,6 +976,7 @@ public partial class MaterialGraphEditor : UserControl, IDisposable, INotifyProp
         ApplyButton.IsEnabled = canSave && CanApplyInPlace(document);
         SaveCopyButton.IsEnabled = canSave;
         CancelButton.IsEnabled = saving;
+        InstanceNavigation.IsEnabled = !IsSaving;
     }
 
     /// <summary>

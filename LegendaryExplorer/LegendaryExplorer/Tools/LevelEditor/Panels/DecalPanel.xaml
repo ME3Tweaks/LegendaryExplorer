@@ -58,6 +58,9 @@
                 <ComboBox ItemsSource="{x:Static local:EditableDecal.FilterModes}" DisplayMemberPath="Label" SelectedValuePath="Value"
                           SelectedValue="{Binding FilterMode}" AutomationProperties.Name="Decal filter mode" ToolTip="FilterMode: all meshes, only actors in Filter, or all actors except those in Filter."/>
                 <TextBlock Text="{Binding FilterSummary}" TextWrapping="Wrap" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,6,0,4"/>
+                <ToggleButton Content="Pick in viewport" IsChecked="{Binding DataContext.IsPickingDecalFilter, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              HorizontalAlignment="Left" Padding="8,2" Margin="0,2,0,6"
+                              ToolTip="Click meshes in the viewport to check or uncheck them. Checked meshes are tinted. Press Esc to stop."/>
                 <TextBlock Text="Search actors or packages" Foreground="{StaticResource EditorMuted}" FontSize="11" Margin="0,2,0,3"/>
                 <TextBox Text="{Binding FilterSearch, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search decal receiving meshes" ToolTip="Search loaded mesh actors and collection meshes by name, mesh or package" Margin="0,0,0,4"/>
                 <ListBox ItemsSource="{Binding FilterCandidates}" MaxHeight="210" Background="{StaticResource EditorInput}" BorderBrush="{StaticResource EditorBorder}"

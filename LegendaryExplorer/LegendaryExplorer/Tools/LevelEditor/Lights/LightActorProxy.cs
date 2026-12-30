@@ -32,7 +32,6 @@ public class LightActorProxy : ActorProxy, ILightProxy
     internal LightActorProxy(IActorEditorContext context, ActorRecord draft, PropertyCollection properties, ExportEntry componentTemplate)
         : base(context, draft, properties)
     {
-        IsHidden = false;
         if (SceneLight.GetLightType(componentTemplate) is not { } type)
             throw new ArgumentException($"{componentTemplate.InstancedFullPath} isn't a light that previews support.", nameof(componentTemplate));
         this.componentTemplate = componentTemplate;
@@ -50,6 +49,9 @@ public class LightActorProxy : ActorProxy, ILightProxy
     }
 
     private protected override bool WritesAllValuesWhenCreated => true;
+
+    //bHidden doesn't stop a light from lighting, and lights aren't otherwise drawn
+    public override bool IsHidden => false;
 
     /// <summary>
     /// A copy's light is drawn from its source's component's values: its settings are written onto its copy of that component, with its cached owner
@@ -70,8 +72,6 @@ public class LightActorProxy : ActorProxy, ILightProxy
 
     public LightActorProxy(IActorEditorContext context, ExportEntry actorExport) : base(context, actorExport)
     {
-        //bHidden doesn't stop a light from lighting, and lights aren't otherwise drawn
-        IsHidden = false;
         if (GetLightComponent(actorExport) is not { } component || SceneLight.GetLightType(component) is not { } type)
         {
             throw new ArgumentException($"{actorExport.InstancedFullPath} has no light that previews support. Check {nameof(HasSupportedLight)} first");

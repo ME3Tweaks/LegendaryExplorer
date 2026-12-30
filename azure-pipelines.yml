@@ -1,7 +1,5 @@
 # .NET Desktop
-
 # Build and run tests for .NET Desktop or Windows classic desktop solutions.
-# Add steps that publish symbols, save build artifacts, and more:
 # https://docs.microsoft.com/azure/devops/pipelines/apps/windows/dot-net
 
 # Trigger on all branches. Only some branches however will run certain steps
@@ -20,11 +18,11 @@ variables:
   appMinor: '0'
   appPatch: '0'
   netVersion: '10'
-  disable.coverage.autogenerate: 'true'
+  NUGET_PACKAGES: '$(Pipeline.Workspace)\.nuget\packages'
+  texConverterCacheDir: '$(Pipeline.Workspace)\TexConverterCache'
   doxygenUrl: "https://www.doxygen.nl/files/doxygen-1.18.0.windows.x64.bin.zip"
   doxygenWorkingDir: '$(Pipeline.Workspace)\Documentation\Doxygen'
   doxygenOutputDir: '$(Pipeline.Workspace)\Documentation\Output'
-  unrealDocOutputDir: '$(Pipeline.Workspace)\UnrealDoc\Output'
 
 steps:
 - checkout: self
@@ -33,42 +31,33 @@ steps:
   submodules: recursive
   fetchDepth: 1
   fetchTags: false
-# DEBUG for Find Text Transform
-#- task: CmdLine@2
-#  inputs:
-#    script: 'tree "C:\Program Files (x86)\Microsoft Visual Studio" /F /A'
 
-# Change artifact name when the version major/minor changes
-- task: PowerShell@2
-  displayName: 'Prepare for pipeline build'
+- task: Cache@2
+  displayName: 'Cache NuGet packages'
   inputs:
-    targetType: 'inline'
-    script: |
-      $artifactname = "legendaryexplorernightly_$(appMajorMin).$(appPatch).$(Build.BuildId)"
-      # Date--------------------------------------------
-      $date=$(Get-Date -Format s);
-      Write-Host "##vso[task.setvariable variable=time]$date"
-      # Commit Message (Multiliner)-----------------------
-      $commitMessageFull = git log -1 --pretty=%B
-      $numlines = $($commitMessageFull | measure).Count
-      if ($numlines > 0) { 
-        $commitMessageFull=[system.String]::Join(" ", $commitMessageFull)
-      }
-      Write-Host "##vso[task.setvariable variable=commitMessageFull]$commitMessageFull"
-      # Author-------------------------------------------
-      $author = git log -1 --pretty=format:'%an'
-      Write-Host "##vso[task.setvariable variable=author]$author"
-      Write-Host "Author: $($author)"
+    key: 'nuget | "$(Agent.OS)" | LegendaryExplorer/**/*.csproj, SharedProjects/**/*.csproj, !**/obj/**, !**/bin/**, !**/*_wpftmp.csproj'
+    restoreKeys: |
+      nuget | "$(Agent.OS)"
+    path: '$(NUGET_PACKAGES)'
 
-      # Set version var
-      $ver = New-Object System.Version($appMajor, $appMinor, $appPatch, [int]$(Build.BuildId))
-      Write-Host "Version: $($ver)"
-      echo "##vso[task.setvariable variable=VER]$($ver)"
+# Test LegendaryExplorerCore
+# (portable PDBs: Fody's writer for Windows PDBs, which pdbonly makes, sometimes crashes the build with an access violation)
+- task: DotNetCoreCLI@2
+  displayName: 'Test LEC'
+  inputs:
+    command: 'test'
+    projects: 'LegendaryExplorer/LegendaryExplorerCore.Tests/LegendaryExplorerCore.Tests.csproj'
+    arguments: '--configuration WinAzureTest --settings "$(Build.SourcesDirectory)/LegendaryExplorer/LegendaryExplorerCore.Tests/coverage.runsettings" --collect:"Code Coverage" /p:DebugType=portable'
+    publishTestResults: true
 
-      # Get report generator
-      dotnet tool install -g dotnet-reportgenerator-globaltool
+- task: PublishCodeCoverageResults@2
+  displayName: 'Publish code coverage'
+  inputs:
+    summaryFileLocation: '$(Agent.TempDirectory)/*/*.cobertura.xml'
+    pathToSources: '$(Build.SourcesDirectory)'
+    failIfCoverageEmpty: true
 
-# API keys for telemety (does not trigger on PR)
+# API keys for telemetry (does not trigger on PR)
 - task: PowerShell@2
   displayName: 'Set telemetry key'
   condition: and(succeeded(), ne(variables['Build.SourceBranchName'], 'merge'))
@@ -79,47 +68,41 @@ steps:
       $apikeysprivatefile = "namespace LegendaryExplorer.Misc.Telemetry`n{`n    public static partial class APIKeys`n    {`n        public static string Private_AppCenter {get;} = `"$(AppCenterKey)`";`n    }`n}"
       Set-Content -Path "$(Build.Repository.LocalPath)\LegendaryExplorer\LegendaryExplorer\Misc\Telemetry\APIKeysPrivate.cs" -Value $apikeysprivatefile
 
-- task: NuGetToolInstaller@1
-
-- task: NuGetCommand@2
-  displayName: 'Restore Nuget packages'
+# Cache TexConverter.dll keyed on TexConverter sources so we only rebuild it when native sources change
+- task: Cache@2
+  displayName: 'Cache TexConverter'
   inputs:
-    restoreSolution: '$(solution)'
+    key: 'texconverter | "$(Agent.OS)" | LegendaryExplorer/TexConverter/**, !LegendaryExplorer/TexConverter/bin/**, !LegendaryExplorer/TexConverter/**/*.log'
+    path: '$(texConverterCacheDir)'
+    cacheHitVar: 'texConverterCacheRestored'
 
-# Test LegendaryExplorerCore
-- task: DotNetCoreCLI@2
-  displayName: 'Test LEC'
-  inputs:
-    command: 'test'
-    projects: 'LegendaryExplorer/LegendaryExplorerCore.Tests/LegendaryExplorerCore.Tests.csproj'
-    arguments: '--configuration WinAzureTest /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:DebugType=pdbonly -v normal'
-    publishTestResults: true
-
-- task: PowerShell@2
-  displayName: 'Generate code coverage HTML'
-  inputs:
-    targetType: 'inline'
-    script: 'reportgenerator -reports:/**/coverage.cobertura.xml -targetdir:CoverageReport -reporttypes:"HtmlInline_AzurePipelines;Cobertura" -classfilters:"-*Gammtek*;-*.SharpDX.*" -verbosity:Verbose'
-    workingDirectory: '$(Build.SourcesDirectory)'
-
-- task: PublishCodeCoverageResults@1
-  displayName: 'Publish code coverage'
-  inputs:
-    codeCoverageTool: 'Cobertura'
-    summaryFileLocation: '**/coverage.cobertura.xml'
-    reportDirectory: 'CoverageReport'
-    failIfCoverageEmpty: true
-
-# Build TexConverter in Release mode
+# Build TexConverter in Release mode (on cache miss)
 - task: MSBuild@1
   displayName: 'Build TexConverter'
+  condition: and(succeeded(), ne(variables.texConverterCacheRestored, 'true'))
   inputs:
     solution: 'LegendaryExplorer\TexConverter\TexConverter.vcxproj'
     msbuildArchitecture: 'x64'
     platform: 'x64'
     configuration: 'WinRelease'
-    clean: true
+    maximumCpuCount: true
     createLogFile: true
+
+- task: PowerShell@2
+  displayName: 'Sync TexConverter cache'
+  inputs:
+    targetType: 'inline'
+    script: |
+      $builtDll = "$(Build.SourcesDirectory)\LegendaryExplorer\LegendaryExplorerCore\Libraries\Windows\TexConverter.dll"
+      $cachedDll = "$(texConverterCacheDir)\TexConverter.dll"
+      if ('$(texConverterCacheRestored)' -eq 'true') {
+        Write-Host "Restoring TexConverter.dll from cache"
+        Copy-Item -LiteralPath $cachedDll -Destination $builtDll -Force
+      } else {
+        Write-Host "Saving TexConverter.dll to cache"
+        New-Item -ItemType Directory -Force -Path "$(texConverterCacheDir)" | Out-Null
+        Copy-Item -LiteralPath $builtDll -Destination $cachedDll -Force
+      }
 
 # Build Legendary Explorer UI Application
 - task: VSBuild@1
@@ -129,6 +112,7 @@ steps:
     msbuildArgs: '/restore /p:Version=$(appMajor).$(appMinor).$(appPatch).$(Build.BuildId)'
     platform: '$(buildPlatform)'
     configuration: '$(buildConfiguration)'
+    maximumCpuCount: true
 
 # Cleanup garbage from SQLite
 - task: PowerShell@2
@@ -146,7 +130,7 @@ steps:
     archiveType: '7z'
     archiveFile: '$(Build.ArtifactStagingDirectory)/legendaryexplorer_nightly_cibuild_$(appMajorMin).$(appPatch).$(Build.BuildId).7z'
     replaceExistingArchive: true
-    sevenZipCompression: maximum
+    sevenZipCompression: normal
 
 - task: PublishBuildArtifacts@1
   displayName: 'Publish LEX'
@@ -168,12 +152,12 @@ steps:
 #      $headers=@{}
 #      $headers.Add("Accept", "application/json")
 #      $headers.Add("x-apikey", $apikey)
-      
+#
 #      # Step 1: Get special upload endpoint
 #      Write-Host "Getting upload URL"
 #      $response = Invoke-RestMethod -Uri 'https://www.virustotal.com/api/v3/files/upload_url' -Method GET -Headers $headers
 #      $endpoint = $response.data
-      
+#
 #      # Step 2: Upload to special endpoint
 #      $artifactPath = "$(Build.ArtifactStagingDirectory)/legendaryexplorer_nightly_cibuild_$(appMajorMin).$(appPatch).$(Build.BuildId).7z"
 #      Write-Host "Uploading artifact to VirusTotal: $artifactPath"
@@ -181,7 +165,7 @@ steps:
 #          file = Get-Item $artifactPath
 #      }
 #      $response = Invoke-RestMethod -Uri $endpoint -Method POST -Form $body -Headers $headers
-      
+#
 #      # Step 3: Wait for result to check it
 #      if ($response.data.type -eq "analysis") {
 #          # Give virustotal a minute to analyze before we check and waste our api calls
@@ -211,6 +195,27 @@ steps:
 #      }
 #    pwsh: true
 
+- task: PowerShell@2
+  displayName: 'Prepare release metadata'
+  condition: and(succeeded(), eq(variables['Build.SourceBranchName'], 'Beta'))
+  inputs:
+    targetType: 'inline'
+    script: |
+      # Date--------------------------------------------
+      $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+      Write-Host "##vso[task.setvariable variable=time]$date"
+      # Commit Message (Multiliner)-----------------------
+      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+      $commitLines = @(git log -1 --pretty=%B)
+      $commitMessageRaw = ($commitLines -join "`n").Trim()
+      $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+      [System.IO.File]::WriteAllText("$(Agent.TempDirectory)\commit_message.txt", $commitMessageRaw, $utf8NoBom)
+      $commitMessageFull = ($commitLines | Where-Object { $_ -ne '' }) -join ' '
+      Write-Host "##vso[task.setvariable variable=commitMessageFull]$commitMessageFull"
+      # Author-------------------------------------------
+      $author = git log -1 --pretty=format:'%an'
+      Write-Host "##vso[task.setvariable variable=author]$author"
+      Write-Host "Author: $($author)"
 
 - task: Cache@2
   displayName: "Cache Doxygen install"
@@ -228,15 +233,15 @@ steps:
     script: |
       $doxygenUrl = ${env:doxygenUrl}
       $outpath = ${env:doxygenWorkingDir}
-      
-      if(!(Test-Path $outpath))
+
+      if (!(Test-Path $outpath))
       {
-      	Write-Host "Creating $outpath";
-      	New-Item -ItemType Directory -Force -Path $outpath
+        Write-Host "Creating $outpath"
+        New-Item -ItemType Directory -Force -Path $outpath | Out-Null
       }
       $zipDownloadPath = "$outpath\" + $(Split-Path -Path $doxygenUrl -Leaf)
       Write-Host "Downloading from $doxygenUrl to $zipDownloadPath"
-      
+
       Invoke-WebRequest -Uri $doxygenUrl -OutFile $zipDownloadPath
       Expand-Archive -LiteralPath $zipDownloadPath -DestinationPath $outpath
       Remove-Item $zipDownloadPath
@@ -247,21 +252,40 @@ steps:
   inputs:
     targetType: 'inline'
     script: |
-      git config user.email "me3tweaks-auto@me3tweaks.com"
-      git config user.name "ME3Tweaks-LEC-Documentation"
-      $(doxygenWorkingDir)\doxygen.exe $(Build.SourcesDirectory)\Documentation\DoxygenConfigAzurePipelines
-      git restore $(Build.SourcesDirectory)\LegendaryExplorer\LegendaryExplorerCore\Libraries\Windows\TexConverter.dll
+      & "$(doxygenWorkingDir)\doxygen.exe" "$(Build.SourcesDirectory)\Documentation\DoxygenConfigAzurePipelines"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      $ghPagesDir = "$(Agent.TempDirectory)\gh-pages"
       git fetch --depth 1 origin gh-pages
-      git checkout gh-pages
-      if(Test-Path .\nightly\)
-      {
-        Remove-Item .\nightly\* -Recurse
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      git worktree add --detach $ghPagesDir FETCH_HEAD
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      Push-Location $ghPagesDir
+      try {
+        git config user.email "me3tweaks-auto@me3tweaks.com"
+        git config user.name "ME3Tweaks-LEC-Documentation"
+        if (Test-Path .\nightly) {
+          Remove-Item .\nightly\* -Recurse -Force
+        } else {
+          New-Item -ItemType Directory -Force -Path .\nightly | Out-Null
+        }
+        Copy-Item -Path "$(doxygenOutputDir)\html\*" -Destination .\nightly -Recurse -Force
+        git add -A nightly
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        git diff --cached --quiet
+        if ($LASTEXITCODE -ne 0) {
+          git commit -m "Update documentation [skip ci]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin HEAD:refs/heads/gh-pages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } else {
+          Write-Host "No documentation changes to commit."
+        }
+      } finally {
+        Pop-Location
+        git worktree remove --force $ghPagesDir
       }
-      Copy-Item -Path "$(doxygenOutputDir)\html\*" -Destination .\nightly -Recurse
-      git add .\nightly\*
-      git add .\nightly\**\*
-      git commit -m "Update documentation [skip ci]"
-      git push origin gh-pages
 
 # Notify ME3Tweaks that a new beta build has been built
 - task: PowerShell@2
@@ -275,40 +299,64 @@ steps:
     errorActionPreference: 'continue'
 
 # NOT PULL REQUEST DISCORD WEBHOOK
-- task: ado-discord-webhook@1
+- task: PowerShell@2
   displayName: 'Discord - New official nightly'
   condition: and(succeeded(), eq(variables['Build.SourceBranchName'], 'Beta'))
+  env:
+    DISCORD_CHANNEL_ID: $(discord_channel_id)
+    DISCORD_WEBHOOK_KEY: $(discord_webhook_key)
+    COMMIT_MESSAGE_FILE: $(Agent.TempDirectory)\commit_message.txt
+    COMMIT_MESSAGE_FALLBACK: $(commitMessageFull)
+    COMMIT_AUTHOR: $(author)
+    BRANCH_NAME: $(Build.SourceBranchName)
+    BUILD_VERSION: $(appMajorMin).$(appPatch).$(Build.BuildId)
+    BUILD_ID: $(Build.BuildId)
+    BUILD_TIME: $(time)
   inputs:
-    channelId: '$(discord_channel_id)'
-    webhookKey: '$(discord_webhook_key)'
-    name: 'Azure DevOps CI'
-    avatar: 'https://i.imgur.com/mUtPj2S.png'
-    messageType: 'embeds'
-    embeds: |
-      [{
-        "title": "Legendary Explorer Build Complete",
-        "description": "A new nightly build of Legendary Explorer has been built. You can manually download this build through this link. Nightly builds may be unstable and have bugs.",
-        "thumbnail": {
-          "url": "https://i.imgur.com/mUtPj2S.png",
-          "height": 64,
-          "width": 64
-        },
-        "fields": [{
-          "name": "Triggering commit",
-          "value": "$(commitMessageFull)"
-        },
-        {
-          "name": "Author",
-          "value": "$(author)"
-        },
-        {
-          "name": "Branch",
-          "value": "$(Build.SourceBranchName)"
-        },
-        {
-          "name": "Version",
-          "value": "$(appMajorMin).$(appPatch).$(Build.BuildId)"
-        }],
-        "url": "https://dev.azure.com/ME3Tweaks/LegendaryExplorer/_build/results?buildId=$(Build.BuildId)&view=artifacts",
-        "timestamp": "$(time)"
-      }]
+    pwsh: true
+    targetType: 'inline'
+    script: |
+      $commitMessage = if (Test-Path -LiteralPath $env:COMMIT_MESSAGE_FILE) {
+        Get-Content -LiteralPath $env:COMMIT_MESSAGE_FILE -Raw -Encoding utf8
+      } else {
+        $env:COMMIT_MESSAGE_FALLBACK
+      }
+      $commitMessage = if ($null -ne $commitMessage) { $commitMessage.Trim() } else { '' }
+      if ([string]::IsNullOrWhiteSpace($commitMessage)) {
+        $commitMessage = '(no commit message)'
+      } elseif ($commitMessage.Length -gt 1024) {
+        $truncated = $commitMessage.Substring(0, 1021)
+        if ([char]::IsHighSurrogate($truncated[$truncated.Length - 1])) {
+          $truncated = $truncated.Substring(0, $truncated.Length - 1)
+        }
+        $commitMessage = $truncated.TrimEnd() + '...'
+      }
+
+      $author = if ([string]::IsNullOrWhiteSpace($env:COMMIT_AUTHOR)) { 'Unknown' } else { $env:COMMIT_AUTHOR }
+      if ($author.Length -gt 1024) { $author = $author.Substring(0, 1021).TrimEnd() + '...' }
+
+      $payload = @{
+        username   = 'Azure DevOps CI'
+        avatar_url = 'https://i.imgur.com/mUtPj2S.png'
+        embeds     = @(
+          @{
+            title       = 'Legendary Explorer Build Complete'
+            description = 'A new nightly build of Legendary Explorer has been built. You can manually download this build through this link. Nightly builds may be unstable and have bugs.'
+            thumbnail   = @{
+              url = 'https://i.imgur.com/mUtPj2S.png'
+            }
+            fields      = @(
+              @{ name = 'Triggering commit'; value = $commitMessage }
+              @{ name = 'Author';            value = $author }
+              @{ name = 'Branch';            value = $env:BRANCH_NAME }
+              @{ name = 'Version';           value = $env:BUILD_VERSION }
+            )
+            url         = "https://dev.azure.com/ME3Tweaks/LegendaryExplorer/_build/results?buildId=$($env:BUILD_ID)&view=artifacts"
+            timestamp   = $env:BUILD_TIME
+          }
+        )
+      }
+
+      $json = $payload | ConvertTo-Json -Depth 5 -Compress
+      $uri = "https://discord.com/api/v10/webhooks/$($env:DISCORD_CHANNEL_ID)/$($env:DISCORD_WEBHOOK_KEY)"
+      Invoke-RestMethod -Uri $uri -Method Post -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($json))

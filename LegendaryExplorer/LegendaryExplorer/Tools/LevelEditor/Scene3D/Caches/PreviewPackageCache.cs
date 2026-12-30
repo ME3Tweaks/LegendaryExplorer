@@ -86,6 +86,7 @@ public sealed class PreviewPackageCache : PackageCache
     /// <summary>Retains an already-open level using the same ownership convention as GetCachedPackage.</summary>
     public void UsePackage(IMEPackage package)
     {
+        if (package.FilePath is null) return;
         lock (syncObj)
         {
             if (Cache.TryGetValue(package.FilePath, out var existing) && existing == package) return;
@@ -100,6 +101,7 @@ public sealed class PreviewPackageCache : PackageCache
     /// </summary>
     public void StopUsingPackage(string packagePath)
     {
+        if (packagePath is null) return;
         lock (syncObj)
         {
             if (!LookedUp.Contains(packagePath)) ReleasePackage(packagePath);

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using LegendaryExplorer.Libraries;
 using LegendaryExplorer.MainWindow;
@@ -46,6 +47,70 @@ namespace LegendaryExplorer.SharedUI.Bases
             }
 
             Closing += WPFBase_Closing;
+            Closed += WPFBase_Closed;
+        }
+
+        private IMEPackage queuedPackage;
+
+        /// <summary>
+        /// Queues <paramref name="package"/> for loading once this window has loaded, retaining a reference so a caller
+        /// that disposes its own handle before <c>Loaded</c> fires does not evict the package from <see cref="MEPackageHandler"/>'s cache.
+        /// </summary>
+        protected void QueuePackageForLoad(IMEPackage package)
+        {
+            ReleaseQueuedPackage();
+            queuedPackage = package;
+            package?.RegisterUse();
+        }
+
+        protected bool HasQueuedPackage => queuedPackage is not null;
+
+        /// <summary>
+        /// Runs <paramref name="load"/> on the queued package, then releases the queued reference so the window's own
+        /// <see cref="RegisterPackage(IMEPackage)"/> registration (if any) is the sole remaining reference from this window.
+        /// </summary>
+        protected void LoadQueuedPackage(Action<IMEPackage> load)
+        {
+            if (queuedPackage is not { } package) return;
+            queuedPackage = null;
+            try
+            {
+                load(package);
+            }
+            finally
+            {
+                package.Dispose();
+            }
+        }
+
+        /// <summary>Async counterpart to <see cref="LoadQueuedPackage(Action{IMEPackage})"/>.</summary>
+        protected async Task LoadQueuedPackageAsync(Func<IMEPackage, Task> load)
+        {
+            if (queuedPackage is not { } package) return;
+            queuedPackage = null;
+            try
+            {
+                await load(package);
+            }
+            finally
+            {
+                package.Dispose();
+            }
+        }
+
+        private void ReleaseQueuedPackage()
+        {
+            if (queuedPackage is { } package)
+            {
+                queuedPackage = null;
+                package.Dispose();
+            }
+        }
+
+        private void WPFBase_Closed(object sender, EventArgs e)
+        {
+            Closed -= WPFBase_Closed;
+            ReleaseQueuedPackage();
         }
 
         private void WPFBase_Closing(object sender, CancelEventArgs e)
@@ -87,6 +152,16 @@ namespace LegendaryExplorer.SharedUI.Bases
         {
             UnLoadMEPackage();
             Pcc = MEPackageHandler.OpenMEPackage(filePath, this);
+        }
+
+        /// <summary>
+        /// Registers use of <paramref name="loadedPackage"/>, a package another tool has open, or loads <paramref name="filePath"/> when it's null.
+        /// This is to support in-memory packages that do not exist on disk.
+        /// </summary>
+        protected void LoadMEPackage(string filePath, IMEPackage loadedPackage)
+        {
+            if (loadedPackage is null) LoadMEPackage(filePath);
+            else RegisterPackage(loadedPackage);
         }
 
         protected void LoadMEPackage(Stream stream, string associatedFilePath = null)

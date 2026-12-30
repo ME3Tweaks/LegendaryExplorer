@@ -46,7 +46,17 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
         public object SelectedItem => internalListBox.SelectedItem;
 
-        public int SelectedIndex => internalListBox.SelectedIndex;
+        public int SelectedIndex
+        {
+            get => internalListBox.SelectedIndex;
+            set => internalListBox.SelectedIndex = value;
+        }
+
+        public event SelectionChangedEventHandler SelectionChanged
+        {
+            add => internalListBox.SelectionChanged += value;
+            remove => internalListBox.SelectionChanged -= value;
+        }
 
         public AssetUsagesPanel()
         {

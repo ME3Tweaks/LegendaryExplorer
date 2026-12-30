@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Packages;
+using LegendaryExplorerCore.Sound.Wwise;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 
@@ -105,6 +106,7 @@ namespace LegendaryExplorerCore.Audio
             var soundBankChunk = infoDoc.Root.Descendants("SoundBank").FirstOrDefault(b => b.Element("ShortName").Value == bankName);
 
             var localization = GetMELocalizationFromWwiseLocalization(soundBankChunk.Attribute("Language").Value);
+            bool localised = localization != MELocalization.None;
             var eventInfos = soundBankChunk.Element("IncludedEvents").Descendants("Event").Select(x => new
             {
                 Id = uint.Parse(x.Attribute("Id")?.Value),
@@ -138,7 +140,7 @@ namespace LegendaryExplorerCore.Audio
                 bankExport = package.FindExport($"{bankPackageName ?? bankName}.{bankName}");
                 if (bankExport == null)
                 {
-                    bankExport = ExportCreator.CreateExport(package, bankName, "WwiseBank", parentPackage, indexed: false);
+                    bankExport = WwisePackageSync.CreateAudioExport(package, bankName, "WwiseBank", parentPackage, localised);
                 }
             }
 
@@ -188,13 +190,22 @@ namespace LegendaryExplorerCore.Audio
                 }
                 foreach (var streamInfo in referencedStreamingAudio)
                 {
+                    // A localized bank may share language-independent SFX with other languages.
+                    bool streamLocalised = string.IsNullOrWhiteSpace(streamInfo.Language)
+                        ? localised
+                        : !streamInfo.Language.Trim().Equals("SFX", StringComparison.OrdinalIgnoreCase);
                     var exportName = GetExportNameFromShortname(streamInfo.Shortname);
                     var streamExport = package.FindExport($"{parentPackage.InstancedFullPath}.{exportName}");
                     bool newStreamExport = false;
                     if (streamExport == null)
                     {
-                        streamExport = ExportCreator.CreateExport(package, exportName, "WwiseStream", parentPackage, indexed: false);
+                        streamExport = WwisePackageSync.CreateAudioExport(package, exportName, "WwiseStream", parentPackage, streamLocalised);
                         newStreamExport = true;
+                    }
+                    else if (!importNewStreamsOnly && WwisePackageSync.IsSupportedGame(package.Game))
+                    {
+                        if (streamLocalised) streamExport.ObjectFlags |= UnrealFlags.EObjectFlags.LocalizedResource;
+                        else streamExport.ObjectFlags &= ~UnrealFlags.EObjectFlags.LocalizedResource;
                     }
 
                     PropertyCollection p = new PropertyCollection();
@@ -268,7 +279,7 @@ namespace LegendaryExplorerCore.Audio
                 var eventExport = package.FindExport($"{parentPackage.InstancedFullPath}.{eventInfo.Name}"); 
                 if (eventExport == null)
                 {
-                    eventExport = ExportCreator.CreateExport(package, eventInfo.Name, "WwiseEvent", parentPackage, indexed: false);
+                    eventExport = WwisePackageSync.CreateAudioExport(package, eventInfo.Name, "WwiseEvent", parentPackage, localised);
                 }
 
                 PropertyCollection p = new PropertyCollection();

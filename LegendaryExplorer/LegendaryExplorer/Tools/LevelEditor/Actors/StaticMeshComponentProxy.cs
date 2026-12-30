@@ -153,7 +153,7 @@ public class StaticMeshComponentProxy : MeshComponentProxy
         if (MeshChangeRefusal is { } refusal) throw new InvalidOperationException(refusal);
         if (mesh.Entry is { } entry && entry.FileRef != Export.FileRef)
             throw new InvalidOperationException($"{mesh.Description} is another package's entry: choose a static mesh of its package, or another file's.");
-        if (mesh.Find(RenderContext.PackageCache) is not { } found || !found.IsA(AssetPicking.ClassOf(AssetKind.StaticMesh)))
+        if (mesh.Find(RenderContext.PackageCache) is not { } found || !AssetPicking.IsOfKind(AssetKind.StaticMesh, found))
             throw new InvalidOperationException($"{mesh.Description} isn't a static mesh that can be found.");
         var before = ChosenMesh;
         if (Shown(mesh) == before) return null;
@@ -240,12 +240,12 @@ public class StaticMeshComponentProxy : MeshComponentProxy
     }
 
     /// <summary>Its base material must be marked bUsedWithStaticLighting if it's drawn with static lighting (<see cref="MaterialUsage.StaticMeshProblem"/>)</summary>
-    internal override Func<IEntry, PackageCache, string> MaterialProblem
+    private protected override Func<IEntry, PackageCache, MaterialUsage.UsageCheck> MaterialCheck
     {
         get
         {
             bool staticLighting = HasStaticLighting;
-            return (material, cache) => MaterialUsage.StaticMeshProblem(material, cache, staticLighting);
+            return (material, cache) => MaterialUsage.StaticMeshCheck(material, cache, staticLighting);
         }
     }
 

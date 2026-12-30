@@ -314,7 +314,7 @@ public static class ActorCreation
         var recipe = RecipeFor(className);
         if (recipe.Asset is { } kind)
         {
-            if (asset is null || asset.Entry is { } entry && entry.FileRef != file.Package || asset.Find(cache) is not { } found || !found.IsA(AssetPicking.ClassOf(kind)))
+            if (asset is null || asset.Entry is { } entry && entry.FileRef != file.Package || asset.Find(cache) is not { } found || !AssetPicking.IsOfKind(kind, found))
                 throw new ArgumentException($"A {className} needs a {AssetPicking.NameOf(kind)}: of {file.FileName}, or another file of {file.Package.Game}'s.", nameof(asset));
             if (AssetPicking.ProblemOf(kind, found, cache) is { } problem) throw new ArgumentException(problem, nameof(asset));
         }

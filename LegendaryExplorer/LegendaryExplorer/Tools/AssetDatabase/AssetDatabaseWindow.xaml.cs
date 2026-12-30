@@ -52,7 +52,10 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         // v9: Textures now use .IsTexture() to get more texture class types. Add MaterialInstances to Materials.
         // v10: Meshes, materials and particle systems record their instanced full path, and materials their class and parent's path, for the Level Editor's asset pickers.
         // v11 Texture picks require full paths and class names.
-        public const string dbCurrentBuild = "11"; //If changes are made that invalidate old databases edit this.
+        // v12: Materials record whether they're inside an RvrEffectsMaterialUser, which the asset pickers leave out.
+        // v13: FaceFXAssets are recorded, for the FaceFX editor's animation preview picker.
+        // v14: Conversation lines record every conversation export they're in. Add WwiseBanks, and FaceFXAssets' bone and line counts.
+        public const string dbCurrentBuild = "14"; //If changes are made that invalidate old databases edit this.
 
         private int previousView { get; set; }
         private int _currentView;
@@ -208,16 +211,23 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         private IMEPackage meshPcc;
         private IMEPackage textPcc;
         private IMEPackage audioPcc;
+        private int audioFileKey;
         private IMEPackage animPcc;
         private GridViewColumnHeader _lastHeaderClicked = null;
         private ListSortDirection _lastDirection = ListSortDirection.Ascending;
 
         private BlockingCollection<ConvoLine> _linequeue = [];
-        private Tuple<string, string, int, string, bool> _currentConvo = new(null, null, -1, null, false); //ConvoName, FileName, export, contentdir, isAmbient
-        public Tuple<string, string, int, string, bool> CurrentConvo
+        private Conversation _selectedLineConversation;
+        public Conversation SelectedLineConversation
         {
-            get => _currentConvo;
-            set => SetProperty(ref _currentConvo, value);
+            get => _selectedLineConversation;
+            set => SetProperty(ref _selectedLineConversation, value);
+        }
+        private List<ConvoLineUsage> _selectedLineUsages;
+        public List<ConvoLineUsage> SelectedLineUsages
+        {
+            get => _selectedLineUsages;
+            set => SetProperty(ref _selectedLineUsages, value);
         }
         public ObservableCollectionExtended<string> SpeakerList { get; } = new();
         private bool _isGettingTLKs;
@@ -237,6 +247,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         public ICommand OpenInAnimViewerCommand { get; set; }
         public ICommand ExportToPSACommand { get; set; }
         public ICommand OpenInAnimationImporterCommand { get; set; }
+        public ICommand OpenInLevelEditorCommand { get; set; }
         public ICommand SetFilterCommand { get; set; }
         public ICommand SetCRCCommand { get; set; }
         public ICommand FilterFilesCommand { get; set; }
@@ -268,10 +279,15 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 || (animationsUsagesPanel.SelectedIndex >= 0 && currentView == 5)
                 || (vfxUsagesPanel.SelectedIndex >= 0 && currentView == 6)
                 || (guiUsagesPanel.SelectedIndex >= 0 && currentView == 7)
-                || (lstbx_Lines.SelectedIndex >= 0 && currentView == 8)
+                || (currentView == 8 && linesUsagesPanel.SelectedIndex >= 0)
                 || (currentView == 9 && lstbx_PlotUsages.SelectedIndex >= 0)
-                || (currentView == 0 && IsNotCND(lstbx_Files.SelectedItem));
+                || (currentView == 10 && faceFXUsagesPanel.SelectedIndex >= 0)
+                || (currentView == 11 && wwiseBanksUsagesPanel.SelectedIndex >= 0)
+                || (currentView == 0 && lstbx_Files.SelectedItems.OfType<FileDirPair>().Any(IsNotCND));
         }
+
+        private bool CanOpenInLevelEditor() =>
+            CurrentGame.IsLEGame() && currentView == 0 && lstbx_Files.SelectedItems.OfType<FileDirPair>().Any(IsNotCND);
 
         private bool IsNotCND(object obj)
         {
@@ -352,6 +368,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             OpenInAnimViewerCommand = new RelayCommand(OpenInAnimViewer, CanUseAnimViewer);
             ExportToPSACommand = new GenericCommand(ExportToPSA, IsAnimSequenceSelected);
             OpenInAnimationImporterCommand = new GenericCommand(OpenInAnimationImporter, IsAnimSequenceSelected);
+            OpenInLevelEditorCommand = new GenericCommand(OpenInLevelEditor, CanOpenInLevelEditor);
             FilterFilesCommand = new RelayCommand(SetFilters);
             LoadFileListCommand = new GenericCommand(LoadCustomFileList);
             SaveFileListCommand = new GenericCommand(SaveCustomFileList);
@@ -694,6 +711,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             MaterialEditorExportLoader_Control?.UnloadExport();
             SoundpanelWPF_ADB.UnloadExport();
             audioPcc?.Dispose();
+            audioPcc = null;
             SoundpanelWPF_ADB.FreeAudioResources();
             btn_LinePlaybackToggle.IsChecked = false;
             btn_LinePlaybackToggle.Content = "Toggle Line Playback";
@@ -772,15 +790,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     }
                     else
                     {
-                        var dlcs = MELoadedDLC.GetDLCNamesWithMounts(CurrentGame);
-                        dlcs.Add("BioGame", 0);
-                        foreach ((string fileName, int directoryKey) in CurrentDataBase.FileList)
-                        {
-                            var cd = CurrentDataBase.ContentDir[directoryKey];
-                            int mount = -1;
-                            dlcs.TryGetValue(cd, out mount);
-                            FileListExtended.Add(new(fileName, cd, mount));
-                        }
+                        FileListExtended.AddRange(GetFilesWithMounts());
 
                         Localization = CurrentDataBase.Localization;
                         AssetFilters.MaterialFilter.LoadFromDatabase(CurrentDataBase);
@@ -788,7 +798,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                         CurrentOverallOperationText = $"Database generated {CurrentDataBase.GenerationDate} Classes: {CurrentDataBase.ClassRecords.Count} " +
                                                       $"Animations: {CurrentDataBase.Animations.Count} Materials: {CurrentDataBase.Materials.Count} Meshes: {CurrentDataBase.Meshes.Count} " +
                                                       $"Particles: {CurrentDataBase.Particles.Count} Textures: {CurrentDataBase.Textures.Count} Elements: {CurrentDataBase.GUIElements.Count} " +
-                                                      $"Lines: {CurrentDataBase.Lines.Count}";
+                                                      $"Lines: {CurrentDataBase.Lines.Count} FaceFX Assets: {CurrentDataBase.FaceFXAssets.Count} Wwise Banks: {CurrentDataBase.WwiseBanks.Count}";
 #if DEBUG
                         var end = DateTime.UtcNow;
                         double length = (end - start).TotalMilliseconds;
@@ -846,6 +856,36 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 IsBusy = false;
                 CurrentOverallOperationText = "No database found.";
             }
+        }
+
+        /// <summary>
+        /// Maps each database file to its content directory and mount priority (0 for base game, -1 if missing).
+        /// </summary>
+        private List<FileDirPair> GetFilesWithMounts()
+        {
+            var mounts = MELoadedDLC.GetDLCNamesWithMounts(CurrentGame);
+            if (CurrentGame == MEGame.ME3 && MEDirectories.GetDLCPath(MEGame.ME3) is string dlcPath)
+            {
+                // ME3 official DLC stores Mount.dlc inside Default.sfar.
+                foreach (string contentDir in CurrentDataBase.ContentDir)
+                {
+                    string sfar = Path.Combine(dlcPath, contentDir, "CookedPCConsole", "Default.sfar");
+                    if (mounts.ContainsKey(contentDir) || !File.Exists(sfar)) continue;
+                    var dlc = new DLCPackage(sfar);
+                    int mountIndex = dlc.FindFileEntry("Mount.dlc");
+                    if (mountIndex < 0) continue;
+                    var mount = new MountFile(MEGame.ME3);
+                    mount.LoadMountFileME3(dlc.DecompressEntry(mountIndex));
+                    mounts.Add(contentDir, mount.MountPriority);
+                }
+            }
+            return CurrentDataBase.FileList.Select(file =>
+            {
+                string contentDir = CurrentDataBase.ContentDir[file.DirectoryKey];
+                if (contentDir.Equals("BioGame", StringComparison.OrdinalIgnoreCase))
+                    return new FileDirPair(file.FileName, contentDir, 0);
+                return new FileDirPair(file.FileName, contentDir, mounts.TryGetValue(contentDir, out int mount) ? mount : -1);
+            }).ToList();
         }
 
         public static string GetDBPath(MEGame game)
@@ -941,13 +981,6 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 (usagepkg, contentdir, usagemount) = FileListExtended[usage.FileKey];
                 usageUID = usage.UIndex;
             }
-            else if (lstbx_Lines.SelectedIndex >= 0 && currentView == 8)
-            {
-                var lu = (ConvoLine)lstbx_Lines.SelectedItem;
-                usagepkg = CurrentConvo.Item2;
-                contentdir = CurrentConvo.Item4;
-                usageUID = CurrentConvo.Item3;
-            }
             else if (lstbx_PlotUsages.SelectedIndex >= 0 && currentView == 9)
             {
                 var pu = (PlotUsage)lstbx_PlotUsages.SelectedItem;
@@ -962,9 +995,38 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             return (usagepkg, contentdir, usagemount, usageUID);
         }
 
+        private static string GetToolDisplayName(string tool) => tool switch
+        {
+            "Meshplorer" => "Meshplorer",
+            "PathEd" => "Pathfinding Editor",
+            "DlgEd" => "Dialogue Editor",
+            "SeqEd" => "Sequence Editor",
+            "MatEd" => "Material Editor",
+            "SoundExplorer" => "Sound Explorer",
+            "CndEd" => "Conditionals Editor",
+            "FaceFXEd" => "FaceFX Editor",
+            "WwiseEd" => "Wwise Editor",
+            _ => "Package Editor"
+        };
+
         private void OpenUsagePkg(object obj)
         {
             var tool = obj as string;
+            if (currentView == 0)
+            {
+                var selectedFiles = lstbx_Files.SelectedItems.OfType<FileDirPair>().Where(IsNotCND).ToList();
+                if (selectedFiles.Count > 5 && MessageBox.Show(this,
+                        $"Are you sure you want to open {selectedFiles.Count} {GetToolDisplayName(tool)} windows?",
+                        "Open multiple files", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+                foreach (var file in selectedFiles)
+                {
+                    OpenInToolkit(tool, GetFilePath(file.FileName, file.Directory), realFileName: file.FileName);
+                }
+                return;
+            }
             string usagepkg = null;
             int usagemount = 0;
             int usageUID = 0;
@@ -1002,6 +1064,22 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             OpenInToolkit(tool, GetFilePath(usagepkg, contentdir), usageUID, strRef, realFileName: usagepkg);
         }
 
+        private void OpenInLevelEditor()
+        {
+            var selectedFiles = lstbx_Files.SelectedItems.OfType<FileDirPair>().Where(IsNotCND).ToList();
+            if (selectedFiles.Count > 15 && MessageBox.Show(this,
+                    $"Are you sure you want to open {selectedFiles.Count} files in Level Editor at once? This may use a large amount of memory and be non-performant.",
+                    "Open multiple files", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            var files = selectedFiles.Select(file => GetFilePath(file.FileName, file.Directory)).Where(path => path != null).ToList();
+            if (files.Count > 0)
+            {
+                new LevelEditor.LevelEditor(files).Show();
+            }
+        }
+
         private void OpenSourcePkg(object obj)
         {
             var cr = (ClassRecord)lstbx_Classes.SelectedItem;
@@ -1029,14 +1107,14 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 return null;
             }
 
-            filePath = Directory.EnumerateFiles(rootPath, filename, SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(contentdir));
+            filePath = Directory.EnumerateFiles(rootPath, filename, SearchOption.AllDirectories).FirstOrDefault(f => f.Contains($@"\{contentdir}\"));
 
             if (filePath == null)
             {
                 if (CurrentGame == MEGame.ME3)
                 {
                     // This is very inefficient...
-                    var testFile = Directory.EnumerateFiles(rootPath, "Default.sfar", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(contentdir));
+                    var testFile = Directory.EnumerateFiles(rootPath, "Default.sfar", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains($@"\{contentdir}\"));
                     if (testFile != null)
                     {
                         DLCPackage dlp = new DLCPackage(testFile);
@@ -1113,82 +1191,71 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 if (package.TryGetUExport(uindex, out var goodExport)) exportEntry = goodExport;
             }
 
-            switch (tool)
+            // The tool gets the package, not filePath, as one from an SFAR has no file of its own.
+            // Windows that defer registration until Loaded retain their own queued reference in their constructor.
+            try
             {
-                case "Meshplorer":
-                    var meshPlorer = new Meshplorer.MeshplorerWindow();
-                    meshPlorer.Show();
-                    if (uindex != 0)
-                    {
-                        meshPlorer.LoadFile(filePath, uindex);
-                    }
-                    else
-                    {
-                        meshPlorer.LoadFile(filePath);
-                    }
-                    break;
-                case "PathEd":
-                    var pathEd = new PathfindingEditor.PathfindingEditorWindow(package);
-                    pathEd.Show();
-                    break;
-                case "DlgEd":
-                    var diagEd = new DialogueEditor.DialogueEditorWindow();
-                    diagEd.Show();
-                    if (uindex != 0)
-                    {
-                        diagEd.LoadFile(filePath, uindex);
-                        if (strRef != 0) diagEd.TrySelectStrRef(strRef);
-                    }
-                    else
-                    {
-                        diagEd.LoadFile(filePath);
-                    }
-                    break;
-                case "SeqEd":
-                    if (exportEntry is not null)
-                    {
-                        var SeqEd = new Sequence_Editor.SequenceEditorWPF(exportEntry);
-                        SeqEd.Show();
-                    }
-                    else
-                    {
-                        var SeqEd = new Sequence_Editor.SequenceEditorWPF(package);
-                        SeqEd.Show();
-                    }
-                    break;
-                case "SoundExplorer":
-                    var soundplorer = new Soundplorer.SoundplorerWPF();
-                    soundplorer.Show();
-                    soundplorer.LoadFile(filePath);
-                    break;
-                case "CndEd":
-                    var cndEd = new ConditionalsEditor.ConditionalsEditorWindow();
-                    cndEd.Show();
-                    if (uindex != 0)
-                    {
-                        cndEd.LoadFile(filePath, uindex);
-                    }
-                    else
-                    {
-                        cndEd.LoadFile(filePath);
-                    }
+                switch (tool)
+                {
+                    case "Meshplorer":
+                        var meshPlorer = new Meshplorer.MeshplorerWindow();
+                        meshPlorer.Show();
+                        meshPlorer.LoadPackage(package, uindex);
+                        break;
+                    case "PathEd":
+                        new PathfindingEditor.PathfindingEditorWindow(package).Show();
+                        break;
+                    case "DlgEd":
+                        var diagEd = new DialogueEditor.DialogueEditorWindow();
+                        diagEd.Show();
+                        diagEd.LoadPackage(package, uindex);
+                        if (uindex != 0 && strRef != 0) diagEd.TrySelectStrRef(strRef);
+                        break;
+                    case "SeqEd":
+                        var seqEd = exportEntry is not null ? new Sequence_Editor.SequenceEditorWPF(exportEntry) : new Sequence_Editor.SequenceEditorWPF(package);
+                        seqEd.Show();
+                        break;
+                    case "MatEd":
+                        if (exportEntry is not null && MaterialEditor.MaterialGraphDocument.Supports(exportEntry))
+                            MaterialEditor.MaterialEditorWindow.Open(exportEntry);
+                        else
+                            MaterialEditor.MaterialEditorWindow.Open(package);
+                        break;
+                    case "SoundExplorer":
+                        var soundplorer = new Soundplorer.SoundplorerWPF();
+                        soundplorer.Show();
+                        soundplorer.LoadPackage(package);
+                        break;
+                    case "FaceFXEd" when exportEntry is not null && package.Game != MEGame.ME2:
+                        new FaceFXEditor.FaceFXEditorWindow(exportEntry).Show();
+                        break;
+                    case "WwiseEd" when exportEntry is not null:
+                        new WwiseEditor.WwiseEditorWindow(exportEntry).Show();
+                        break;
+                    case "CndEd":
+                        var cndEd = new ConditionalsEditor.ConditionalsEditorWindow();
+                        cndEd.Show();
+                        if (uindex != 0)
+                        {
+                            cndEd.LoadFile(filePath, uindex);
+                        }
+                        else
+                        {
+                            cndEd.LoadFile(filePath);
+                        }
 
-                    break;
-                default:
-                    var packEditor = new PackageEditor.PackageEditorWindow();
-                    packEditor.Show();
-                    if (uindex != 0)
-                    {
+                        break;
+                    default:
+                        var packEditor = new PackageEditor.PackageEditorWindow();
+                        packEditor.Show();
                         packEditor.LoadPackage(package, uindex);
-                    }
-                    else
-                    {
-                        packEditor.LoadPackage(package);
-                    }
-                    break;
+                        break;
+                }
             }
-            // We dispose of package here so it loses the package handler reference, since we don't open it in a using block.
-            package?.Dispose();
+            finally
+            {
+                package?.Dispose();
+            }
         }
 
         /// <summary>
@@ -1296,6 +1363,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     case 0:
                         FilterBox.Watermark = "Search (by filename or source directory)";
                         break;
+                    case 11:
+                        FilterBox.Watermark = "Search (by bank name, ID, or event name/ID)";
+                        break;
                     default:
                         FilterBox.Watermark = "Search";
                         break;
@@ -1322,6 +1392,13 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     animPcc = null;
                     btn_AnimPreviewToggle.IsChecked = false;
                     btn_AnimPreviewToggle.Content = "Toggle Animation Preview";
+                }
+
+                if (previousView == 8)
+                {
+                    ToggleLinePlayback();
+                    btn_LinePlaybackToggle.IsChecked = false;
+                    btn_LinePlaybackToggle.Content = "Toggle Line Playback";
                 }
 
                 if (currentView == 0)
@@ -1367,19 +1444,27 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         private void lstbx_Lines_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             e.Handled = true;
-            if (currentView == 8 && lstbx_Lines.SelectedIndex >= 0)
+            if (lstbx_Lines.SelectedItem is ConvoLine line)
             {
-                var newline = (ConvoLine)lstbx_Lines.SelectedItem;
-                var convo = CurrentDataBase.Conversations.FirstOrDefault(x => x.ConvName == newline.Convo);
-                if (convo != null)
-                {
-                    (string fileName, int directoryKey) = CurrentDataBase.FileList[convo.ConvFile.FileKey];
-                    CurrentConvo = new Tuple<string, string, int, string, bool>(convo.ConvName, fileName, convo.ConvFile.UIndex, CurrentDataBase.ContentDir[directoryKey], convo.IsAmbient);
-                    ToggleLinePlayback();
-                    return;
-                }
+                SelectedLineConversation = CurrentDataBase.Conversations.FirstOrDefault(x => x.ConvName == line.Convo);
+                SelectedLineUsages = ConcurrentAssetDB.OrderByMount(line.Usages, fileKey => FileListExtended[fileKey].Mount).ToList();
+                linesUsagesPanel.SelectedIndex = 0;
             }
-            CurrentConvo = new Tuple<string, string, int, string, bool>(null, null, 0, null, false);
+            else
+            {
+                SelectedLineConversation = null;
+                SelectedLineUsages = null;
+                ToggleLinePlayback();
+            }
+        }
+
+        private void linesUsagesPanel_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            e.Handled = true;
+            if (linesUsagesPanel.SelectedItem is ConvoLineUsage)
+            {
+                ToggleLinePlayback();
+            }
         }
 
         private void PETabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1704,81 +1789,41 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
         private void ToggleLinePlayback()
         {
-            bool showAudio = btn_LinePlaybackToggle.IsChecked == true && lstbx_Lines.SelectedIndex >= 0 && CurrentConvo.Item1 != null && currentView == 8;
-
-            if (!showAudio)
+            if (btn_LinePlaybackToggle.IsChecked != true || currentView != 8 || lstbx_Lines.SelectedItem is not ConvoLine line ||
+                linesUsagesPanel.SelectedItem is not ConvoLineUsage usage)
             {
                 SoundpanelWPF_ADB.UnloadExport();
                 audioPcc?.Dispose();
+                audioPcc = null;
                 return;
             }
 
-            var selecteditem = (ConvoLine)lstbx_Lines.SelectedItem;
-            var filename = CurrentConvo.Item2;
-            var cdir = CurrentConvo.Item4;
-            string rootPath = MEDirectories.GetDefaultGamePath(CurrentGame);
-            if (rootPath == null)
+            if (audioPcc is null || audioFileKey != usage.FileKey)
             {
-                MessageBox.Show($"{CurrentGame} has not been found. Please check your Legendary Explorer settings");
-                return;
-            }
-
-            filename = $"{filename}.*";
-            var files = Directory.GetFiles(rootPath, filename, SearchOption.AllDirectories).ToList();
-            if (files.IsEmpty())
-            {
-                MessageBox.Show($"File {filename} not found.");
-                return;
-            }
-
-            string searchWav = $"{selecteditem.StrRef}_m";
-            if (genderTabs.SelectedIndex == 1)
-                searchWav = $"{selecteditem.StrRef}_f";
-
-            if (audioPcc != null)
-            {
-                if (Path.GetFileNameWithoutExtension(audioPcc.FilePath) == CurrentConvo.Item2) //if switching gender file is already loaded
-                {
-                    var stream = audioPcc.Exports.FirstOrDefault(x => x.ClassName == "WwiseStream" && x.ObjectNameString.ToLower().Contains(searchWav));
-                    if (stream != null)
-                    {
-                        SoundpanelWPF_ADB.LoadExport(stream);
-                        return;
-                    }
-                }
                 SoundpanelWPF_ADB.UnloadExport();
-                audioPcc.Dispose();
+                audioPcc?.Dispose();
+                audioPcc = null;
+                var (filename, contentDir, _) = FileListExtended[usage.FileKey];
+                string filePath = GetFilePath(filename, contentDir);
+                if (filePath == null)
+                    return;
+                audioPcc = fetchPackage(filePath, usage.FileKey, null);
+                if (audioPcc == null)
+                    return;
+                audioFileKey = usage.FileKey;
             }
 
-            foreach (var filePath in files) //handle cases of mods/dlc having same file.
+            string searchWav = genderTabs.SelectedIndex == 1 ? $"{line.StrRef}_f" : $"{line.StrRef}_m";
+            ExportEntry stream = CurrentGame.IsGame1()
+                ? audioPcc.Exports.FirstOrDefault(x => x.ClassName == "SoundNodeWave" && x.InstancedFullPath.EndsWith(searchWav, StringComparison.OrdinalIgnoreCase))
+                : audioPcc.Exports.FirstOrDefault(x => x.ClassName == "WwiseStream" && x.ObjectNameString.Contains(searchWav, StringComparison.OrdinalIgnoreCase));
+            if (stream != null)
             {
-                bool isBaseFile = cdir.ToLower() == "biogame";
-                bool isDLCFile = filePath.ToLower().Contains("dlc");
-                if (isBaseFile == isDLCFile)
-                {
-                    continue;
-                }
-                audioPcc = MEPackageHandler.OpenMEPackage(filePath);
-                if (currentGame.IsGame1())
-                {
-                    var stream = audioPcc.Exports.FirstOrDefault(x => x.ClassName == "SoundNodeWave" && x.InstancedFullPath.ToLower().EndsWith(searchWav));
-                    if (stream != null)
-                    {
-                        SoundpanelWPF_ADB.LoadExport(stream);
-                        break;
-                    }
-                    audioPcc.Dispose();
-                }
-                else
-                {
-                    var stream = audioPcc.Exports.FirstOrDefault(x => x.ClassName == "WwiseStream" && x.ObjectNameString.ToLower().Contains(searchWav));
-                    if (stream != null)
-                    {
-                        SoundpanelWPF_ADB.LoadExport(stream);
-                        break;
-                    }
-                    audioPcc.Dispose();
-                }
+                SoundpanelWPF_ADB.LoadExport(stream);
+            }
+            else
+            {
+                SoundpanelWPF_ADB.UnloadExport();
             }
         }
 
@@ -1862,7 +1907,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
         private string GetFilePath(int fileListIndex)
         {
             (string filename, string contentdir, int mount) = FileListExtended[fileListIndex];
-            var retFile = Directory.GetFiles(MEDirectories.GetDefaultGamePath(CurrentGame), $"{filename}.*", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(contentdir));
+            var retFile = Directory.GetFiles(MEDirectories.GetDefaultGamePath(CurrentGame), $"{filename}.*", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains($@"\{contentdir}\"));
             if (retFile != null)
                 return retFile;
             if (CurrentGame == MEGame.ME3)
@@ -1924,30 +1969,11 @@ namespace LegendaryExplorer.Tools.AssetDatabase
 
         bool LineFilter(object d)
         {
-            if (d is ConvoLine line)
-            {
-                bool showthis = true;
-                if (cmbbx_filterSpkrs.SelectedIndex >= 0)
-                {
-                    showthis = string.Equals(line.Speaker, cmbbx_filterSpkrs.SelectedItem.ToString(), StringComparison.CurrentCultureIgnoreCase);
-                }
-                if (showthis && !string.IsNullOrEmpty(FilterBox.Text))
-                {
-                    showthis = line.StrRef.ToString().Contains(FilterBox.Text.ToLower());
-                    if (!showthis)
-                    {
-                        showthis = line.Convo.ToLower().Contains(FilterBox.Text.ToLower());
-                    }
-                    if (!showthis)
-                    {
-                        showthis = line.Line.ToLower().Contains(FilterBox.Text.ToLower());
-                    }
-                }
-
-                return showthis;
-            }
-
-            return false;
+            if (d is not ConvoLine line)
+                return false;
+            if (cmbbx_filterSpkrs.SelectedIndex >= 0 && !string.Equals(line.Speaker, cmbbx_filterSpkrs.SelectedItem.ToString(), StringComparison.CurrentCultureIgnoreCase))
+                return false;
+            return AssetFilters.LineFilter.Filter(line);
         }
 
         private bool FileFilter(object d)
@@ -2023,6 +2049,16 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     ICollectionView viewPE = CollectionViewSource.GetDefaultView(plotSource);
                     viewPE.Filter = AssetFilters.PlotElementFilter.Filter;
                     lstbx.ItemsSource = viewPE;
+                    break;
+                case 10: //FaceFXAssets
+                    ICollectionView viewF = CollectionViewSource.GetDefaultView(CurrentDataBase.FaceFXAssets);
+                    viewF.Filter = AssetFilters.FaceFXAssetFilter.Filter;
+                    lstbx_FaceFX.ItemsSource = viewF;
+                    break;
+                case 11: //WwiseBanks
+                    ICollectionView viewW = CollectionViewSource.GetDefaultView(CurrentDataBase.WwiseBanks);
+                    viewW.Filter = AssetFilters.WwiseBankFilter.Filter;
+                    lstbx_WwiseBanks.ItemsSource = viewW;
                     break;
                 default: //Files
                     lstbx_Files.Items.Filter = FileFilter;
@@ -2262,10 +2298,6 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                     {
                         FileKey = panelUsage.FileKey;
                     }
-                    else if (lstbx_Lines.SelectedIndex >= 0 && currentView == 8)
-                    {
-                        FileKey = FileListExtended.FindIndex(f => f.FileName == CurrentConvo.Item2);
-                    }
                     else if (currentView == 9 && lstbx_PlotUsages.SelectedIndex >= 0)
                     {
                         var pu = (PlotUsage)lstbx_PlotUsages.SelectedItem;
@@ -2444,6 +2476,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             //    fileKeys[n] = value;
             //}
 
+            List<FileDirPair> filesWithMounts = GetFilesWithMounts();
+            GeneratedDB.FileMounts = filesWithMounts.Select(file => file.Mount).ToList();
+
             IsBusy = true;
             BusyHeader = $"Generating database for {CurrentGame}";
             ProcessingQueue = new ActionBlock<SingleFileScanner>(x =>
@@ -2519,15 +2554,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase
             //Add and sort Classes
             CurrentDataBase.AddRecords(pdb);
 
-            var dlcs = MELoadedDLC.GetDLCNamesWithMounts(CurrentGame);
-            dlcs.Add("BioGame", 0);
-            foreach ((string fileName, int directoryKey) in CurrentDataBase.FileList)
-            {
-                var cd = CurrentDataBase.ContentDir[directoryKey];
-                int mount = -1;
-                dlcs.TryGetValue(cd, out mount);
-                FileListExtended.Add(new(fileName, cd, mount));
-            }
+            FileListExtended.AddRange(filesWithMounts);
 
             AssetFilters.MaterialFilter.LoadFromDatabase(CurrentDataBase);
             Settings.AssetDBGame = CurrentDataBase.Game.ToString();
@@ -2583,6 +2610,9 @@ namespace LegendaryExplorer.Tools.AssetDatabase
                 5 => animationsUsagesPanel.SelectedItem as IAssetUsage,
                 6 => vfxUsagesPanel.SelectedItem as IAssetUsage,
                 7 => guiUsagesPanel.SelectedItem as IAssetUsage,
+                8 => linesUsagesPanel.SelectedItem as IAssetUsage,
+                10 => faceFXUsagesPanel.SelectedItem as IAssetUsage,
+                11 => wwiseBanksUsagesPanel.SelectedItem as IAssetUsage,
                 _ => null
             };
         }
