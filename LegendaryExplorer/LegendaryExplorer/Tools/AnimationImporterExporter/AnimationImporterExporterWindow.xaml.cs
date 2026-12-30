@@ -256,7 +256,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             if (ObjectBinary.From(CurrentExport) is not AnimSequence animSequence)
                 return;
 
-            MeshBone[] refSkeleton = await GltfHelper.TryGetRefSkeletonFromDB(this, Pcc.Game);
+            MeshBone[] refSkeleton = await AnimationImportExportHelper.TryGetRefSkeletonFromDB(this, Pcc.Game);
             if (refSkeleton is null)
                 return;
 
