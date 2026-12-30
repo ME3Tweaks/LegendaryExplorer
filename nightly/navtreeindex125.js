@@ -1,5 +1,7 @@
 var NAVTREEINDEX125 =
 {
+"struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html#a52668d8e36c8a22059d207fbc4844c35":[2,0,0,25,29,6],
+"struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html#a548b30c3a8517c61aff6d0c96c67b65c":[1,0,1,25,29,22],
 "struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html#a548b30c3a8517c61aff6d0c96c67b65c":[2,0,0,25,29,22],
 "struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html#a56e840b5f87321dcfafcdc9f3f4cba3a":[1,0,1,25,29,5],
 "struct_legendary_explorer_core_1_1_unreal_1_1_name_reference.html#a56e840b5f87321dcfafcdc9f3f4cba3a":[2,0,0,25,29,5],

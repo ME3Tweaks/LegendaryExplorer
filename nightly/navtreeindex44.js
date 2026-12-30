@@ -1,5 +1,7 @@
 var NAVTREEINDEX44 =
 {
+"class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#af233c62de95907eea2ecd11db29b7e48":[2,0,0,21,1,3,21],
+"class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#af727c0cf79fe4f9c090ebcc4731c07e0":[1,0,1,21,1,3,20],
 "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#af727c0cf79fe4f9c090ebcc4731c07e0":[2,0,0,21,1,3,20],
 "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#afc09240c2e0d4d086244734c8b129e60":[1,0,1,21,1,3,4],
 "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_bank_factory.html#afc09240c2e0d4d086244734c8b129e60":[2,0,0,21,1,3,4],
@@ -247,7 +249,5 @@ var NAVTREEINDEX44 =
 "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a3a7e6b7a46acbf63a45e9bfd7d07de89":[2,0,0,21,1,12,0],
 "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a48194e6c410ea5741df31f5d278ea76c":[1,0,1,21,1,12,7],
 "class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a48194e6c410ea5741df31f5d278ea76c":[2,0,0,21,1,12,7],
-"class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a656e7b266c8034650a50f0b0ddb2cdf2":[1,0,1,21,1,12,16],
-"class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a656e7b266c8034650a50f0b0ddb2cdf2":[2,0,0,21,1,12,16],
-"class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a890a6636eb6b6fcffa3f8eef100b608d":[1,0,1,21,1,12,5]
+"class_legendary_explorer_core_1_1_sound_1_1_wwise_1_1_wwise_dialogue_route.html#a656e7b266c8034650a50f0b0ddb2cdf2":[1,0,1,21,1,12,16]
 };

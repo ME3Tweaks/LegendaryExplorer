@@ -1,5 +1,7 @@
 var NAVTREEINDEX52 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_float.html#a32437fc5369413760a4042bc7e10208d":[2,0,0,25,1,22,8,2],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_float.html#add0b5011e7c68c5bdac1c147e2ba249a":[1,0,1,25,1,22,8,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_float.html#add0b5011e7c68c5bdac1c147e2ba249a":[2,0,0,25,1,22,8,0],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_float.html#af2df2c798f03f0d5e431d613087346d0":[1,0,1,25,1,22,8,4],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_state_event_map_1_1_bio_state_event_element_local_float.html#af2df2c798f03f0d5e431d613087346d0":[2,0,0,25,1,22,8,4],
@@ -247,7 +249,5 @@ var NAVTREEINDEX52 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html":[2,0,0,25,1,50],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html#a01da7aca39f41493b502de7d2daecf0d":[1,0,1,25,1,50,4],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html#a01da7aca39f41493b502de7d2daecf0d":[2,0,0,25,1,50,4],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html#a6079d0a73cdde14450b236dcff76fdaa":[1,0,1,25,1,50,3],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html#a6079d0a73cdde14450b236dcff76fdaa":[2,0,0,25,1,50,3],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html#a75659b3a269f3a43d0dba47e1113cea2":[1,0,1,25,1,50,5]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_f_precomputed_volume_distance_field.html#a6079d0a73cdde14450b236dcff76fdaa":[1,0,1,25,1,50,3]
 };

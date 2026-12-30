@@ -1,5 +1,7 @@
 var NAVTREEINDEX65 =
 {
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_mod_shadow_volume_pixel_shader-1-g.html#aa054b81dcdd86c9533350d2b7232f794":[2,0,0,25,1,0,156,1],
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_mod_shadow_volume_pixel_shader-1-g.html#ab5d0878210f1a8e26cc2050c6f1f14a0":[1,0,1,25,1,0,156,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_mod_shadow_volume_pixel_shader-1-g.html#ab5d0878210f1a8e26cc2050c6f1f14a0":[2,0,0,25,1,0,156,3],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_mod_shadow_volume_pixel_shader-1-g.html#ae6eb4452e6c333d737cf3324d2e84134":[1,0,1,25,1,0,156,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders_1_1_t_mod_shadow_volume_pixel_shader-1-g.html#ae6eb4452e6c333d737cf3324d2e84134":[2,0,0,25,1,0,156,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX65 =
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a0d9f208be095ffd274b1b9a9a5ffb3f9":[2,0,0,25,1,163,2],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a14ae604bcab077428f92d2edac0bef99":[1,0,1,25,1,163,8],
 "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a14ae604bcab077428f92d2edac0bef99":[2,0,0,25,1,163,8],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a426615c7eafac533ef49bad29d3322e9":[1,0,1,25,1,163,6],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a426615c7eafac533ef49bad29d3322e9":[2,0,0,25,1,163,6],
-"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a854d2de67ede62f44399de1ede19b194":[1,0,1,25,1,163,7]
+"class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_collection_actor.html#a426615c7eafac533ef49bad29d3322e9":[1,0,1,25,1,163,6]
 };

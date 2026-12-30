@@ -259,6 +259,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a968c9e6d96fb0ebf52445644a21a3316" id="r_a968c9e6d96fb0ebf52445644a21a3316"><td class="memItemLeft">static int&#160;</td><td class="memItemRight"><a class="el" href="#a968c9e6d96fb0ebf52445644a21a3316">GetOutputCount</a> (string className)</td></tr>
 <tr class="memdesc:a968c9e6d96fb0ebf52445644a21a3316"><td class="mdescLeft">&#160;</td><td class="mdescRight">Number of outputs declared by LE3's native material expressions (GetOutputs).  <br /></td></tr>
 <tr class="memitem:a0bd78437fe6545882c055b62da5e26c9" id="r_a0bd78437fe6545882c055b62da5e26c9"><td class="memItemLeft">static string string? ClassName&#160;</td><td class="memItemRight"><a class="el" href="#a0bd78437fe6545882c055b62da5e26c9">GetClassDefaultTexture</a> (string expressionClass)</td></tr>
+<tr class="memitem:ab9073361b453a0ba5d39229347097465" id="r_ab9073361b453a0ba5d39229347097465"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#ab9073361b453a0ba5d39229347097465">GetClassDefaultUsage</a> (<a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game, string materialClass, string flagName)</td></tr>
+<tr class="memdesc:ab9073361b453a0ba5d39229347097465"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whether a material that doesn't set a bUsedWith* flag has it set, by its class's default. Materials in packages have no archetype to inherit it from (archived graphs do), but the game loads them with it, and expects its shaders (MaterialUsageClassDefaultsTests checks these against Engine.pcc).  <br /></td></tr>
 <tr class="memitem:ae0f2dd16c34a024e793941961096ee12" id="r_ae0f2dd16c34a024e793941961096ee12"><td class="memItemLeft">static ? <a class="el" href="#a9f3a663c40398803126f070e054e92e7">TextureDimension</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae0f2dd16c34a024e793941961096ee12">GetMaterialTextureDimension</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> texture)</td></tr>
 <tr class="memdesc:ae0f2dd16c34a024e793941961096ee12"><td class="mdescLeft">&#160;</td><td class="mdescRight">The sampler a texture compiles to, as UE3's UTexture::GetMaterialType gives it: a cube for TextureCube and TextureRenderTargetCube; 2D for Texture2D and its subclasses, TextureRenderTarget2D, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_texture_movie.html">TextureMovie</a>, Texture2DComposite and Texture2DDynamic. Null for any other class, which no texture sample takes.  <br /></td></tr>
 <tr class="memitem:a052d6f8b5aae84186094be4641cc4a8a" id="r_a052d6f8b5aae84186094be4641cc4a8a"><td class="memItemLeft">static IReadOnlyList&lt; <a class="el" href="#a769ecf3bdf879bea515f074d3da24cfc">ShaderTypeRegistration</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a052d6f8b5aae84186094be4641cc4a8a">GetKnownShaderTypeRegistrations</a> ()</td></tr>
@@ -715,6 +717,42 @@ Properties</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="ab9073361b453a0ba5d39229347097465" name="ab9073361b453a0ba5d39229347097465"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab9073361b453a0ba5d39229347097465">&#9670;&#160;</a></span>GetClassDefaultUsage()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool LegendaryExplorerCore.Shaders.MaterialShaderCompiler.GetClassDefaultUsage </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a></td>          <td class="paramname"><span class="paramname"><em>game</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>materialClass</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>flagName</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Whether a material that doesn't set a bUsedWith* flag has it set, by its class's default. Materials in packages have no archetype to inherit it from (archived graphs do), but the game loads them with it, and expects its shaders (MaterialUsageClassDefaultsTests checks these against Engine.pcc). </p>
 
 </div>
 </div>

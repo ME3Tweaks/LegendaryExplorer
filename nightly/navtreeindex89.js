@@ -1,5 +1,7 @@
 var NAVTREEINDEX89 =
 {
+"class_sound_event_info_bank_chunk.html#a1b7bedd3a1118083e41e00c58e9ffc82":[2,0,20,4],
+"class_sound_event_info_bank_chunk.html#a50f0ca4e56400b5980dee35a0f9aa09e":[2,0,20,1],
 "class_sound_event_info_bank_chunk.html#a520aff7bf9d0549a46b4a0f9e0deb0ef":[2,0,20,9],
 "class_sound_event_info_bank_chunk.html#a6ba59322bbcbdeafb50a8ac6ef689076":[2,0,20,10],
 "class_sound_event_info_bank_chunk.html#ab33bd0499e049f04ef72d6fcc21a2d8d":[2,0,20,0],
@@ -247,7 +249,5 @@ var NAVTREEINDEX89 =
 "hierarchy.html":[2,1],
 "index.html":[],
 "interface_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_i_priority_queue-1-g.html":[1,0,1,7,0,0,6],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_i_priority_queue-1-g.html":[2,0,0,7,0,0,6],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_i_priority_queue-1-g.html#a02dcfce775ff447cfd03f494e8c7e086":[1,0,1,7,0,0,6,8],
-"interface_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_i_priority_queue-1-g.html#a02dcfce775ff447cfd03f494e8c7e086":[2,0,0,7,0,0,6,8]
+"interface_legendary_explorer_core_1_1_gammtek_1_1_collections_1_1_generic_1_1_i_priority_queue-1-g.html":[2,0,0,7,0,0,6]
 };

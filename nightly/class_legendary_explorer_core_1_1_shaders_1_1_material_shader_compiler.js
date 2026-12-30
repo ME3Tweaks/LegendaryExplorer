@@ -59,6 +59,7 @@ var class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler =
     [ "HasChannelOutputs", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a06787de3103a0d02c7b74ceb2c6381b9", null ],
     [ "GetOutputCount", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a968c9e6d96fb0ebf52445644a21a3316", null ],
     [ "GetClassDefaultTexture", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a0bd78437fe6545882c055b62da5e26c9", null ],
+    [ "GetClassDefaultUsage", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ab9073361b453a0ba5d39229347097465", null ],
     [ "GetMaterialTextureDimension", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#ae0f2dd16c34a024e793941961096ee12", null ],
     [ "ShaderCompileTarget", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a1065bbdb5c59ec2bda3afb71195fcc08", null ],
     [ "ShaderTypeRegistration", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler.html#a769ecf3bdf879bea515f074d3da24cfc", null ],

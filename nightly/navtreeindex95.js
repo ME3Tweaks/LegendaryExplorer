@@ -1,5 +1,7 @@
 var NAVTREEINDEX95 =
 {
+"namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716a3139698d4311a11e4b46a7a6d46f73d1":[1,0,1,21,1,23,9],
+"namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716a46a2a41cc6e552044816a2d04634545d":[1,0,1,21,1,23,7],
 "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716a5cf4261f6bcddcb30f02a3efe897487d":[1,0,1,21,1,23,8],
 "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716a6311ae17c1ee52b36e68aaf4ad066387":[1,0,1,21,1,23,12],
 "namespace_legendary_explorer_core_1_1_sound_1_1_wwise.html#a63f6ec33712ef42e73aeeba88f216716a6e4b38bfd57741ac1597c440a1c98074":[1,0,1,21,1,23,1],
@@ -247,7 +249,5 @@ var NAVTREEINDEX95 =
 "namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230a29af2f43b5e41da31391f86a72772904":[1,0,1,25,312,0],
 "namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230a5c4e75671e130de748f10d83bde5900f":[1,0,1,25,312,2],
 "namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230a758b9e8ec00baea15390eb4af1ab3fa1":[1,0,1,25,312,6],
-"namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230a88b1bb76f02640ced46a31b79f84fd43":[1,0,1,25,312,5],
-"namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230ad00388fb177c1a178ac35c0d2687dba0":[1,0,1,25,312,3],
-"namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230ad10dc65b8f73d98efcb3ba555f2ed177":[1,0,1,25,312,1]
+"namespace_legendary_explorer_core_1_1_unreal.html#a0d6bdac7aa6872413fe1846151715230a88b1bb76f02640ced46a31b79f84fd43":[1,0,1,25,312,5]
 };
