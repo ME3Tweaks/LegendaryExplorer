@@ -116,21 +116,50 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('class_legendar
 </div><!--header-->
 <div class="contents">
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
+Classes</h2></td></tr>
+<tr class="memitem:GltfRestPoseFill" id="r_GltfRestPoseFill"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html">GltfRestPoseFill</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">gltf often drops static tracks where a bone never leaves the rest position. This is not acceptable in ME AnimSequences, so we save the rest pose data and write out rest pose keyframes for every empty track Call Complete only AFTER resolving translation-track info from the raw tracks: the fill gives every joint a position key, which would otherwise read as "every bone uses
+translation" and distort animations retargeted between differently-proportioned armatures.  <a href="class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html#details">More...</a><br /></td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-types" class="groupheader"><a id="pub-types" name="pub-types"></a>
 Public Types</h2></td></tr>
 <tr class="memitem:ad55c8495511b0b999007af622fb3992e" id="r_ad55c8495511b0b999007af622fb3992e"><td class="memItemLeft">enum &#160;</td><td class="memItemRight"><a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a> { <a class="el" href="#ad55c8495511b0b999007af622fb3992ea3c58dca58f2a53cb4a38892bc9c78659">NameOnly</a>
 , <a class="el" href="#ad55c8495511b0b999007af622fb3992ea972e73b7a882d0802a4e3a16946a2f94">Basic</a>
  }</td></tr>
 </table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
+Public Member Functions</h2></td></tr>
+<tr class="memitem:a70be567f1fdd8a98100d2ffddd2a097e" id="r_a70be567f1fdd8a98100d2ffddd2a097e"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a70be567f1fdd8a98100d2ffddd2a097e">GltfImportedAnimation</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> Sequence, string MeshName, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html">GltfRestPoseFill</a> Fill)</td></tr>
+<tr class="memdesc:a70be567f1fdd8a98100d2ffddd2a097e"><td class="mdescLeft">&#160;</td><td class="mdescRight">An animation imported from a glTF together with the skinned mesh it was authored against: MeshName is the skin's (mesh's) name, and the sequence's Bones are that skin's joints — the definitive bone list, in skin order. The tracks are RAW: components the file left empty stay empty until Fill adds rest-pose keys — resolve translation-track info from the raw tracks before completing, or every bone will look like a translation bone.  <br /></td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a2f93eb4e77de87708f0b2a655e454f15" id="r_a2f93eb4e77de87708f0b2a655e454f15"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a2f93eb4e77de87708f0b2a655e454f15">ExportMeshToGltf</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> mesh, string filePath, <a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a> materialSetting=<a class="el" href="#ad55c8495511b0b999007af622fb3992ea972e73b7a882d0802a4e3a16946a2f94">MaterialExportLevel.Basic</a>, string versionInfo=null)</td></tr>
 <tr class="memitem:a896eb81450730c61c7d33286747396c5" id="r_a896eb81450730c61c7d33286747396c5"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a896eb81450730c61c7d33286747396c5">ExportMeshesToGltf</a> (IEnumerable&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; exports, string filePath, <a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a> materialSetting, string versionInfo=null)</td></tr>
 <tr class="memitem:a48cb8121b87d91f014c32a410a3fc08a" id="r_a48cb8121b87d91f014c32a410a3fc08a"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a48cb8121b87d91f014c32a410a3fc08a">ExportAnimSequenceToGltf</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> animSeq, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_mesh_bone.html">MeshBone</a>[] refSkeleton, string filePath, string versionInfo=null)</td></tr>
+<tr class="memitem:aab2d193026c7310c78fd8289a7468191" id="r_aab2d193026c7310c78fd8289a7468191"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#aab2d193026c7310c78fd8289a7468191">ExportAnimSetToGltf</a> (List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt; animSeqs, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_mesh_bone.html">MeshBone</a>[] refSkeleton, string filePath, string versionInfo=null)</td></tr>
+<tr class="memdesc:aab2d193026c7310c78fd8289a7468191"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exports an entire AnimSet — every <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> sharing one skeleton — as a single glTF file with one named animation per sequence (the glTF equivalent of <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a652a29fae00d83d6e5872220a63e9d62">PSA.CreateFrom</a>(List&lt;<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a>&gt;)). Skeleton-only (no mesh geometry or textures), compatible with any identically-rigged mesh. A bone that a sequence has no track for simply gets no channel in that animation.  <br /></td></tr>
+<tr class="memitem:a040580df7872c40b804f7f6fb8f06ad2" id="r_a040580df7872c40b804f7f6fb8f06ad2"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a040580df7872c40b804f7f6fb8f06ad2">ExportAnimSequenceToGltf</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> animSeq, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> skMesh, string filePath, string versionInfo=null)</td></tr>
+<tr class="memitem:a253adf98c369622387d94e394d86cc6d" id="r_a253adf98c369622387d94e394d86cc6d"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#a253adf98c369622387d94e394d86cc6d">ExportAnimSetToGltf</a> (List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt; animSeqs, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> skMesh, string filePath, string versionInfo=null)</td></tr>
+<tr class="memdesc:a253adf98c369622387d94e394d86cc6d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exports an entire AnimSet — every <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> sharing one skeleton — as a single glTF file with one named animation per sequence, including the source <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> (top LOD only, no textures) skinned to the skeleton. The mesh makes the file import into Blender as a real armature with actions that can be applied to existing meshes; use the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_mesh_bone.html">MeshBone</a>[] overload for a skeleton-only export instead.  <br /></td></tr>
+<tr class="memitem:ace7f0ecabbf59f9368e7e14f70b1c187" id="r_ace7f0ecabbf59f9368e7e14f70b1c187"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ace7f0ecabbf59f9368e7e14f70b1c187">ExportMorphTargetSetToGltf</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> morphTargetSet, string filePath, <a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a> materialSetting=<a class="el" href="#ad55c8495511b0b999007af622fb3992ea972e73b7a882d0802a4e3a16946a2f94">MaterialExportLevel.Basic</a>, string versionInfo=null)</td></tr>
+<tr class="memdesc:ace7f0ecabbf59f9368e7e14f70b1c187"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exports a MorphTargetSet as a glTF file: the base skeletal mesh with one morph target (shape key) per entry in the Targets array, plus a named single-key translation animation for each morph target that has bone offsets, matching the semantics of the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> file written by the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> experiments. Vertex deltas are taken from every LOD the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_morph_target.html">MorphTarget</a> has data for (MorphLODModels[i] belongs to LOD i), and bone offsets are applied on top of the bone's rest position, exactly like the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> export does. Morph target names are written to mesh.extras.targetNames (the convention the glTF 2.0 spec's implementation note describes), which Blender's importer reads as shape key names.  <br /></td></tr>
+<tr class="memitem:afe3e585e368270510672a485e7e97b3a" id="r_afe3e585e368270510672a485e7e97b3a"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#afe3e585e368270510672a485e7e97b3a">ExportBioMorphFaceToGltf</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bioMorphFace, string filePath, <a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a> materialSetting=<a class="el" href="#ad55c8495511b0b999007af622fb3992ea972e73b7a882d0802a4e3a16946a2f94">MaterialExportLevel.Basic</a>, string versionInfo=null)</td></tr>
+<tr class="memdesc:afe3e585e368270510672a485e7e97b3a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exports a <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> as a glTF file: the base head mesh (and hair mesh, if present) with the morphed vertex positions and final bone positions from the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> baked in, plus material texture overrides applied on top. Unlike a MorphTargetSet export this contains no morph targets or animation; the deformation is fully baked into the mesh.  <br /></td></tr>
+<tr class="memitem:a47803c610d39d377d684554bac55aeb1" id="r_a47803c610d39d377d684554bac55aeb1"><td class="memItemLeft">static Dictionary&lt; string, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a47803c610d39d377d684554bac55aeb1">GetBioMorphFaceTextureOverrides</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> bioMorphFace, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_package_cache.html">PackageCache</a> cache)</td></tr>
+<tr class="memdesc:a47803c610d39d377d684554bac55aeb1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parses the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a>'s BioMaterialOverride (m_oMaterialOverrides) texture overrides into a material-parameter-name-keyed dictionary, or null when there are none. The game applies these pawn-wide, so exports that originate from a <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> pass them to every mesh.  <br /></td></tr>
+<tr class="memitem:a1a762fa187e4a702be28f419c4d123c7" id="r_a1a762fa187e4a702be28f419c4d123c7"><td class="memItemLeft">static List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a1a762fa187e4a702be28f419c4d123c7">ImportAnimSequencesFromGltfFile</a> (string filePath)</td></tr>
+<tr class="memdesc:a1a762fa187e4a702be28f419c4d123c7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Loads a glTF/glb file and converts each animation it contains into an <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a>, Linear/step channels sample between keys with hold-at-endpoints; cubic-spline channels evaluate the glTF curve directly. Tracks are sampled at ImportFrameRate; bone names are the targeted glTF node names.  <br /></td></tr>
+<tr class="memitem:a5988e49d67df0b3de4cff1ec58ec67e4" id="r_a5988e49d67df0b3de4cff1ec58ec67e4"><td class="memItemLeft">static List&lt; <a class="el" href="#a70be567f1fdd8a98100d2ffddd2a097e">GltfImportedAnimation</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a5988e49d67df0b3de4cff1ec58ec67e4">ImportAnimSequencesFromGltfFileWithSkins</a> (string filePath, out List&lt; string &gt; rejected)</td></tr>
+<tr class="memdesc:a5988e49d67df0b3de4cff1ec58ec67e4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Imports every animation bound to a skinned mesh. Animations whose channels target nodes outside one skin's joints are rejected and listed in <em>rejected</em> ; skeleton-only files yield nothing but rejections.  <br /></td></tr>
+<tr class="memitem:abae59a81bc20c933aff3de8efb6fab5b" id="r_abae59a81bc20c933aff3de8efb6fab5b"><td class="memItemLeft">static List&lt; <a class="el" href="#a70be567f1fdd8a98100d2ffddd2a097e">GltfImportedAnimation</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#abae59a81bc20c933aff3de8efb6fab5b">ImportAnimSequencesFromGltfWithSkins</a> (ModelRoot gltf, out List&lt; string &gt; rejected)</td></tr>
+<tr class="memitem:a892daeab842d3adbbd64e5a9ba7c43fa" id="r_a892daeab842d3adbbd64e5a9ba7c43fa"><td class="memItemLeft">static List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a892daeab842d3adbbd64e5a9ba7c43fa">ImportAnimSequencesFromGltf</a> (ModelRoot gltf)</td></tr>
+<tr class="memdesc:a892daeab842d3adbbd64e5a9ba7c43fa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Converts every animation in the given glTF into an <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a>. Animations without any usable bone tracks are skipped; the list is empty when the file has none.  <br /></td></tr>
 <tr class="memitem:ae8f160a0be6c1fd9405c32258909ff4e" id="r_ae8f160a0be6c1fd9405c32258909ff4e"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ae8f160a0be6c1fd9405c32258909ff4e">QueryMeshes</a> (ModelRoot gltf, out IEnumerable&lt; string &gt; skeletalMeshes, out IEnumerable&lt; string &gt; staticMeshes)</td></tr>
 <tr class="memdesc:ae8f160a0be6c1fd9405c32258909ff4e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Find out what meshes are inside a glTF, if any.  <br /></td></tr>
-<tr class="memitem:ae1b243bd076e350830d0fb088c974b10" id="r_ae1b243bd076e350830d0fb088c974b10"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ae1b243bd076e350830d0fb088c974b10">ConvertGltfToMesh</a> (ModelRoot gltf, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> pcc, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> existingMesh=null, string specificMesh=null)</td></tr>
-<tr class="memdesc:ae1b243bd076e350830d0fb088c974b10"><td class="mdescLeft">&#160;</td><td class="mdescRight">Takes a gltf object and imports one or more mesh from it into the given file.  <br /></td></tr>
+<tr class="memitem:accca98703fa1eeed962f37dc0c20e40b" id="r_accca98703fa1eeed962f37dc0c20e40b"><td class="memItemLeft">static List&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#accca98703fa1eeed962f37dc0c20e40b">ConvertGltfToMesh</a> (ModelRoot gltf, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> pcc, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> existingMesh=null, string specificMesh=null, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> parentEntry=null)</td></tr>
+<tr class="memdesc:accca98703fa1eeed962f37dc0c20e40b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Takes a gltf object and imports one or more mesh from it into the given file.  <br /></td></tr>
 </table>
 <a name="doc-enum-members" id="doc-enum-members"></a><h2 id="header-doc-enum-members" class="groupheader">Member Enumeration Documentation</h2>
 <a id="ad55c8495511b0b999007af622fb3992e" name="ad55c8495511b0b999007af622fb3992e"></a>
@@ -231,7 +260,7 @@ Static Public Member Functions</h2></td></tr>
 </div>
 </div>
 <a id="a48cb8121b87d91f014c32a410a3fc08a" name="a48cb8121b87d91f014c32a410a3fc08a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a48cb8121b87d91f014c32a410a3fc08a">&#9670;&#160;</a></span>ExportAnimSequenceToGltf()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a48cb8121b87d91f014c32a410a3fc08a">&#9670;&#160;</a></span>ExportAnimSequenceToGltf() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -266,6 +295,390 @@ Static Public Member Functions</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="aab2d193026c7310c78fd8289a7468191" name="aab2d193026c7310c78fd8289a7468191"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aab2d193026c7310c78fd8289a7468191">&#9670;&#160;</a></span>ExportAnimSetToGltf() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.GLTF.ExportAnimSetToGltf </td>
+          <td>(</td>
+          <td class="paramtype">List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>animSeqs</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_mesh_bone.html">MeshBone</a>[]</td>          <td class="paramname"><span class="paramname"><em>refSkeleton</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>versionInfo</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Exports an entire AnimSet — every <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> sharing one skeleton — as a single glTF file with one named animation per sequence (the glTF equivalent of <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a652a29fae00d83d6e5872220a63e9d62">PSA.CreateFrom</a>(List&lt;<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a>&gt;)). Skeleton-only (no mesh geometry or textures), compatible with any identically-rigged mesh. A bone that a sequence has no track for simply gets no channel in that animation. </p>
+
+</div>
+</div>
+<a id="a040580df7872c40b804f7f6fb8f06ad2" name="a040580df7872c40b804f7f6fb8f06ad2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a040580df7872c40b804f7f6fb8f06ad2">&#9670;&#160;</a></span>ExportAnimSequenceToGltf() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.GLTF.ExportAnimSequenceToGltf </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a></td>          <td class="paramname"><span class="paramname"><em>animSeq</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a></td>          <td class="paramname"><span class="paramname"><em>skMesh</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>versionInfo</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a253adf98c369622387d94e394d86cc6d" name="a253adf98c369622387d94e394d86cc6d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a253adf98c369622387d94e394d86cc6d">&#9670;&#160;</a></span>ExportAnimSetToGltf() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.GLTF.ExportAnimSetToGltf </td>
+          <td>(</td>
+          <td class="paramtype">List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>animSeqs</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a></td>          <td class="paramname"><span class="paramname"><em>skMesh</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>versionInfo</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Exports an entire AnimSet — every <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> sharing one skeleton — as a single glTF file with one named animation per sequence, including the source <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> (top LOD only, no textures) skinned to the skeleton. The mesh makes the file import into Blender as a real armature with actions that can be applied to existing meshes; use the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_mesh_bone.html">MeshBone</a>[] overload for a skeleton-only export instead. </p>
+
+</div>
+</div>
+<a id="ace7f0ecabbf59f9368e7e14f70b1c187" name="ace7f0ecabbf59f9368e7e14f70b1c187"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ace7f0ecabbf59f9368e7e14f70b1c187">&#9670;&#160;</a></span>ExportMorphTargetSetToGltf()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.GLTF.ExportMorphTargetSetToGltf </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>morphTargetSet</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a></td>          <td class="paramname"><span class="paramname"><em>materialSetting</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="#ad55c8495511b0b999007af622fb3992ea972e73b7a882d0802a4e3a16946a2f94">MaterialExportLevel::Basic</a></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>versionInfo</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Exports a MorphTargetSet as a glTF file: the base skeletal mesh with one morph target (shape key) per entry in the Targets array, plus a named single-key translation animation for each morph target that has bone offsets, matching the semantics of the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> file written by the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> experiments. Vertex deltas are taken from every LOD the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_morph_target.html">MorphTarget</a> has data for (MorphLODModels[i] belongs to LOD i), and bone offsets are applied on top of the bone's rest position, exactly like the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> export does. Morph target names are written to mesh.extras.targetNames (the convention the glTF 2.0 spec's implementation note describes), which Blender's importer reads as shape key names. </p>
+
+</div>
+</div>
+<a id="afe3e585e368270510672a485e7e97b3a" name="afe3e585e368270510672a485e7e97b3a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afe3e585e368270510672a485e7e97b3a">&#9670;&#160;</a></span>ExportBioMorphFaceToGltf()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.GLTF.ExportBioMorphFaceToGltf </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>bioMorphFace</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#ad55c8495511b0b999007af622fb3992e">MaterialExportLevel</a></td>          <td class="paramname"><span class="paramname"><em>materialSetting</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="#ad55c8495511b0b999007af622fb3992ea972e73b7a882d0802a4e3a16946a2f94">MaterialExportLevel::Basic</a></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>versionInfo</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Exports a <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> as a glTF file: the base head mesh (and hair mesh, if present) with the morphed vertex positions and final bone positions from the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> baked in, plus material texture overrides applied on top. Unlike a MorphTargetSet export this contains no morph targets or animation; the deformation is fully baked into the mesh. </p>
+
+</div>
+</div>
+<a id="a47803c610d39d377d684554bac55aeb1" name="a47803c610d39d377d684554bac55aeb1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a47803c610d39d377d684554bac55aeb1">&#9670;&#160;</a></span>GetBioMorphFaceTextureOverrides()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">Dictionary&lt; string, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; LegendaryExplorerCore.Unreal.GLTF.GetBioMorphFaceTextureOverrides </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>bioMorphFace</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_package_cache.html">PackageCache</a></td>          <td class="paramname"><span class="paramname"><em>cache</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Parses the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a>'s BioMaterialOverride (m_oMaterialOverrides) texture overrides into a material-parameter-name-keyed dictionary, or null when there are none. The game applies these pawn-wide, so exports that originate from a <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> pass them to every mesh. </p>
+
+</div>
+</div>
+<a id="a1a762fa187e4a702be28f419c4d123c7" name="a1a762fa187e4a702be28f419c4d123c7"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1a762fa187e4a702be28f419c4d123c7">&#9670;&#160;</a></span>ImportAnimSequencesFromGltfFile()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt; LegendaryExplorerCore.Unreal.GLTF.ImportAnimSequencesFromGltfFile </td>
+          <td>(</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Loads a glTF/glb file and converts each animation it contains into an <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a>, Linear/step channels sample between keys with hold-at-endpoints; cubic-spline channels evaluate the glTF curve directly. Tracks are sampled at ImportFrameRate; bone names are the targeted glTF node names. </p>
+
+</div>
+</div>
+<a id="a70be567f1fdd8a98100d2ffddd2a097e" name="a70be567f1fdd8a98100d2ffddd2a097e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a70be567f1fdd8a98100d2ffddd2a097e">&#9670;&#160;</a></span>GltfImportedAnimation()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Unreal.GLTF.GltfImportedAnimation </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a></td>          <td class="paramname"><span class="paramname"><em>Sequence</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>MeshName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html">GltfRestPoseFill</a></td>          <td class="paramname"><span class="paramname"><em>Fill</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>An animation imported from a glTF together with the skinned mesh it was authored against: MeshName is the skin's (mesh's) name, and the sequence's Bones are that skin's joints — the definitive bone list, in skin order. The tracks are RAW: components the file left empty stay empty until Fill adds rest-pose keys — resolve translation-track info from the raw tracks before completing, or every bone will look like a translation bone. </p>
+
+</div>
+</div>
+<a id="a5988e49d67df0b3de4cff1ec58ec67e4" name="a5988e49d67df0b3de4cff1ec58ec67e4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5988e49d67df0b3de4cff1ec58ec67e4">&#9670;&#160;</a></span>ImportAnimSequencesFromGltfFileWithSkins()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">List&lt; <a class="el" href="#a70be567f1fdd8a98100d2ffddd2a097e">GltfImportedAnimation</a> &gt; LegendaryExplorerCore.Unreal.GLTF.ImportAnimSequencesFromGltfFileWithSkins </td>
+          <td>(</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">out List&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>rejected</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Imports every animation bound to a skinned mesh. Animations whose channels target nodes outside one skin's joints are rejected and listed in <em>rejected</em> ; skeleton-only files yield nothing but rejections. </p>
+
+</div>
+</div>
+<a id="abae59a81bc20c933aff3de8efb6fab5b" name="abae59a81bc20c933aff3de8efb6fab5b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abae59a81bc20c933aff3de8efb6fab5b">&#9670;&#160;</a></span>ImportAnimSequencesFromGltfWithSkins()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">List&lt; <a class="el" href="#a70be567f1fdd8a98100d2ffddd2a097e">GltfImportedAnimation</a> &gt; LegendaryExplorerCore.Unreal.GLTF.ImportAnimSequencesFromGltfWithSkins </td>
+          <td>(</td>
+          <td class="paramtype">ModelRoot</td>          <td class="paramname"><span class="paramname"><em>gltf</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">out List&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>rejected</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a892daeab842d3adbbd64e5a9ba7c43fa" name="a892daeab842d3adbbd64e5a9ba7c43fa"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a892daeab842d3adbbd64e5a9ba7c43fa">&#9670;&#160;</a></span>ImportAnimSequencesFromGltf()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">List&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> &gt; LegendaryExplorerCore.Unreal.GLTF.ImportAnimSequencesFromGltf </td>
+          <td>(</td>
+          <td class="paramtype">ModelRoot</td>          <td class="paramname"><span class="paramname"><em>gltf</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Converts every animation in the given glTF into an <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a>. Animations without any usable bone tracks are skipped; the list is empty when the file has none. </p>
 
 </div>
 </div>
@@ -313,8 +726,8 @@ Static Public Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="ae1b243bd076e350830d0fb088c974b10" name="ae1b243bd076e350830d0fb088c974b10"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae1b243bd076e350830d0fb088c974b10">&#9670;&#160;</a></span>ConvertGltfToMesh()</h2>
+<a id="accca98703fa1eeed962f37dc0c20e40b" name="accca98703fa1eeed962f37dc0c20e40b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#accca98703fa1eeed962f37dc0c20e40b">&#9670;&#160;</a></span>ConvertGltfToMesh()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -323,7 +736,7 @@ Static Public Member Functions</h2></td></tr>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">void LegendaryExplorerCore.Unreal.GLTF.ConvertGltfToMesh </td>
+          <td class="memname">List&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; LegendaryExplorerCore.Unreal.GLTF.ConvertGltfToMesh </td>
           <td>(</td>
           <td class="paramtype">ModelRoot</td>          <td class="paramname"><span class="paramname"><em>gltf</em></span>, </td>
         </tr>
@@ -340,7 +753,12 @@ Static Public Member Functions</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>specificMesh</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>specificMesh</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a></td>          <td class="paramname"><span class="paramname"><em>parentEntry</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -366,6 +784,7 @@ Static Public Member Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
+<dl class="section return"><dt>Returns</dt><dd>The mesh exports created in the package, in import order (skeletal first, then static).</dd></dl>
 
 </div>
 </div>

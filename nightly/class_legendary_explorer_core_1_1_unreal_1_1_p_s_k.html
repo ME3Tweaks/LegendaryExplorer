@@ -132,9 +132,22 @@ Public Member Functions</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a47dce6d32b1303c31f2fbf90bb01f06b" id="r_a47dce6d32b1303c31f2fbf90bb01f06b"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>&#160;</td><td class="memItemRight"><a class="el" href="#a47dce6d32b1303c31f2fbf90bb01f06b">FromFile</a> (string filePath)</td></tr>
+<tr class="memitem:a18de805e7ed528696646285b2abae51a" id="r_a18de805e7ed528696646285b2abae51a"><td class="memItemLeft">static string&#160;</td><td class="memItemRight"><a class="el" href="#a18de805e7ed528696646285b2abae51a">GetLodFilePath</a> (string outputPath, int lodIndex)</td></tr>
+<tr class="memdesc:a18de805e7ed528696646285b2abae51a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Path for an additional LOD file: inserts "_LOD{lodIndex}" before the extension of outputPath.  <br /></td></tr>
+<tr class="memitem:ae62212e9600f2620019356afc528f638" id="r_ae62212e9600f2620019356afc528f638"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#ae62212e9600f2620019356afc528f638">ExportSkeletalMeshToFiles</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> skeletalMesh, string outputPath, bool IncludeUnofficialExtensions)</td></tr>
+<tr class="memdesc:ae62212e9600f2620019356afc528f638"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes every LOD of a skeletal mesh to <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files: LOD0 to outputPath, each additional LOD to a sibling file named by GetLodFilePath. IncludeUnofficialExtensions controls the nonstandard chunks (vertex normals); pass false for a plain official <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> file. If the mesh carries nonstandard data, the extension is enforced to .pskx (see EnforcePskxExtension).  <br /></td></tr>
+<tr class="memitem:af3cf03eb3fb6f51a2870cbd7b8098f95" id="r_af3cf03eb3fb6f51a2870cbd7b8098f95"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#af3cf03eb3fb6f51a2870cbd7b8098f95">ExportStaticMeshToFiles</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh.html">StaticMesh</a> staticMesh, string outputPath)</td></tr>
+<tr class="memdesc:af3cf03eb3fb6f51a2870cbd7b8098f95"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes every LOD of a static mesh to <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files: LOD0 to outputPath, each additional LOD to a sibling file named by GetLodFilePath. Static meshes always carry nonstandard data (vertex normals, extra UVs), so the extension is enforced to .pskx.  <br /></td></tr>
 <tr class="memitem:a3237822ea49c0baf08eccce11f900c7b" id="r_a3237822ea49c0baf08eccce11f900c7b"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>&#160;</td><td class="memItemRight"><a class="el" href="#a3237822ea49c0baf08eccce11f900c7b">CreateFromStaticMesh</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh.html">StaticMesh</a> staticMesh, int lodIdx=0)</td></tr>
 <tr class="memitem:ad057917ee2d5dcd5faff061a2b12c774" id="r_ad057917ee2d5dcd5faff061a2b12c774"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>&#160;</td><td class="memItemRight"><a class="el" href="#ad057917ee2d5dcd5faff061a2b12c774">CreateFromAggGeom</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_struct_property.html">StructProperty</a> aggGeom)</td></tr>
-<tr class="memitem:a915d23c56e09e1f24fc648a1d47bf8e2" id="r_a915d23c56e09e1f24fc648a1d47bf8e2"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>&#160;</td><td class="memItemRight"><a class="el" href="#a915d23c56e09e1f24fc648a1d47bf8e2">CreateFromSkeletalMesh</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> skelMesh, int lodIdx=0, bool includeVertexNormals=false)</td></tr>
+<tr class="memitem:a2de95632b757b5422def2c857a2e6738" id="r_a2de95632b757b5422def2c857a2e6738"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>&#160;</td><td class="memItemRight"><a class="el" href="#a2de95632b757b5422def2c857a2e6738">CreateFromSkeletalMesh</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> skelMesh, int lodIdx=0, bool IncludeUnofficialExtensions=false)</td></tr>
+<tr class="memitem:acaa856010fd31fe4eef899034a3dc69e" id="r_acaa856010fd31fe4eef899034a3dc69e"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[]&#160;</td><td class="memItemRight"><a class="el" href="#acaa856010fd31fe4eef899034a3dc69e">LoadPskFiles</a> (string filePath)</td></tr>
+<tr class="memdesc:acaa856010fd31fe4eef899034a3dc69e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Loads a PSK/PSKX file plus any sibling LOD files next to it named {name}_LOD{n}{extension}. Returns null if the file cannot be read.  <br /></td></tr>
+<tr class="memitem:aa9faec66ea047a1d0cbb0668b373dad9" id="r_aa9faec66ea047a1d0cbb0668b373dad9"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa9faec66ea047a1d0cbb0668b373dad9">ImportPskAsNewMesh</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, string meshName, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[] psks, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> socketSourceEntry=null, <a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a> parentEntry=null)</td></tr>
+<tr class="memdesc:aa9faec66ea047a1d0cbb0668b373dad9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a new <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> export in the package from the given <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files (LOD0 first) and writes its binary and LOD info. Sockets are cloned from socketSourceEntry when provided. parentEntry optionally places the mesh under an organizational export; null puts it at the package root. Returns the created mesh export.  <br /></td></tr>
+<tr class="memitem:af4912d4d66a546867956d708ab507c71" id="r_af4912d4d66a546867956d708ab507c71"><td class="memItemLeft">static void&#160;</td><td class="memItemRight"><a class="el" href="#af4912d4d66a546867956d708ab507c71">ReplaceMeshFromPsk</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> targetMesh, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[] psks)</td></tr>
+<tr class="memdesc:af4912d4d66a546867956d708ab507c71"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces the binary and LOD info of an existing <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> export with the given <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files, preserving the export's sockets.  <br /></td></tr>
+<tr class="memitem:ae391133c3b6760fef86896e6cc662d95" id="r_ae391133c3b6760fef86896e6cc662d95"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae391133c3b6760fef86896e6cc662d95">CreateSkeletalMeshFromPsks</a> (<a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a> package, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[] psks, out ArrayProperty&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_struct_property.html">StructProperty</a> &gt; lodInfoProp)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-attribs" class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
@@ -229,6 +242,104 @@ Protected Member Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a18de805e7ed528696646285b2abae51a" name="a18de805e7ed528696646285b2abae51a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a18de805e7ed528696646285b2abae51a">&#9670;&#160;</a></span>GetLodFilePath()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">string LegendaryExplorerCore.Unreal.PSK.GetLodFilePath </td>
+          <td>(</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>outputPath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>lodIndex</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Path for an additional LOD file: inserts "_LOD{lodIndex}" before the extension of outputPath. </p>
+
+</div>
+</div>
+<a id="ae62212e9600f2620019356afc528f638" name="ae62212e9600f2620019356afc528f638"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae62212e9600f2620019356afc528f638">&#9670;&#160;</a></span>ExportSkeletalMeshToFiles()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.PSK.ExportSkeletalMeshToFiles </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a></td>          <td class="paramname"><span class="paramname"><em>skeletalMesh</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>outputPath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>IncludeUnofficialExtensions</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Writes every LOD of a skeletal mesh to <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files: LOD0 to outputPath, each additional LOD to a sibling file named by GetLodFilePath. IncludeUnofficialExtensions controls the nonstandard chunks (vertex normals); pass false for a plain official <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> file. If the mesh carries nonstandard data, the extension is enforced to .pskx (see EnforcePskxExtension). </p>
+
+</div>
+</div>
+<a id="af3cf03eb3fb6f51a2870cbd7b8098f95" name="af3cf03eb3fb6f51a2870cbd7b8098f95"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af3cf03eb3fb6f51a2870cbd7b8098f95">&#9670;&#160;</a></span>ExportStaticMeshToFiles()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.PSK.ExportStaticMeshToFiles </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_static_mesh.html">StaticMesh</a></td>          <td class="paramname"><span class="paramname"><em>staticMesh</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>outputPath</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Writes every LOD of a static mesh to <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files: LOD0 to outputPath, each additional LOD to a sibling file named by GetLodFilePath. Static meshes always carry nonstandard data (vertex normals, extra UVs), so the extension is enforced to .pskx. </p>
+
+</div>
+</div>
 <a id="a3237822ea49c0baf08eccce11f900c7b" name="a3237822ea49c0baf08eccce11f900c7b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a3237822ea49c0baf08eccce11f900c7b">&#9670;&#160;</a></span>CreateFromStaticMesh()</h2>
 
@@ -283,8 +394,8 @@ Protected Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="a915d23c56e09e1f24fc648a1d47bf8e2" name="a915d23c56e09e1f24fc648a1d47bf8e2"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a915d23c56e09e1f24fc648a1d47bf8e2">&#9670;&#160;</a></span>CreateFromSkeletalMesh()</h2>
+<a id="a2de95632b757b5422def2c857a2e6738" name="a2de95632b757b5422def2c857a2e6738"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2de95632b757b5422def2c857a2e6738">&#9670;&#160;</a></span>CreateFromSkeletalMesh()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -305,7 +416,145 @@ Protected Member Functions</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>includeVertexNormals</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>&#160;)</td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>IncludeUnofficialExtensions</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="acaa856010fd31fe4eef899034a3dc69e" name="acaa856010fd31fe4eef899034a3dc69e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acaa856010fd31fe4eef899034a3dc69e">&#9670;&#160;</a></span>LoadPskFiles()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[] LegendaryExplorerCore.Unreal.PSK.LoadPskFiles </td>
+          <td>(</td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>filePath</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Loads a PSK/PSKX file plus any sibling LOD files next to it named {name}_LOD{n}{extension}. Returns null if the file cannot be read. </p>
+
+</div>
+</div>
+<a id="aa9faec66ea047a1d0cbb0668b373dad9" name="aa9faec66ea047a1d0cbb0668b373dad9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa9faec66ea047a1d0cbb0668b373dad9">&#9670;&#160;</a></span>ImportPskAsNewMesh()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> LegendaryExplorerCore.Unreal.PSK.ImportPskAsNewMesh </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a></td>          <td class="paramname"><span class="paramname"><em>package</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>meshName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[]</td>          <td class="paramname"><span class="paramname"><em>psks</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>socketSourceEntry</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_entry.html">IEntry</a></td>          <td class="paramname"><span class="paramname"><em>parentEntry</em></span><span class="paramdefsep"> = </span><span class="paramdefval">null</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Creates a new <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> export in the package from the given <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files (LOD0 first) and writes its binary and LOD info. Sockets are cloned from socketSourceEntry when provided. parentEntry optionally places the mesh under an organizational export; null puts it at the package root. Returns the created mesh export. </p>
+
+</div>
+</div>
+<a id="af4912d4d66a546867956d708ab507c71" name="af4912d4d66a546867956d708ab507c71"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af4912d4d66a546867956d708ab507c71">&#9670;&#160;</a></span>ReplaceMeshFromPsk()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void LegendaryExplorerCore.Unreal.PSK.ReplaceMeshFromPsk </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>targetMesh</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[]</td>          <td class="paramname"><span class="paramname"><em>psks</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Replaces the binary and LOD info of an existing <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> export with the given <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a> files, preserving the export's sockets. </p>
+
+</div>
+</div>
+<a id="ae391133c3b6760fef86896e6cc662d95" name="ae391133c3b6760fef86896e6cc662d95"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae391133c3b6760fef86896e6cc662d95">&#9670;&#160;</a></span>CreateSkeletalMeshFromPsks()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> LegendaryExplorerCore.Unreal.PSK.CreateSkeletalMeshFromPsks </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="interface_legendary_explorer_core_1_1_packages_1_1_i_m_e_package.html">IMEPackage</a></td>          <td class="paramname"><span class="paramname"><em>package</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_k.html">PSK</a>[]</td>          <td class="paramname"><span class="paramname"><em>psks</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">out ArrayProperty&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_struct_property.html">StructProperty</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>lodInfoProp</em></span>&#160;)</td>
         </tr>
       </table>
   </td>

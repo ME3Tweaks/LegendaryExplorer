@@ -596,9 +596,11 @@ var annotated_dup =
       ] ],
       [ "Unreal", "namespace_legendary_explorer_core_1_1_unreal.html", [
         [ "Animation", "namespace_legendary_explorer_core_1_1_unreal_1_1_animation.html", [
+          [ "AnimationImportExport", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_animation_import_export.html", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_animation_import_export" ],
           [ "AnimPlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_player.html", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_player" ],
           [ "AnimSequencePlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_sequence_player.html", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_sequence_player" ],
-          [ "FaceFxPlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_face_fx_player.html", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_face_fx_player" ]
+          [ "FaceFxPlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_face_fx_player.html", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_face_fx_player" ],
+          [ "SkeletonGroup", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_skeleton_group.html", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_skeleton_group" ]
         ] ],
         [ "BinaryConverters", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters.html", [
           [ "Shaders", "namespace_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_shaders.html", [

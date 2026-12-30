@@ -1,5 +1,10 @@
 var NAVTREEINDEX47 =
 {
+"class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a09392cfdef23795b40accf0ddd23293b":[2,0,0,22,1,0,0,7],
+"class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a29287dcd69bc42f888cf996e8f759668":[1,0,1,22,1,0,0,4],
+"class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a29287dcd69bc42f888cf996e8f759668":[2,0,0,22,1,0,0,4],
+"class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a2f2655ffb309b1bae713e69c38f2f20d":[1,0,1,22,1,0,0,0],
+"class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a2f2655ffb309b1bae713e69c38f2f20d":[2,0,0,22,1,0,0,0],
 "class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a4d02f4ae9cd801989ac34f36cf24e200":[1,0,1,22,1,0,0,6],
 "class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a4d02f4ae9cd801989ac34f36cf24e200":[2,0,0,22,1,0,0,6],
 "class_legendary_explorer_core_1_1_textures_1_1_studio_1_1_m_e_m_texture_map_1_1_texture_map_entry.html#a55cf6211efe494c0a18c4311ace2703d":[1,0,1,22,1,0,0,1],
@@ -244,10 +249,5 @@ var NAVTREEINDEX47 =
 "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a488f282d8fed9203643f5643fac409bb":[2,0,0,22,6,0,100],
 "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a4f5847ebfcf03e87d28d26da8e7c8280":[1,0,1,22,6,0,34],
 "class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a4f5847ebfcf03e87d28d26da8e7c8280":[2,0,0,22,6,0,34],
-"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a527697c835c8d29fcb06dc853ef6ab30":[1,0,1,22,6,0,68],
-"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a527697c835c8d29fcb06dc853ef6ab30":[2,0,0,22,6,0,68],
-"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a538557e30b89bc9c83f2a07cd9358e6c":[1,0,1,22,6,0,66],
-"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a538557e30b89bc9c83f2a07cd9358e6c":[2,0,0,22,6,0,66],
-"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a53a4c970b36e5e0760b5d709b8ca8099":[1,0,1,22,6,0,33],
-"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a53a4c970b36e5e0760b5d709b8ca8099":[2,0,0,22,6,0,33]
+"class_legendary_explorer_core_1_1_textures_1_1_tex_converter.html#a57c89ca96294dcd014e918f87d10ab80a527697c835c8d29fcb06dc853ef6ab30":[1,0,1,22,6,0,68]
 };

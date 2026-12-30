@@ -1,5 +1,6 @@
 var NAVTREEINDEX4 =
 {
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#af4204e2604a0cee67de2777e32e6676d":[2,0,0,0,0,0,0],
 "class_legendary_explorer_core_1_1_audio_1_1_audio_info.html":[1,0,1,0,1],
 "class_legendary_explorer_core_1_1_audio_1_1_audio_info.html":[2,0,0,0,1],
 "class_legendary_explorer_core_1_1_audio_1_1_audio_info.html#a062709f808e3cd979a77779a71b73682":[1,0,1,0,1,4],
@@ -248,6 +249,5 @@ var NAVTREEINDEX4 =
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#aead16b8664de9a1a4ece7099c03ec483":[2,0,0,1,11,6],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#af5d52fa6608d87194cc05c57ffadd832":[1,0,1,1,11,11],
 "class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_sections.html#af5d52fa6608d87194cc05c57ffadd832":[2,0,0,1,11,11],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_settings.html":[1,0,1,1,12],
-"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_settings.html":[2,0,0,1,12]
+"class_legendary_explorer_core_1_1_coalesced_1_1_coalesce_settings.html":[1,0,1,1,12]
 };

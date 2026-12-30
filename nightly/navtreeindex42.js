@@ -1,5 +1,10 @@
 var NAVTREEINDEX42 =
 {
+"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#ae09aaa19b6749c98bfa9598d2ec48853":[2,0,0,19,14,9],
+"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#af6a3e5b03016519745b4df09173672c8":[1,0,1,19,14,36],
+"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#af6a3e5b03016519745b4df09173672c8":[2,0,0,19,14,36],
+"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#afec4d662f033a65170f626bd5c2e86f7":[1,0,1,19,14,16],
+"class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#afec4d662f033a65170f626bd5c2e86f7":[2,0,0,19,14,16],
 "class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#aff8d971f77fdc2f1e4ebb73ea8b734cd":[1,0,1,19,14,20],
 "class_legendary_explorer_core_1_1_shaders_1_1_shader_parameter_binder.html#aff8d971f77fdc2f1e4ebb73ea8b734cd":[2,0,0,19,14,20],
 "class_legendary_explorer_core_1_1_shaders_1_1_shader_reader.html":[1,0,1,19,15],
@@ -244,10 +249,5 @@ var NAVTREEINDEX42 =
 "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a2bdc78224a785f67d9874d389453dbda":[2,0,0,21,0,7,3],
 "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a4c068b6d14a815c14c6b908477fe9e3d":[1,0,1,21,0,7,10],
 "class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a4c068b6d14a815c14c6b908477fe9e3d":[2,0,0,21,0,7,10],
-"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a4c7f65b660cda66931d0c08abcb29912":[1,0,1,21,0,7,7],
-"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a4c7f65b660cda66931d0c08abcb29912":[2,0,0,21,0,7,7],
-"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a7de7120b8b2986a155c0076265973920":[1,0,1,21,0,7,13],
-"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a7de7120b8b2986a155c0076265973920":[2,0,0,21,0,7,13],
-"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#abcc30563db9715b0990f1937d944f53a":[1,0,1,21,0,7,1],
-"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#abcc30563db9715b0990f1937d944f53a":[2,0,0,21,0,7,1]
+"class_legendary_explorer_core_1_1_sound_1_1_i_s_a_c_t_1_1_i_s_a_c_t_list_bank_chunk.html#a4c7f65b660cda66931d0c08abcb29912":[1,0,1,21,0,7,7]
 };

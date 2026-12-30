@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"_data_writer_8cs.html":[3,0,0,0,7,6,13],
 "_debug_stop_watch_8cs.html":[3,0,0,0,3,0],
 "_debug_utilities_8cs.html":[3,0,0,0,3,1],
 "_decal_component_8cs.html":[3,0,0,0,25,1,22],
@@ -70,7 +71,7 @@ var NAVTREEINDEX1 =
 "_f_guid_8cs.html":[3,0,0,0,8,4],
 "_face_f_x_anim_set_8cs.html":[3,0,0,0,25,1,25],
 "_face_f_x_asset_8cs.html":[3,0,0,0,25,1,26],
-"_face_fx_player_8cs.html":[3,0,0,0,25,0,2],
+"_face_fx_player_8cs.html":[3,0,0,0,25,0,3],
 "_file_entry_8cs.html":[3,0,0,0,1,14],
 "_file_lib_8cs.html":[3,0,0,0,26,8],
 "_file_size_8cs.html":[3,0,0,0,8,5],
@@ -248,6 +249,5 @@ var NAVTREEINDEX1 =
 "_m_e_loaded_d_l_c_8cs.html":[3,0,0,0,6,10],
 "_m_e_loaded_files_8cs.html":[3,0,0,0,6,11],
 "_m_e_localization_8cs.html":[3,0,0,0,15,12],
-"_m_e_m_texture_map_8cs.html":[3,0,0,0,22,1,0],
-"_m_e_package_8cs.html":[3,0,0,0,15,13]
+"_m_e_m_texture_map_8cs.html":[3,0,0,0,22,1,0]
 };

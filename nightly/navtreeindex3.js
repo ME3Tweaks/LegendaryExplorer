@@ -1,5 +1,6 @@
 var NAVTREEINDEX3 =
 {
+"_u_enum_8cs.html":[3,0,0,0,25,1,64],
 "_u_field_8cs.html":[3,0,0,0,25,1,65],
 "_u_function_8cs.html":[3,0,0,0,25,1,66],
 "_u_index_ref_verification_8cs.html":[3,0,0,0,25,1,67],
@@ -248,6 +249,5 @@ var NAVTREEINDEX3 =
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#ac337344ecf08cf4023baf79dec9afef8":[2,0,0,0,0,0,1],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#adf1670df05b2bd500070d6ac16bd0426":[1,0,1,0,0,0,7],
 "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#adf1670df05b2bd500070d6ac16bd0426":[2,0,0,0,0,0,7],
-"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#af4204e2604a0cee67de2777e32e6676d":[1,0,1,0,0,0,0],
-"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#af4204e2604a0cee67de2777e32e6676d":[2,0,0,0,0,0,0]
+"class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor_1_1_referenced_audio.html#af4204e2604a0cee67de2777e32e6676d":[1,0,1,0,0,0,0]
 };

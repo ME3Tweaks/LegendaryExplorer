@@ -118,11 +118,110 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('namespace_lege
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
+<tr class="memitem:AnimationImportExport" id="r_AnimationImportExport"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_animation_import_export.html">AnimationImportExport</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">The animation import/export pipeline shared by every host application: loading <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> and glTF/glb files, grouping animations by skeleton, resolving the set-level translation configuration (bAnimRotationOnly / UseTranslationBoneNames), completing empty track components with rest-pose keys, and writing AnimSequence/AnimSet/BioAnimSetData exports into a package. Hosts own the user interface — dialogs, busy indicators, error presentation — and call these methods in order; programmatic callers (other applications built on <a class="el" href="namespace_legendary_explorer_core.html">LegendaryExplorerCore</a>) can drive the whole flow without duplicating any of it, starting at ImportAnimationsFromFile.  <a href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_animation_import_export.html#details">More...</a><br /></td></tr>
 <tr class="memitem:AnimPlayer" id="r_AnimPlayer"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_player.html">AnimPlayer</a></td></tr>
 <tr class="memitem:AnimSequencePlayer" id="r_AnimSequencePlayer"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_sequence_player.html">AnimSequencePlayer</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Pure math class that handles skeleton bind-pose computation, animation track mapping, and per-frame skinning matrix computation. No rendering dependency.  <a href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_sequence_player.html#details">More...</a><br /></td></tr>
 <tr class="memitem:FaceFxPlayer" id="r_FaceFxPlayer"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_face_fx_player.html">FaceFxPlayer</a></td></tr>
+<tr class="memitem:SkeletonGroup" id="r_SkeletonGroup"><td class="memItemLeft">class &#160;</td><td class="memItemRight"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_skeleton_group.html">SkeletonGroup</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">A skeleton group: the animations sharing one bone list. Imports as one BioAnimSetData, plus an AnimSet wrapper named after the skeleton when the group holds more than one animation.  <a href="class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_skeleton_group.html#details">More...</a><br /></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
+Functions</h2></td></tr>
+<tr class="memitem:a28769a904f54cc7bcd3f8688691de51d" id="r_a28769a904f54cc7bcd3f8688691de51d"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a28769a904f54cc7bcd3f8688691de51d">LoadedAnimation</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a> Sequence, string MeshName, string FilePath, <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html">GLTF.GltfRestPoseFill</a> Fill)</td></tr>
+<tr class="memdesc:a28769a904f54cc7bcd3f8688691de51d"><td class="mdescLeft">&#160;</td><td class="mdescRight">One animation loaded from a file, plus the skinned mesh it's bound to (null for <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a>, where animations group by bone list instead) and the source file path (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> sidecars derive from it). Fill adds rest-pose keys to empty track components and must run only after translation-track info is resolved from the raw tracks (null for <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a>, which carries no fill).  <br /></td></tr>
+<tr class="memitem:a388fe5c98bc577a04ee1c034a1d8d161" id="r_a388fe5c98bc577a04ee1c034a1d8d161"><td class="memItemLeft">record&#160;</td><td class="memItemRight"><a class="el" href="#a388fe5c98bc577a04ee1c034a1d8d161">AnimationImportResult</a> (List&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt; ImportedAnimSets, List&lt; string &gt; RejectedAnimations, List&lt; string &gt; RefusedGroups, List&lt; string &gt; Warnings, string Error)</td></tr>
+<tr class="memdesc:a388fe5c98bc577a04ee1c034a1d8d161"><td class="mdescLeft">&#160;</td><td class="mdescRight">Outcome of a one-shot file import: what was written plus everything a host needs to report — load rejections, refused groups, informational warnings, and the fatal load error (null when the load succeeded).  <br /></td></tr>
 </table>
+<a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
+<a id="a28769a904f54cc7bcd3f8688691de51d" name="a28769a904f54cc7bcd3f8688691de51d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a28769a904f54cc7bcd3f8688691de51d">&#9670;&#160;</a></span>LoadedAnimation()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Unreal.Animation.LoadedAnimation </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_anim_sequence.html">AnimSequence</a></td>          <td class="paramname"><span class="paramname"><em>Sequence</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>MeshName</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>FilePath</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html">GLTF.GltfRestPoseFill</a></td>          <td class="paramname"><span class="paramname"><em>Fill</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>One animation loaded from a file, plus the skinned mesh it's bound to (null for <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a>, where animations group by bone list instead) and the source file path (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a> sidecars derive from it). Fill adds rest-pose keys to empty track components and must run only after translation-track info is resolved from the raw tracks (null for <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html">PSA</a>, which carries no fill). </p>
+
+</div>
+</div>
+<a id="a388fe5c98bc577a04ee1c034a1d8d161" name="a388fe5c98bc577a04ee1c034a1d8d161"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a388fe5c98bc577a04ee1c034a1d8d161">&#9670;&#160;</a></span>AnimationImportResult()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">record LegendaryExplorerCore.Unreal.Animation.AnimationImportResult </td>
+          <td>(</td>
+          <td class="paramtype">List&lt; <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>ImportedAnimSets</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">List&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>RejectedAnimations</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">List&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>RefusedGroups</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">List&lt; string &gt;</td>          <td class="paramname"><span class="paramname"><em>Warnings</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">string</td>          <td class="paramname"><span class="paramname"><em>Error</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel sealed">sealed</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Outcome of a one-shot file import: what was written plus everything a host needs to report — load rejections, refused groups, informational warnings, and the fatal load error (null when the load succeeded). </p>
+
+</div>
+</div>
 </div><!-- contents -->
 </div><!-- doc-content -->
 <div id="page-nav" class="page-nav-panel">

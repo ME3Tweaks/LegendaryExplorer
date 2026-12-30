@@ -1,5 +1,10 @@
 var NAVTREEINDEX35 =
 {
+"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#aafa307238916a839b18f509aa12f875e":[2,0,0,17,4,9],
+"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ab1f6a70be8c18dd129007d875bae853c":[1,0,1,17,4,11],
+"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ab1f6a70be8c18dd129007d875bae853c":[2,0,0,17,4,11],
+"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ab8ec3227068df1846f339db7ad1f2d9a":[1,0,1,17,4,10],
+"class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ab8ec3227068df1846f339db7ad1f2d9a":[2,0,0,17,4,10],
 "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ad3df6977370f2db0105a9c1810ee7c19":[1,0,1,17,4,7],
 "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ad3df6977370f2db0105a9c1810ee7c19":[2,0,0,17,4,7],
 "class_legendary_explorer_core_1_1_plot_database_1_1_plot_databases.html#ad6a4d6f0001c0a483d544f28b542f561":[1,0,1,17,4,14],
@@ -244,10 +249,5 @@ var NAVTREEINDEX35 =
 "class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#a646be1c97956a63bccf30846fbe6b063":[2,0,0,18,3,1],
 "class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#a7cd5dcce331279b4fee7b46fe65e2601":[1,0,1,18,3,3],
 "class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#a7cd5dcce331279b4fee7b46fe65e2601":[2,0,0,18,3,3],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbad":[1,0,1,18,3,0],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbad":[2,0,0,18,3,0],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbada0695fd4c7313fee30ac8b20dd3da8fc6":[1,0,1,18,3,0,22],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbada0695fd4c7313fee30ac8b20dd3da8fc6":[2,0,0,18,3,0,22],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbada134fa0d4b5e44436ec4f04d9f4a96033":[1,0,1,18,3,0,36],
-"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbada134fa0d4b5e44436ec4f04d9f4a96033":[2,0,0,18,3,0,36]
+"class_legendary_explorer_core_1_1_save_1_1_game_options_save_record.html#ac068d5ea77149a2652551235fa62bbad":[1,0,1,18,3,0]
 };

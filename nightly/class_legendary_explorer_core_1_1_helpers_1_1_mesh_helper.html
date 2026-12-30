@@ -120,6 +120,8 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('class_legendar
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:adda6463bf222bcac364d67bac4dc2f00" id="r_adda6463bf222bcac364d67bac4dc2f00"><td class="memItemLeft">static ArrayProperty&lt; <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_struct_property.html">StructProperty</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#adda6463bf222bcac364d67bac4dc2f00">GetLodInfoForSkeletalMesh</a> (<a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a> mesh, <a class="el" href="namespace_legendary_explorer_core_1_1_packages.html#a386a95aceb8dcc8725a8cb074fd0e6a8">MEGame</a> game)</td></tr>
 <tr class="memitem:ace2a720034cd7dba8b27a569830131df" id="r_ace2a720034cd7dba8b27a569830131df"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh.html">SkeletalMesh</a>&#160;</td><td class="memItemRight"><a class="el" href="#ace2a720034cd7dba8b27a569830131df">UnMapMaterials</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> meshEntry)</td></tr>
+<tr class="memitem:a8a7a7f4aca55904b2b0b9a8f950831fd" id="r_a8a7a7f4aca55904b2b0b9a8f950831fd"><td class="memItemLeft">static <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8a7a7f4aca55904b2b0b9a8f950831fd">ResolveBioMorphFace</a> (<a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> actor, <a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_package_cache.html">PackageCache</a> cache)</td></tr>
+<tr class="memdesc:a8a7a7f4aca55904b2b0b9a8f950831fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resolves the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> an actor owns. Stunt actors carry it directly on MorphHead; full pawns reach it through m_oBehavior -&gt; m_oActorType -&gt; m_oMorphFace, and the actor type usually lives in another package. Returns null when the actor has no morph face.  <br /></td></tr>
 </table>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
 <a id="adda6463bf222bcac364d67bac4dc2f00" name="adda6463bf222bcac364d67bac4dc2f00"></a>
@@ -173,6 +175,37 @@ Static Public Member Functions</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="a8a7a7f4aca55904b2b0b9a8f950831fd" name="a8a7a7f4aca55904b2b0b9a8f950831fd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8a7a7f4aca55904b2b0b9a8f950831fd">&#9670;&#160;</a></span>ResolveBioMorphFace()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a> LegendaryExplorerCore.Helpers.MeshHelper.ResolveBioMorphFace </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_export_entry.html">ExportEntry</a></td>          <td class="paramname"><span class="paramname"><em>actor</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="class_legendary_explorer_core_1_1_packages_1_1_package_cache.html">PackageCache</a></td>          <td class="paramname"><span class="paramname"><em>cache</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Resolves the <a class="el" href="class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_bio_morph_face.html">BioMorphFace</a> an actor owns. Stunt actors carry it directly on MorphHead; full pawns reach it through m_oBehavior -&gt; m_oActorType -&gt; m_oMorphFace, and the actor type usually lives in another package. Returns null when the actor has no morph face. </p>
 
 </div>
 </div>

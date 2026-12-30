@@ -10,6 +10,7 @@ var class_legendary_explorer_core_1_1_unreal_1_1_p_s_a =
     [ "GetAnimSequences", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a57ca0b55bb9e119780e1066a703661ca", null ],
     [ "ToFile", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a6705f548654f5de6247dc25ca39070ab", null ],
     [ "FromFile", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a9051a11591aadea61d50e1263e424727", null ],
+    [ "ReadRemovedTranslationIndices", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a357c2e79952d7e71b9c3f7de1b7f7228", null ],
     [ "Bones", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a8213ea0248ac2d4f4d569e7b20d0e8bf", null ],
     [ "Infos", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a34ed63d3450c6fe3d7e4b32072f7e2a7", null ],
     [ "Keys", "class_legendary_explorer_core_1_1_unreal_1_1_p_s_a.html#a89ba8f1027424543f0d2961f7bebc99b", null ],

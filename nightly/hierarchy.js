@@ -3,6 +3,7 @@ var hierarchy =
     [ "LegendaryExplorerCore.Unreal.ActorUtils", "class_legendary_explorer_core_1_1_unreal_1_1_actor_utils.html", null ],
     [ "LegendaryExplorerCore.Audio.AFCCompactor", "class_legendary_explorer_core_1_1_audio_1_1_a_f_c_compactor.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.AlphaMap", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_alpha_map.html", null ],
+    [ "LegendaryExplorerCore.Unreal.Animation.AnimationImportExport", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_animation_import_export.html", null ],
     [ "LegendaryExplorerCore.Unreal.Animation.AnimPlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_player.html", [
       [ "LegendaryExplorerCore.Unreal.Animation.AnimSequencePlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_anim_sequence_player.html", null ],
       [ "LegendaryExplorerCore.Unreal.Animation.FaceFxPlayer", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_face_fx_player.html", null ]
@@ -363,6 +364,7 @@ var hierarchy =
     [ "LegendaryExplorerCore.Gammtek.GammtekUtilities", "class_legendary_explorer_core_1_1_gammtek_1_1_gammtek_utilities.html", null ],
     [ "LegendaryExplorerCore.Unreal.ObjectInfo.GlobalUnrealObjectInfo", "class_legendary_explorer_core_1_1_unreal_1_1_object_info_1_1_global_unreal_object_info.html", null ],
     [ "LegendaryExplorerCore.Unreal.GLTF", "class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f.html", null ],
+    [ "LegendaryExplorerCore.Unreal.GLTF.GltfRestPoseFill", "class_legendary_explorer_core_1_1_unreal_1_1_g_l_t_f_1_1_gltf_rest_pose_fill.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.GPUSkinVertex", "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_g_p_u_skin_vertex.html", null ],
     [ "LegendaryExplorerCore.Shaders.MaterialShaderCompiler.GraphAnalysis", "class_legendary_explorer_core_1_1_shaders_1_1_material_shader_compiler_1_1_graph_analysis.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.GuidIndexPair", "struct_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_guid_index_pair.html", null ],
@@ -1382,6 +1384,7 @@ var hierarchy =
       [ "LegendaryExplorerCore.UnrealScript.Language.Tree.CommentStatement", "class_legendary_explorer_core_1_1_unreal_script_1_1_language_1_1_tree_1_1_comment_statement.html", null ]
     ] ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.SkeletalMeshVertexBuffer", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skeletal_mesh_vertex_buffer.html", null ],
+    [ "LegendaryExplorerCore.Unreal.Animation.SkeletonGroup", "class_legendary_explorer_core_1_1_unreal_1_1_animation_1_1_skeleton_group.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.SkelMeshChunk", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skel_mesh_chunk.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.SkelMeshSection", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_skel_mesh_section.html", null ],
     [ "LegendaryExplorerCore.Unreal.BinaryConverters.SoftSkinVertex", "class_legendary_explorer_core_1_1_unreal_1_1_binary_converters_1_1_soft_skin_vertex.html", null ],
