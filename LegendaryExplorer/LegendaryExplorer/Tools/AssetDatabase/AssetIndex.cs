@@ -16,13 +16,13 @@ public enum AssetKind
 {
     StaticMesh,
     /// <summary>A SkeletalMesh, for animation previews</summary>
-    SkeletalMesh,
     ParticleSystem,
     /// <summary>Any material, for a mesh</summary>
     Material,
     /// <summary>A material the game draws on a decal</summary>
     DecalMaterial,
     Texture,
+    SkeletalMesh,
     /// <summary>A face's FaceFX actor, which drives a FaceFX animation's preview</summary>
     FaceFXAsset,
     /// <summary>Any static or skeletal mesh</summary>
