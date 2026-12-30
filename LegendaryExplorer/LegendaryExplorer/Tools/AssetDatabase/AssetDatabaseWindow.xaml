@@ -1,4 +1,4 @@
-﻿<bases:TrackingNotifyPropertyChangedWindowBase
+<bases:TrackingNotifyPropertyChangedWindowBase
        x:Class="LegendaryExplorer.Tools.AssetDatabase.AssetDatabaseWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -662,7 +662,7 @@
                             <Border BorderBrush="LightSlateGray" BorderThickness="0.7" Grid.Row="1" Grid.Column="1">
                                 <DockPanel x:Name="details_Mesh" MinWidth="350" Margin="3" >
                                     <ToggleButton x:Name="btn_MeshRenderToggle" Content="Toggle Mesh Rendering" DockPanel.Dock="Bottom" MaxHeight="30" ClickMode="Release" Click="btn_MeshRenderToggle_Click" IsChecked="False"></ToggleButton>
-                                    <exportLoaderControls:MeshRenderer x:Name="MeshRendererTab_MeshRenderer" Visibility="Visible" />
+                                    <exportLoaderControls:MeshRenderer x:Name="MeshRendererTab_MeshRenderer" Visibility="Visible" ViewerModeOnly="True" />
                                 </DockPanel>
                             </Border>
                             <assetDatabase:AssetUsagesPanel x:Name="meshesUsagesPanel" Grid.Row="0" Grid.RowSpan="2" Grid.Column="2"
@@ -783,10 +783,8 @@
                                     <ToggleButton x:Name="btn_AnimPreviewToggle" Content="Toggle Animation Preview" MaxHeight="30" ClickMode="Release" 
                                                   Click="btn_AnimPreviewToggle_Click" IsChecked="False" DockPanel.Dock="Bottom"
                                                   Visibility="{Binding SelectedItem.IsAmbPerf, ElementName=lstbx_Anims, Converter={StaticResource InverseBoolToVisibilityConverter}}"/>
-                                    <ComboBox x:Name="cbx_AnimPreviewMesh" DockPanel.Dock="Top" Margin="0,0,0,3"
-                                              DisplayMemberPath="MeshName"
-                                              SelectionChanged="AnimPreview_MeshSelectionChanged" Visibility="{Binding SelectedItem.IsAmbPerf, ElementName=lstbx_Anims, Converter={StaticResource InverseBoolToVisibilityConverter}}"/>
-                                    <sharedToolControls:AnimationPreviewControl x:Name="AnimPreviewControl" Visibility="{Binding SelectedItem.IsAmbPerf, ElementName=lstbx_Anims, Converter={StaticResource InverseBoolToVisibilityConverter}}"/>
+                                    <sharedToolControls:AnimationPreviewPane x:Name="AnimPreviewPane"
+                                                 Visibility="{Binding SelectedItem.IsAmbPerf, ElementName=lstbx_Anims, Converter={StaticResource InverseBoolToVisibilityConverter}}"/>
                                 </DockPanel>
                             </Border>
                             <TextBlock Text="Details" Style="{StaticResource ColumnHeaderStyle}" ToolTip="Details of each animation" Grid.Row="0" Grid.Column="2"/>

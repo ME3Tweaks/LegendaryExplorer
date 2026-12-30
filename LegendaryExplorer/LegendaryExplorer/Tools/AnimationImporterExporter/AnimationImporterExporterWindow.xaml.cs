@@ -1,31 +1,27 @@
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Input;
-using System.Windows.Threading;
 using LegendaryExplorer.Dialogs;
 using LegendaryExplorer.Misc;
+using LegendaryExplorer.Misc.AppSettings;
 using LegendaryExplorer.SharedUI;
 using LegendaryExplorer.SharedUI.Bases;
 using LegendaryExplorer.SharedUI.Interfaces;
 using LegendaryExplorer.Tools.AssetDatabase;
 using LegendaryExplorer.UserControls.SharedToolControls;
-using LegendaryExplorerCore.GameFilesystem;
 using LegendaryExplorerCore.Helpers;
 using LegendaryExplorerCore.Misc;
 using LegendaryExplorerCore.Packages;
-using LegendaryExplorerCore.Packages.CloningImportingAndRelinking;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
-using Microsoft.AppCenter.Analytics;
 using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Path = System.IO.Path;
-using LegendaryExplorerCore.Unreal.ObjectInfo;
 
 namespace LegendaryExplorer.Tools.AnimationImporterExporter
 {
@@ -36,7 +32,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
     {
         public const string PSAFilter = "*.psa|*.psa";
         public const string BVHFilter = "*.bvh|*.bvh";
-        public const string GLTFFilter = "glTF binary|*.glb|glTF|*.gltf";
 
         public AnimationImporterExporterWindow() : base("Animation Importer/Exporter")
         {
@@ -73,6 +68,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 {
                     BinaryInterpreterTab_BinaryInterpreter.UnloadExport();
                     InterpreterTab_Interpreter.UnloadExport();
+                    AnimPreviewPane.Clear();
                 }
                 else
                 {
@@ -82,7 +78,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                     // If it's an AnimSequence, load it into the preview
                     if (CurrentExport.ClassName == "AnimSequence")
                     {
-                        AnimPreview.LoadAnimSequence(CurrentExport);
+                        AnimPreviewPane.LoadAnimation(CurrentExport);
                     }
                 }
             }
@@ -93,18 +89,15 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         private readonly int UIndexQueuedForFocusing;
 
         public ObservableCollectionExtended<ExportEntry> AnimSequenceExports { get; } = new();
-        public ObservableCollectionExtended<ExportEntry> SkeletalMeshExports { get; } = new();
 
-        private ExportEntry _selectedSkeletalMesh;
-        public ExportEntry SelectedSkeletalMesh
+        private bool _showExperiments = App.IsDebug || Settings.PackageEditor_ShowExperiments;
+        public bool ShowExperiments
         {
-            get => _selectedSkeletalMesh;
+            get => _showExperiments;
             set
             {
-                if (SetProperty(ref _selectedSkeletalMesh, value) && value != null)
-                {
-                    AnimPreview.LoadSkeletalMesh(value);
-                }
+                SetProperty(ref _showExperiments, value);
+                Settings.PackageEditor_ShowExperiments = value;
             }
         }
 
@@ -117,14 +110,12 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         public ICommand SaveAsCommand { get; set; }
         public ICommand ImportFromUDKCommand { get; set; }
         public ICommand ReplaceFromUDKCommand { get; set; }
-        public ICommand ImportFromPSACommand { get; set; }
-        public ICommand ReplaceFromPSACommand { get; set; }
-        public ICommand ExportAnimSeqToPSACommand { get; set; }
-        public ICommand ExportAnimSetToPSACommand { get; set; }
+        public ICommand ImportAnimationCommand { get; set; }
+        public ICommand ReplaceAnimationCommand { get; set; }
         public ICommand ExportAnimSeqToBVHCommand { get; set; }
         public ICommand ImportFromBVHCommand { get; set; }
         public ICommand ReplaceFromBVHCommand { get; set; }
-        public ICommand ExportAnimSeqToGLTFCommand { get; set; }
+        public ICommand ExportAnimSeqCommand { get; set; }
 
         private void LoadCommands()
         {
@@ -134,43 +125,18 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
 
             ImportFromUDKCommand = new GenericCommand(ImportFromUDK, IsPackageLoaded);
             ReplaceFromUDKCommand = new GenericCommand(ReplaceFromUDK, IsAnimSequenceSelected);
-            ImportFromPSACommand = new GenericCommand(ImportFromPSA, IsPackageLoaded);
-            ReplaceFromPSACommand = new GenericCommand(ReplaceFromPSA, IsAnimSequenceSelected);
-            ExportAnimSeqToPSACommand = new GenericCommand(ExportAnimSeqToPSA, IsAnimSequenceSelected);
-            ExportAnimSetToPSACommand = new GenericCommand(ExportAnimSetToPSA, IsBioAnimDataSelected);
+            // Unified pipeline: the helper routes PSA/glTF by file type, like the mesh import/export.
+            ImportAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ImportAnimationFromFile(this, null, Pcc, null), IsPackageLoaded);
+            ReplaceAnimationCommand = new GenericCommand(() => AnimationImportExportHelper.ReplaceAnimationFromFile(this, null, Pcc, CurrentExport), () => IsAnimSequenceSelected() && ShowExperiments);
             ExportAnimSeqToBVHCommand = new GenericCommand(ExportAnimSeqToBVH, IsAnimSequenceSelected);
             ImportFromBVHCommand = new GenericCommand(ImportFromBVH, IsPackageLoaded);
             ReplaceFromBVHCommand = new GenericCommand(ReplaceFromBVH, IsAnimSequenceSelected);
-            ExportAnimSeqToGLTFCommand = new GenericCommand(ExportAnimSeqToGLTF, IsAnimSequenceSelected);
+            ExportAnimSeqCommand = new GenericCommand(ExportAnimSeq, IsAnimSequenceSelected);
         }
 
         #endregion
 
         #region Import/Export functionality
-
-        private void ExportAnimSetToPSA()
-        {
-            throw new NotImplementedException();
-        }
-
-        private void ExportAnimSeqToPSA()
-        {
-            if (ObjectBinary.From(CurrentExport) is AnimSequence animSequence)
-            {
-                string sequenceName = CurrentExport.GetProperty<NameProperty>("SequenceName")?.Value.Instanced ?? CurrentExport.ObjectName.Instanced;
-                var dlg = new SaveFileDialog
-                {
-                    Filter = PSAFilter,
-                    FileName = $"{sequenceName}.psa",
-                    AddExtension = true,
-                };
-                if (dlg.ShowDialog(this) == true)
-                {
-                    PSA.CreateFrom(animSequence).ToFile(dlg.FileName);
-                    MessageBox.Show("Done!", "PSA Export", MessageBoxButton.OK);
-                }
-            }
-        }
 
         private void ImportFromBVH()
         {
@@ -193,7 +159,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             BVHCoordinateSystem cs = CoordSystemOptions.First(o => o.Label == chosenCoord).Value;
 
             AnimationCompressionFormat rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-            if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat)) return;
+            if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat)) return;
 
             AnimSequence animSeq = BVH.ImportFromBVH(dlg.FileName, cs);
             string defaultName = Path.GetFileNameWithoutExtension(dlg.FileName);
@@ -266,7 +232,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
             }
 
-            if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat)) return;
+            if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat)) return;
 
             var originalSeqName = props.GetProp<NameProperty>("SequenceName");
             bvhSeq.UpdateProps(props, CurrentExport.Game, rotationCompressionFormat, forceUpdate: true);
@@ -290,7 +256,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             if (ObjectBinary.From(CurrentExport) is not AnimSequence animSequence)
                 return;
 
-            MeshBone[] refSkeleton = await TryGetRefSkeletonFromDB(Pcc.Game);
+            MeshBone[] refSkeleton = await AnimationImportExportHelper.TryGetRefSkeletonFromDB(this, Pcc.Game);
             if (refSkeleton is null)
                 return;
 
@@ -318,295 +284,10 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             }
         }
 
-        private async void ExportAnimSeqToGLTF()
+        private void ExportAnimSeq()
         {
-            if (ObjectBinary.From(CurrentExport) is not AnimSequence animSequence)
-                return;
-
-            MeshBone[] refSkeleton = await TryGetRefSkeletonFromDB(Pcc.Game);
-            if (refSkeleton is null)
-                return;
-
-            string sequenceName = CurrentExport.GetProperty<NameProperty>("SequenceName")?.Value.Instanced ?? CurrentExport.ObjectName.Instanced;
-            var dlg = new SaveFileDialog
-            {
-                Filter = GLTFFilter,
-                FileName = $"{sequenceName}.glb",
-                AddExtension = true,
-            };
-            if (dlg.ShowDialog(this) != true)
-                return;
-
-            IsBusy = true;
-            BusyText = "Exporting to glTF…";
-            string filePath = dlg.FileName;
-            string version = $"Legendary Explorer {AppVersion.DisplayedVersion}";
-
-            try
-            {
-                await Task.Run(() => GLTF.ExportAnimSequenceToGltf(animSequence, refSkeleton, filePath, version));
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-
-            MessageBox.Show("Done!", "glTF Export", MessageBoxButton.OK);
+            AnimationImportExportHelper.ExportAnimationToFile(this, null, Pcc, CurrentExport);
         }
-
-        private async Task<MeshBone[]> TryGetRefSkeletonFromDB(MEGame game)
-        {
-            var (pkg, export) = await TryGetSkeletalMeshExportFromDB(game);
-            using (pkg)
-            {
-                if (export is not null && ObjectBinary.From(export) is SkeletalMesh skMesh)
-                    return skMesh.RefSkeleton;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Asks the user to pick a SkeletalMesh from the asset database and returns the owning package + export.
-        /// Caller is responsible for disposing the returned IMEPackage.
-        /// </summary>
-        private async Task<(IMEPackage pkg, ExportEntry export)> TryGetSkeletalMeshExportFromDB(MEGame game)
-        {
-            string dbPath = AssetDatabaseWindow.GetDBPath(game);
-            if (!File.Exists(dbPath))
-            {
-                MessageBox.Show(
-                    "No asset database found for this game.\n\nSelect a SkeletalMesh from the current package, or generate the asset database using the Asset Database tool.",
-                    "No Asset Database", MessageBoxButton.OK, MessageBoxImage.Information);
-                return (null, null);
-            }
-
-            IsBusy = true;
-            BusyText = "Loading asset database…";
-            var db = new AssetDB();
-            try
-            {
-                await AssetDatabaseWindow.LoadDatabase(dbPath, game, db, CancellationToken.None);
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-
-            var skeletalMeshes = db.Meshes.Where(m => m.IsSkeleton).OrderBy(m => m.MeshName).ToList();
-            if (skeletalMeshes.Count == 0)
-            {
-                MessageBox.Show("No SkeletalMeshes found in the asset database.", "Select SkeletalMesh", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return (null, null);
-            }
-
-            string chosen = InputComboBoxDialog.GetValue(this,
-                "Select a SkeletalMesh to use as the skeleton.\nThe animation must be compatible with the chosen mesh.",
-                "Select SkeletalMesh",
-                skeletalMeshes.Select(m => m.DisplayString));
-            if (chosen.IsEmpty())
-                return (null, null);
-
-            MeshRecord selectedRecord = skeletalMeshes.First(m => m.DisplayString == chosen);
-
-            string gamePath = MEDirectories.GetDefaultGamePath(game);
-            if (gamePath is null || !Directory.Exists(gamePath))
-            {
-                MessageBox.Show($"Game path for {game} is not configured. Check your settings.", "Select SkeletalMesh", MessageBoxButton.OK, MessageBoxImage.Error);
-                return (null, null);
-            }
-
-            foreach (var (fileKey, uIndex, _) in selectedRecord.Usages)
-            {
-                FileNameDirKeyPair filePair = db.FileList[fileKey];
-                string contentDir = db.ContentDir[filePair.DirectoryKey];
-
-                string filePath = Directory.EnumerateFiles(gamePath, $"{filePair.FileName}.*", SearchOption.AllDirectories)
-                                           .FirstOrDefault(f => f.Contains(contentDir));
-
-                if (filePath is null && game == MEGame.ME3)
-                {
-                    string sfarPath = Path.Combine(MEDirectories.GetDLCPath(MEGame.ME3), contentDir, "CookedPCConsole", "Default.sfar");
-                    if (File.Exists(sfarPath))
-                    {
-                        var dlp = new DLCPackage(sfarPath);
-                        if (dlp.FindFileEntry(filePair.FileName) >= 0)
-                            filePath = sfarPath;
-                    }
-                }
-
-                if (filePath is null)
-                    continue;
-
-                IMEPackage pkg = MEPackageHandler.OpenMEPackage(filePath);
-                if (pkg.IsUExport(uIndex) && pkg.GetUExport(uIndex) is ExportEntry export && export.IsA("SkeletalMesh"))
-                {
-                    return (pkg, export);
-                }
-                pkg.Dispose();
-            }
-
-            MessageBox.Show($"Could not locate any package file for '{selectedRecord.MeshName}'.", "Select SkeletalMesh", MessageBoxButton.OK, MessageBoxImage.Error);
-            return (null, null);
-        }
-
-        private void ReplaceFromPSA()
-        {
-            if (CurrentExport.ClassName == "AnimSequence")
-            {
-                var dlg = new OpenFileDialog
-                {
-                    Filter = PSAFilter,
-                    CheckFileExists = true,
-                    Title = "Select PSA",
-                    Multiselect = false,
-                    CustomPlaces = AppDirectories.GameCustomPlaces
-                };
-                if (dlg.ShowDialog(this) == true)
-                {
-                    var props = CurrentExport.GetProperties();
-
-                    var psa = PSA.FromFile(dlg.FileName);
-                    var psaSeqs = psa.GetAnimSequences();
-                    if (psaSeqs.IsEmpty())
-                    {
-                        MessageBox.Show("This PSA is empty!", "", MessageBoxButton.OK, MessageBoxImage.Error); //can this happen?
-                        return;
-                    }
-
-                    if (props.GetProp<ObjectProperty>("m_pBioAnimSetData") is { Value: > 0 } bioAnimSetProp
-                        && Pcc.TryGetUExport(bioAnimSetProp.Value, out ExportEntry bioAnimSet)
-                        && bioAnimSet.GetProperty<ArrayProperty<NameProperty>>("TrackBoneNames") is {} trackNames)
-                    {
-                        List<string> existingBones = trackNames.Select(nameProp => nameProp.Value.Instanced).ToList();
-                        if (!existingBones.SequenceEqual(psaSeqs[0].Bones))
-                        {
-                            if (existingBones.Except(psaSeqs[0].Bones).ToList() is { Count: > 0 } missingBones)
-                            {
-                                MessageBox.Show($"This PSA is missing these bones:\n{string.Join(',', missingBones)}", "", MessageBoxButton.OK, MessageBoxImage.Error); //can this happen?
-                                return;
-                            }
-                            foreach (AnimSequence psaSeq in psaSeqs)
-                            {
-                                var fixedAnimTracks = new List<AnimTrack>();
-                                foreach (string bone in existingBones)
-                                {
-                                    fixedAnimTracks.Add(psaSeq.RawAnimationData[psaSeq.Bones.IndexOf(bone)]);
-                                }
-                                psaSeq.RawAnimationData = fixedAnimTracks;
-                                psaSeq.Bones = existingBones.Clone();
-                            }
-                        }
-                    }
-                    else
-                    {
-                        //No m_pBioAnimSetData specified. Import anyway I suppose, since we can't do any validation
-                    }
-
-                    AnimSequence selectedAnimSequence = psaSeqs[0];
-                    if (psaSeqs.Count > 1)
-                    {
-                        var seqName = InputComboBoxDialog.GetValue(this, "Select animation from PSA", "Animation Selector", psaSeqs.Select(s => s.Name.Instanced));
-                        if (seqName.IsEmpty())
-                        {
-                            return;
-                        }
-
-                        selectedAnimSequence = psaSeqs.First(s => s.Name.Instanced == seqName);
-                    }
-
-                    if (props.GetProp<EnumProperty>("RotationCompressionFormat") is not EnumProperty compressionFormatEnum ||
-                        !Enum.TryParse(compressionFormatEnum.Value, out AnimationCompressionFormat rotationCompressionFormat))
-                    {
-                        rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-                    }
-
-                    if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
-                    {
-                        return;
-                    }
-
-                    var originalSeqName = props.GetProp<NameProperty>("SequenceName");
-                    selectedAnimSequence.UpdateProps(props, CurrentExport.Game, rotationCompressionFormat, forceUpdate: true);
-                    if (originalSeqName != null)
-                    {
-                        props.AddOrReplaceProp(originalSeqName);
-                    }
-                    CurrentExport.WriteProperties(props);
-                    CurrentExport.WriteBinary(selectedAnimSequence);
-                    MessageBox.Show("Done!", "Replace From PSA", MessageBoxButton.OK);
-                }
-            }
-        }
-
-        private bool TryGetRotationCompressionFormat(ref AnimationCompressionFormat rotationCompressionFormat)
-        {
-            string compressionFormatString = InputComboBoxDialog.GetValue(this, "Select desired rotation compression format", "Rotation Compression Format Selector",
-                AnimSequence.ValidRotationCompressionFormats.Select(x => x.ToString()), rotationCompressionFormat.ToString());
-
-            return Enum.TryParse(compressionFormatString, out rotationCompressionFormat);
-        }
-
-        private void ImportFromPSA()
-        {
-            var dlg = new OpenFileDialog
-            {
-                Filter = PSAFilter,
-                CheckFileExists = true,
-                Title = "Select PSA",
-                Multiselect = false,
-                CustomPlaces = AppDirectories.GameCustomPlaces
-            };
-            if (dlg.ShowDialog(this) == true)
-            {
-                PSA psa = PSA.FromFile(dlg.FileName);
-                List<AnimSequence> psaSeqs = psa.GetAnimSequences();
-                if (psaSeqs.IsEmpty())
-                {
-                    MessageBox.Show("This PSA is empty!", "", MessageBoxButton.OK, MessageBoxImage.Error); //can this happen?
-                    return;
-                }
-
-                AnimationCompressionFormat rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-                if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
-                {
-                    return;
-                }
-
-                List<AnimSequence> seqsToImport;
-                if (psaSeqs.Count > 1)
-                {
-                    const string allOption = "(Import all)";
-                    var choices = psaSeqs.Select(s => s.Name.Instanced).Prepend(allOption);
-                    string chosen = InputComboBoxDialog.GetValue(this, "Select which animation(s) to import", "Animation Selector", choices, allOption);
-                    if (chosen.IsEmpty())
-                    {
-                        return;
-                    }
-                    seqsToImport = chosen == allOption ? psaSeqs : [psaSeqs.First(s => s.Name.Instanced == chosen)];
-                }
-                else
-                {
-                    seqsToImport = psaSeqs;
-                }
-
-                var pkg = ExportCreator.CreatePackageExport(Pcc, NameReference.FromInstancedString(Path.GetFileNameWithoutExtension(dlg.FileName)));
-
-                var bioAnimSetData = ExportCreator.CreateExport(Pcc, "BioAnimSetData", "BioAnimSetData", pkg);
-                bioAnimSetData.WriteProperty(new ArrayProperty<NameProperty>(seqsToImport[0].Bones.Select(b => new NameProperty(NameReference.FromInstancedString(b.Trim().Replace(' ', '-')))), "TrackBoneNames"));
-
-                foreach (AnimSequence seq in seqsToImport)
-                {
-                    var seqExp = ExportCreator.CreateExport(Pcc, NameReference.FromInstancedString(seq.Name), "AnimSequence", pkg);
-                    var props = seqExp.GetProperties();
-                    seq.UpdateProps(props, Pcc.Game, rotationCompressionFormat, forceUpdate: true);
-                    props.AddOrReplaceProp(new ObjectProperty(bioAnimSetData, "m_pBioAnimSetData"));
-                    seqExp.WriteProperties(props);
-                    seqExp.WriteBinary(seq);
-                }
-                MessageBox.Show("Done!", "Import From PSA", MessageBoxButton.OK);
-            }
-        }
-
         private void ReplaceFromUDK()
         {
             if (CurrentExport.ClassName == "AnimSequence")
@@ -650,7 +331,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                         rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
                     }
 
-                    if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
+                    if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat))
                     {
                         return;
                     }
@@ -718,7 +399,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 }
 
                 var rotationCompressionFormat = AnimationCompressionFormat.ACF_Float96NoW;
-                if (!TryGetRotationCompressionFormat(ref rotationCompressionFormat))
+                if (!AnimationImportExportHelper.TryGetRotationCompressionFormat(this, ref rotationCompressionFormat))
                 {
                     return;
                 }
@@ -744,8 +425,6 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
         #endregion
 
         #region Helpers
-
-        private bool IsBioAnimDataSelected() => CurrentExport?.ClassName == "BioAnimSetData";
 
         private bool IsAnimSequenceSelected() => CurrentExport?.ClassName == "AnimSequence";
 
@@ -824,7 +503,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
                 LoadMEPackage(s, package);
 
                 AnimSequenceExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "AnimSequence"));
-                SkeletalMeshExports.ReplaceAll(Pcc.Exports.Where(exp => exp.ClassName == "SkeletalMesh"));
+                _ = LoadPreviewMeshChoicesAsync(Pcc);
 
                 StatusBar_LeftMostText.Text = Path.GetFileName(s);
                 Title = $"Animation Importer/Exporter - {s}";
@@ -841,6 +520,57 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             {
                 StatusBar_LeftMostText.Text = "Failed to load " + Path.GetFileName(s);
                 MessageBox.Show($"Error loading {Path.GetFileName(s)}:\n{e.Message}");
+            }
+        }
+
+        /// <summary>Fills the preview pane's mesh picker: this package's skeletal meshes plus the game's
+        /// asset database entries, deduplicated. The pane remembers the last-used mesh across packages.</summary>
+        private async Task LoadPreviewMeshChoicesAsync(IMEPackage package)
+        {
+            try
+            {
+                AssetIndexLoad load = await AssetIndex.Load(package.Game);
+                //a newer package may have been opened while the database was loading
+                if (Pcc != package) return;
+
+                var choices = new List<AnimationPreviewPane.PreviewMeshChoice>();
+                AnimationPreviewPane.PreviewMeshChoice defaultChoice = null;
+                //a mesh in this package also appears in the database's list; keep just the in-package entry
+                var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (ExportEntry mesh in package.Exports.Where(x => x.ClassName == "SkeletalMesh"))
+                {
+                    var choice = new AnimationPreviewPane.PreviewMeshChoice
+                    {
+                        Label = mesh.ObjectName,
+                        Details = "in this file",
+                        Key = $"pkg:{mesh.InstancedFullPath}",
+                        Resolve = () => mesh
+                    };
+                    choices.Add(choice);
+                    defaultChoice ??= choice;
+                    if (!string.IsNullOrEmpty(mesh.InstancedFullPath)) seenPaths.Add(mesh.InstancedFullPath);
+                }
+                if (load.Catalog is { } catalog)
+                {
+                    foreach (IndexedAsset asset in catalog.Assets(AssetKind.SkeletalMesh))
+                    {
+                        if (asset.InstancedFullPath is not null && !seenPaths.Add(asset.InstancedFullPath)) continue;
+                        choices.Add(AnimationPreviewPane.ForDatabaseAsset(asset));
+                    }
+                }
+
+                if (choices.Count == 0)
+                {
+                    AnimPreviewPane.ShowStatus("No skeletal meshes are known to preview this package's animations with.");
+                    return;
+                }
+                AnimPreviewPane.SetChoices(choices, defaultChoice);
+                //the selection may have landed while the database was loading
+                if (CurrentExport?.ClassName == "AnimSequence") AnimPreviewPane.LoadAnimation(CurrentExport);
+            }
+            catch (Exception e)
+            {
+                if (Pcc == package) AnimPreviewPane.ShowStatus($"Couldn't list preview meshes: {e.Message}");
             }
         }
 
@@ -971,7 +701,7 @@ namespace LegendaryExplorer.Tools.AnimationImporterExporter
             if (e.Cancel)
                 return;
 
-            AnimPreview?.Dispose();
+            AnimPreviewPane?.Dispose();
             InterpreterTab_Interpreter?.Dispose();
             BinaryInterpreterTab_BinaryInterpreter?.Dispose();
             RecentsController?.Dispose();

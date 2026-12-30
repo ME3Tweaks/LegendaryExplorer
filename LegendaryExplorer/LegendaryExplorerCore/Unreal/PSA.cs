@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -320,6 +320,47 @@ namespace LegendaryExplorerCore.Unreal
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read);
             psa.Serialize(new SerializingContainer(fs, null, true));
             return psa;
+        }
+
+        /// <summary>
+        /// Reads back what <see cref="ToFile"/> wrote: a .config sidecar's [RemoveTracks] section lists
+        /// "AnimName.boneIndex=trans" for every bone/animation pair whose translation track must not be
+        /// imported. Returns the bone indices marked for that animation name, bounded to
+        /// [0, boneCount); empty when the file is missing or names no such entries. Malformed lines are
+        /// skipped rather than throwing.
+        /// </summary>
+        public static HashSet<int> ReadRemovedTranslationIndices(string configPath, string animName, int boneCount)
+        {
+            var indices = new HashSet<int>();
+            if (!File.Exists(configPath))
+            {
+                return indices;
+            }
+            foreach (string line in File.ReadLines(configPath))
+            {
+                string trimmed = line.Trim();
+                if (!trimmed.EndsWith("=trans", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith('['))
+                {
+                    continue;
+                }
+                int equalsIndex = trimmed.IndexOf('=');
+                if (equalsIndex <= 0)
+                {
+                    continue;
+                }
+                int dotIndex = trimmed.LastIndexOf('.', equalsIndex - 1);
+                if (dotIndex < 0 || !int.TryParse(trimmed[(dotIndex + 1)..equalsIndex], out int boneIndex)
+                    || boneIndex < 0 || boneIndex >= boneCount)
+                {
+                    continue;
+                }
+                if (!string.Equals(trimmed[..dotIndex], animName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                indices.Add(boneIndex);
+            }
+            return indices;
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -1692,11 +1692,6 @@ namespace LegendaryExplorer.UserControls.PackageEditorControls
             PackageEditorExperimentsSquid.RemoveLODs(GetPEWindow());
         }
 
-        private void ImportAnimSet_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ImportAnimSet(GetPEWindow());
-        }
-
         // AMM specific things:
         private void MakeCustomMorphTargetSet_Click(object sender, RoutedEventArgs e)
         {
@@ -1708,43 +1703,15 @@ namespace LegendaryExplorer.UserControls.PackageEditorControls
         }
 
         // export mesh
-        private void ExportGltf_Click(object sender, RoutedEventArgs args)
-        {
-            PackageEditorExperimentsSquid.ExportMeshToGltf(GetPEWindow());
-        }
 
-        private void ExportGltf_Textures_Click(object sender, RoutedEventArgs args)
-        {
-            PackageEditorExperimentsSquid.ExportMeshToGltf(GetPEWindow(), GLTF.MaterialExportLevel.Basic);
-        }
         private void ExportSelectedToPsx_Click(object sender, RoutedEventArgs e)
         {
             PackageEditorExperimentsSquid.ExportSelectedToPsx(GetPEWindow());
         }
 
-        private void ExportSelectedMaterial_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ExportTexturesFromMaterial(GetPEWindow());
-        }
-
         private void ExportRonToPsx_Click(object sender, RoutedEventArgs e)
         {
             PackageEditorExperimentsSquid.RonFileToPskx(GetPEWindow());
-        }
-
-        private void ImportPskOverMesh_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ImportPskOverMesh(GetPEWindow());
-        }
-
-        // import a mesh like object
-        private void ImportPskAsNewMesh_Click(object sender, RoutedEventArgs e)
-        {
-            PackageEditorExperimentsSquid.ImportPskAsNewMesh(GetPEWindow());
-        }
-        private void ImportGltf_Click(object sender, RoutedEventArgs args)
-        {
-            PackageEditorExperimentsSquid.ImportGltf(GetPEWindow());
         }
 
         private void MakeHeterochromia_Click(object sender, RoutedEventArgs e)

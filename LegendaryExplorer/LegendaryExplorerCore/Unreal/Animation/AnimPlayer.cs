@@ -84,6 +84,13 @@ public abstract class AnimPlayer
         }
     }
 
+    /// <summary>
+    /// Moves bones to their final (morphed) positions WITHOUT rebuilding the bind pose, so the next
+    /// ComputeSkinningMatrices skins vertices against the moved bones relative to the rest bind pose and
+    /// the bone offsets deform the mesh - like the game's morphed faces and the BioMorphFace glTF export
+    /// (ApplyBoneOffsetsToIntermediateVertices). Rebuilding the bind pose from the moved positions would
+    /// make every skinning matrix the identity and cancel the offsets out.
+    /// </summary>
     public void ApplyBonePositions(BonePosition[] bonePosition)
     {
         var boneNameToIndex = _bones.Select((b, i) => (b.Name.Instanced, i))
@@ -95,6 +102,5 @@ public abstract class AnimPlayer
                 _bones[boneIndex].Position = pos.Position;
             }
         }
-        ComputeBindPose();
     }
 }

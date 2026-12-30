@@ -1,6 +1,7 @@
 ﻿using LegendaryExplorerCore.Helpers;
 using System.Numerics;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace LegendaryExplorerCore.Unreal.BinaryConverters
@@ -97,6 +98,80 @@ namespace LegendaryExplorerCore.Unreal.BinaryConverters
                 Nodes = nodes,
                 Triangles = buildTriangles.Select(tri => (kDOPCollisionTriangle)tri).ToArray()
             };
+        }
+
+        /// <summary>
+        /// The maximum number of triangles a leaf node may hold before it gets split further. Keeps trees from
+        /// getting too deep while avoiding leaves that are large enough to make per-leaf collision tests slow.
+        /// </summary>
+        const int LeafMaxTriangles = 4;
+
+        /// <summary>
+        /// Builds a full-precision kDOPTree (the ME1/ME2 collision format) from a set of collision triangles.
+        /// Unlike the compact ME3+ tree, this format stores an explicit leaf flag, child node indexes, and
+        /// full-precision bounding volumes per node. Nodes are laid out in preorder: the root is nodes[0] and
+        /// children are always allocated after their parent, but they are referenced by index so the layout
+        /// itself carries no meaning to the engine.
+        /// </summary>
+        public static kDOPTree ToFullTree(kDOPCollisionTriangle[] oldTriangles, Vector3[] vertices)
+        {
+            if (oldTriangles.IsEmpty())
+            {
+                return new kDOPTree { Nodes = [], Triangles = [] };
+            }
+            if (oldTriangles.Length > ushort.MaxValue)
+            {
+                // leaf nodes address their triangles with a ushort StartIndex, so bigger meshes cannot be represented
+                throw new Exception($"Cannot build an ME1/ME2 kDOPTree for a mesh with more than {ushort.MaxValue} triangles");
+            }
+
+            var buildTriangles = new kDopBuildTriangle[oldTriangles.Length];
+            for (int i = 0; i < oldTriangles.Length; i++)
+            {
+                var tri = oldTriangles[i];
+                buildTriangles[i] = new kDopBuildTriangle(tri, vertices[tri.Vertex1], vertices[tri.Vertex2], vertices[tri.Vertex3]);
+            }
+
+            var nodes = new List<kDOPNode>();
+            BuildNode(0, buildTriangles.Length);
+
+            return new kDOPTree
+            {
+                Nodes = [.. nodes],
+                Triangles = buildTriangles.Select(tri => (kDOPCollisionTriangle)tri).ToArray()
+            };
+
+            int BuildNode(int start, int numTris)
+            {
+                var node = new kDOPNode
+                {
+                    BoundingVolume = new kDOP()
+                };
+                node.BoundingVolume.AddTriangles(buildTriangles, start, numTris);
+                int idx = nodes.Count;
+                nodes.Add(node);
+
+                if (numTris <= LeafMaxTriangles)
+                {
+                    node.bIsLeaf = true;
+                    node.u.NumTriangles = (ushort)numTris;
+                    node.u.StartIndex = (ushort)start;
+                    return idx;
+                }
+
+                int numRight = numTris / 2;
+                int numLeft = numTris - numRight;
+                int firstRight = start + numLeft;
+                int bestPlane = FindBestPlane(buildTriangles, start, numTris);
+                PartialSort(start, start + numTris - 1, firstRight, buildTriangles, PlaneNormals[bestPlane]);
+
+                int leftIdx = BuildNode(start, numLeft);
+                int rightIdx = BuildNode(firstRight, numRight);
+                node.bIsLeaf = false;
+                node.u.LeftNode = (ushort)leftIdx;
+                node.u.RightNode = (ushort)rightIdx;
+                return idx;
+            }
         }
 
         static void SplitTriangleList(this kDOPCompact kdop, int idx, int start, int numTris, kDopBuildTriangle[] triangles, kDOP bound, kDOPCompact[] nodes)

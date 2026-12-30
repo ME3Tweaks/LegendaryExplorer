@@ -208,6 +208,31 @@ namespace LegendaryExplorer.Tools.PackageEditor
             }
         }
 
+        private bool _exportHelpersApplicable;
+
+        /// <summary>
+        /// True when the selected export supports any of the glTF/texture export helpers, so their context
+        /// menu items (and the divider above them) appear at all instead of sitting grayed out.
+        /// </summary>
+        public bool ExportHelpersApplicable
+        {
+            get => _exportHelpersApplicable;
+            set => SetProperty(ref _exportHelpersApplicable, value);
+        }
+
+        private bool _importHelpersApplicable;
+
+        /// <summary>
+        /// True when the selected item allows either glTF import option (replace from glTF for Skeletal/Static
+        /// meshes, import new under the package root or a Package export), so their context menu items and the
+        /// divider above them appear at all.
+        /// </summary>
+        public bool ImportHelpersApplicable
+        {
+            get => _importHelpersApplicable;
+            set => SetProperty(ref _importHelpersApplicable, value);
+        }
+
         #region Commands
         public ICommand NavigateBackCommand { get; set; }
         public ICommand NavigateForwardCommand { get; set; }
@@ -242,6 +267,14 @@ namespace LegendaryExplorer.Tools.PackageEditor
         public ICommand RebuildStreamingLevelsCommand { get; set; }
         public ICommand ExportEmbeddedFileCommand { get; set; }
         public ICommand ImportEmbeddedFileCommand { get; set; }
+        public ICommand ExportMeshCommand { get; set; }
+        public ICommand ReplaceMeshFromFileCommand { get; set; }
+        public ICommand ImportMeshCommand { get; set; }
+        public ICommand ExportMaterialTexturesCommand { get; set; }
+        public ICommand ExportMeshMaterialTexturesCommand { get; set; }
+        public ICommand ExportAnimationCommand { get; set; }
+        public ICommand ImportAnimationCommand { get; set; }
+        public ICommand ReplaceAnimationCommand { get; set; }
         public ICommand ReindexCommand { get; set; }
         public ICommand TrashCommand { get; set; }
         public ICommand SetIndicesInTreeToZeroCommand { get; set; }
@@ -317,6 +350,31 @@ namespace LegendaryExplorer.Tools.PackageEditor
             RebuildStreamingLevelsCommand = new GenericCommand(RebuildStreamingLevels, PackageIsLoaded);
             ExportEmbeddedFileCommand = new GenericCommand(ExportEmbeddedFilePrompt, DoesSelectedItemHaveEmbeddedFile);
             ImportEmbeddedFileCommand = new GenericCommand(ImportEmbeddedFile, DoesSelectedItemHaveEmbeddedFile);
+            ExportMeshCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) MeshImportExportHelper.ExportMeshToFile(this, null, Pcc, export); }, CanExportSelectedMesh);
+            ExportAnimationCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) AnimationImportExportHelper.ExportAnimationToFile(this, null, Pcc, export); }, CanExportSelectedAnimation);
+            ImportAnimationCommand = new GenericCommand(() =>
+            {
+                var imported = AnimationImportExportHelper.ImportAnimationFromFile(this, null, Pcc, SelectedItem?.Entry);
+                if (imported != null)
+                {
+                    // Same queued-selection pattern as the mesh import: survives HandleUpdate's RefreshView.
+                    GoToNumber(imported.UIndex);
+                }
+            }, CanImportNewAnimation);
+            ReplaceAnimationCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) AnimationImportExportHelper.ReplaceAnimationFromFile(this, null, Pcc, export); }, CanReplaceSelectedAnimation);
+            ReplaceMeshFromFileCommand = new GenericCommand(() => { if (TryGetSelectedExport(out var export)) MeshImportExportHelper.ReplaceMeshFromFile(this, null, Pcc, export); }, CanReplaceSelectedMesh);
+            ImportMeshCommand = new GenericCommand(() =>
+            {
+                var newMesh = MeshImportExportHelper.ImportNewMeshToFile(this, null, Pcc, SelectedItem?.Entry);
+                if (newMesh != null)
+                {
+                    // Queues through QueuedGotoNumber if the tree node doesn't exist yet, so it survives
+                    // HandleUpdate's RefreshView the same way the Create menu's selections do.
+                    GoToNumber(newMesh.UIndex);
+                }
+            }, CanImportNewMesh);
+            ExportMaterialTexturesCommand = new GenericCommand(() => TextureImportExportHelper.ExportMaterialTexturesToFolder(this, SelectedItem?.Entry), CanExportMaterialTextures);
+            ExportMeshMaterialTexturesCommand = new GenericCommand(() => TextureImportExportHelper.ExportMeshMaterialTexturesToFolder(SelectedItem?.Entry), CanExportMeshMaterialTextures);
             FindReferencesCommand = new GenericCommand(FindReferencesToObject, EntryIsSelected);
             ReindexCommand = new GenericCommand(ReindexObjectByName, ExportIsSelected);
             SetIndicesInTreeToZeroCommand = new GenericCommand(SetIndicesInTreeToZero, TreeEntryIsSelected);
@@ -3087,6 +3145,43 @@ namespace LegendaryExplorer.Tools.PackageEditor
 
         private bool ExportIsSelected() => TryGetSelectedExport(out _);
 
+        private bool CanExportSelectedMesh() => TryGetSelectedExport(out var export) && MeshImportExportHelper.CanExportMesh(export);
+
+        private bool CanExportSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanExportAnimation(export);
+
+        // Gate this behind experiments being enabled until it is better vetted
+        private bool CanReplaceSelectedAnimation() => TryGetSelectedExport(out var export) && AnimationImportExportHelper.CanReplaceAnimation(export) && ShowExperiments;
+
+        private bool CanReplaceSelectedMesh() => TryGetSelectedExport(out var export) && GltfHelper.CanReplaceMesh(export);
+
+        private bool CanExportMaterialTextures() => TryGetSelectedExport(out var export) && TextureImportExportHelper.CanExportMaterialTextures(export);
+
+        private bool CanExportMeshMaterialTextures() => TryGetSelectedExport(out var export) && TextureImportExportHelper.CanExportMeshMaterialTextures(export);
+
+        private bool CanImportNewMesh()
+        {
+            if (Pcc is null || Pcc.Game == MEGame.UDK || SelectedItem is null)
+            {
+                return false;
+            }
+            // A new mesh can only be parented under the package root (root node selected) or a Package export
+            // (used purely to organize things), not under an arbitrary export.
+            return SelectedItem.Entry is ExportEntry { ClassName: "Package" }
+                || (SelectedItem.Entry == null && SelectedItem.PackageRef != null);
+        }
+
+        private bool CanImportNewAnimation()
+        {
+            if (Pcc is null || Pcc.Game == MEGame.UDK || SelectedItem is null)
+            {
+                return false;
+            }
+            // A new mesh can only be parented under the package root (root node selected) or a Package export
+            // (used purely to organize things), not under an arbitrary export.
+            return SelectedItem.Entry is ExportEntry { ClassName: "Package" }
+                || (SelectedItem.Entry == null && SelectedItem.PackageRef != null);
+        }
+
         private bool PackageExportIsSelected()
         {
             TryGetSelectedEntry(out IEntry entry);
@@ -3145,6 +3240,7 @@ namespace LegendaryExplorer.Tools.PackageEditor
             ExportLoaders[RADLauncherTab_BIKLauncher] = RADLaunch_Tab;
             ExportLoaders[AnimNodeTab_AnimNodeLoader] = AnimNode_Tab;
             ExportLoaders[ActorPreviewTab_ActorPreviewControl] = ActorPreview_Tab;
+            ExportLoaders[AnimPreviewTab_AnimPreviewLoader] = AnimPreview_Tab;
 
             InterpreterTab_Interpreter.SetParentNameList(NamesList); //reference to this control for name editor set
 
@@ -3771,6 +3867,12 @@ namespace LegendaryExplorer.Tools.PackageEditor
                 Dispatcher.BeginInvoke(() => GoToNumber(material));
                 return;
             }
+
+            ExportHelpersApplicable = TryGetSelectedExport(out var exportHelperTarget)
+                && (GltfHelper.CanExportToGltf(exportHelperTarget)
+                    || TextureImportExportHelper.CanExportMaterialTextures(exportHelperTarget)
+                    || TextureImportExportHelper.CanExportMeshMaterialTextures(exportHelperTarget));
+            ImportHelpersApplicable = CanReplaceSelectedMesh() || CanImportNewMesh() || CanReplaceSelectedAnimation() || CanImportNewAnimation();
 
             if (!TryGetSelectedEntry(out IEntry selectedEntry))
             {

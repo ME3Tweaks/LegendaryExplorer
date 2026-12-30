@@ -1,4 +1,4 @@
-﻿
+
     <MenuItem x:Class="LegendaryExplorer.UserControls.PackageEditorControls.ExperimentsMenuControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -212,11 +212,7 @@
         <MenuItem Header="Export all WwiseBanks (all files, all games)" Click="DumpWwiseBanks_Click"/>
     </MenuItem>
     <MenuItem Header="Squid's new and exciting ways to break stuff">
-        <MenuItem Header="Export to glTF/glb (no textures)" Click="ExportGltf_Click" ToolTip="Export a mesh as a glTF/glb file. quick, small files."/>
-        <MenuItem Header="Export to glTF/glb (with textures)" Click="ExportGltf_Textures_Click" ToolTip="Export a mesh as a glTF/glb file, including diff and normal textures ready to import/preview in most tools. much slower and larger, especially if there are many materials. "/>
-        <MenuItem Header="Import glTF/glb" Click="ImportGltf_Click" ToolTip="Import one or more things from a gLTF/glb file. Select a compatible item to replace it. Otrherwise, imports as new item."/>
         <MenuItem Header="Export Selected Item as PSKX/PSA" Click="ExportSelectedToPsx_Click" ToolTip="Exports the selected item as a pskx and/or psa and config file. Works for SkeletalMesh, BioMorphFace, MorphTargetSet, AnimSet, BioDynamicAnimSet, and AnimSequence"/>
-        <MenuItem Header="Export all textures from material" Click="ExportSelectedMaterial_Click" ToolTip="Exports the selected Material's textures to the selected folder"/>
         <MenuItem Header="Ron File tools">
             <MenuItem Header="Export RON file as PSKX/PSA" Click="ExportRonToPsx_Click" ToolTip="Converts a ron file into a pskx and psa file that can be imported into blender to edit your Shepard's head."/>
             <MenuItem Header="import ron to BioMorphFace" Click="ImportRonToBmf_Click" ToolTip="Imports a Ron file as a BioMorphFace; assets will be linked if they are in the file. "/>
@@ -224,11 +220,8 @@
             <MenuItem Header="replace ron vertex + bone data from psk + psa" Click="UpdateRonFromPskAndPsa_Click" ToolTip="Updates the vertex positions in a ron file with those from a psk"/>
         </MenuItem>
         <MenuItem Header="Import Mesh/Animation">
-            <MenuItem Header="Import PSK/PSKX over existing mesh" Click="ImportPskOverMesh_Click" ToolTip="Directly imports a psk/pskx file over an existing skeletal mesh, maintaining sockets."/>
-            <MenuItem Header="Import PSK/PSKX as new mesh" Click="ImportPskAsNewMesh_Click" ToolTip="Directly imports a psk/pskx file as a new skeletal mesh. Select an existing one to copy the sockets from it to the new one."/>
             <MenuItem Header="Add/Update a new MorphTarget from a psk + psa" Click="AddNewMorphTargetFromPskAndPsa_Click" ToolTip="Converts a psk to a morph target as a delta to the base mesh. select a morphTargetSet to use this. "/>
             <MenuItem Header="import psk + psa to BioMorphFace" Click="ImportPskAndPsaToBmf_Click" ToolTip="Applies the vetex positions from a psk file onto a BioMorphFace. "/>
-            <MenuItem Header="Import AnimSet" Click="ImportAnimSet_Click" ToolTip="bulk import an entire animSet from a PSA; select an existing animSet when running this to copy notifies from that animSet to the newly created one. "/>
         </MenuItem>
         <MenuItem Header="Convert stuff">
             <MenuItem Header="Convert BioMorphFace to a unique mesh" Click="MorphFaceToMesh_Click" ToolTip="Converts a BioMoprhFace to a new mesh with the vertices and materials applied, which can then be edited in external programs"/>
