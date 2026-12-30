@@ -15,6 +15,7 @@ namespace LegendaryExplorer.Tools.AssetDatabase;
 public enum AssetKind
 {
     StaticMesh,
+    /// <summary>A SkeletalMesh, for animation previews</summary>
     ParticleSystem,
     /// <summary>Any material, for a mesh</summary>
     Material,
